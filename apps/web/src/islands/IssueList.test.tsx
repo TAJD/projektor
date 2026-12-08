@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/preact";
+import { cleanup, createEvent, fireEvent, render, screen, waitFor } from "@testing-library/preact";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Issue, TaskStatus } from "./board-utils";
 import IssueList from "./IssueList";
@@ -839,6 +839,24 @@ function lastIssuesUrl(mock: ReturnType<typeof vi.fn>): string {
 	return urls[urls.length - 1] ?? "";
 }
 
+/**
+ * Dispatches a genuine "change" event on a native <select>.
+ *
+ * fireEvent.change is renamed to fireEvent.input by @testing-library/preact
+ * once any preact/compat vnode has rendered — Heroicons components render
+ * through compat, so the rename is active in this file — and a Preact-core
+ * <select onChange> only listens for "change", so the renamed event never
+ * reaches the handler. Going through the generic fireEvent with a
+ * createEvent.change event bypasses the rename; the eventWrapper still wraps
+ * it in act(), so the re-render is flushed synchronously.
+ */
+function fireSelectChange(select: HTMLSelectElement, value: string) {
+	const descriptor = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value");
+	if (!descriptor?.set) throw new Error("fireSelectChange: no value setter on HTMLSelectElement");
+	descriptor.set.call(select, value);
+	fireEvent(select, createEvent.change(select, { bubbles: true }));
+}
+
 /** Renders IssueList, opens the filters popover, and sets a "Completed" From-date filter. */
 async function setupCompletedFromDateFilter() {
 	const mock = setupDateFetch();
@@ -846,9 +864,10 @@ async function setupCompletedFromDateFilter() {
 	await waitForLoaded();
 	openFiltersPopover();
 
-	fireEvent.change(screen.getByRole("combobox", { name: "Date filter field" }), {
-		target: { value: "completed" },
-	});
+	fireSelectChange(
+		screen.getByRole("combobox", { name: "Date filter field" }) as HTMLSelectElement,
+		"completed"
+	);
 	fireEvent.input(screen.getByLabelText("From date"), { target: { value: "2026-01-01" } });
 
 	return mock;
@@ -868,9 +887,10 @@ describe("date-range filter (server-side, PROJ-212)", () => {
 		await waitForLoaded();
 		openFiltersPopover();
 
-		fireEvent.change(screen.getByRole("combobox", { name: "Date filter field" }), {
-			target: { value: "updated" },
-		});
+		fireSelectChange(
+			screen.getByRole("combobox", { name: "Date filter field" }) as HTMLSelectElement,
+			"updated"
+		);
 		fireEvent.input(screen.getByLabelText("To date"), { target: { value: "2026-03-01" } });
 
 		await waitFor(() => expect(lastIssuesUrl(mock)).toMatch(/updatedBefore=\d+/));
@@ -882,9 +902,10 @@ describe("date-range filter (server-side, PROJ-212)", () => {
 		const mock = await setupCompletedFromDateFilter();
 		await waitFor(() => expect(lastIssuesUrl(mock)).toContain("completedAfter="));
 
-		fireEvent.change(screen.getByRole("combobox", { name: "Date filter field" }), {
-			target: { value: "" },
-		});
+		fireSelectChange(
+			screen.getByRole("combobox", { name: "Date filter field" }) as HTMLSelectElement,
+			""
+		);
 
 		await waitFor(() => {
 			const url = lastIssuesUrl(mock);
@@ -899,9 +920,10 @@ describe("date-range filter (server-side, PROJ-212)", () => {
 		await waitForLoaded();
 		openFiltersPopover();
 
-		fireEvent.change(screen.getByRole("combobox", { name: "Date filter field" }), {
-			target: { value: "completed" },
-		});
+		fireSelectChange(
+			screen.getByRole("combobox", { name: "Date filter field" }) as HTMLSelectElement,
+			"completed"
+		);
 		fireEvent.input(screen.getByLabelText("From date"), { target: { value: "2026-01-01" } });
 
 		await waitFor(() => {

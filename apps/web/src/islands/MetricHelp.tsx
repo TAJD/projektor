@@ -1,3 +1,4 @@
+import { InformationCircleIcon } from "@heroicons/react/24/outline";
 import { useCallback, useEffect, useId, useRef, useState } from "preact/hooks";
 import { METRIC_DEFINITIONS, type MetricId } from "./metric-definitions";
 import { Popover } from "./ui/Popover";
@@ -107,7 +108,7 @@ export function MetricHelp({ id }: { id: MetricId }) {
 				aria-describedby={open ? popoverId : undefined}
 				onClick={() => (open ? setOpen(false) : openPopover())}
 			>
-				<span aria-hidden="true">ⓘ</span>
+				<InformationCircleIcon className="h-4 w-4" aria-hidden="true" />
 			</button>
 			{open && popoverPos && (
 				<Popover

@@ -1,3 +1,4 @@
+import { ChevronDownIcon } from "@heroicons/react/24/outline";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import {
 	currentProject,
@@ -5,6 +6,7 @@ import {
 	type ProjectSummary,
 	projectError,
 } from "../lib/project-context";
+import { projectBadgeStyle } from "../utils/project-color";
 
 interface Props {
 	workspaceSlug?: string;
@@ -20,6 +22,26 @@ const TABS: Array<{ label: string; path: string }> = [
 	{ label: "Metrics", path: "/metrics" },
 	{ label: "Feedback", path: "/feedback" },
 ];
+
+// Global list pages: landing on one with no project param in the URL is the
+// unfiltered "All Projects" view, not a missing project to backfill from the
+// last-visited or first project. Detail pages are not list pages — but an
+// issue detail page's pretty path carries its own project key
+// (/projects/<KEY>/issues/<N>/…), so it resolves from the path instead of
+// the sticky fallback. The feedback source detail page has no project key
+// in its path or query, so it keeps the old resolution there.
+const LIST_PATHS = ["/issues", "/wiki", "/sprints", "/epics", "/metrics", "/feedback"];
+
+// Global href for a tab in the All Projects view. Issues is the unfiltered
+// list, Wiki is the workspace-wide wiki (?scope=workspace), Overview is the
+// projects list. Sprints, Epics, Metrics and Feedback are workspace-wide
+// too — their pages list every project when opened with no project param —
+// so they link bare instead of silently scoping to whatever project was open last.
+function globalTabHref(path: string): string {
+	if (path === "/projects/view") return "/";
+	if (path === "/wiki") return "/wiki?scope=workspace";
+	return path;
+}
 
 const KEY_BADGE_CLASS =
 	"font-mono text-[0.72rem] font-medium px-[0.4rem] py-[0.1rem] rounded-[3px] bg-surface border border-border" +
@@ -92,20 +114,63 @@ export default function ProjectNav({ workspaceSlug, pageLabel }: Props) {
 		setActivePath(window.location.pathname);
 	}, []);
 
+	const pathname =
+		typeof window === "undefined" ? "" : window.location.pathname.replace(/\/+$/, "") || "/";
+
+	// The issue detail pretty path carries the issue's own project key.
+	// Resolving from it means the header shows that project, never the
+	// sticky last-visited one — even when the issue was opened from All
+	// Projects. The same pretty URL is served as /issues/view by the
+	// Worker's fallback, where the key arrives once the issue loads and
+	// canonicalises the address bar; until then there is no hint at all.
+	const issuePathKey =
+		typeof window === "undefined"
+			? null
+			: (window.location.pathname.match(/^\/projects\/([^/]+)\/issues\/\d+(?:\/|$)/)?.[1] ?? null);
+	const isIssueDetail = !!issuePathKey || pathname === "/issues/view";
+
 	const hint =
 		typeof window === "undefined"
 			? null
 			: (() => {
 					const params = new URLSearchParams(window.location.search);
 					const slugMatch = window.location.pathname.match(/^\/projects\/view\/([^/]+)\/?$/);
+					// Path-derived hints first: the path is the page's identity.
+					// On the issue detail route ?id= is the *issue* id, not a
+					// project id, so it must never be read as a project hint
+					// there — the project comes from the path key, or (on
+					// /issues/view?id=… before the issue loads) from the
+					// shared signal the issue publishes.
 					return (
-						params.get("id") || params.get("projectId") || slugMatch?.[1] || params.get("project")
+						slugMatch?.[1] ||
+						issuePathKey ||
+						params.get("projectId") ||
+						params.get("project") ||
+						(!isIssueDetail ? params.get("id") : null)
 					);
 				})();
+
+	// No project param on a global list page = the All Projects view. The
+	// store's sticky last-project (or first project) must not leak into it.
+	const isAllProjects = !hint && LIST_PATHS.includes(pathname);
 
 	const matchesHint = (p: ProjectSummary, h: string) => p.id === h || p.key === h || p.slug === h;
 
 	useEffect(() => {
+		if (isAllProjects) {
+			// Nothing to resolve — and deliberately no fetch: the header and
+			// tabs are the global ones.
+			if (pageLabel) document.title = `${pageLabel} — All Projects`;
+			return;
+		}
+		if (isIssueDetail && !hint) {
+			// No project key in the URL yet (the /issues/view?id=… entry,
+			// before the issue loads and canonicalises the address bar).
+			// The issue's own project arrives via the shared signal, which
+			// the issue publishes once loaded — never resolve the sticky
+			// last-visited project here.
+			return;
+		}
 		let cancelled = false;
 		ensureProjectResolved(workspaceSlug, hint || null, matchesHint).then(() => {
 			if (!cancelled && pageLabel && currentProject.value) {
@@ -115,13 +180,15 @@ export default function ProjectNav({ workspaceSlug, pageLabel }: Props) {
 		return () => {
 			cancelled = true;
 		};
-	}, [workspaceSlug, hint, pageLabel]);
+	}, [workspaceSlug, hint, pageLabel, isAllProjects, isIssueDetail]);
 
 	const project = currentProject.value;
 	const error = projectError.value;
+	// "all" once the mode is known; null while a scoped project is still resolving.
+	const navKey = isAllProjects ? "all" : project ? project.id : null;
 
 	useLayoutEffect(() => {
-		if (!project) return;
+		if (!navKey) return;
 		if (tabRefs.current.length !== TABS.length) return;
 		// Only measure while every tab is rendered (none collapsed into the "More" menu yet) -
 		// collapsed tabs' refs go null, which would otherwise read as 0-width and make
@@ -134,12 +201,12 @@ export default function ProjectNav({ workspaceSlug, pageLabel }: Props) {
 	});
 
 	useEffect(() => {
-		if (!project || typeof document === "undefined" || !document.fonts?.ready) return;
+		if (!navKey || typeof document === "undefined" || !document.fonts?.ready) return;
 		document.fonts.ready.then(() => {
 			if (tabRefs.current.length !== TABS.length) return;
 			setTabWidths(tabRefs.current.map((el) => el?.offsetWidth ?? 0));
 		});
-	}, [project]);
+	}, [navKey]);
 
 	useLayoutEffect(() => {
 		const el = containerRef.current;
@@ -152,7 +219,7 @@ export default function ProjectNav({ workspaceSlug, pageLabel }: Props) {
 		});
 		observer.observe(el);
 		return () => observer.disconnect();
-	}, [project]);
+	}, [navKey]);
 
 	useEffect(() => {
 		if (!moreOpen) return;
@@ -178,7 +245,17 @@ export default function ProjectNav({ workspaceSlug, pageLabel }: Props) {
 		return computeVisibleCount(containerWidth, tabWidths, MORE_TRIGGER_RESERVE_PX, TAB_GAP_PX);
 	}, [tabWidths, containerWidth]);
 
-	if (!project) {
+	// On an issue detail page with no project key in the URL yet, the
+	// project is still unknown — render nothing rather than a stale or
+	// guessed one. The header appears once the issue publishes its own
+	// project (and the canonical URL gives the path key).
+	if (isIssueDetail && !hint) return null;
+	// A resolved project that contradicts the URL hint is stale — carried
+	// over by client-side navigation from another project — never show it;
+	// the effect above is re-resolving the hinted one.
+	if (!isAllProjects && hint && project && !matchesHint(project, hint)) return null;
+
+	if (!isAllProjects && !project) {
 		return error ? (
 			<p role="alert" class="text-danger-text px-3 py-2 text-sm">
 				{error}
@@ -186,14 +263,29 @@ export default function ProjectNav({ workspaceSlug, pageLabel }: Props) {
 		) : null;
 	}
 
-	const overviewHref = project.slug
-		? `/projects/view/${encodeURIComponent(project.slug)}`
-		: "/projects/view";
+	const overviewHref = isAllProjects
+		? "/"
+		: project?.slug
+			? `/projects/view/${encodeURIComponent(project.slug)}`
+			: "/projects/view";
 
-	const tabs = TABS.map((t) => ({
-		...t,
-		href: t.path === "/projects/view" ? overviewHref : t.path,
-	}));
+	// Scoped view: every tab carries the current project, so a project's tab
+	// shows that project's content instead of the workspace-wide list. Issues
+	// filters by project key (`?project=KEY`, read by useIssueFilters); the
+	// other pages resolve the current project from `?projectId=`
+	// (readUrlProjectId), so they take the project id. Overview is already
+	// scoped by its slug path.
+	const scopedTabs = project
+		? TABS.map((t) => {
+				if (t.path === "/projects/view") return { ...t, href: overviewHref };
+				if (t.path === "/issues")
+					return { ...t, href: `/issues?project=${encodeURIComponent(project.key)}` };
+				return { ...t, href: `${t.path}?projectId=${encodeURIComponent(project.id)}` };
+			})
+		: null;
+	const tabs = isAllProjects
+		? TABS.map((t) => ({ ...t, href: globalTabHref(t.path) }))
+		: (scopedTabs ?? TABS.map((t) => ({ ...t, href: globalTabHref(t.path) })));
 
 	const visibleTabs = tabs.slice(0, visibleCount);
 	const overflowTabs = tabs.slice(visibleCount);
@@ -205,10 +297,14 @@ export default function ProjectNav({ workspaceSlug, pageLabel }: Props) {
 			<div class="flex items-center gap-2 px-6 pt-3 pb-[0.375rem] max-sm:px-3 max-sm:pt-1.5 max-sm:pb-1">
 				<a href={overviewHref} class="no-underline">
 					<h2 class="m-0 text-[0.9375rem] max-sm:text-[0.8125rem] font-semibold text-text-base">
-						{project.name}
+						{isAllProjects ? "All Projects" : project?.name}
 					</h2>
 				</a>
-				<span class={KEY_BADGE_CLASS}>{project.key}</span>
+				{!isAllProjects && project && (
+					<span class={KEY_BADGE_CLASS} style={projectBadgeStyle(project.color)}>
+						{project.key}
+					</span>
+				)}
 			</div>
 			<nav
 				ref={containerRef}
@@ -247,7 +343,7 @@ export default function ProjectNav({ workspaceSlug, pageLabel }: Props) {
 							aria-current={activeInOverflow ? "true" : undefined}
 							onClick={() => setMoreOpen((open) => !open)}
 						>
-							More <span aria-hidden="true">▾</span>
+							More <ChevronDownIcon className="h-4 w-4" aria-hidden="true" />
 						</button>
 						{moreOpen && (
 							<div

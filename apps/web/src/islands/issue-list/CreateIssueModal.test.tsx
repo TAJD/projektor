@@ -9,7 +9,7 @@ import type { Issue, TaskStatus } from "../board-utils";
 import CreateIssueModal, { defaultStatusLabel } from "./CreateIssueModal";
 import { useCreateIssueModal } from "./useCreateIssueModal";
 
-const PROJECTS = [{ id: "p1", key: "PROJ", name: "Projektor", description: null }];
+const PROJECTS = [{ id: "p1", key: "PROJ", name: "Projektor", description: null, color: null }];
 
 function Harness() {
 	const [, setIssues] = useState<Issue[]>([]);
@@ -44,7 +44,10 @@ describe("CreateIssueModal — Description caption (PROJ-566)", () => {
 	});
 });
 
-const TWO_PROJECTS = [...PROJECTS, { id: "p2", key: "OTHER", name: "Other", description: null }];
+const TWO_PROJECTS = [
+	...PROJECTS,
+	{ id: "p2", key: "OTHER", name: "Other", description: null, color: null },
+];
 const TASK_TYPES = [{ id: "t1", key: "BUG", name: "Bug" }];
 const STATUSES: TaskStatus[] = [
 	{ id: "s1", key: "todo", name: "To do", category: "todo", color: null },
@@ -144,6 +147,78 @@ describe("CreateIssueModal — focus management", () => {
 	});
 });
 
+const MEMBERS = [
+	{ id: "m1", name: "Lakkitha", email: "lakkitha@projektor.local" },
+	{ id: "m2", name: null, email: "someone@example.com" },
+];
+
+function AssigneeHarness({ members }: { members: typeof MEMBERS }) {
+	const [, setIssues] = useState<Issue[]>([]);
+	const modal = useCreateIssueModal({
+		filterProject: "",
+		projects: TWO_PROJECTS,
+		statuses: STATUSES,
+		taskTypes: TASK_TYPES,
+		setIssues,
+	});
+	const [assigneeIds, setAssigneeIds] = useState<string[]>([]);
+	useEffect(() => {
+		modal.openCreateModal();
+	}, []);
+	return (
+		<CreateIssueModal
+			{...modal}
+			projects={TWO_PROJECTS}
+			taskTypes={TASK_TYPES}
+			statuses={STATUSES}
+			createAssigneeIds={assigneeIds}
+			setCreateAssigneeIds={setAssigneeIds}
+			members={members}
+		/>
+	);
+}
+
+// Assignees at creation: the field shows only when the workspace has members,
+// offers one checkbox option per member (name, or email when unnamed) —
+// deselecting everything leaves the issue unassigned — and follows the same
+// caption rule as the other Select fields (PROJ-566).
+describe("CreateIssueModal — Assignees field", () => {
+	it("renders the Assignees label as a caption with no implicit control", () => {
+		render(<AssigneeHarness members={MEMBERS} />);
+		const label = screen.getByText("Assignees", { selector: "label" }) as HTMLLabelElement;
+		expect(label.control).toBeNull();
+	});
+
+	it("leaves the MultiSelect named by its own ariaLabel and lists the members", async () => {
+		render(<AssigneeHarness members={MEMBERS} />);
+		const select = screen.getByRole("combobox", { name: "Select assignees" });
+		expect(select).toBeTruthy();
+		// Empty means unassigned — there is no "Unassigned" option to pick.
+		expect(select.textContent).toContain("Unassigned");
+		fireEvent.click(select);
+		expect(await screen.findByRole("option", { name: "Lakkitha" })).toBeTruthy();
+		// Nameless member falls back to email, same as IssueDetail's dropdown.
+		expect(await screen.findByRole("option", { name: "someone@example.com" })).toBeTruthy();
+		expect(screen.queryByRole("option", { name: "Unassigned" })).toBeNull();
+	});
+
+	it("picks several members in one pass and shows first +N", async () => {
+		render(<AssigneeHarness members={MEMBERS} />);
+		fireEvent.click(screen.getByRole("combobox", { name: "Select assignees" }));
+		fireEvent.click(await screen.findByRole("option", { name: "Lakkitha" }));
+		fireEvent.click(await screen.findByRole("option", { name: "someone@example.com" }));
+		expect(screen.getByRole("combobox", { name: "Select assignees" }).textContent).toContain(
+			"Lakkitha +1"
+		);
+	});
+
+	it("hides the field entirely when the workspace has no members", () => {
+		render(<AssigneeHarness members={[]} />);
+		expect(screen.queryByText("Assignees", { selector: "label" })).toBeNull();
+		expect(screen.queryByRole("combobox", { name: "Select assignees" })).toBeNull();
+	});
+});
+
 describe("defaultStatusLabel", () => {
 	it("names the workspace's default status", () => {
 		expect(
@@ -155,5 +230,80 @@ describe("defaultStatusLabel", () => {
 	});
 	it("falls back to plain 'Default' when none is flagged", () => {
 		expect(defaultStatusLabel([])).toBe("Default");
+	});
+});
+
+const SPRINTS = [
+	{ id: "sp-1", name: "Sprint 1", status: "active" },
+	{ id: "sp-2", name: "Sprint 2", status: "planned" },
+];
+
+function SprintHarness({ sprints }: { sprints: typeof SPRINTS }) {
+	const [, setIssues] = useState<Issue[]>([]);
+	const modal = useCreateIssueModal({
+		filterProject: "",
+		projects: TWO_PROJECTS,
+		statuses: STATUSES,
+		taskTypes: TASK_TYPES,
+		setIssues,
+	});
+	const [sprintId, setSprintId] = useState("");
+	useEffect(() => {
+		modal.openCreateModal();
+	}, []);
+	return (
+		<CreateIssueModal
+			{...modal}
+			projects={TWO_PROJECTS}
+			taskTypes={TASK_TYPES}
+			statuses={STATUSES}
+			createSprintId={sprintId}
+			setCreateSprintId={setSprintId}
+			sprints={sprints}
+		/>
+	);
+}
+
+// Sprint at creation: the field shows only when the selected project has
+// sprints, offers No sprint plus one option per sprint, and follows the same
+// caption rule as the other Select fields (PROJ-566).
+describe("CreateIssueModal — Sprint field", () => {
+	it("renders the Sprint label as a caption with no implicit control", () => {
+		render(<SprintHarness sprints={SPRINTS} />);
+		const label = screen.getByText("Sprint", { selector: "label" }) as HTMLLabelElement;
+		expect(label.control).toBeNull();
+	});
+
+	it("leaves the Select named by its own ariaLabel and lists the sprints", async () => {
+		render(<SprintHarness sprints={SPRINTS} />);
+		const select = screen.getByRole("combobox", { name: "Select sprint" });
+		expect(select).toBeTruthy();
+		fireEvent.click(select);
+		expect(await screen.findByRole("option", { name: "No sprint" })).toBeTruthy();
+		expect(await screen.findByRole("option", { name: "Sprint 1" })).toBeTruthy();
+		expect(await screen.findByRole("option", { name: "Sprint 2" })).toBeTruthy();
+	});
+
+	it("hides the field entirely when the project has no sprints", () => {
+		render(<SprintHarness sprints={[]} />);
+		expect(screen.queryByText("Sprint", { selector: "label" })).toBeNull();
+		expect(screen.queryByRole("combobox", { name: "Select sprint" })).toBeNull();
+	});
+});
+
+describe("buildCreateIssuePayload — sprint", () => {
+	it("includes sprintId when a sprint is picked and omits it when none is", async () => {
+		const { buildCreateIssuePayload } = await import("../IssueList-helpers");
+		const base = {
+			createProjectId: "p1",
+			createTitle: "T",
+			createBody: "",
+			createPriority: "medium",
+			createStatusId: "",
+			createTypeId: "",
+			createAssigneeIds: [],
+		};
+		expect(buildCreateIssuePayload({ ...base, createSprintId: "sp-1" }).sprintId).toBe("sp-1");
+		expect(buildCreateIssuePayload({ ...base, createSprintId: "" }).sprintId).toBeUndefined();
 	});
 });

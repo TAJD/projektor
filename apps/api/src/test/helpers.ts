@@ -278,6 +278,17 @@ export async function seedIssue(
 	)
 		.bind(opts?.statusId ?? null, id)
 		.run();
+	// Multiple assignees (Dec 2026): a seeded issue must carry the same join row
+	// the service writes on create, or list/get reads (assignees array,
+	// assignee=me filter) would disagree with the assignee_id on the row.
+	if (opts?.assigneeId) {
+		await env.DB.prepare(
+			`INSERT INTO issue_assignees (issue_id, user_id, workspace_id, position, created_at)
+			 VALUES (?, ?, ?, 0, ?)`
+		)
+			.bind(id, opts.assigneeId, workspaceId, now)
+			.run();
+	}
 	const row = await env.DB.prepare("SELECT number FROM issues WHERE id = ?")
 		.bind(id)
 		.first<{ number: number }>();

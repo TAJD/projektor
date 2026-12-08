@@ -28,6 +28,7 @@ import {
 	CommentsSection,
 	RefChip,
 	RelationsSection,
+	SidebarPanel,
 } from "./IssueDetailParts";
 import type { Comment, IssueData } from "./issue-detail-helpers";
 
@@ -413,5 +414,105 @@ describe("Issue detail — distinct button names", () => {
 		for (const label of ["Edit title", "Edit description"]) {
 			expect(source).toContain(`aria-label="${label}"`);
 		}
+	});
+});
+
+// Multiple assignees (Dec 2026): the sidebar Assignees field is a multi-select
+// showing first +N, and toggling one member calls changeAssignees with the
+// remaining set — never clearing the others.
+describe("SidebarPanel — multiple assignees", () => {
+	const MEMBERS = [
+		{ id: "u1", name: "Ana", email: "ana@example.com" },
+		{ id: "u2", name: "Ben", email: "ben@example.com" },
+		{ id: "u3", name: "Cid", email: "cid@example.com" },
+	];
+	const TWO_ASSIGNEE_ISSUE: IssueData = {
+		...ISSUE,
+		assignee_id: "u1",
+		assignee_name: "Ana",
+		assignees: [
+			{ id: "u1", name: "Ana" },
+			{ id: "u2", name: "Ben" },
+		],
+	};
+
+	function renderPanel(
+		changeAssignees: (ids: string[]) => void,
+		issue: IssueData = TWO_ASSIGNEE_ISSUE
+	) {
+		return render(
+			<SidebarPanel
+				issue={issue}
+				issueId={issue.id}
+				workspaceSlug="ws"
+				statuses={[]}
+				taskTypes={[]}
+				members={MEMBERS}
+				sprints={[]}
+				updatingStatus={false}
+				updatingPriority={false}
+				updatingAssignee={false}
+				updatingSprint={false}
+				updatingType={false}
+				typeChangeError={null}
+				changeStatus={() => {}}
+				changePriority={() => {}}
+				changeAssignees={changeAssignees}
+				changeSprint={() => {}}
+				changeType={() => {}}
+				fetchIssue={async () => {}}
+			/>
+		);
+	}
+
+	it("shows the first assignee +N and lists all names in the tooltip", () => {
+		renderPanel(() => {});
+		const trigger = screen.getByRole("combobox", { name: "Change assignees" });
+		expect(trigger.textContent).toContain("Ana +1");
+		expect(trigger.getAttribute("title")).toBe("Ana, Ben");
+	});
+
+	it("deselecting one assignee keeps the other", () => {
+		const changeAssignees = vi.fn();
+		renderPanel(changeAssignees);
+		fireEvent.click(screen.getByRole("combobox", { name: "Change assignees" }));
+		fireEvent.click(screen.getByRole("option", { name: "Ben" }));
+		expect(changeAssignees).toHaveBeenCalledWith(["u1"]);
+	});
+
+	it("selecting a third member appends it to the set", () => {
+		const changeAssignees = vi.fn();
+		renderPanel(changeAssignees);
+		fireEvent.click(screen.getByRole("combobox", { name: "Change assignees" }));
+		fireEvent.click(screen.getByRole("option", { name: "Cid" }));
+		expect(changeAssignees).toHaveBeenCalledWith(["u1", "u2", "u3"]);
+	});
+
+	it("shows the full set as plain text when there are no members to pick from", () => {
+		const { container } = render(
+			<SidebarPanel
+				issue={TWO_ASSIGNEE_ISSUE}
+				issueId={TWO_ASSIGNEE_ISSUE.id}
+				workspaceSlug="ws"
+				statuses={[]}
+				taskTypes={[]}
+				members={[]}
+				sprints={[]}
+				updatingStatus={false}
+				updatingPriority={false}
+				updatingAssignee={false}
+				updatingSprint={false}
+				updatingType={false}
+				typeChangeError={null}
+				changeStatus={() => {}}
+				changePriority={() => {}}
+				changeAssignees={() => {}}
+				changeSprint={() => {}}
+				changeType={() => {}}
+				fetchIssue={async () => {}}
+			/>
+		);
+		expect(container.textContent).toContain("Ana +1");
+		expect(screen.queryByRole("combobox", { name: "Change assignees" })).toBeNull();
 	});
 });

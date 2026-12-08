@@ -21,6 +21,40 @@ function collectLazyOnlyChunks() {
   };
 }
 
+// @heroicons/react must be bundled (not left external) in the SSR/prerender
+// build: left external, Node resolves its `react` import to real React at
+// prerender time, and React forwardRef objects are not valid Preact VNodes
+// (prerender fails with "[object Object] is not a valid HTML tag name").
+// Bundled, the preact compat alias rewrites that import to preact/compat.
+// Top-level vite.ssr.noExternal does NOT reach the prerender environment in
+// this Astro/Vite version, so this hook targets both environments directly.
+// (react/react-dom are listed too: @astrojs/preact's own configEnvironment
+// hook only sets noExternal when none is set, so merging the full list here
+// keeps its entries from being dropped regardless of hook order.)
+function heroiconsSsrPlugin() {
+  return {
+    name: 'projektor:heroicons-ssr',
+    configEnvironment(environmentName, options) {
+      if (environmentName !== 'ssr' && environmentName !== 'prerender') return;
+      const wanted = [
+        '@heroicons/react',
+        'react',
+        'react-dom',
+        'react-dom/test-utils',
+        'react/jsx-runtime',
+      ];
+      const existing = options.resolve?.noExternal;
+      return {
+        resolve: {
+          noExternal: Array.isArray(existing)
+            ? [...new Set([...existing, ...wanted])]
+            : wanted,
+        },
+      };
+    },
+  };
+}
+
 export default defineConfig({
   output: 'static',
   // No `security.csp` here on purpose (PROJ-645). Astro's built-in CSP emits a <meta>
@@ -35,7 +69,12 @@ export default defineConfig({
     '/projects': '/',
   },
   integrations: [
-    preact(),
+    preact({
+      // compat: alias react/react-dom to preact/compat so React component
+      // libraries (e.g. @heroicons/react) render as Preact VNodes instead of
+      // bundling real React next to Preact.
+      compat: true,
+    }),
     VitePWA({
       registerType: 'autoUpdate',
       manifest: false,
@@ -79,7 +118,7 @@ export default defineConfig({
   vite: {
     // Tailwind v4 is a Vite plugin rather than an Astro integration; @astrojs/tailwind is
     // deprecated and was the only thing pinning astro to 5 (PROJ-302).
-    plugins: [tailwindcss(), collectLazyOnlyChunks()],
+    plugins: [tailwindcss(), collectLazyOnlyChunks(), heroiconsSsrPlugin()],
     build: {
       rollupOptions: {
         output: {

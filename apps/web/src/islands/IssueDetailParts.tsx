@@ -1,19 +1,32 @@
+import {
+	ArrowUpIcon,
+	BookOpenIcon,
+	CheckIcon,
+	CubeIcon,
+	DocumentDuplicateIcon,
+	DocumentIcon,
+	LinkIcon,
+	PencilIcon,
+	PlusIcon,
+	XMarkIcon,
+} from "@heroicons/react/24/outline";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { formatIssueRef, isValidIssueRef, normalizeIssueRef } from "../lib/issue-ref";
 import { parseStoryPoints } from "../lib/story-points";
-import { apiFetch } from "../utils/api-client";
+import { ApiError, apiFetch } from "../utils/api-client";
 import { clearDraft, draftKey, loadDraft, saveDraft } from "../utils/drafts";
 import { issueUrl } from "../utils/issue-url";
 import { PRIORITY_OPTIONS } from "../utils/issue-utils";
 import { hydrateLinkCards } from "../utils/link-cards";
 import { renderMd, renderMermaidDiagrams } from "../utils/markdown";
-import { categoryColor } from "./board-utils";
+import { assigneeLabel, assigneeNames, categoryColor, issueAssignees } from "./board-utils";
 import type {
 	Attachment,
 	Comment,
 	IssueData,
 	IssueLink,
 	Member,
+	SprintOption,
 	TaskStatus,
 	TaskType,
 } from "./issue-detail-helpers";
@@ -27,6 +40,8 @@ import {
 } from "./issue-detail-helpers";
 import MarkdownEditor from "./LazyMarkdownEditor";
 import { Button } from "./ui/Button";
+import { Dialog } from "./ui/Dialog";
+import MultiSelect from "./ui/MultiSelect";
 import Select from "./ui/Select";
 
 const MERMAID_PROSE_STYLES = `
@@ -44,24 +59,6 @@ const MERMAID_PROSE_STYLES = `
 		overflow-x: auto;
 	}
 `;
-
-const PencilIcon = () => (
-	<svg
-		width="14"
-		height="14"
-		viewBox="0 0 24 24"
-		fill="none"
-		stroke="currentColor"
-		stroke-width="2"
-		stroke-linecap="round"
-		stroke-linejoin="round"
-		aria-hidden="true"
-		focusable="false"
-	>
-		<path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
-		<path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
-	</svg>
-);
 
 function SectionDivider({ title }: { title: string }) {
 	return (
@@ -106,34 +103,9 @@ export function RefChip({ issueRef, copyUrl }: { issueRef: string; copyUrl: stri
 		>
 			{issueRef}
 			{copiedRef ? (
-				<svg
-					width="12"
-					height="12"
-					viewBox="0 0 24 24"
-					fill="none"
-					stroke="currentColor"
-					stroke-width="2.5"
-					stroke-linecap="round"
-					stroke-linejoin="round"
-				>
-					<title>Copied</title>
-					<polyline points="20 6 9 17 4 12" />
-				</svg>
+				<CheckIcon className="h-3 w-3" aria-hidden="true" />
 			) : (
-				<svg
-					width="12"
-					height="12"
-					viewBox="0 0 24 24"
-					fill="none"
-					stroke="currentColor"
-					stroke-width="2"
-					stroke-linecap="round"
-					stroke-linejoin="round"
-				>
-					<title>Copy</title>
-					<rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
-					<path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-				</svg>
+				<DocumentDuplicateIcon className="h-3 w-3" aria-hidden="true" />
 			)}
 		</button>
 	);
@@ -207,10 +179,101 @@ export function ShareButton({
 							class="shrink-0"
 							title={copiedShare ? "Copied!" : "Copy"}
 						>
-							{copiedShare ? "✓" : "Copy"}
+							{copiedShare ? <CheckIcon className="h-4 w-4" aria-hidden="true" /> : "Copy"}
 						</Button>
 					</div>
 				</div>
+			)}
+		</div>
+	);
+}
+
+/**
+ * Deletes the issue after an in-app confirm, then returns to the list it came from
+ * (the referrer list, else this project's issues). The service owns the
+ * cleanup (FTS mirror, labels, comments, links, attachments); the button is
+ * the only part the UI was missing.
+ *
+ * The confirm is an in-app Dialog, not window.confirm: the native dialog blocks
+ * the main thread — browser verification of v11 saw the tab hang for ~2 minutes
+ * with it open — and it is invisible to browser automation, so verification
+ * could not see any confirm step at all. The Dialog lives in the DOM, never
+ * blocks, and Cancel / Escape / backdrop click all leave the issue untouched.
+ */
+export function DeleteIssueButton({
+	issueId,
+	workspaceSlug,
+	backHref,
+	projectKey,
+}: {
+	issueId: string;
+	workspaceSlug?: string;
+	backHref: string | null;
+	projectKey: string | null;
+}) {
+	const [deleting, setDeleting] = useState(false);
+	const [confirming, setConfirming] = useState(false);
+	const [deleteError, setDeleteError] = useState<string | null>(null);
+
+	function goBack() {
+		window.location.href =
+			backHref ?? `/issues${projectKey ? `?project=${encodeURIComponent(projectKey)}` : ""}`;
+	}
+
+	async function doDeleteIssue() {
+		setConfirming(false);
+		setDeleting(true);
+		setDeleteError(null);
+		try {
+			await apiFetch(`/api/issues/${issueId}`, {
+				workspaceSlug,
+				method: "DELETE",
+			});
+			goBack();
+		} catch (e) {
+			// A 404 here means the issue is already gone — e.g. the first
+			// attempt deleted it but its response was lost, and the retry
+			// raced it. That is the desired end state, not a failure.
+			if (e instanceof ApiError && e.status === 404) {
+				goBack();
+				return;
+			}
+			setDeleteError(`Delete failed: ${String(e)}`);
+		} finally {
+			setDeleting(false);
+		}
+	}
+
+	return (
+		<div class="relative">
+			<Button
+				onClick={() => setConfirming(true)}
+				disabled={deleting}
+				variant="danger"
+				size="sm"
+				title="Delete issue"
+			>
+				{deleting ? "…" : "Delete"}
+			</Button>
+			<Dialog open={confirming} onClose={() => setConfirming(false)} ariaLabel="Delete issue?">
+				<h2 class="mb-2 text-lg font-bold text-text-base">Delete this issue?</h2>
+				<p class="m-0 mb-5 text-sm text-text-muted">This cannot be undone.</p>
+				<div class="flex gap-2">
+					<Button type="button" variant="outline" onClick={() => setConfirming(false)}>
+						Cancel
+					</Button>
+					<Button type="button" variant="danger" onClick={doDeleteIssue} disabled={deleting}>
+						{deleting ? "Deleting…" : "Delete"}
+					</Button>
+				</div>
+			</Dialog>
+			{deleteError && (
+				<p
+					role="alert"
+					class="absolute left-0 top-full mt-1 z-50 bg-bg border border-border rounded-md shadow-elevation-sm p-3 w-72 text-xs text-danger-text"
+				>
+					{deleteError}
+				</p>
 			)}
 		</div>
 	);
@@ -231,7 +294,13 @@ export function ParentBadge({ parentEpic }: { parentEpic: IssueData | null }) {
 					: "bg-surface text-text-muted border-border"
 			}`}
 		>
-			<span>{isEpic ? "⬡" : "↑"}</span>
+			<span className="inline-flex">
+				{isEpic ? (
+					<CubeIcon className="h-3.5 w-3.5" aria-hidden="true" />
+				) : (
+					<ArrowUpIcon className="h-3.5 w-3.5" aria-hidden="true" />
+				)}
+			</span>
 			<span>
 				{parentEpic.type_name ?? "Parent"}: {ref} {parentEpic.title}
 			</span>
@@ -339,7 +408,7 @@ export function TitleSection({
 				class="shrink-0 mt-[0.35rem] text-text-muted opacity-0 group-hover:opacity-100
 					focus-visible:opacity-100 transition-opacity rounded p-0.5 hover:text-text-base"
 			>
-				<PencilIcon />
+				<PencilIcon className="h-3.5 w-3.5" aria-hidden="true" />
 			</button>
 		</div>
 	);
@@ -506,7 +575,7 @@ export function BodySection({
 						aria-label="Edit description"
 						class="text-text-muted hover:text-text-base transition-colors rounded p-0.5"
 					>
-						<PencilIcon />
+						<PencilIcon className="h-3.5 w-3.5" aria-hidden="true" />
 					</button>
 				)}
 			</div>
@@ -656,7 +725,7 @@ function LinkItem({ link, onRemove }: { link: IssueLink; onRemove: () => void })
 				size="sm"
 				class="bg-transparent border-none text-text-muted px-[0.125rem] leading-none"
 			>
-				×
+				<XMarkIcon className="h-4 w-4" aria-hidden="true" />
 			</Button>
 		</span>
 	);
@@ -844,67 +913,13 @@ export function RelationsSection({
 					onClick={() => setLinkFormOpen(true)}
 					class="text-sm text-text-muted hover:text-text-base transition-colors flex items-center gap-1"
 				>
-					<span class="text-base leading-none">+</span>
+					<PlusIcon className="h-4 w-4" aria-hidden="true" />
 					<span>Add relation</span>
 				</button>
 			)}
 		</section>
 	);
 }
-
-const FileIcon = () => (
-	<svg
-		width="14"
-		height="14"
-		viewBox="0 0 24 24"
-		fill="none"
-		stroke="currentColor"
-		stroke-width="2"
-		stroke-linecap="round"
-		stroke-linejoin="round"
-		class="shrink-0"
-	>
-		<title>File</title>
-		<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-		<path d="M14 2v6h6" />
-	</svg>
-);
-
-const WikiIcon = () => (
-	<svg
-		width="14"
-		height="14"
-		viewBox="0 0 24 24"
-		fill="none"
-		stroke="currentColor"
-		stroke-width="2"
-		stroke-linecap="round"
-		stroke-linejoin="round"
-		class="shrink-0"
-	>
-		<title>Wiki page</title>
-		<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
-		<path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
-	</svg>
-);
-
-const LinkIcon = () => (
-	<svg
-		width="14"
-		height="14"
-		viewBox="0 0 24 24"
-		fill="none"
-		stroke="currentColor"
-		stroke-width="2"
-		stroke-linecap="round"
-		stroke-linejoin="round"
-		class="shrink-0"
-	>
-		<title>External link</title>
-		<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
-		<path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
-	</svg>
-);
 
 function resolveAttachmentDisplay(
 	attachment: Attachment,
@@ -918,7 +933,7 @@ function resolveAttachmentDisplay(
 } {
 	if (attachment.kind === "wiki_ref" && attachment.wikiPage) {
 		return {
-			icon: <WikiIcon />,
+			icon: <BookOpenIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />,
 			href: attachment.wikiPage.url,
 			label: attachment.wikiPage.title,
 			meta: null,
@@ -927,7 +942,7 @@ function resolveAttachmentDisplay(
 	}
 	if (attachment.kind === "url" && attachment.url) {
 		return {
-			icon: <LinkIcon />,
+			icon: <LinkIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />,
 			href: attachment.url,
 			label: attachment.filename || attachment.url,
 			meta: null,
@@ -936,7 +951,7 @@ function resolveAttachmentDisplay(
 	}
 	if (attachment.kind === "file") {
 		return {
-			icon: <FileIcon />,
+			icon: <DocumentIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />,
 			href: `/api/files/${attachment.id}${qs}`,
 			label: attachment.filename,
 			meta: formatBytes(attachment.size),
@@ -946,7 +961,7 @@ function resolveAttachmentDisplay(
 	// A wiki_ref whose target page was deleted, or is no longer visible to this
 	// user (project access revoked) — the join comes back empty either way.
 	return {
-		icon: <WikiIcon />,
+		icon: <BookOpenIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />,
 		href: null,
 		label: "Wiki page unavailable",
 		meta: null,
@@ -987,7 +1002,7 @@ function AttachmentRow({
 				size="sm"
 				class="bg-transparent border-none text-text-muted px-[0.125rem] leading-none min-h-[44px] min-w-[44px]"
 			>
-				×
+				<XMarkIcon className="h-4 w-4" aria-hidden="true" />
 			</Button>
 		</div>
 	);
@@ -1477,7 +1492,7 @@ export function AttachmentsSection({
 						onClick={() => setMode("file")}
 						class="text-sm text-text-muted hover:text-text-base transition-colors flex items-center gap-1 max-sm:min-h-[44px]"
 					>
-						<span class="text-base leading-none">+</span>
+						<PlusIcon className="h-4 w-4" aria-hidden="true" />
 						<span>Attach file</span>
 					</button>
 					<button
@@ -1485,7 +1500,7 @@ export function AttachmentsSection({
 						onClick={() => setMode("wiki")}
 						class="text-sm text-text-muted hover:text-text-base transition-colors flex items-center gap-1 max-sm:min-h-[44px]"
 					>
-						<span class="text-base leading-none">+</span>
+						<PlusIcon className="h-4 w-4" aria-hidden="true" />
 						<span>Link wiki page</span>
 					</button>
 					<button
@@ -1493,7 +1508,7 @@ export function AttachmentsSection({
 						onClick={() => setMode("url")}
 						class="text-sm text-text-muted hover:text-text-base transition-colors flex items-center gap-1 max-sm:min-h-[44px]"
 					>
-						<span class="text-base leading-none">+</span>
+						<PlusIcon className="h-4 w-4" aria-hidden="true" />
 						<span>Add URL</span>
 					</button>
 				</div>
@@ -2008,7 +2023,7 @@ function PointsField({
 		>
 			<span>{storyPointsValue ? `${storyPointsValue} pts` : "—"}</span>
 			<span class="text-text-muted">
-				<PencilIcon />
+				<PencilIcon className="h-3.5 w-3.5" aria-hidden="true" />
 			</span>
 		</button>
 	);
@@ -2021,14 +2036,17 @@ export function SidebarPanel({
 	statuses,
 	taskTypes,
 	members,
+	sprints,
 	updatingStatus,
 	updatingPriority,
 	updatingAssignee,
+	updatingSprint,
 	updatingType,
 	typeChangeError,
 	changeStatus,
 	changePriority,
-	changeAssignee,
+	changeAssignees,
+	changeSprint,
 	changeType,
 	fetchIssue,
 }: {
@@ -2038,14 +2056,17 @@ export function SidebarPanel({
 	statuses: TaskStatus[];
 	taskTypes: TaskType[];
 	members: Member[];
+	sprints: SprintOption[];
 	updatingStatus: boolean;
 	updatingPriority: boolean;
 	updatingAssignee: boolean;
+	updatingSprint: boolean;
 	updatingType: boolean;
 	typeChangeError: string | null;
 	changeStatus: (statusId: string) => void;
 	changePriority: (priority: string) => void;
-	changeAssignee: (assigneeId: string) => void;
+	changeAssignees: (assigneeIds: string[]) => void;
+	changeSprint: (sprintId: string) => void;
 	changeType: (typeId: string) => void;
 	fetchIssue: () => Promise<void>;
 }) {
@@ -2092,21 +2113,40 @@ export function SidebarPanel({
 					/>
 				</SidebarField>
 
-				<SidebarField label="Assignee">
+				<SidebarField label="Assignees">
 					{members.length > 0 ? (
-						<Select
-							ariaLabel="Change assignee"
-							value={issue.assignee_id ?? ""}
+						<MultiSelect
+							ariaLabel="Change assignees"
+							values={issueAssignees(issue).map((a) => a.id)}
 							disabled={updatingAssignee}
 							compact
-							onChange={changeAssignee}
+							onChange={changeAssignees}
+							options={members.map((m) => ({ value: m.id, label: m.name ?? m.email }))}
+						/>
+					) : (
+						<span class="text-sm text-text-base" title={assigneeNames(issueAssignees(issue))}>
+							{assigneeLabel(issueAssignees(issue)) === "Unassigned"
+								? "—"
+								: assigneeLabel(issueAssignees(issue))}
+						</span>
+					)}
+				</SidebarField>
+
+				<SidebarField label="Sprint">
+					{sprints.length > 0 ? (
+						<Select
+							ariaLabel="Change sprint"
+							value={issue.sprint_id ?? ""}
+							disabled={updatingSprint}
+							compact
+							onChange={changeSprint}
 							options={[
-								{ value: "", label: "Unassigned" },
-								...members.map((m) => ({ value: m.id, label: m.name ?? m.email })),
+								{ value: "", label: "No sprint" },
+								...sprints.map((s) => ({ value: s.id, label: s.name })),
 							]}
 						/>
 					) : (
-						<span class="text-sm text-text-base">{issue.assignee_name ?? "—"}</span>
+						<span class="text-sm text-text-base">—</span>
 					)}
 				</SidebarField>
 

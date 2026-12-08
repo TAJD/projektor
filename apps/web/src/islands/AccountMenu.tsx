@@ -1,3 +1,4 @@
+import { ChevronDownIcon } from "@heroicons/react/24/outline";
 import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { apiFetch } from "../utils/api-client";
 import { clearAllDrafts } from "../utils/drafts";
@@ -308,7 +309,7 @@ export function AccountMenu({ workspaceSlug }: Props) {
 				</span>
 				<span class="account-menu-name">{user.name || user.email}</span>
 				<span class="account-menu-caret" aria-hidden="true">
-					▾
+					<ChevronDownIcon className="h-4 w-4" aria-hidden="true" />
 				</span>
 			</button>
 			{open && popoverPos && (

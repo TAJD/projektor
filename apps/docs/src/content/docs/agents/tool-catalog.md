@@ -12,7 +12,7 @@ running server.
 
 <!-- gen-mcp-catalog:start - generated block; run `pnpm --filter @projektor/api gen:catalog` to refresh -->
 
-**126 tools across 24 domains.**
+**129 tools across 25 domains.**
 
 ## Coordination
 
@@ -103,7 +103,7 @@ running server.
 | `list_projects` | List projects in the workspace. Archived projects are excluded by default. | read-only |
 | `create_project` | Create a new project in the workspace | write |
 | `get_project` | Get a project by ID (or by its URL slug) | read-only |
-| `update_project` | Update a project name, description, archived state, or epic-closing behaviour (owner/admin only). Set archived: true to hide it from the default project list, false to restore it. epicAutoClose: true closes an epic automatically when its last child is done/cancelled; false (default) makes update_issue/finish_work return parentReadyToClose:{ref} instead. | write |
+| `update_project` | Update a project name, description, color, archived state, or epic-closing behaviour (owner/admin only). Set archived: true to hide it from the default project list, false to restore it. epicAutoClose: true closes an epic automatically when its last child is done/cancelled; false (default) makes update_issue/finish_work return parentReadyToClose:{ref} instead. | write |
 | `delete_project` | Delete a project and all its issues (owner only) | destructive |
 
 ### Project activity (`project-activity`)
@@ -224,7 +224,7 @@ running server.
 
 | Tool | Description | Kind |
 |------|-------------|------|
-| `list_sprints` | List sprints for a project, ordered by creation date | read-only |
+| `list_sprints` | List sprints for a project, ordered by creation date. Omit projectId for a workspace-wide list across every project visible to the caller. | read-only |
 | `get_sprint` | Get a sprint by ID | read-only |
 | `create_sprint` | Create a new sprint in a project | write |
 | `update_sprint` | Update sprint fields — name, goal, status, start/end dates | write |
@@ -238,6 +238,7 @@ running server.
 |------|-------------|------|
 | `create_feedback_source` | Create a feedback source for a project. A source is a named, independently-credentialed feedback collection point (e.g. 'Onboarding survey', 'In-app NPS widget') that end-user feedback is submitted against. Returns a raw token that must be embedded in the user's own product code (a form or widget that POSTs to /api/feedback/submit with 'Authorization: Bearer <token>'). The raw token is shown exactly once and cannot be retrieved later — relay it to the user immediately. Admin/owner only. Optionally restrict browser callers with allowedOrigins (a list of allowed CORS origins); omit it for server-to-server callers. | write |
 | `list_feedback_sources` | List a project's feedback sources. Each entry includes id, name, description, whether it is active, its allowed origins, a truncated token preview (never the raw token), and created/revoked timestamps. Admin/owner only. | read-only |
+| `list_workspace_feedback_sources` | Workspace-wide version of list_feedback_sources: every feedback source in the workspace, ordered by project name. Each entry additionally carries its projectId, projectName, totalCount of submitted feedback, and lastSeenAt. Admin/owner only. | read-only |
 | `get_feedback_source` | Look up a single feedback source by id, including its projectId. Workspace-scoped: a sourceId from another workspace 404s. Any workspace member can read. | read-only |
 | `update_feedback_source` | Update a feedback source's name, description, or active state. Setting isActive to false is a kill switch: submissions against the source's token are immediately rejected (this is reversible — set it back to true to resume; contrast with revoke_feedback_source, which is permanent). Admin/owner only. | write |
 | `rotate_feedback_source_token` | Generate a new token for a feedback source. Returns the new raw token once; the old token stops working immediately. The source's identity (id), name, description, and all its historical feedback are preserved — use this when a token has leaked or needs periodic rotation. Relay the new token to the user so they can update their product code. Admin/owner only. | destructive |
@@ -250,7 +251,8 @@ running server.
 
 | Tool | Description | Kind |
 |------|-------------|------|
-| `get_flow_metrics` | Time-in-state (leadTime, cycleTime, timeInProgress, reviewLatency, agingWip), collaboration-shape (humanInterventions, autonomyRatio, flowEfficiency — human attention, not an agent-vs-human split), volume-over-time (wipOverTime, throughputOverTime, cfdOverTime, arrivalVsCompletionOverTime, bugShareOverTime, bugTypeTracked), and factoryHealth (leaseExpiries, abandonedClaims, gateRejections, wipCapPressure) metrics for a project. Full definitions: /projektor/agents/flow-metrics/. Two easily-confused pairs: autonomyRatio divides by cycleTime (claimed→done) while flowEfficiency divides by leadTime (ready→done), so flowEfficiency is always ≤ autonomyRatio when there's a ready→claimed queue; and bugTypeTracked:false (no 'bug' task type in the workspace) is distinct from a genuine 0% bug share. Bucketing defaults to weekly (current ISO week plus the preceding 5 weeks); pass granularity: 'day' for daily buckets. agingWip lists only the oldest 10 open items as {ref,title,status,ageDays} (agingWipLimit for more, agingWipTotal for the count); verbose:true returns the raw response. | read-only |
+| `get_flow_metrics` | Time-in-state (leadTime, cycleTime, timeInProgress, reviewLatency, agingWip), collaboration-shape (humanInterventions, autonomyRatio, flowEfficiency — human attention, not an agent-vs-human split), volume-over-time (wipOverTime, throughputOverTime, cfdOverTime, arrivalVsCompletionOverTime, bugShareOverTime, bugTypeTracked), and factoryHealth (leaseExpiries, abandonedClaims, gateRejections, wipCapPressure) metrics. Full definitions: /projektor/agents/flow-metrics/. Two easily-confused pairs: autonomyRatio divides by cycleTime (claimed→done) while flowEfficiency divides by leadTime (ready→done), so flowEfficiency is always ≤ autonomyRatio when there's a ready→claimed queue; and bugTypeTracked:false (no 'bug' task type in the workspace) is distinct from a genuine 0% bug share. Bucketing defaults to weekly (current ISO week plus the preceding 5 weeks); pass granularity: 'day' for daily buckets. agingWip lists only the oldest 10 open items as {ref,title,status,ageDays} (agingWipLimit for more, agingWipTotal for the count); verbose:true returns the raw response. Scoped to one project. | read-only |
+| `get_workspace_flow_metrics` | Workspace-wide version of get_flow_metrics: the same metrics aggregated across every project visible to the caller (owner/admin see all; everyone else only granted projects) — percentiles and time series are computed over the combined issue set, never merged from per-project aggregates. Time-in-state (leadTime, cycleTime, timeInProgress, reviewLatency, agingWip), collaboration-shape (humanInterventions, autonomyRatio, flowEfficiency — human attention, not an agent-vs-human split), volume-over-time (wipOverTime, throughputOverTime, cfdOverTime, arrivalVsCompletionOverTime, bugShareOverTime, bugTypeTracked), and factoryHealth (leaseExpiries, abandonedClaims, gateRejections, wipCapPressure) metrics. Full definitions: /projektor/agents/flow-metrics/. Two easily-confused pairs: autonomyRatio divides by cycleTime (claimed→done) while flowEfficiency divides by leadTime (ready→done), so flowEfficiency is always ≤ autonomyRatio when there's a ready→claimed queue; and bugTypeTracked:false (no 'bug' task type in the workspace) is distinct from a genuine 0% bug share. Bucketing defaults to weekly (current ISO week plus the preceding 5 weeks); pass granularity: 'day' for daily buckets. agingWip lists only the oldest 10 open items as {ref,title,status,ageDays} (agingWipLimit for more, agingWipTotal for the count); verbose:true returns the raw response. | read-only |
 
 ### Code heatmap (`code-heatmap`)
 
@@ -263,5 +265,11 @@ running server.
 | Tool | Description | Kind |
 |------|-------------|------|
 | `get_tool_usage` | MCP tool-call telemetry for this workspace: per tool, the calls, error results (with counts per error code), average server latency and total/average response bytes (a proxy for the tokens agents spend reading results), sorted by bytes. Counted from the start of a UTC day; defaults to the last 7 days. Use it to find the tools whose results cost agents the most. Returns available:false when the deployment has not configured reading usage back from Analytics Engine. | read-only |
+
+### Resource limits (`resource-limits`)
+
+| Tool | Description | Kind |
+|------|-------------|------|
+| `get_resource_limits` | Current usage and Free-plan limits for the Cloudflare resources this deployment uses (Workers, D1, KV, R2, Durable Objects, Access) | read-only |
 
 <!-- gen-mcp-catalog:end -->

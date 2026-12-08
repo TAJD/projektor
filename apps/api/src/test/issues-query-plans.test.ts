@@ -235,6 +235,8 @@ describe("PROJ-1112: listIssues page resolves joined fields by batched lookup", 
 			project_name: "Test Project",
 			assignee_id: null,
 			assignee_name: null,
+			// Multiple assignees (Dec 2026): the list shape carries the set too.
+			assignees: [],
 			parent_id: null,
 			parent_ref: null,
 			type_id: null,
@@ -269,6 +271,7 @@ describe("PROJ-1112: listIssues page resolves joined fields by batched lookup", 
 			expected(s.assigned, "assigned", {
 				assignee_id: s.assignee.id,
 				assignee_name: "Test User",
+				assignees: [{ id: s.assignee.id, name: "Test User" }],
 			})
 		);
 		expect(byTitle.unassigned).toEqual(expected(s.unassigned, "unassigned"));

@@ -1,6 +1,8 @@
+import { PlusIcon } from "@heroicons/react/24/outline";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { useAccessGate } from "../utils/access-gate";
 import { apiFetch } from "../utils/api-client";
+import { projectBadgeStyle } from "../utils/project-color";
 import { usePublicViewer } from "../utils/public-viewer";
 import AccessPending from "./AccessPending";
 import { Button } from "./ui/Button";
@@ -16,6 +18,8 @@ interface Project {
 	key: string;
 	slug: string | null;
 	description: string | null;
+	/** Optional display colour (hex or named); null = no colour. */
+	color: string | null;
 	workspace_id: string;
 	workspace_name: string;
 	workspace_slug: string;
@@ -183,14 +187,17 @@ function useProjectCreateForm(workspaceSlug: string | undefined, onCreated: (p: 
 		setSubmitting(true);
 
 		try {
-			const created = await apiFetch<{ id: string; name: string; key: string; slug: string }>(
-				"/api/projects",
-				{
-					method: "POST",
-					workspaceSlug,
-					body: { name, key, description },
-				}
-			);
+			const created = await apiFetch<{
+				id: string;
+				name: string;
+				key: string;
+				slug: string;
+				color: string | null;
+			}>("/api/projects", {
+				method: "POST",
+				workspaceSlug,
+				body: { name, key, description },
+			});
 
 			onCreated({
 				id: created.id,
@@ -198,6 +205,7 @@ function useProjectCreateForm(workspaceSlug: string | undefined, onCreated: (p: 
 				key: created.key,
 				slug: created.slug,
 				description: description ?? null,
+				color: created.color ?? null,
 				archived_at: null,
 				workspace_id: "",
 				workspace_name: "",
@@ -258,7 +266,9 @@ function ProjectCard({ project }: { project: Project }) {
 		>
 			<div class="flex items-center gap-2">
 				<span class="font-bold text-text-base text-base">{project.name}</span>
-				<span class={KEY_BADGE_CLASS}>{project.key}</span>
+				<span class={KEY_BADGE_CLASS} style={projectBadgeStyle(project.color)}>
+					{project.key}
+				</span>
 				{archived && <span class={KEY_BADGE_CLASS}>Archived</span>}
 			</div>
 			<span class="text-xs text-text-muted">{countLabel}</span>
@@ -328,7 +338,7 @@ export default function ProjectList({ workspaceSlug }: { workspaceSlug?: string 
 				) : (
 					!createForm.formOpen && (
 						<Button type="button" variant="primary" size="sm" onClick={createForm.open}>
-							+ New project
+							<PlusIcon className="h-4 w-4" aria-hidden="true" /> New project
 						</Button>
 					)
 				)}

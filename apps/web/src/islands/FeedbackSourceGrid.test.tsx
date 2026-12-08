@@ -138,3 +138,86 @@ describe("FeedbackSourceGrid", () => {
 		expect(await screen.findByText(/Only workspace owners and admins/i)).toBeTruthy();
 	});
 });
+
+describe("FeedbackSourceGrid — global mode (no projectId prop, no URL hint)", () => {
+	const WORKSPACE_SOURCE_A = {
+		...ACTIVE_SOURCE,
+		projectId: "p1",
+		projectName: "Projektor",
+		totalCount: 5,
+		lastSeenAt: 5000,
+	};
+	const WORKSPACE_SOURCE_B = {
+		...REVOKED_SOURCE,
+		projectId: "p2",
+		projectName: "Other",
+		totalCount: 0,
+		lastSeenAt: 0,
+	};
+
+	function stubGlobalFetch() {
+		const calledUrls: string[] = [];
+		vi.stubGlobal(
+			"fetch",
+			vi.fn().mockImplementation((url: string) => {
+				const u = String(url);
+				calledUrls.push(u);
+				if (u.endsWith("/api/feedback-sources")) {
+					return Promise.resolve({
+						ok: true,
+						json: () => Promise.resolve([WORKSPACE_SOURCE_A, WORKSPACE_SOURCE_B]),
+					});
+				}
+				if (u.endsWith("/api/projects")) {
+					return Promise.resolve({
+						ok: true,
+						json: () =>
+							Promise.resolve([
+								{ id: "p1", name: "Projektor" },
+								{ id: "p2", name: "Other" },
+							]),
+					});
+				}
+				return Promise.resolve({ ok: true, json: () => Promise.resolve([]) });
+			})
+		);
+		return calledUrls;
+	}
+
+	it("lists sources from every project, grouped under project headings", async () => {
+		const calledUrls = stubGlobalFetch();
+		render(<FeedbackSourceGrid workspaceSlug="my-ws" />);
+		expect(await screen.findByText("Onboarding survey")).toBeTruthy();
+		expect(screen.getByText("Old widget")).toBeTruthy();
+		// Project group headings (with the source count).
+		expect(screen.getByText("Projektor")).toBeTruthy();
+		expect(screen.getByText("Other")).toBeTruthy();
+		// Workspace totals come from the list rows — no per-project summary call.
+		expect(screen.getByText("5 total")).toBeTruthy();
+		expect(calledUrls.some((u) => u.includes("/api/projects/"))).toBe(false);
+		expect(calledUrls.some((u) => u.includes("/feedback/summary"))).toBe(false);
+		expect(calledUrls.some((u) => u.endsWith("/api/feedback-sources"))).toBe(true);
+	});
+
+	it("offers a project picker in the New source modal", async () => {
+		stubGlobalFetch();
+		render(<FeedbackSourceGrid workspaceSlug="my-ws" />);
+		await screen.findByText("Onboarding survey");
+		fireEvent.click(screen.getByRole("button", { name: /New source/i }));
+		expect(await screen.findByRole("dialog", { name: /New feedback source/i })).toBeTruthy();
+		expect(screen.getByLabelText("Select project")).toBeTruthy();
+	});
+
+	it("renders an access-denied notice on a 403 workspace-list response", async () => {
+		vi.stubGlobal(
+			"fetch",
+			vi
+				.fn()
+				.mockImplementation(() =>
+					Promise.resolve({ ok: false, status: 403, json: () => Promise.resolve({}) })
+				)
+		);
+		render(<FeedbackSourceGrid workspaceSlug="my-ws" />);
+		expect(await screen.findByText(/Only workspace owners and admins/i)).toBeTruthy();
+	});
+});

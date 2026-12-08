@@ -18,7 +18,7 @@ import {
 	effectiveProjectRole,
 	isWorkspaceAdmin,
 	requireProjectInWorkspace,
-	requireWorkspaceMember,
+	requireWorkspaceMembers,
 	visibleProjectPredicate,
 	visibleProjectSqlFragment,
 } from "./access";
@@ -80,6 +80,27 @@ function toD1Statement(
 
 // biome-ignore lint/suspicious/noExplicitAny: Drizzle SQL condition array; typed condition union is unwieldy
 type Condition = any;
+
+// Validates a candidate sprintId: the sprint must exist in this workspace and
+// belong to the issue's project — a sprint from another project (or another
+// workspace) is a client error, not a silent cross-project assignment.
+async function validateSprintForProject(
+	ctx: ServiceCtx,
+	sprintId: string,
+	projectId: string
+): Promise<void> {
+	const sprint = await drizzle(ctx.db, { schema })
+		.select({ projectId: schema.sprints.projectId })
+		.from(schema.sprints)
+		.where(and(eq(schema.sprints.id, sprintId), eq(schema.sprints.workspaceId, ctx.workspaceId)))
+		.get();
+	if (!sprint || sprint.projectId !== projectId) {
+		throw new ValidationError({
+			formErrors: [],
+			fieldErrors: { sprintId: ["Sprint not found in this project"] },
+		});
+	}
+}
 
 // Validates a candidate parentId: checks workspace scope, cycle prevention, and depth cap (max 5).
 // Pass issueId=null on create (no cycle possible yet); pass the existing issue's id on update.
@@ -286,8 +307,15 @@ function addAssociationFilters(
 
 	if (projectId) conditions.push(eq(schema.issues.projectId, projectId));
 	// PROJ-444: "me" resolves to the calling user, so a caller never needs its own id.
+	// Multiple assignees (Dec 2026): an issue matches if the user is ANY of its
+	// assignees, so the filter reads the join table, not issues.assignee_id.
 	if (assignee)
-		conditions.push(eq(schema.issues.assigneeId, assignee === "me" ? ctx.userId : assignee));
+		conditions.push(
+			sql`EXISTS (SELECT 1 FROM issue_assignees
+				WHERE issue_id = ${schema.issues.id}
+				AND user_id = ${assignee === "me" ? ctx.userId : assignee}
+				AND workspace_id = ${ctx.workspaceId})`
+		);
 	if (parentId) conditions.push(eq(schema.issues.parentId, parentId));
 	if (noParent) conditions.push(isNull(schema.issues.parentId));
 	if (typeId) conditions.push(eq(schema.issues.typeId, typeId));
@@ -458,12 +486,13 @@ export async function listIssues(
 	const nextCursor = hasMore && lastItem ? `${lastItem.created_at}:${lastItem.id}` : null;
 
 	const issueIds = (items as Array<{ id: string }>).map((i) => i.id);
-	const [customFieldsByIssue, rollupsByParent, joined] = await Promise.all([
+	const [customFieldsByIssue, rollupsByParent, joined, assigneesByIssue] = await Promise.all([
 		opts.customFields === false ? null : batchLoadCustomFields(ctx.db, ctx.workspaceId, issueIds),
 		// PROJ-441: computed in one grouped query for the whole page, rather than the
 		// frontend fanning out a getIssue call per row.
 		filters.includeRollups ? computeChildRollupsForParents(ctx, orm, issueIds) : null,
 		loadPageLookups(ctx, orm, items),
+		loadAssigneesByIssue(ctx, orm, issueIds),
 	]);
 
 	const itemsWithFields = (items as Array<Record<string, unknown>>).map((i) => {
@@ -475,6 +504,9 @@ export async function listIssues(
 		const item: Record<string, unknown> = {
 			...rest,
 			assignee_name: i.assignee_id ? (joined.users.get(i.assignee_id as string) ?? null) : null,
+			// Multiple assignees (Dec 2026): the full set, in display order.
+			// assignee_id/assignee_name stay as the first assignee for old readers.
+			assignees: assigneesByIssue.get(i.id as string) ?? [],
 			project_key: project?.key ?? null,
 			project_name: project?.name ?? null,
 			type_key: type?.key ?? null,
@@ -632,6 +664,86 @@ async function loadPageLookups(
 	};
 }
 
+// Multiple assignees (Dec 2026) — the set for one issue, in the display order
+// the caller chose. Serialized as-is on issue rows (list/get/batch).
+export type AssigneeRef = { id: string; name: string | null };
+
+// Normalize the two accepted assignee inputs into one ordered set.
+// assigneeIds governs when present; a lone assigneeId is a one-element set;
+// neither key means "not provided" (undefined) — distinct from an empty set,
+// which clears all assignees. Duplicates are dropped, order kept.
+function normalizeAssigneeIds(data: {
+	assigneeId?: string | null;
+	assigneeIds?: string[];
+}): string[] | undefined {
+	if (data.assigneeIds !== undefined) return [...new Set(data.assigneeIds)];
+	if ("assigneeId" in data) return data.assigneeId ? [data.assigneeId] : [];
+	return undefined;
+}
+
+// Batched assignee lookup for a page of issues, in position order. Workspace
+// scoped — a join row from another workspace can never leak in.
+async function loadAssigneesByIssue(
+	ctx: ServiceCtx,
+	orm: ReturnType<typeof drizzle>,
+	issueIds: readonly string[]
+): Promise<Map<string, AssigneeRef[]>> {
+	const byIssue = new Map<string, AssigneeRef[]>();
+	if (issueIds.length === 0) return byIssue;
+	const rows = await inChunks([...issueIds], (chunk) =>
+		orm
+			.select({
+				issueId: schema.issueAssignees.issueId,
+				position: schema.issueAssignees.position,
+				id: schema.users.id,
+				name: schema.users.name,
+			})
+			.from(schema.issueAssignees)
+			.innerJoin(schema.users, eq(schema.issueAssignees.userId, schema.users.id))
+			.where(
+				and(
+					inArray(schema.issueAssignees.issueId, chunk),
+					eq(schema.issueAssignees.workspaceId, ctx.workspaceId)
+				)
+			)
+	);
+	// Rows arrive grouped by issue in position order within each issue (the
+	// global sort only orders positions, it never reorders inside one issue).
+	for (const row of rows.sort((a, b) => a.position - b.position)) {
+		const list = byIssue.get(row.issueId) ?? [];
+		list.push({ id: row.id, name: row.name });
+		byIssue.set(row.issueId, list);
+	}
+	return byIssue;
+}
+
+// Replace an issue's whole assignee set inside the caller's batch: delete the
+// old join rows, insert the new ones in order. issues.assignee_id is kept as
+// the first element by the caller's own INSERT/UPDATE — this helper only owns
+// the join rows, so the two can never drift apart mid-batch.
+function buildAssigneeSetStatements(
+	ctx: ServiceCtx,
+	issueId: string,
+	assigneeIds: readonly string[]
+): D1PreparedStatement[] {
+	const statements: D1PreparedStatement[] = [
+		ctx.db
+			.prepare("DELETE FROM issue_assignees WHERE issue_id = ? AND workspace_id = ?")
+			.bind(issueId, ctx.workspaceId),
+	];
+	const nowTs = now();
+	for (const [position, userId] of assigneeIds.entries()) {
+		statements.push(
+			ctx.db
+				.prepare(
+					"INSERT INTO issue_assignees (issue_id, user_id, workspace_id, position, created_at) VALUES (?, ?, ?, ?, ?)"
+				)
+				.bind(issueId, userId, ctx.workspaceId, position, nowTs)
+		);
+	}
+	return statements;
+}
+
 // Snake-case aliases preserve the existing response contract. The labels raw expression
 // bypasses mode:'json' deserialization so callers receive the stored JSON string as before.
 function parentRefColumn(ctx: ServiceCtx) {
@@ -773,7 +885,8 @@ function buildIssueUrl(issueRecord: Record<string, unknown>): string | null {
 
 // PROJ-1018: getIssue is two D1 round trips. The first reads the issue row, scoped by
 // project visibility so an issue the caller can't see reads as not found. The second is
-// one batch: child rollup, custom field values, and links with the other end's metadata.
+// one batch: child rollup, custom field values, links with the other end's metadata, and
+// the assignees (folded in here, not a separate query, so the count stays at two).
 // Nothing is cached: the per-issue KV cache (PROJ-863) cost a KV get, put and deletes
 // on every read and write, and had served stale data before.
 export async function getIssue(ctx: ServiceCtx, raw: unknown) {
@@ -790,7 +903,7 @@ export async function getIssue(ctx: ServiceCtx, raw: unknown) {
 	const issueId = issueRecord.id as string;
 
 	const childVisible = visibleProjectSqlFragment(ctx, "c.project_id");
-	const [childResult, customFieldResult, linkResult] = await ctx.db.batch([
+	const [childResult, customFieldResult, linkResult, assigneeResult] = await ctx.db.batch([
 		// PROJ-1029: only children in projects the caller can see are counted.
 		ctx.db
 			.prepare(
@@ -810,6 +923,15 @@ export async function getIssue(ctx: ServiceCtx, raw: unknown) {
 			)
 			.bind(issueId, ctx.workspaceId),
 		buildLinksForIssueStatement(ctx, issueId),
+		// Multiple assignees (Dec 2026): folded into this batch (PROJ-1018) —
+		// a separate query here would make getIssue a 3-round-trip read.
+		ctx.db
+			.prepare(
+				`SELECT a.user_id AS id, u.name AS name FROM issue_assignees a
+				JOIN users u ON u.id = a.user_id
+				WHERE a.issue_id = ? AND a.workspace_id = ? ORDER BY a.position`
+			)
+			.bind(issueId, ctx.workspaceId),
 	]);
 
 	return {
@@ -817,6 +939,8 @@ export async function getIssue(ctx: ServiceCtx, raw: unknown) {
 		rollup: computeChildRollup(childResult.results as Array<{ status: string; count: number }>),
 		links: mapLinksForIssue(issueId, linkResult.results as Parameters<typeof mapLinksForIssue>[1]),
 		customFields: customFieldResult.results,
+		// Multiple assignees (Dec 2026): the full set, in display order.
+		assignees: assigneeResult.results as AssigneeRef[],
 		url: buildIssueUrl(issueRecord),
 	} as Record<string, unknown>;
 }
@@ -904,7 +1028,10 @@ export async function getIssuesBatch(ctx: ServiceCtx, raw: unknown) {
 		});
 
 		const issueIds = (rows as Array<{ id: string }>).map((r) => r.id);
-		const customFieldsByIssue = await batchLoadCustomFields(ctx.db, ctx.workspaceId, issueIds);
+		const [customFieldsByIssue, assigneesByIssue] = await Promise.all([
+			batchLoadCustomFields(ctx.db, ctx.workspaceId, issueIds),
+			loadAssigneesByIssue(ctx, orm, issueIds),
+		]);
 		rowsById = new Map(
 			(rows as Array<Record<string, unknown>>).map((r) => {
 				// Match list_issues: body only on request (PROJ-442) — 50 full bodies would
@@ -916,6 +1043,8 @@ export async function getIssuesBatch(ctx: ServiceCtx, raw: unknown) {
 					{
 						...base,
 						customFields: customFieldsByIssue[r.id as string] ?? [],
+						// Multiple assignees (Dec 2026): the full set, in display order.
+						assignees: assigneesByIssue.get(r.id as string) ?? [],
 						url: buildIssueUrl(r),
 					},
 				];
@@ -994,6 +1123,7 @@ function buildInsertIssueStatement(
 		resolvedStatusCategory: string | null;
 		priority: CreateIssueData["priority"];
 		assigneeId: string | null;
+		sprintId: string | null;
 		labels: string[];
 		parentId: string | null;
 		resolvedTypeId: string | null;
@@ -1010,11 +1140,11 @@ function buildInsertIssueStatement(
 		.prepare(
 			`INSERT INTO issues
 			   (id, workspace_id, project_id, number, title, body, status, status_id,
-			    status_category, priority, assignee_id, labels, parent_id, type_id,
+			    status_category, priority, assignee_id, sprint_id, labels, parent_id, type_id,
 			    created_by_id, author_kind, created_at, updated_at, dor_ready, dor_missing, ready_at)
 			 VALUES
 			   (?, ?, ?, (SELECT COALESCE(MAX(number), 0) + 1 FROM issues WHERE project_id = ?),
-			    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 			 RETURNING number`
 		)
 		.bind(
@@ -1029,6 +1159,7 @@ function buildInsertIssueStatement(
 			params.resolvedStatusCategory ?? "",
 			params.priority ?? "none",
 			params.assigneeId ?? null,
+			params.sprintId ?? null,
 			JSON.stringify(params.labels ?? []),
 			params.parentId ?? null,
 			params.resolvedTypeId,
@@ -1229,15 +1360,28 @@ async function prepareCreateIssue(
 		: result.data.parentId;
 	const typeId = await resolveTypeNameParam(ctx, result.data.type, result.data.typeId);
 	const data = { ...result.data, projectId, parentId, typeId };
-	const { title, body, priority, assigneeId, labels, agentSessionId, completionReport, comment } =
-		data;
+	const { title, body, priority, labels, agentSessionId, completionReport, comment } = data;
+	// Multiple assignees (Dec 2026): assigneeIds governs when present; a lone
+	// assigneeId is a one-element set. issues.assignee_id stores the first.
+	const assigneeIds = normalizeAssigneeIds(data);
 
 	if (projectId !== checkedProjectId) await requireProjectWrite(ctx, projectId);
 
-	// PROJ-785: an assignee must be a member of this workspace — otherwise we'd
-	// persist a dangling or wrong-workspace user reference.
-	if (assigneeId) {
-		await requireWorkspaceMember(ctx, assigneeId);
+	// PROJ-785: every assignee must be a member of this workspace — otherwise we'd
+	// persist a dangling or wrong-workspace user reference. One chunked query for
+	// the whole set (see requireWorkspaceMembers).
+	if (assigneeIds && assigneeIds.length > 0) {
+		await requireWorkspaceMembers(
+			ctx,
+			assigneeIds,
+			data.assigneeIds !== undefined ? "assigneeIds" : "assigneeId"
+		);
+	}
+
+	// A sprint must belong to the issue's project — a sprint from another project
+	// would silently file the issue under the wrong plan.
+	if (data.sprintId) {
+		await validateSprintForProject(ctx, data.sprintId, projectId);
 	}
 
 	const {
@@ -1336,7 +1480,8 @@ async function prepareCreateIssue(
 			resolvedStatusId,
 			resolvedStatusCategory,
 			priority,
-			assigneeId: assigneeId ?? null,
+			assigneeId: assigneeIds?.[0] ?? null,
+			sprintId: data.sprintId ?? null,
 			labels: labels ?? [],
 			parentId: parentId ?? null,
 			resolvedTypeId,
@@ -1345,6 +1490,7 @@ async function prepareCreateIssue(
 		}),
 		...buildFtsInsertStatements(ctx, id, title, resolvedBody),
 		...buildLabelIndexStatements(ctx, id, labels ?? [], false),
+		...(assigneeIds !== undefined ? buildAssigneeSetStatements(ctx, id, assigneeIds) : []),
 		...buildCustomFieldUpsertStatements(ctx.db, id, cfWrites),
 		buildActivityInsertStatement(ctx, orm, {
 			entityType: "issue",
@@ -1478,6 +1624,7 @@ function buildSimpleFields(data: UpdateIssueData): SetValues {
 	}
 	if (data.priority !== undefined) setValues.priority = data.priority;
 	if ("assigneeId" in data) setValues.assigneeId = data.assigneeId ?? null;
+	if ("sprintId" in data) setValues.sprintId = data.sprintId ?? null;
 	if (data.labels !== undefined) setValues.labels = data.labels;
 	if ("parentId" in data) setValues.parentId = data.parentId ?? null;
 	return setValues;
@@ -2007,6 +2154,9 @@ function buildUpdateDiffRefs(data: UpdateIssueData): Record<string, unknown> {
 	const diff: Record<string, unknown> = {};
 	if ("statusId" in data) diff.statusId = data.statusId ?? null;
 	if ("assigneeId" in data) diff.assigneeId = data.assigneeId ?? null;
+	// Multiple assignees (Dec 2026): the whole set, in display order.
+	if (data.assigneeIds !== undefined) diff.assigneeIds = data.assigneeIds;
+	if ("sprintId" in data) diff.sprintId = data.sprintId ?? null;
 	if ("parentId" in data) diff.parentId = data.parentId ?? null;
 	if ("typeId" in data) diff.typeId = data.typeId ?? null;
 	if (data.customFields !== undefined) diff.customFields = data.customFields;
@@ -2168,16 +2318,25 @@ export async function updateIssue(ctx: ServiceCtx, rawId: string, raw: unknown) 
 					),
 	};
 
+	// Multiple assignees (Dec 2026): resolve the set once — assigneeIds governs,
+	// a lone assigneeId is a one-element set. Normalized onto data below so the
+	// set-values and diff builders see assigneeId as the first element.
+	const resolvedAssigneeIds = normalizeAssigneeIds(data);
+
 	// PROJ-1018: these reads don't depend on each other, so they run concurrently instead
 	// of one round trip after another.
 	const [parentCheck, existingRead, assigneeCheck, customFieldsRead] = await Promise.allSettled([
 		"parentId" in data && data.parentId ? validateParent(ctx, data.parentId, id) : undefined,
 		fetchExistingForUpdate(ctx, orm, id),
-		// PROJ-785: a non-null assigneeId must be a member of this workspace —
-		// otherwise we'd persist a dangling or wrong-workspace user reference. `null`
-		// (clearing the assignee) and "not provided" (key absent) both skip this.
-		"assigneeId" in data && data.assigneeId
-			? requireWorkspaceMember(ctx, data.assigneeId)
+		// PROJ-785: every assignee must be a member of this workspace — otherwise
+		// we'd persist a dangling or wrong-workspace user reference. `[]` (clearing
+		// all assignees) and "not provided" (key absent) both skip this.
+		resolvedAssigneeIds && resolvedAssigneeIds.length > 0
+			? requireWorkspaceMembers(
+					ctx,
+					resolvedAssigneeIds,
+					"assigneeIds" in data ? "assigneeIds" : "assigneeId"
+				)
 			: undefined,
 		// PROJ-870: custom-field writes are validated (read) before the batch; the upserts
 		// themselves are built as statements and folded into it below.
@@ -2205,6 +2364,22 @@ export async function updateIssue(ctx: ServiceCtx, rawId: string, raw: unknown) 
 	}
 
 	settledValue(assigneeCheck);
+
+	// Multiple assignees (Dec 2026): keep the two inputs in sync for the builders
+	// below — assigneeId is the first element of the resolved set, so the issue
+	// row and the join table are written from one decision.
+	if (resolvedAssigneeIds !== undefined) {
+		data = {
+			...data,
+			assigneeIds: resolvedAssigneeIds,
+			assigneeId: resolvedAssigneeIds[0] ?? null,
+		};
+	}
+
+	// A sprint must belong to the issue's own project (same check as create).
+	if ("sprintId" in data && data.sprintId) {
+		await validateSprintForProject(ctx, data.sprintId, existing.projectId);
+	}
 
 	const editingBody = appendBody !== undefined || bodyEdits !== undefined;
 	if (editingBody) data = { ...data, body: applyBodyEdits(existing.body, bodyEdits, appendBody) };
@@ -2255,6 +2430,12 @@ export async function updateIssue(ctx: ServiceCtx, rawId: string, raw: unknown) 
 
 	if (data.labels !== undefined) {
 		statements.push(...buildLabelIndexStatements(ctx, id, data.labels, true));
+	}
+
+	// Multiple assignees (Dec 2026): the join rows are rewritten in the same
+	// batch as the issue row, so assignee_id and the set can never disagree.
+	if (resolvedAssigneeIds !== undefined) {
+		statements.push(...buildAssigneeSetStatements(ctx, id, resolvedAssigneeIds));
 	}
 
 	statements.push(...buildCustomFieldUpsertStatements(ctx.db, id, cfWrites));
@@ -2533,6 +2714,11 @@ export async function deleteIssue(ctx: ServiceCtx, rawId: string) {
 			.bind(id, ctx.workspaceId),
 		ctx.db
 			.prepare("DELETE FROM issue_labels WHERE issue_id = ? AND workspace_id = ?")
+			.bind(id, ctx.workspaceId),
+		// Multiple assignees (Dec 2026): the join rows go with the issue — never
+		// rely on the FK cascade (PROJ-407/918).
+		ctx.db
+			.prepare("DELETE FROM issue_assignees WHERE issue_id = ? AND workspace_id = ?")
 			.bind(id, ctx.workspaceId),
 		toD1Statement(
 			ctx,

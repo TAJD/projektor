@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/preact";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/preact";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { __resetProjectStoreForTests, currentProject } from "../lib/project-context";
 import IssueDetail from "./IssueDetail";
 
 // PROJ-344: on mobile the two-column body collapses to a column (items-start),
@@ -150,6 +151,7 @@ interface IssueFixture {
 	assignee_id: string | null;
 	assignee_name: string | null;
 	parent_id: string | null;
+	project_id?: string | null;
 	project_key: string | null;
 	project_name: string | null;
 	type_key: string | null;
@@ -293,6 +295,78 @@ describe("URL path parsing (pretty-URL fallback)", () => {
 
 		const calls = (mockFetch.mock.calls as [string, unknown][]).map(([u]) => String(u));
 		expect(calls.some((u) => u.endsWith("/api/issues/OTHER-99"))).toBe(false);
+	});
+});
+
+// ─── Publishes the issue's project to the shared store (custom.11) ────────
+// On the /issues/view?id=… entry the URL carries no project key until the
+// issue loads and canonicalises the address bar, and ProjectNav deliberately
+// does not resolve from the sticky fallback there — so the issue publishes
+// its own project for the page header instead.
+describe("publishes the issue's project to the shared project store", () => {
+	const ATLAS_ISSUE: IssueFixture = {
+		...PLAIN_ISSUE_DATA,
+		id: "atlas-issue-1",
+		number: 3,
+		title: "Atlas Task",
+		project_id: "p-atlas",
+		project_key: "ATLAS",
+		project_name: "Atlas - STK",
+	};
+
+	beforeEach(() => {
+		__resetProjectStoreForTests();
+	});
+
+	afterEach(() => {
+		__resetProjectStoreForTests();
+	});
+
+	it("sets the shared project to the issue's own project once the issue loads", async () => {
+		setupFetch(ATLAS_ISSUE);
+		render(<IssueDetail issueId="atlas-issue-1" />);
+
+		await waitFor(() => screen.getByText("Atlas Task"));
+		await waitFor(() => {
+			expect(currentProject.value?.id).toBe("p-atlas");
+			expect(currentProject.value?.key).toBe("ATLAS");
+			expect(currentProject.value?.name).toBe("Atlas - STK");
+		});
+	});
+
+	it("replaces a stale different project in the store with the issue's own project", async () => {
+		currentProject.value = {
+			id: "p-voda",
+			key: "VODAFONE",
+			name: "Vodafone",
+			slug: "vodafone",
+			color: null,
+		};
+		setupFetch(ATLAS_ISSUE);
+		render(<IssueDetail issueId="atlas-issue-1" />);
+
+		await waitFor(() => screen.getByText("Atlas Task"));
+		await waitFor(() => expect(currentProject.value?.id).toBe("p-atlas"));
+		expect(currentProject.value?.name).toBe("Atlas - STK");
+	});
+
+	it("does not overwrite a full summary for the same project with the partial one", async () => {
+		currentProject.value = {
+			id: "p-atlas",
+			key: "ATLAS",
+			name: "Atlas - STK",
+			slug: "atlas-stk",
+			color: "#0369a1",
+		};
+		setupFetch(ATLAS_ISSUE);
+		render(<IssueDetail issueId="atlas-issue-1" />);
+
+		await waitFor(() => screen.getByText("Atlas Task"));
+		// The publish must leave the already-resolved summary alone — the
+		// slug and colour it carries would otherwise be lost.
+		await waitFor(() => expect(currentProject.value?.id).toBe("p-atlas"));
+		expect(currentProject.value?.slug).toBe("atlas-stk");
+		expect(currentProject.value?.color).toBe("#0369a1");
 	});
 });
 
@@ -834,5 +908,277 @@ describe("epic children", () => {
 
 		expect((await screen.findAllByText("Paged child 1")).length).toBeGreaterThan(0);
 		expect((await screen.findAllByText("Paged child 2")).length).toBeGreaterThan(0);
+	});
+});
+
+// ─── Delete button + Sprint field ────────────────────────────────────────────
+
+describe("IssueDetail — delete button and sprint assignment", () => {
+	const SPRINTS = [
+		{ id: "sp-1", name: "Sprint 1", status: "active" },
+		{ id: "sp-2", name: "Sprint 2", status: "planned" },
+	];
+
+	function setupDetailFetch(
+		issueData: IssueFixture & { project_id?: string | null; sprint_id?: string | null },
+		sprints: typeof SPRINTS = SPRINTS
+	) {
+		const fetchMock = vi.fn().mockImplementation((url: string, opts?: RequestInit) => {
+			const u = String(url);
+			const respond = (body: unknown) =>
+				Promise.resolve({ ok: true, json: () => Promise.resolve(body) });
+			if (u.includes("/api/sprints")) return respond({ items: sprints });
+			if (u.includes("/comments") || u.includes("/links")) return respond([]);
+			if (u.includes("task-statuses") || u.includes("task-types")) return respond([]);
+			if (u.includes("?parentId=")) return respond({ items: [] });
+			if (opts?.method === "DELETE" || opts?.method === "PATCH") return respond({});
+			return respond(issueData);
+		});
+		vi.stubGlobal("fetch", fetchMock);
+		return fetchMock;
+	}
+
+	it("shows a Delete button next to Share", async () => {
+		setupDetailFetch(PLAIN_ISSUE_DATA);
+		render(<IssueDetail issueId="plain-1" />);
+
+		await screen.findByText("Plain Task");
+		expect(screen.getByRole("button", { name: "Share" })).toBeTruthy();
+		expect(screen.getByRole("button", { name: "Delete" })).toBeTruthy();
+	});
+
+	it("DELETEs the issue and navigates back to the project's issues after confirm", async () => {
+		const fetchMock = setupDetailFetch(PLAIN_ISSUE_DATA);
+		const originalLocation = window.location;
+		Object.defineProperty(window, "location", {
+			value: { ...originalLocation, href: "" },
+			writable: true,
+		});
+		try {
+			render(<IssueDetail issueId="plain-1" />);
+			await screen.findByText("Plain Task");
+
+			// The confirm is an in-app dialog, not window.confirm: it must be
+			// visible in the DOM before any DELETE fires.
+			fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+			const dialog = await screen.findByRole("dialog", { name: "Delete issue?" });
+			expect(
+				(fetchMock.mock.calls as [string, RequestInit][]).some(
+					([, opts]) => opts?.method === "DELETE"
+				)
+			).toBe(false);
+
+			fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+
+			await waitFor(() => {
+				const deleteCall = (fetchMock.mock.calls as [string, RequestInit][]).find(
+					([, opts]) => opts?.method === "DELETE"
+				);
+				expect(deleteCall).toBeDefined();
+				expect(deleteCall?.[0]).toContain("/api/issues/plain-1");
+			});
+			// The redirect happens after the DELETE resolves, so it needs its own wait.
+			await waitFor(() => expect(window.location.href).toBe("/issues?project=PROJ"));
+		} finally {
+			Object.defineProperty(window, "location", { value: originalLocation, writable: true });
+		}
+	});
+
+	it("does not DELETE the issue when the confirm dialog is cancelled", async () => {
+		const fetchMock = setupDetailFetch(PLAIN_ISSUE_DATA);
+		render(<IssueDetail issueId="plain-1" />);
+		await screen.findByText("Plain Task");
+
+		fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+		const dialog = await screen.findByRole("dialog", { name: "Delete issue?" });
+		fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+
+		await waitFor(() => expect(screen.queryByRole("dialog", { name: "Delete issue?" })).toBeNull());
+		expect(
+			(fetchMock.mock.calls as [string, RequestInit][]).some(
+				([, opts]) => opts?.method === "DELETE"
+			)
+		).toBe(false);
+		expect(screen.getByText("Plain Task")).toBeTruthy();
+	});
+
+	it("treats a 404 from the DELETE as already gone and still navigates back", async () => {
+		const fetchMock = vi.fn().mockImplementation((url: string, opts?: RequestInit) => {
+			const u = String(url);
+			const respond = (body: unknown, ok = true, status = 200) =>
+				Promise.resolve({
+					ok,
+					status,
+					json: () => Promise.resolve(body),
+					headers: { get: () => null },
+				});
+			if (u.includes("/api/sprints")) return respond({ items: [] });
+			if (u.includes("/comments") || u.includes("/links")) return respond([]);
+			if (u.includes("task-statuses") || u.includes("task-types")) return respond([]);
+			if (u.includes("?parentId=")) return respond({ items: [] });
+			if (opts?.method === "DELETE")
+				return respond({ error: { formErrors: ["Issue not found"], fieldErrors: {} } }, false, 404);
+			if (opts?.method === "PATCH") return respond({});
+			return respond(PLAIN_ISSUE_DATA);
+		});
+		vi.stubGlobal("fetch", fetchMock);
+		const originalLocation = window.location;
+		Object.defineProperty(window, "location", {
+			value: { ...originalLocation, href: "" },
+			writable: true,
+		});
+		try {
+			render(<IssueDetail issueId="plain-1" />);
+			await screen.findByText("Plain Task");
+
+			fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+			const dialog = await screen.findByRole("dialog", { name: "Delete issue?" });
+			fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+
+			// The first attempt deleted it but its response was lost (or it was
+			// deleted elsewhere); the button must not report a failure for that.
+			await waitFor(() => expect(window.location.href).toBe("/issues?project=PROJ"));
+			expect(screen.queryByRole("alert")).toBeNull();
+		} finally {
+			Object.defineProperty(window, "location", { value: originalLocation, writable: true });
+		}
+	});
+
+	it("shows the Sprint field with the project's sprints and the issue's current sprint", async () => {
+		setupDetailFetch({ ...PLAIN_ISSUE_DATA, project_id: "proj-1", sprint_id: "sp-1" });
+		render(<IssueDetail issueId="plain-1" />);
+
+		const trigger = await screen.findByRole("combobox", { name: "Change sprint" });
+		expect(trigger.textContent).toContain("Sprint 1");
+	});
+
+	it("PATCHes sprintId when a different sprint is chosen", async () => {
+		const fetchMock = setupDetailFetch({
+			...PLAIN_ISSUE_DATA,
+			project_id: "proj-1",
+			sprint_id: null,
+		});
+		render(<IssueDetail issueId="plain-1" />);
+
+		const trigger = await screen.findByRole("combobox", { name: "Change sprint" });
+		fireEvent.click(trigger);
+		fireEvent.click(await screen.findByRole("option", { name: "Sprint 2" }));
+
+		await waitFor(() => {
+			const patchCall = (fetchMock.mock.calls as [string, RequestInit][]).find(
+				([, opts]) => opts?.method === "PATCH"
+			);
+			expect(patchCall).toBeDefined();
+			expect(JSON.parse(String(patchCall?.[1]?.body)).sprintId).toBe("sp-2");
+		});
+	});
+
+	it("PATCHes sprintId null when 'No sprint' is chosen", async () => {
+		const fetchMock = setupDetailFetch({
+			...PLAIN_ISSUE_DATA,
+			project_id: "proj-1",
+			sprint_id: "sp-1",
+		});
+		render(<IssueDetail issueId="plain-1" />);
+
+		const trigger = await screen.findByRole("combobox", { name: "Change sprint" });
+		fireEvent.click(trigger);
+		fireEvent.click(await screen.findByRole("option", { name: "No sprint" }));
+
+		await waitFor(() => {
+			const patchCall = (fetchMock.mock.calls as [string, RequestInit][]).find(
+				([, opts]) => opts?.method === "PATCH"
+			);
+			expect(patchCall).toBeDefined();
+			expect(JSON.parse(String(patchCall?.[1]?.body)).sprintId).toBeNull();
+		});
+	});
+
+	it("shows a dash for Sprint when the project has no sprints", async () => {
+		setupDetailFetch({ ...PLAIN_ISSUE_DATA, project_id: "proj-1" }, []);
+		render(<IssueDetail issueId="plain-1" />);
+
+		await screen.findByText("Plain Task");
+		expect(screen.queryByRole("combobox", { name: "Change sprint" })).toBeNull();
+	});
+});
+
+// ─── Back button target ──────────────────────────────────────────────────────
+// The "← Issues" breadcrumb goes back to the list the issue was opened from
+// (the referrer). Regression: the old check required a query string on the
+// referrer, so the bare All Projects list (/issues, no query) was rejected
+// and the link fell back to the issue's own project list — opening a
+// Vodafone issue from All Projects and going back landed on the Vodafone
+// project instead of All Projects.
+
+describe("IssueDetail — back button target", () => {
+	// A Vodafone issue, mirroring the reported case: opened from All
+	// Projects, back must return to All Projects, never to Vodafone.
+	const VODAFONE_ISSUE = {
+		...PLAIN_ISSUE_DATA,
+		project_key: "VODAFONE",
+		project_name: "Vodafone",
+	};
+
+	function setReferrer(value: string) {
+		Object.defineProperty(document, "referrer", { value, configurable: true });
+	}
+
+	afterEach(() => {
+		// Remove the own property so the prototype getter (empty referrer) applies again.
+		delete (document as unknown as Record<string, unknown>).referrer;
+	});
+
+	function backLinkHref() {
+		const link = screen.getByRole("link", { name: "Issues" });
+		return link.getAttribute("href");
+	}
+
+	it("goes back to the All Projects list when opened from the bare /issues referrer", async () => {
+		setReferrer(`${window.location.origin}/issues`);
+		setupFetch(VODAFONE_ISSUE);
+		render(<IssueDetail issueId="plain-1" />);
+		await screen.findByText("Plain Task");
+		await waitFor(() => expect(backLinkHref()).toBe("/issues"));
+	});
+
+	it("keeps the scoped list when opened from /issues?project=…", async () => {
+		setReferrer(`${window.location.origin}/issues?project=ATLAS`);
+		setupFetch(VODAFONE_ISSUE);
+		render(<IssueDetail issueId="plain-1" />);
+		await screen.findByText("Plain Task");
+		await waitFor(() => expect(backLinkHref()).toBe("/issues?project=ATLAS"));
+	});
+
+	it("falls back to the issue's own project list with no referrer", async () => {
+		setupFetch(VODAFONE_ISSUE);
+		render(<IssueDetail issueId="plain-1" />);
+		await screen.findByText("Plain Task");
+		await waitFor(() => expect(backLinkHref()).toBe("/issues?project=VODAFONE"));
+	});
+
+	it("ignores a detail-page referrer (/issues/view) instead of linking back to another issue", async () => {
+		setReferrer(`${window.location.origin}/issues/view?id=other-1`);
+		setupFetch(VODAFONE_ISSUE);
+		render(<IssueDetail issueId="plain-1" />);
+		await screen.findByText("Plain Task");
+		await waitFor(() => expect(backLinkHref()).toBe("/issues?project=VODAFONE"));
+	});
+
+	it("ignores a cross-origin referrer", async () => {
+		setReferrer("https://example.com/issues");
+		setupFetch(VODAFONE_ISSUE);
+		render(<IssueDetail issueId="plain-1" />);
+		await screen.findByText("Plain Task");
+		await waitFor(() => expect(backLinkHref()).toBe("/issues?project=VODAFONE"));
+	});
+
+	it("goes back to the bare /epics list when an epic was opened from there", async () => {
+		setReferrer(`${window.location.origin}/epics`);
+		setupFetch(EPIC_DATA);
+		render(<IssueDetail issueId="epic-1" />);
+		await screen.findByText("Big Epic");
+		const link = screen.getByRole("link", { name: "Epics" });
+		await waitFor(() => expect(link.getAttribute("href")).toBe("/epics"));
 	});
 });

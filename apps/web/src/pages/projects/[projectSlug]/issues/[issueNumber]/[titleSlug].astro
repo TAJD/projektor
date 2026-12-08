@@ -1,6 +1,7 @@
 ---
 import Base from '../../../../../layouts/Base.astro';
 import IssueDetail from '../../../../../islands/IssueDetail';
+import ProjectNav from '../../../../../islands/ProjectNav';
 
 export async function getStaticPaths() {
   // Paths are unknown at build time; the island resolves the issue client-side
@@ -17,6 +18,11 @@ const parsedNumber = parseInt(issueNumber, 10);
 const workspaceSlug = import.meta.env.PUBLIC_WORKSPACE_SLUG as string | undefined;
 ---
 <Base title="Issue — Projektor">
+  <!-- Same header as issues/view.astro (which serves this route in
+       production via the Worker's pretty-URL fallback): resolves the
+       project from the /projects/<KEY>/… path. No pageLabel — IssueDetail
+       sets the tab title itself once the issue loads. -->
+  <ProjectNav client:load workspaceSlug={workspaceSlug} />
   <div class="page-container">
     <IssueDetail
       client:load

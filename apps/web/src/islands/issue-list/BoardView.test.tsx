@@ -66,7 +66,14 @@ describe("BoardView — mobile viewport", () => {
 	it("blocks drag-and-drop status changes below 640px", () => {
 		const changeStatus = vi.fn();
 		setViewportWidth(MOBILE_WIDTH);
-		render(<BoardView issues={[TODO_ISSUE]} statuses={STATUSES} changeStatus={changeStatus} />);
+		render(
+			<BoardView
+				issues={[TODO_ISSUE]}
+				projects={[]}
+				statuses={STATUSES}
+				changeStatus={changeStatus}
+			/>
+		);
 
 		const dataTransfer = dragStartCard();
 		dropOnInProgress(dataTransfer);
@@ -77,7 +84,14 @@ describe("BoardView — mobile viewport", () => {
 	it("allows drag-and-drop status changes at desktop widths", () => {
 		const changeStatus = vi.fn();
 		setViewportWidth(1024);
-		render(<BoardView issues={[TODO_ISSUE]} statuses={STATUSES} changeStatus={changeStatus} />);
+		render(
+			<BoardView
+				issues={[TODO_ISSUE]}
+				projects={[]}
+				statuses={STATUSES}
+				changeStatus={changeStatus}
+			/>
+		);
 
 		const dataTransfer = dragStartCard();
 		dropOnInProgress(dataTransfer);
@@ -92,7 +106,14 @@ describe("BoardView — mobile viewport", () => {
 		// to isolate that guard.
 		const changeStatus = vi.fn();
 		setViewportWidth(1024);
-		render(<BoardView issues={[TODO_ISSUE]} statuses={STATUSES} changeStatus={changeStatus} />);
+		render(
+			<BoardView
+				issues={[TODO_ISSUE]}
+				projects={[]}
+				statuses={STATUSES}
+				changeStatus={changeStatus}
+			/>
+		);
 
 		const dataTransfer = dragStartCard();
 
@@ -106,13 +127,27 @@ describe("BoardView — mobile viewport", () => {
 describe("BoardView — mobile status menu (PROJ-416)", () => {
 	it("renders a tap-to-open status menu on each card", () => {
 		const changeStatus = vi.fn();
-		render(<BoardView issues={[TODO_ISSUE]} statuses={STATUSES} changeStatus={changeStatus} />);
+		render(
+			<BoardView
+				issues={[TODO_ISSUE]}
+				projects={[]}
+				statuses={STATUSES}
+				changeStatus={changeStatus}
+			/>
+		);
 		expect(screen.getByRole("combobox", { name: "Change status for issue PROJ-1" })).toBeTruthy();
 	});
 
 	it("changes status when a different option is chosen from the menu", () => {
 		const changeStatus = vi.fn();
-		render(<BoardView issues={[TODO_ISSUE]} statuses={STATUSES} changeStatus={changeStatus} />);
+		render(
+			<BoardView
+				issues={[TODO_ISSUE]}
+				projects={[]}
+				statuses={STATUSES}
+				changeStatus={changeStatus}
+			/>
+		);
 
 		fireEvent.click(screen.getByRole("combobox", { name: "Change status for issue PROJ-1" }));
 		fireEvent.click(screen.getByRole("option", { name: "In Progress" }));
@@ -126,7 +161,14 @@ describe("BoardView — mobile status menu (PROJ-416)", () => {
 		// descendants in an <a>) and would risk taps on the menu also triggering
 		// navigation. The status menu must be a sibling of the <a>, not a child.
 		const changeStatus = vi.fn();
-		render(<BoardView issues={[TODO_ISSUE]} statuses={STATUSES} changeStatus={changeStatus} />);
+		render(
+			<BoardView
+				issues={[TODO_ISSUE]}
+				projects={[]}
+				statuses={STATUSES}
+				changeStatus={changeStatus}
+			/>
+		);
 
 		const link = screen.getByText("Move me").closest("a") as HTMLElement;
 		const trigger = screen.getByRole("combobox", { name: "Change status for issue PROJ-1" });
@@ -141,13 +183,17 @@ describe("BoardView — fills the viewport (PROJ-1083)", () => {
 
 	it("sizes the column row to the viewport below it at desktop widths", () => {
 		setViewportWidth(1440);
-		render(<BoardView issues={[TODO_ISSUE]} statuses={STATUSES} changeStatus={() => {}} />);
+		render(
+			<BoardView issues={[TODO_ISSUE]} projects={[]} statuses={STATUSES} changeStatus={() => {}} />
+		);
 		expect(row().style.height).toContain("100dvh");
 	});
 
 	it("leaves the stacked mobile layout at its natural height", () => {
 		setViewportWidth(1440);
-		render(<BoardView issues={[TODO_ISSUE]} statuses={STATUSES} changeStatus={() => {}} />);
+		render(
+			<BoardView issues={[TODO_ISSUE]} projects={[]} statuses={STATUSES} changeStatus={() => {}} />
+		);
 		act(() => setViewportWidth(MOBILE_WIDTH));
 		expect(row().style.height).toBe("");
 	});
@@ -162,6 +208,7 @@ describe("BoardView — backlog note", () => {
 		const onShowBacklog = vi.fn();
 		render(
 			<BoardView
+				projects={[]}
 				issues={[TODO_ISSUE, BACKLOG_ISSUE, { ...BACKLOG_ISSUE, id: "b2" }]}
 				statuses={STATUSES}
 				changeStatus={() => {}}
@@ -176,7 +223,9 @@ describe("BoardView — backlog note", () => {
 	});
 
 	it("shows nothing when there are no backlog issues", () => {
-		render(<BoardView issues={[TODO_ISSUE]} statuses={STATUSES} changeStatus={() => {}} />);
+		render(
+			<BoardView issues={[TODO_ISSUE]} projects={[]} statuses={STATUSES} changeStatus={() => {}} />
+		);
 		expect(screen.queryByTestId("board-backlog-note")).toBeNull();
 	});
 });
@@ -198,7 +247,12 @@ describe("BoardView — In Review column", () => {
 		const changeStatus = vi.fn();
 		setViewportWidth(1024);
 		render(
-			<BoardView issues={[TODO_ISSUE]} statuses={REVIEW_STATUSES} changeStatus={changeStatus} />
+			<BoardView
+				issues={[TODO_ISSUE]}
+				projects={[]}
+				statuses={REVIEW_STATUSES}
+				changeStatus={changeStatus}
+			/>
 		);
 
 		const dataTransfer = dragStartCard();
@@ -213,6 +267,7 @@ describe("BoardView — Done column window (PROJ-1114)", () => {
 		const onShowDone = vi.fn();
 		render(
 			<BoardView
+				projects={[]}
 				issues={[TODO_ISSUE]}
 				statuses={STATUSES}
 				changeStatus={vi.fn()}
@@ -227,9 +282,89 @@ describe("BoardView — Done column window (PROJ-1114)", () => {
 	});
 
 	it("shows the note without a link when no handler is given", () => {
-		render(<BoardView issues={[TODO_ISSUE]} statuses={STATUSES} changeStatus={vi.fn()} />);
+		render(
+			<BoardView issues={[TODO_ISSUE]} projects={[]} statuses={STATUSES} changeStatus={vi.fn()} />
+		);
 
 		expect(screen.getByTestId("board-done-note").textContent).toContain("Last 14 days");
 		expect(screen.queryByRole("button", { name: "View all done" })).toBeNull();
+	});
+});
+
+describe("BoardView — project colour", () => {
+	it("tints a card's ref with its project's colour", () => {
+		const projects = [
+			{ id: "p1", key: "PROJ", name: "Projektor", description: null, color: "#e5484d" },
+		];
+		render(
+			<BoardView
+				issues={[{ ...TODO_ISSUE, project_id: "p1" }]}
+				projects={projects}
+				statuses={STATUSES}
+				changeStatus={vi.fn()}
+			/>
+		);
+
+		expect(screen.getByText("PROJ-1").style.color).toBe("rgb(229, 72, 77)");
+	});
+
+	it("leaves a card's ref untinted when its project has no colour", () => {
+		const projects = [{ id: "p1", key: "PROJ", name: "Projektor", description: null, color: null }];
+		render(
+			<BoardView
+				issues={[{ ...TODO_ISSUE, project_id: "p1" }]}
+				projects={projects}
+				statuses={STATUSES}
+				changeStatus={vi.fn()}
+			/>
+		);
+
+		expect(screen.getByText("PROJ-1").style.color).toBe("");
+	});
+});
+
+// Multiple assignees (Dec 2026): a board card shows the first assignee's
+// initials avatar plus a +N for the rest, with the full set in the tooltip.
+describe("BoardView — multiple assignees", () => {
+	it("renders the first assignee's avatar with a +N overflow", () => {
+		const changeStatus = vi.fn();
+		setViewportWidth(1024);
+		render(
+			<BoardView
+				issues={[
+					{
+						...TODO_ISSUE,
+						assignee_id: "u1",
+						assignee_name: "Ana",
+						assignees: [
+							{ id: "u1", name: "Ana" },
+							{ id: "u2", name: "Ben" },
+						],
+					},
+				]}
+				projects={[]}
+				statuses={STATUSES}
+				changeStatus={changeStatus}
+			/>
+		);
+		expect(screen.getByText("AN")).toBeTruthy();
+		expect(screen.getByText("+1")).toBeTruthy();
+		const badge = screen.getByText("AN").closest("span[title]");
+		expect(badge?.getAttribute("title")).toBe("Ana, Ben");
+	});
+
+	it("renders no avatar for an unassigned issue", () => {
+		const changeStatus = vi.fn();
+		setViewportWidth(1024);
+		render(
+			<BoardView
+				issues={[{ ...TODO_ISSUE, assignees: [] }]}
+				projects={[]}
+				statuses={STATUSES}
+				changeStatus={changeStatus}
+			/>
+		);
+		expect(screen.queryByText("AN")).toBeNull();
+		expect(screen.queryByText("+1")).toBeNull();
 	});
 });

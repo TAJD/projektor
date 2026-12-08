@@ -1,6 +1,6 @@
-import type { CustomFieldValue, TaskStatus } from "./board-utils";
+import type { AssigneeRef, CustomFieldValue, TaskStatus } from "./board-utils";
 
-export type { CustomFieldValue, TaskStatus };
+export type { AssigneeRef, CustomFieldValue, TaskStatus };
 
 export interface IssueLink {
 	id: string;
@@ -33,7 +33,11 @@ export interface IssueData {
 	priority: string;
 	assignee_id: string | null;
 	assignee_name: string | null;
+	// Multiple assignees (Dec 2026): the full set, in display order. Optional
+	// because older rows only carry assignee_id/_name — see issueAssignees().
+	assignees?: AssigneeRef[];
 	parent_id: string | null;
+	project_id?: string | null;
 	project_key: string | null;
 	project_name: string | null;
 	type_id: string | null;
@@ -43,10 +47,18 @@ export interface IssueData {
 	status_key: string | null;
 	status_name: string | null;
 	status_category: string | null;
+	sprint_id?: string | null;
 	created_at: number;
 	updated_at: number;
 	customFields: CustomFieldValue[];
 	rollup?: { total: number; done: number; remaining: number; byStatus: Record<string, number> };
+}
+
+/** A sprint option for the issue Sprint selector (id + name + status). */
+export interface SprintOption {
+	id: string;
+	name: string;
+	status: string;
 }
 
 export interface Comment {

@@ -126,14 +126,15 @@ describe("EpicList", () => {
 		expect(screen.getByText(/Loading/i)).toBeTruthy();
 	});
 
-	it("shows empty state when there is no projectId in the URL", async () => {
+	it("shows empty state in global mode when there is no projectId in the URL", async () => {
 		mockFetchEpics([]);
 		render(<EpicList />);
-		// No projectId → fetchEpics sets loading=false and returns early → empty state
+		// No projectId → global mode: the workspace-wide issues fetch runs and
+		// returns no epics → empty state
 		expect(await screen.findByText(/No epics yet/i)).toBeTruthy();
 	});
 
-	it("ignores a stale localStorage project id not present in the project list", async () => {
+	it("ignores a stale localStorage project id in global mode — no fallback, no project filter", async () => {
 		// No projectId in the URL; localStorage points at a project that no longer exists.
 		localStorage.setItem("projektor-last-project-id", "stale-deleted-project");
 		const calledUrls: string[] = [];
@@ -166,15 +167,41 @@ describe("EpicList", () => {
 
 		render(<EpicList />);
 
-		// Sensible default rendered: falls back to the first project and loads its epics.
+		// Global mode renders the epic without scoping to any project.
 		expect((await screen.findAllByText("Big Epic")).length).toBeGreaterThan(0);
 
-		// The stale id never reached an API call.
+		// The stale id never reached an API call, and the issues fetch carries
+		// no project filter at all.
 		expect(calledUrls.some((u) => u.includes("stale-deleted-project"))).toBe(false);
-		expect(calledUrls.some((u) => u.includes("/api/issues") && u.includes("project=p1"))).toBe(
-			true
-		);
-		expect(localStorage.getItem("projektor-last-project-id")).toBe("p1");
+		expect(calledUrls.some((u) => u.includes("/api/issues") && u.includes("project="))).toBe(false);
+		expect(localStorage.getItem("projektor-last-project-id")).toBe("stale-deleted-project");
+	});
+
+	it("lists epics from every project with a Project column in global mode", async () => {
+		const otherEpic: Issue = {
+			...EPIC_ISSUE,
+			id: "e2",
+			number: 11,
+			title: "Other Epic",
+			project_key: "OTH",
+			project_name: "Other",
+		};
+		mockFetchEpics([EPIC_ISSUE, otherEpic]);
+		render(<EpicList />);
+		// Desktop table + mobile card both render the title; assert on the set.
+		expect((await screen.findAllByText("Big Epic")).length).toBeGreaterThan(0);
+		expect(screen.getAllByText("Other Epic").length).toBeGreaterThan(0);
+		expect(screen.getByRole("columnheader", { name: "Project" })).toBeTruthy();
+		expect(screen.getAllByText("Projektor").length).toBeGreaterThan(0);
+		expect(screen.getAllByText("Other").length).toBeGreaterThan(0);
+	});
+
+	it("shows no Project column when scoped to one project", async () => {
+		history.replaceState(null, "", "?projectId=p1");
+		mockFetchEpics([EPIC_ISSUE]);
+		render(<EpicList />);
+		expect((await screen.findAllByText("Big Epic")).length).toBeGreaterThan(0);
+		expect(screen.queryByRole("columnheader", { name: "Project" })).toBeNull();
 	});
 
 	it("renders epic rows after fetch resolves", async () => {
@@ -383,15 +410,14 @@ describe("EpicList — priority sort", () => {
 		const header = screen.getByRole("columnheader", { name: /Priority/i });
 
 		// Before clicking: no indicator
-		expect(header.textContent).not.toContain("↑");
-		expect(header.textContent).not.toContain("↓");
+		expect(header.querySelector("svg")).toBeNull();
 
-		// After first click: ascending indicator
+		// After first click: ascending indicator (ArrowUpIcon)
 		fireEvent.click(header);
-		expect(header.textContent).toContain("↑");
+		expect(header.querySelector("svg path")?.getAttribute("d")).toContain("M4.5 10.5");
 
-		// After second click: descending indicator
+		// After second click: descending indicator (ArrowDownIcon)
 		fireEvent.click(header);
-		expect(header.textContent).toContain("↓");
+		expect(header.querySelector("svg path")?.getAttribute("d")).toContain("M19.5 13.5");
 	});
 });

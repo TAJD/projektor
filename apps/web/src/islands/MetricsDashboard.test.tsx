@@ -237,17 +237,40 @@ describe("MetricsDashboard", () => {
 		await expectEmptyChartStates();
 	});
 
-	it("shows a message when no project is specified", async () => {
-		render(<MetricsDashboard />);
-		expect(await screen.findByText(/No project specified/i)).toBeTruthy();
-	});
-
-	it("falls back to the stored project id when no URL param is present, matching ProjectNav (PROJ-723)", async () => {
-		localStorage.setItem("projektor-last-project-id", "p1");
-		mockFetchMetrics(FULL_METRICS);
+	it("no URL param is global mode: loads workspace-wide metrics instead of 'No project specified'", async () => {
+		const fetchMock = mockFetchMetrics(FULL_METRICS);
 		render(<MetricsDashboard />);
 		expect(await screen.findByText("Throughput")).toBeTruthy();
+		expect(screen.queryByText(/No project specified/i)).toBeNull();
+		// The global endpoint carries no project segment.
+		expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith("/api/flow-metrics"))).toBe(
+			true
+		);
+		expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/api/projects/"))).toBe(
+			false
+		);
+		// Code hotspots is per-project: hidden in global mode.
+		expect(screen.queryByText(/Code hotspots/i)).toBeNull();
+	});
+
+	it("no URL param no longer falls back to the stored project id — global mode aggregates the workspace (PROJ-723 superseded by global views)", async () => {
+		localStorage.setItem("projektor-last-project-id", "p1");
+		const fetchMock = mockFetchMetrics(FULL_METRICS);
+		render(<MetricsDashboard />);
+		expect(await screen.findByText("Throughput")).toBeTruthy();
+		expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/api/projects/p1"))).toBe(
+			false
+		);
+		expect(localStorage.getItem("projektor-last-project-id")).toBe("p1");
 		localStorage.removeItem("projektor-last-project-id");
+	});
+
+	it("shows the Code hotspots section when scoped to one project", async () => {
+		history.replaceState(null, "", "?projectId=p1");
+		mockFetchMetrics(FULL_METRICS);
+		render(<MetricsDashboard />);
+		await screen.findByText("Throughput");
+		expect(screen.getByText(/Code hotspots/i)).toBeTruthy();
 	});
 
 	it("renders a help icon per stat/chart section and shows the definitions-map popover on click", async () => {

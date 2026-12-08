@@ -1,3 +1,4 @@
+import { ExclamationTriangleIcon, PlusIcon } from "@heroicons/react/24/outline";
 import { buildMcpAddCommandMultiline } from "@projektor/types";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { apiFetch } from "../utils/api-client";
@@ -251,8 +252,9 @@ function NewTokenPanel({
 			<p class="m-0 mb-2 font-semibold text-[0.9rem] text-text-base">
 				Token created: <span class="font-mono text-[0.8rem] text-text-muted">{newToken.name}</span>
 			</p>
-			<p class="text-danger-text text-[0.8rem] my-1">
-				⚠ Copy this token now — you won't be able to see it again.
+			<p class="text-danger-text text-[0.8rem] my-1 flex items-center gap-1.5">
+				<ExclamationTriangleIcon className="h-4 w-4" aria-hidden="true" /> Copy this token now — you
+				won't be able to see it again.
 			</p>
 			<div class="flex items-center gap-2 my-2">
 				<code class={TOKEN_CODE_CLASS}>{newToken.token}</code>
@@ -701,7 +703,7 @@ function TokenManagerContent({
 				</p>
 				{!showCreate && (
 					<Button variant="primary" size="sm" onClick={openCreate}>
-						+ New token
+						<PlusIcon className="h-4 w-4" aria-hidden="true" /> New token
 					</Button>
 				)}
 			</div>

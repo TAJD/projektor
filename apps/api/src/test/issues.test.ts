@@ -18,6 +18,7 @@ import {
 	seedWorkspaceRoles,
 	toolError,
 } from "./helpers";
+import { resetRateLimits } from "./rate-limit-reset";
 
 async function callMcpTool(
 	workspaceId: string,
@@ -2674,6 +2675,254 @@ describe("Issues — assignee workspace membership (PROJ-785)", () => {
 	});
 });
 
+// Multiple assignees (Dec 2026): assigneeIds on create/update, assignee=me
+// matching any assignee, the assignees array on reads, join rows cleaned on
+// delete. issues.assignee_id stays the first assignee throughout.
+describe("Issues — multiple assignees", () => {
+	let token: string;
+	let slug: string;
+	let workspaceId: string;
+	let projectId: string;
+	let userId: string;
+
+	beforeEach(async () => {
+		({ token, slug, workspaceId, userId, projectId } = await seedProjectFixture({
+			role: "owner",
+		}));
+	});
+
+	async function mcpCall(params: unknown) {
+		return callMcpTool(workspaceId, token, slug, params);
+	}
+
+	async function member(email: string) {
+		const user = await seedUser(email);
+		await seedMember(workspaceId, user.id);
+		return user;
+	}
+
+	async function createIssue(body: Record<string, unknown>) {
+		const res = await SELF.fetch("http://localhost/api/issues", {
+			method: "POST",
+			headers: authHeaders(token, slug),
+			body: JSON.stringify({ projectId, ...body }),
+		});
+		return { status: res.status, json: (await res.json()) as Record<string, unknown> };
+	}
+
+	async function getIssue(id: string) {
+		const res = await SELF.fetch(`http://localhost/api/issues/${id}`, {
+			headers: authHeaders(token, slug),
+		});
+		return (await res.json()) as {
+			assignee_id: string | null;
+			assignee_name: string | null;
+			assignees: Array<{ id: string; name: string | null }>;
+		};
+	}
+
+	it("REST POST with assigneeIds stores the set in order and mirrors the first as assignee_id", async () => {
+		const a = await member("multi-a@example.com");
+		const b = await member("multi-b@example.com");
+		const { status, json } = await createIssue({
+			title: "Two assignees",
+			assigneeIds: [a.id, b.id],
+		});
+		expect(status).toBe(201);
+		const issue = await getIssue(json.id as string);
+		expect(issue.assignees).toEqual([
+			{ id: a.id, name: "Test User" },
+			{ id: b.id, name: "Test User" },
+		]);
+		expect(issue.assignee_id).toBe(a.id);
+		// assignee_name is a list-shape field; on a single get the names live in
+		// the assignees array above.
+	});
+
+	it("REST POST rejects an assigneeIds entry from another workspace with 400", async () => {
+		const a = await member("multi-ok@example.com");
+		const otherFixture = await seedFixture();
+		const { status, json } = await createIssue({
+			title: "Bad assigneeIds",
+			assigneeIds: [a.id, otherFixture.user.id],
+		});
+		expect(status).toBe(400);
+		const body = json as { error: { fieldErrors: Record<string, string[]> } };
+		expect(body.error.fieldErrors.assigneeIds).toBeDefined();
+	});
+
+	it("REST POST with both assigneeIds and assigneeId lets assigneeIds govern", async () => {
+		const a = await member("multi-gov-a@example.com");
+		const b = await member("multi-gov-b@example.com");
+		const { json } = await createIssue({
+			title: "assigneeIds governs",
+			assigneeId: a.id,
+			assigneeIds: [b.id],
+		});
+		const issue = await getIssue(json.id as string);
+		expect(issue.assignees).toEqual([{ id: b.id, name: "Test User" }]);
+		expect(issue.assignee_id).toBe(b.id);
+	});
+
+	it("REST POST with a lone assigneeId still populates the assignees array", async () => {
+		const a = await member("multi-legacy@example.com");
+		const { json } = await createIssue({ title: "Legacy single", assigneeId: a.id });
+		const issue = await getIssue(json.id as string);
+		expect(issue.assignees).toEqual([{ id: a.id, name: "Test User" }]);
+		expect(issue.assignee_id).toBe(a.id);
+	});
+
+	it("REST PATCH assigneeIds replaces the set, in the given order", async () => {
+		const a = await member("multi-replace-a@example.com");
+		const b = await member("multi-replace-b@example.com");
+		const { json } = await createIssue({ title: "To replace", assigneeIds: [a.id] });
+		const id = json.id as string;
+		const patchRes = await SELF.fetch(`http://localhost/api/issues/${id}`, {
+			method: "PATCH",
+			headers: authHeaders(token, slug),
+			body: JSON.stringify({ assigneeIds: [b.id, a.id] }),
+		});
+		expect(patchRes.status).toBe(200);
+		const issue = await getIssue(id);
+		expect(issue.assignees.map((r) => r.id)).toEqual([b.id, a.id]);
+		expect(issue.assignee_id).toBe(b.id);
+	});
+
+	it("REST PATCH assigneeIds [] clears all assignees", async () => {
+		const a = await member("multi-clear-a@example.com");
+		const b = await member("multi-clear-b@example.com");
+		const { json } = await createIssue({ title: "To clear", assigneeIds: [a.id, b.id] });
+		const id = json.id as string;
+		const patchRes = await SELF.fetch(`http://localhost/api/issues/${id}`, {
+			method: "PATCH",
+			headers: authHeaders(token, slug),
+			body: JSON.stringify({ assigneeIds: [] }),
+		});
+		expect(patchRes.status).toBe(200);
+		const issue = await getIssue(id);
+		expect(issue.assignees).toEqual([]);
+		expect(issue.assignee_id).toBeNull();
+	});
+
+	it("REST PATCH removing one assignee keeps the other", async () => {
+		const a = await member("multi-keep-a@example.com");
+		const b = await member("multi-keep-b@example.com");
+		const { json } = await createIssue({ title: "Drop one", assigneeIds: [a.id, b.id] });
+		const id = json.id as string;
+		const patchRes = await SELF.fetch(`http://localhost/api/issues/${id}`, {
+			method: "PATCH",
+			headers: authHeaders(token, slug),
+			body: JSON.stringify({ assigneeIds: [a.id] }),
+		});
+		expect(patchRes.status).toBe(200);
+		const issue = await getIssue(id);
+		expect(issue.assignees.map((r) => r.id)).toEqual([a.id]);
+		expect(issue.assignee_id).toBe(a.id);
+	});
+
+	it("REST PATCH assigneeId null clears the whole set", async () => {
+		const a = await member("multi-null-a@example.com");
+		const b = await member("multi-null-b@example.com");
+		const { json } = await createIssue({ title: "Null clears", assigneeIds: [a.id, b.id] });
+		const id = json.id as string;
+		const patchRes = await SELF.fetch(`http://localhost/api/issues/${id}`, {
+			method: "PATCH",
+			headers: authHeaders(token, slug),
+			body: JSON.stringify({ assigneeId: null }),
+		});
+		expect(patchRes.status).toBe(200);
+		const issue = await getIssue(id);
+		expect(issue.assignees).toEqual([]);
+		expect(issue.assignee_id).toBeNull();
+	});
+
+	it("assignee=me matches when the caller is the second assignee", async () => {
+		const other = await member("multi-me-other@example.com");
+		const { json: mine } = await createIssue({
+			title: "Mine as second",
+			assigneeIds: [other.id, userId],
+		});
+		const { json: theirs } = await createIssue({
+			title: "Not mine",
+			assigneeIds: [other.id],
+		});
+		const res = await SELF.fetch("http://localhost/api/issues?assignee=me", {
+			headers: authHeaders(token, slug),
+		});
+		const page = (await res.json()) as { items: Array<{ id: string }> };
+		const ids = page.items.map((i) => i.id);
+		expect(ids).toContain(mine.id as string);
+		expect(ids).not.toContain(theirs.id as string);
+	});
+
+	it("list items carry the assignees array", async () => {
+		const a = await member("multi-list-a@example.com");
+		const b = await member("multi-list-b@example.com");
+		const { json } = await createIssue({ title: "Listed", assigneeIds: [a.id, b.id] });
+		const res = await SELF.fetch("http://localhost/api/issues", {
+			headers: authHeaders(token, slug),
+		});
+		const page = (await res.json()) as {
+			items: Array<{ id: string; assignees: Array<{ id: string }> }>;
+		};
+		const item = page.items.find((i) => i.id === (json.id as string));
+		expect(item?.assignees.map((r) => r.id)).toEqual([a.id, b.id]);
+	});
+
+	it("DELETE removes the issue's join rows", async () => {
+		const a = await member("multi-del-a@example.com");
+		const b = await member("multi-del-b@example.com");
+		const { json } = await createIssue({ title: "To delete", assigneeIds: [a.id, b.id] });
+		const id = json.id as string;
+		const delRes = await SELF.fetch(`http://localhost/api/issues/${id}`, {
+			method: "DELETE",
+			headers: authHeaders(token, slug),
+		});
+		expect(delRes.status).toBe(200);
+		const rows = await env.DB.prepare("SELECT user_id FROM issue_assignees WHERE issue_id = ?")
+			.bind(id)
+			.all<{ user_id: string }>();
+		expect(rows.results).toHaveLength(0);
+	});
+
+	it("MCP create_issue with assigneeIds returns both assignees on get_issue", async () => {
+		const a = await member("multi-mcp-a@example.com");
+		const b = await member("multi-mcp-b@example.com");
+		const createResp = await mcpCall({
+			name: "create_issue",
+			arguments: { projectId, title: "MCP multi", assigneeIds: [a.id, b.id] },
+		});
+		expect(createResp.error).toBeUndefined();
+		const created = JSON.parse(createResp.result!.content[0].text) as { id: string };
+		const getResp = await mcpCall({ name: "get_issue", arguments: { id: created.id } });
+		expect(getResp.error).toBeUndefined();
+		const issue = JSON.parse(getResp.result!.content[0].text) as {
+			assignees: Array<{ id: string }>;
+		};
+		expect(issue.assignees.map((r) => r.id)).toEqual([a.id, b.id]);
+	});
+
+	it("MCP update_issue with assigneeIds replaces the set", async () => {
+		const a = await member("multi-mcp-up-a@example.com");
+		const b = await member("multi-mcp-up-b@example.com");
+		const createResp = await mcpCall({
+			name: "create_issue",
+			arguments: { projectId, title: "MCP replace", assigneeIds: [a.id] },
+		});
+		const created = JSON.parse(createResp.result!.content[0].text) as { id: string };
+		const updateResp = await mcpCall({
+			name: "update_issue",
+			arguments: { id: created.id, assigneeIds: [b.id, a.id] },
+		});
+		expect(updateResp.error).toBeUndefined();
+		const getResp = await mcpCall({ name: "get_issue", arguments: { id: created.id } });
+		const issue = JSON.parse(getResp.result!.content[0].text) as {
+			assignees: Array<{ id: string }>;
+		};
+		expect(issue.assignees.map((r) => r.id)).toEqual([b.id, a.id]);
+	});
+});
+
 describe("PROJ-931 — compact MCP responses", () => {
 	let token: string, slug: string, workspaceId: string, projectId: string, userId: string;
 
@@ -3278,5 +3527,116 @@ describe("get_issue: a ref in `id` resolves like `ref` (PROJ-977)", () => {
 	it("answers not_found for a ref in id that does not exist", async () => {
 		expect(await getTitleOrCode({ id: "PROJ-99999" })).toBe("not_found");
 		expect(await getTitleOrCode({ id: "NOPE-1" })).toBe("not_found");
+	});
+});
+
+describe("Issues — sprint assignment", () => {
+	let token: string;
+	let slug: string;
+	let workspaceId: string;
+	let projectId: string;
+	let otherProjectId: string;
+	let sprintId: string;
+	let otherSprintId: string;
+
+	async function createSprint(project: string, name: string) {
+		const res = await SELF.fetch("http://localhost/api/sprints", {
+			method: "POST",
+			headers: authHeaders(token, slug),
+			body: JSON.stringify({ projectId: project, name }),
+		});
+		expect(res.status).toBe(201);
+		return (await res.json()) as { id: string };
+	}
+
+	async function createIssue(body: Record<string, unknown>) {
+		return SELF.fetch("http://localhost/api/issues", {
+			method: "POST",
+			headers: authHeaders(token, slug),
+			body: JSON.stringify(body),
+		});
+	}
+
+	async function getIssue(id: string) {
+		const res = await SELF.fetch(`http://localhost/api/issues/${id}`, {
+			headers: authHeaders(token, slug),
+		});
+		expect(res.status).toBe(200);
+		return (await res.json()) as Record<string, unknown>;
+	}
+
+	beforeEach(async () => {
+		({ token, slug, workspaceId, projectId } = await seedProjectFixture({ role: "owner" }));
+		otherProjectId = (await seedProject(workspaceId, "ROVI")).id;
+		sprintId = (await createSprint(projectId, "Sprint 1")).id;
+		otherSprintId = (await createSprint(otherProjectId, "Other sprint")).id;
+	});
+
+	it("POST with sprintId creates the issue in that sprint", async () => {
+		const res = await createIssue({ projectId, title: "Sprint work", sprintId });
+		expect(res.status).toBe(201);
+		const { id } = (await res.json()) as { id: string };
+		expect((await getIssue(id)).sprint_id).toBe(sprintId);
+	});
+
+	it("POST with a sprint from another project is rejected", async () => {
+		const res = await createIssue({ projectId, title: "Wrong sprint", sprintId: otherSprintId });
+		expect(res.status).toBe(400);
+	});
+
+	it("POST with a nonexistent sprint is rejected", async () => {
+		const res = await createIssue({
+			projectId,
+			title: "Ghost sprint",
+			sprintId: crypto.randomUUID(),
+		});
+		expect(res.status).toBe(400);
+	});
+
+	it("PATCH sprintId moves the issue, PATCH sprintId null clears it", async () => {
+		const created = await createIssue({ projectId, title: "Movable" });
+		const { id } = (await created.json()) as { id: string };
+
+		const moved = await SELF.fetch(`http://localhost/api/issues/${id}`, {
+			method: "PATCH",
+			headers: authHeaders(token, slug),
+			body: JSON.stringify({ sprintId }),
+		});
+		expect(moved.status).toBe(200);
+		expect((await getIssue(id)).sprint_id).toBe(sprintId);
+
+		// The move + read above already spent this test's rate-limit budget.
+		await resetRateLimits();
+		const cleared = await SELF.fetch(`http://localhost/api/issues/${id}`, {
+			method: "PATCH",
+			headers: authHeaders(token, slug),
+			body: JSON.stringify({ sprintId: null }),
+		});
+		expect(cleared.status).toBe(200);
+		expect((await getIssue(id)).sprint_id).toBeNull();
+	});
+
+	it("PATCH with a sprint from another project is rejected", async () => {
+		const created = await createIssue({ projectId, title: "Movable 2" });
+		const { id } = (await created.json()) as { id: string };
+		const res = await SELF.fetch(`http://localhost/api/issues/${id}`, {
+			method: "PATCH",
+			headers: authHeaders(token, slug),
+			body: JSON.stringify({ sprintId: otherSprintId }),
+		});
+		expect(res.status).toBe(400);
+	});
+
+	it("GET /api/issues?sprintId= lists only that sprint's issues", async () => {
+		await createIssue({ projectId, title: "In sprint", sprintId });
+		await createIssue({ projectId, title: "Not in sprint" });
+
+		const res = await SELF.fetch(`http://localhost/api/issues?sprintId=${sprintId}`, {
+			headers: authHeaders(token, slug),
+		});
+		expect(res.status).toBe(200);
+		const page = (await res.json()) as { items: Array<Record<string, unknown>> };
+		expect(page.items).toHaveLength(1);
+		expect(page.items[0].title).toBe("In sprint");
 	});
 });

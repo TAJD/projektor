@@ -1,4 +1,11 @@
-import { index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+import {
+	index,
+	integer,
+	primaryKey,
+	sqliteTable,
+	text,
+	uniqueIndex,
+} from "drizzle-orm/sqlite-core";
 import { users, workspaces } from "./core";
 
 export const projects = sqliteTable(
@@ -15,6 +22,9 @@ export const projects = sqliteTable(
 		updatedAt: integer("updated_at").notNull(),
 		// Per-project agent WIP cap (PROJ-253). NULL = use the workspace default.
 		agentWipLimit: integer("agent_wip_limit"),
+		// Optional display colour (hex or named), picked in the project edit UI.
+		// NULL = no colour, the key badge renders as before.
+		color: text("color"),
 		// PROJ-962: close an epic automatically when its last child is done/cancelled
 		// (false = update_issue only returns a parentReadyToClose hint).
 		epicAutoClose: integer("epic_auto_close", { mode: "boolean" }).notNull().default(false),
@@ -96,6 +106,10 @@ export const issues = sqliteTable(
 			.notNull()
 			.default("none"),
 		assigneeId: text("assignee_id").references(() => users.id, { onDelete: "set null" }),
+		// Multiple assignees (Dec 2026): issueAssignees below is the source of truth
+		// for the set; assignee_id is the FIRST assignee, kept in sync by the service
+		// on every write so single-assignee reads keep working. Never write one
+		// without the other.
 		labels: text("labels", { mode: "json" })
 			.$type<string[]>()
 			.notNull()
@@ -162,6 +176,31 @@ export const issues = sqliteTable(
 		wsDoneIdx: index("idx_issues_workspace_done_at").on(t.workspaceId, t.doneAt),
 		wsInReviewIdx: index("idx_issues_workspace_in_review_at").on(t.workspaceId, t.inReviewAt),
 		wsNeedsAuditIdx: index("idx_issues_workspace_needs_audit").on(t.workspaceId, t.needsAudit),
+	})
+);
+
+// Multiple assignees per issue (Dec 2026) — the source of truth for the set.
+// issues.assignee_id mirrors the first row (position 0), kept in sync by the
+// service on every write. `position` is the display order the caller chose.
+export const issueAssignees = sqliteTable(
+	"issue_assignees",
+	{
+		issueId: text("issue_id")
+			.notNull()
+			.references(() => issues.id, { onDelete: "cascade" }),
+		userId: text("user_id")
+			.notNull()
+			.references(() => users.id, { onDelete: "cascade" }),
+		workspaceId: text("workspace_id")
+			.notNull()
+			.references(() => workspaces.id, { onDelete: "cascade" }),
+		position: integer("position").notNull().default(0),
+		createdAt: integer("created_at").notNull(),
+	},
+	(t) => ({
+		pk: primaryKey({ columns: [t.issueId, t.userId] }),
+		issueIdx: index("issue_assignees_issue_idx").on(t.issueId),
+		userIdx: index("issue_assignees_user_idx").on(t.workspaceId, t.userId),
 	})
 );
 

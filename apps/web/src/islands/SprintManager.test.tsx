@@ -4,10 +4,23 @@
 // and /api/sprints?projectId=... in parallel via raw fetch + buildHeaders.
 // loading starts as true so the loading state is immediately visible.
 // The pattern: set the URL, override the stub, await findBy*.
-import { fireEvent, render, screen, waitFor } from "@testing-library/preact";
+import { createEvent, fireEvent, render, screen, waitFor } from "@testing-library/preact";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { __resetProjectStoreForTests } from "../lib/project-context";
 import SprintManager, { type Sprint } from "./SprintManager";
+
+// fireEvent.change is renamed to fireEvent.input by @testing-library/preact
+// once any preact/compat vnode has rendered — Heroicons components render
+// through compat, so the rename is active in this file — and a Preact-core
+// <select onChange> only listens for "change", so the renamed event never
+// reaches the handler. Going through the generic fireEvent with a
+// createEvent.change event bypasses the rename (same helper as IssueList.test.tsx).
+function fireSelectChange(select: HTMLSelectElement, value: string) {
+	const descriptor = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value");
+	if (!descriptor?.set) throw new Error("fireSelectChange: no value setter on HTMLSelectElement");
+	descriptor.set.call(select, value);
+	fireEvent(select, createEvent.change(select, { bubbles: true }));
+}
 
 const PROJECT = { id: "p1", name: "Projektor", key: "PROJ" };
 
@@ -62,11 +75,11 @@ describe("SprintManager", () => {
 		expect(screen.getByText(/Loading sprints/i)).toBeTruthy();
 	});
 
-	it("shows 'No project specified' instead of hanging when no projectId is in the URL and no fallback resolves (PROJ-424)", async () => {
+	it("no URL param is global mode: shows the empty state instead of 'No project specified' (PROJ-424 superseded by global views)", async () => {
 		mockFetchSprints([], []);
 		render(<SprintManager />);
-		expect(await screen.findByText(/No project specified/i)).toBeTruthy();
-		expect(screen.queryByText(/Loading sprints/i)).toBeNull();
+		expect(await screen.findByText(/No sprints yet/i)).toBeTruthy();
+		expect(screen.queryByText(/No project specified/i)).toBeNull();
 	});
 
 	it("renders sprint list after fetch resolves", async () => {
@@ -93,12 +106,105 @@ describe("SprintManager", () => {
 		expect(rows[0].textContent).toMatch(/Nov \d+.*→.*Nov \d+/);
 	});
 
-	it("falls back to the stored project id when no URL param is present, matching ProjectNav (PROJ-723)", async () => {
+	it("does not fall back to the stored project id when no URL param is present — global mode lists every project (PROJ-723 superseded by global views)", async () => {
 		localStorage.setItem("projektor-last-project-id", "p1");
-		mockFetchSprints([SPRINT]);
+		const calledUrls: string[] = [];
+		vi.stubGlobal(
+			"fetch",
+			vi.fn().mockImplementation((url: string) => {
+				calledUrls.push(String(url));
+				const u = String(url);
+				if (u.endsWith("/api/projects")) {
+					return Promise.resolve({
+						ok: true,
+						json: () => Promise.resolve([PROJECT, { id: "p2", name: "Other", key: "OTH" }]),
+					});
+				}
+				if (u.includes("/api/sprints")) {
+					return Promise.resolve({ ok: true, json: () => Promise.resolve({ items: [SPRINT] }) });
+				}
+				return Promise.resolve({ ok: true, json: () => Promise.resolve({}) });
+			})
+		);
 		render(<SprintManager />);
 		expect(await screen.findByText("Sprint 1")).toBeTruthy();
+		// The global list fetch carries no projectId query — nothing was scoped
+		// to the stored project, and the stored id was left untouched.
+		expect(calledUrls.some((u) => u.includes("/api/sprints") && u.includes("projectId="))).toBe(
+			false
+		);
+		expect(calledUrls.some((u) => u.includes("p1") && u.includes("/api/projects/"))).toBe(false);
+		expect(localStorage.getItem("projektor-last-project-id")).toBe("p1");
 		localStorage.removeItem("projektor-last-project-id");
+	});
+
+	it("groups sprints by project in global mode", async () => {
+		const otherProject = { id: "p2", name: "Other", key: "OTH" };
+		const otherSprint: Sprint = {
+			...SPRINT,
+			id: "s2",
+			name: "Sprint 2",
+			projectId: "p2",
+		};
+		mockFetchSprints([SPRINT, otherSprint], [PROJECT, otherProject]);
+		render(<SprintManager />);
+		expect(await screen.findByText("Sprint 1")).toBeTruthy();
+		expect(screen.getByText("Sprint 2")).toBeTruthy();
+		// Both project groups are headed by their project name.
+		expect(screen.getByText("Projektor")).toBeTruthy();
+		expect(screen.getByText("Other")).toBeTruthy();
+		expect(screen.getByText("2 sprints")).toBeTruthy();
+	});
+
+	it("shows a project picker on the create form in global mode, and posts to the picked project", async () => {
+		const otherProject = { id: "p2", name: "Other", key: "OTH" };
+		const mockFetch = vi.fn().mockImplementation((url: string) => {
+			const u = String(url);
+			if (u.endsWith("/api/projects")) {
+				return Promise.resolve({
+					ok: true,
+					json: () => Promise.resolve([PROJECT, otherProject]),
+				});
+			}
+			if (u.includes("/api/sprints")) {
+				return Promise.resolve({ ok: true, json: () => Promise.resolve({ items: [] }) });
+			}
+			return Promise.resolve({ ok: true, json: () => Promise.resolve({}) });
+		});
+		vi.stubGlobal("fetch", mockFetch);
+		render(<SprintManager />);
+		await screen.findByText(/No sprints yet/i);
+
+		fireEvent.click(screen.getByRole("button", { name: /New sprint/i }));
+		const picker = (await screen.findByLabelText(/Project/i)) as HTMLSelectElement;
+		expect(picker.value).toBe("p1");
+		fireSelectChange(picker, "p2");
+
+		fireEvent.input(screen.getByLabelText(/Name/i), { target: { value: "Sprint 9" } });
+		const form = screen.getByRole("button", { name: /Create sprint/i }).closest("form");
+		if (!form) throw new Error("Create sprint form not found");
+		fireEvent.submit(form);
+
+		await waitFor(() => {
+			const calls = mockFetch.mock.calls as [string, RequestInit][];
+			const postCall = calls.find(
+				([url, init]) => String(url).includes("/api/sprints") && init?.method === "POST"
+			);
+			expect(postCall).toBeDefined();
+			if (!postCall) return;
+			expect(JSON.parse(String(postCall[1].body)).projectId).toBe("p2");
+		});
+	});
+
+	it("shows no project picker on the create form when scoped to one project", async () => {
+		history.replaceState(null, "", "?projectId=p1");
+		mockFetchSprints([]);
+		render(<SprintManager />);
+		await screen.findByText(/No sprints yet/i);
+
+		fireEvent.click(screen.getByRole("button", { name: /New sprint/i }));
+		await screen.findByText("New sprint");
+		expect(screen.queryByLabelText(/Project/i)).toBeNull();
 	});
 
 	it("shows empty state when no sprints are returned", async () => {

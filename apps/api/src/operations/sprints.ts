@@ -31,7 +31,9 @@ export const sprintOperations = [
 		method: "GET",
 		path: "/api/sprints",
 		tier: "read",
-		summary: "List sprints for a project, ordered by creation date",
+		summary:
+			"List sprints for a project, ordered by creation date. Omit projectId for a " +
+			"workspace-wide list across every project visible to the caller.",
 		input: ListSprintsSchema,
 		run: (ctx, input) => listSprints(ctx, input),
 	}),

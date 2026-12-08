@@ -6,7 +6,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { __resetProjectStoreForTests } from "../lib/project-context";
 import ProjectNav from "./ProjectNav";
 
-const PROJECT = { id: "p1", key: "PROJ", name: "Projektor", slug: "projektor" };
+const PROJECT: {
+	id: string;
+	key: string;
+	name: string;
+	slug: string;
+	color: string | null;
+} = { id: "p1", key: "PROJ", name: "Projektor", slug: "projektor", color: null };
 
 function mockFetchProject(project: typeof PROJECT | null) {
 	vi.stubGlobal(
@@ -32,6 +38,7 @@ let clientWidthDescriptor: PropertyDescriptor | undefined;
 
 beforeEach(() => {
 	__resetProjectStoreForTests();
+	localStorage.clear();
 	offsetWidthDescriptor = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetWidth");
 	clientWidthDescriptor = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth");
 });
@@ -59,11 +66,145 @@ function stubNavMeasurements(containerWidth: number, tabWidth: number) {
 }
 
 describe("ProjectNav", () => {
-	it("renders nothing when there is no project in the URL", () => {
+	it("renders an All Projects header with global tab links when no project is in the URL", () => {
 		window.history.pushState({}, "", "/issues");
-		const { container } = render(<ProjectNav />);
-		// No id/project param → no fetch, component returns null.
-		expect(container.innerHTML).toBe("");
+		// The global view needs no project resolution at all.
+		const fetchMock = vi.fn().mockRejectedValue(new Error("must not fetch"));
+		vi.stubGlobal("fetch", fetchMock);
+		try {
+			render(<ProjectNav />);
+			expect(screen.getByText("All Projects")).toBeTruthy();
+			expect(fetchMock).not.toHaveBeenCalled();
+			// No project badge in the global view; the heading links to the projects list.
+			expect(screen.getByText("All Projects").closest("a")?.getAttribute("href")).toBe("/");
+			expect(screen.getByRole("link", { name: "Overview" }).getAttribute("href")).toBe("/");
+			expect(screen.getByRole("link", { name: "Issues" }).getAttribute("href")).toBe("/issues");
+			expect(screen.getByRole("link", { name: "Wiki" }).getAttribute("href")).toBe(
+				"/wiki?scope=workspace"
+			);
+			for (const label of ["Sprints", "Epics", "Metrics", "Feedback"]) {
+				expect(screen.getByRole("link", { name: label }).getAttribute("href")).toBe(
+					`/${label.toLowerCase()}`
+				);
+			}
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	});
+
+	it("sets the document title to '<pageLabel> — All Projects' in the unfiltered view", () => {
+		window.history.pushState({}, "", "/issues");
+		render(<ProjectNav pageLabel="Issues" />);
+		expect(screen.getByText("All Projects")).toBeTruthy();
+		expect(document.title).toBe("Issues — All Projects");
+	});
+
+	it("shows All Projects on any global list page with no project param", () => {
+		window.history.pushState({}, "", "/sprints");
+		render(<ProjectNav />);
+		expect(screen.getByText("All Projects")).toBeTruthy();
+		expect(screen.getByRole("link", { name: "Sprints" }).getAttribute("href")).toBe("/sprints");
+	});
+
+	it("still resolves a project on a feedback detail page whose path carries no project key", async () => {
+		// /feedback/<sourceId> is a detail page whose path carries no project
+		// key (unlike the issue pretty path /projects/<KEY>/issues/<N>/…,
+		// which resolves from the path): the nav keeps the old resolution
+		// (last-visited / first project) there.
+		window.history.pushState({}, "", "/feedback/src-1");
+		mockFetchProject(PROJECT);
+		render(<ProjectNav />);
+		expect(await screen.findByText("Projektor")).toBeTruthy();
+	});
+
+	// Detail-page header resolves from the pretty path key (custom.11):
+	// opening an issue from All Projects must show the issue's own
+	// project, never the sticky last-visited one.
+	it("resolves the project from a /projects/<KEY>/issues/<N>/… path, not the last-visited project", async () => {
+		const ATLAS = {
+			id: "p-atlas",
+			key: "ATLAS",
+			name: "Atlas - STK",
+			slug: "atlas-stk",
+			color: null,
+		};
+		const VODA = { id: "p-voda", key: "VODAFONE", name: "Vodafone", slug: "vodafone", color: null };
+		// Last-visited project is Vodafone — the sticky fallback would show it.
+		localStorage.setItem("projektor-last-project-id", "p-voda");
+		vi.stubGlobal(
+			"fetch",
+			vi.fn().mockImplementation((url: string) => {
+				if (String(url).endsWith("/api/projects")) {
+					return Promise.resolve({ ok: true, json: () => Promise.resolve([ATLAS, VODA]) });
+				}
+				return Promise.resolve({ ok: true, json: () => Promise.resolve(ATLAS) });
+			})
+		);
+		try {
+			window.history.pushState({}, "", "/projects/ATLAS/issues/3/quiz-ui");
+			render(<ProjectNav />);
+			expect(await screen.findByText("Atlas - STK")).toBeTruthy();
+			expect(screen.getByText("ATLAS")).toBeTruthy();
+			expect(screen.queryByText("Vodafone")).toBeNull();
+			expect(screen.getByRole("link", { name: "Issues" }).getAttribute("href")).toBe(
+				"/issues?project=ATLAS"
+			);
+		} finally {
+			vi.unstubAllGlobals();
+			localStorage.removeItem("projektor-last-project-id");
+		}
+	});
+
+	it("never shows a stale project that contradicts the URL hint", async () => {
+		// The shared store still holds the previous page's project
+		// (Vodafone) when the nav mounts on an Atlas issue: the first
+		// render must not show it — the hinted project resolves instead.
+		const { currentProject } = await import("../lib/project-context");
+		const ATLAS = {
+			id: "p-atlas",
+			key: "ATLAS",
+			name: "Atlas - STK",
+			slug: "atlas-stk",
+			color: null,
+		};
+		const VODA = { id: "p-voda", key: "VODAFONE", name: "Vodafone", slug: "vodafone", color: null };
+		currentProject.value = { ...VODA };
+		vi.stubGlobal(
+			"fetch",
+			vi.fn().mockImplementation((url: string) => {
+				if (String(url).endsWith("/api/projects")) {
+					return Promise.resolve({ ok: true, json: () => Promise.resolve([ATLAS, VODA]) });
+				}
+				return Promise.resolve({ ok: true, json: () => Promise.resolve(ATLAS) });
+			})
+		);
+		try {
+			window.history.pushState({}, "", "/projects/ATLAS/issues/3/quiz-ui");
+			render(<ProjectNav />);
+			expect(screen.queryByText("Vodafone")).toBeNull();
+			expect(await screen.findByText("Atlas - STK")).toBeTruthy();
+			expect(screen.queryByText("Vodafone")).toBeNull();
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	});
+
+	it("renders nothing — no sticky project, no error — on /issues/view?id=… with no project key yet", () => {
+		// The /issues/view?id=<issue-uuid> entry carries no project key in
+		// the URL (?id= is the issue id, not a project id). The header
+		// waits for the issue to publish its own project; it must not
+		// resolve the sticky fallback and must not error on the unknown id.
+		window.history.pushState({}, "", "/issues/view?id=some-issue-uuid");
+		const fetchMock = vi.fn().mockRejectedValue(new Error("must not fetch"));
+		vi.stubGlobal("fetch", fetchMock);
+		try {
+			const { container } = render(<ProjectNav />);
+			expect(container.textContent).toBe("");
+			expect(fetchMock).not.toHaveBeenCalled();
+			expect(screen.queryByRole("alert")).toBeNull();
+		} finally {
+			vi.unstubAllGlobals();
+		}
 	});
 
 	it("renders the project name and key badge once the fetch resolves", async () => {
@@ -72,6 +213,22 @@ describe("ProjectNav", () => {
 		render(<ProjectNav />);
 		expect(await screen.findByText("Projektor")).toBeTruthy();
 		expect(screen.getByText("PROJ")).toBeTruthy();
+	});
+
+	it("tints the key badge with the project's colour", async () => {
+		window.history.pushState({}, "", "/issues?id=p1");
+		mockFetchProject({ ...PROJECT, color: "#e5484d" });
+		render(<ProjectNav />);
+		await screen.findByText("Projektor");
+		expect(screen.getByText("PROJ").style.borderColor).toBe("rgb(229, 72, 77)");
+	});
+
+	it("leaves the key badge untinted when the project has no colour", async () => {
+		window.history.pushState({}, "", "/issues?id=p1");
+		mockFetchProject(PROJECT);
+		render(<ProjectNav />);
+		await screen.findByText("Projektor");
+		expect(screen.getByText("PROJ").style.borderColor).toBe("");
 	});
 
 	it("marks the tab matching the current pathname as active", async () => {
@@ -165,6 +322,25 @@ describe("ProjectNav", () => {
 		expect(screen.queryByRole("button", { name: /about epic/i })).toBeNull();
 	});
 
+	it("scopes every tab to the current project", async () => {
+		window.history.pushState({}, "", "/issues?id=p1");
+		mockFetchProject(PROJECT);
+		render(<ProjectNav />);
+		await screen.findByText("Projektor");
+		expect(screen.getByRole("link", { name: "Overview" }).getAttribute("href")).toBe(
+			"/projects/view/projektor"
+		);
+		// Issues filters by project key; the rest resolve the project by id.
+		expect(screen.getByRole("link", { name: "Issues" }).getAttribute("href")).toBe(
+			"/issues?project=PROJ"
+		);
+		for (const label of ["Wiki", "Sprints", "Epics", "Metrics", "Feedback"]) {
+			expect(screen.getByRole("link", { name: label }).getAttribute("href")).toBe(
+				`/${label.toLowerCase()}?projectId=p1`
+			);
+		}
+	});
+
 	it("renders a Feedback tab linking to /feedback?projectId", async () => {
 		vi.stubGlobal(
 			"fetch",
@@ -182,7 +358,7 @@ describe("ProjectNav", () => {
 		window.history.pushState({}, "", "/metrics?projectId=p1");
 		render(<ProjectNav workspaceSlug="my-ws" />);
 		const link = (await screen.findByText("Feedback")) as HTMLAnchorElement;
-		expect(link.getAttribute("href")).toBe("/feedback");
+		expect(link.getAttribute("href")).toBe("/feedback?projectId=p1");
 	});
 });
 
@@ -233,7 +409,7 @@ describe("ProjectNav — Priority+ overflow menu", () => {
 		expect(feedbackItem.getAttribute("aria-current")).toBe("page");
 	});
 
-	it("opens the menu with hidden tabs' plain hrefs (no project param), and closes it on selection", async () => {
+	it("opens the menu with hidden tabs' project-scoped hrefs, and closes it on selection", async () => {
 		window.history.pushState({}, "", "/issues?id=p1");
 		mockFetchProject(PROJECT);
 		stubNavMeasurements(340, 90);
@@ -245,9 +421,9 @@ describe("ProjectNav — Priority+ overflow menu", () => {
 		expect(menu).toBeTruthy();
 
 		const wikiItem = screen.getByRole("menuitem", { name: "Wiki" });
-		expect(wikiItem.getAttribute("href")).toBe("/wiki");
+		expect(wikiItem.getAttribute("href")).toBe("/wiki?projectId=p1");
 		const feedbackItem = screen.getByRole("menuitem", { name: "Feedback" });
-		expect(feedbackItem.getAttribute("href")).toBe("/feedback");
+		expect(feedbackItem.getAttribute("href")).toBe("/feedback?projectId=p1");
 
 		fireEvent.click(wikiItem);
 		expect(screen.queryByRole("menu")).toBeNull();

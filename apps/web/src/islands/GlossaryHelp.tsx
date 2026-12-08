@@ -1,3 +1,4 @@
+import { InformationCircleIcon } from "@heroicons/react/24/outline";
 import { useCallback, useEffect, useId, useRef, useState } from "preact/hooks";
 import { GLOSSARY_TERMS, type GlossaryTermId } from "./glossary-definitions";
 import { Popover } from "./ui/Popover";
@@ -103,7 +104,7 @@ export function GlossaryHelp({ id }: { id: GlossaryTermId }) {
 					else openPopover();
 				}}
 			>
-				<span aria-hidden="true">ⓘ</span>
+				<InformationCircleIcon className="h-4 w-4" aria-hidden="true" />
 			</button>
 			{open && popoverPos && (
 				<Popover

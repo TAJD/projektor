@@ -43,6 +43,15 @@ export const ListFeedbackSourcesSchema = z.object({
 	projectId: z.string().min(1, "projectId is required"),
 });
 
+// Workspace-wide variant: no project — every source in the workspace.
+// Service-level input: projectId optional; the project route supplies it from
+// the path, the workspace route omits it.
+export const ListWorkspaceFeedbackSourcesSchema = z.object({});
+
+export const ListFeedbackSourcesServiceSchema = z.object({
+	projectId: z.string().min(1).optional(),
+});
+
 export const GetFeedbackSourceSchema = z.object({
 	sourceId: z.string().min(1, "sourceId is required"),
 });

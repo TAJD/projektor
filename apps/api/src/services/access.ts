@@ -314,6 +314,41 @@ export async function requireWorkspaceMember(
 }
 
 /**
+ * Batch form of requireWorkspaceMember for a multi-assignee set (Dec 2026):
+ * one chunked query for the whole list instead of a round trip per id (D1 caps a
+ * query at 100 bound parameters, so the list is chunked via inChunks). The error
+ * names the first id that isn't a member, under `field`.
+ */
+export async function requireWorkspaceMembers(
+	ctx: Pick<ServiceCtx, "db" | "workspaceId">,
+	userIds: readonly string[],
+	field = "assigneeIds"
+): Promise<void> {
+	const unique = [...new Set(userIds)];
+	if (unique.length === 0) return;
+	const orm = drizzle(ctx.db, { schema });
+	const found = await inChunks(unique, (chunk) =>
+		orm
+			.select({ userId: schema.workspaceMembers.userId })
+			.from(schema.workspaceMembers)
+			.where(
+				and(
+					eq(schema.workspaceMembers.workspaceId, ctx.workspaceId),
+					inArray(schema.workspaceMembers.userId, chunk)
+				)
+			)
+	);
+	const foundIds = new Set(found.map((r) => r.userId));
+	const missing = unique.find((id) => !foundIds.has(id));
+	if (missing) {
+		throw new ValidationError({
+			formErrors: [],
+			fieldErrors: { [field]: [`User is not a member of this workspace: ${missing}`] },
+		});
+	}
+}
+
+/**
  * PROJ-821: of `userIds`, the ones who can currently READ content in `projectId`
  * (`null` = workspace-level, visible to every member). Used when the caller acts on
  * behalf of OTHER users (e.g. fanning out notifications), where the per-caller guards

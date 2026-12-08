@@ -16,6 +16,58 @@
 		}
 	],
 	"paths": {
+		"/api/admin/resource-limits": {
+			"get": {
+				"operationId": "get_resource_limits",
+				"tags": [
+					"resource-limits"
+				],
+				"summary": "Current usage and Free-plan limits for the Cloudflare resources this deployment uses (Workers, D1, KV, R2, Durable Objects, Access)",
+				"description": "Current usage and Free-plan limits for the Cloudflare resources this deployment uses (Workers, D1, KV, R2, Durable Objects, Access)",
+				"parameters": [
+					{
+						"$ref": "#/components/parameters/WorkspaceSlug"
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "OK",
+						"content": {
+							"application/json": {
+								"schema": {}
+							}
+						}
+					},
+					"400": {
+						"$ref": "#/components/responses/Error"
+					},
+					"401": {
+						"$ref": "#/components/responses/Error"
+					},
+					"403": {
+						"$ref": "#/components/responses/Error"
+					},
+					"404": {
+						"$ref": "#/components/responses/Error"
+					},
+					"409": {
+						"$ref": "#/components/responses/Error"
+					}
+				},
+				"x-tier": "read",
+				"x-min-role": "admin",
+				"x-keywords": [
+					"cloudflare",
+					"limits",
+					"usage",
+					"quota",
+					"free plan",
+					"d1",
+					"kv",
+					"r2"
+				]
+			}
+		},
 		"/api/agent-messages": {
 			"post": {
 				"operationId": "post_message",
@@ -1064,6 +1116,56 @@
 				]
 			}
 		},
+		"/api/feedback-sources": {
+			"get": {
+				"operationId": "list_workspace_feedback_sources",
+				"tags": [
+					"feedback"
+				],
+				"summary": "Workspace-wide version of list_feedback_sources",
+				"description": "Workspace-wide version of list_feedback_sources: every feedback source in the workspace, ordered by project name. Each entry additionally carries its projectId, projectName, totalCount of submitted feedback, and lastSeenAt. Admin/owner only.",
+				"parameters": [
+					{
+						"$ref": "#/components/parameters/WorkspaceSlug"
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "OK",
+						"content": {
+							"application/json": {
+								"schema": {}
+							}
+						}
+					},
+					"400": {
+						"$ref": "#/components/responses/Error"
+					},
+					"401": {
+						"$ref": "#/components/responses/Error"
+					},
+					"403": {
+						"$ref": "#/components/responses/Error"
+					},
+					"404": {
+						"$ref": "#/components/responses/Error"
+					},
+					"409": {
+						"$ref": "#/components/responses/Error"
+					}
+				},
+				"x-tier": "read",
+				"x-keywords": [
+					"feedback",
+					"survey",
+					"nps",
+					"rating",
+					"widget",
+					"user research",
+					"triage"
+				]
+			}
+		},
 		"/api/feedback-sources/{sourceId}": {
 			"get": {
 				"operationId": "get_feedback_source",
@@ -1663,6 +1765,112 @@
 					"link",
 					"url",
 					"document"
+				]
+			}
+		},
+		"/api/flow-metrics": {
+			"get": {
+				"operationId": "get_workspace_flow_metrics",
+				"tags": [
+					"flow-metrics"
+				],
+				"summary": "Workspace-wide version of get_flow_metrics",
+				"description": "Workspace-wide version of get_flow_metrics: the same metrics aggregated across every project visible to the caller (owner/admin see all; everyone else only granted projects) — percentiles and time series are computed over the combined issue set, never merged from per-project aggregates. Time-in-state (leadTime, cycleTime, timeInProgress, reviewLatency, agingWip), collaboration-shape (humanInterventions, autonomyRatio, flowEfficiency — human attention, not an agent-vs-human split), volume-over-time (wipOverTime, throughputOverTime, cfdOverTime, arrivalVsCompletionOverTime, bugShareOverTime, bugTypeTracked), and factoryHealth (leaseExpiries, abandonedClaims, gateRejections, wipCapPressure) metrics. Full definitions: /projektor/agents/flow-metrics/. Two easily-confused pairs: autonomyRatio divides by cycleTime (claimed→done) while flowEfficiency divides by leadTime (ready→done), so flowEfficiency is always ≤ autonomyRatio when there's a ready→claimed queue; and bugTypeTracked:false (no 'bug' task type in the workspace) is distinct from a genuine 0% bug share. Bucketing defaults to weekly (current ISO week plus the preceding 5 weeks); pass granularity: 'day' for daily buckets. agingWip lists only the oldest 10 open items as {ref,title,status,ageDays} (agingWipLimit for more, agingWipTotal for the count); verbose:true returns the raw response.",
+				"parameters": [
+					{
+						"$ref": "#/components/parameters/WorkspaceSlug"
+					},
+					{
+						"name": "since",
+						"in": "query",
+						"required": false,
+						"description": "Only issues completed/active at/after this epoch-seconds time",
+						"schema": {
+							"type": "integer",
+							"minimum": 0
+						}
+					},
+					{
+						"name": "until",
+						"in": "query",
+						"required": false,
+						"description": "Only issues completed/active at/before this epoch-seconds time",
+						"schema": {
+							"type": "integer",
+							"minimum": 0
+						}
+					},
+					{
+						"name": "granularity",
+						"in": "query",
+						"required": false,
+						"description": "Throughput bucket granularity, 'day' or 'week' (default 'week'). The window from since to until may span at most 366 days for 'day' and 5 years for 'week', and until must be >= since",
+						"schema": {
+							"default": "week",
+							"type": "string",
+							"enum": [
+								"day",
+								"week"
+							]
+						}
+					},
+					{
+						"name": "agingWipLimit",
+						"in": "query",
+						"required": false,
+						"description": "How many of the oldest open items agingWip lists (1-50)",
+						"schema": {
+							"default": 10,
+							"type": "integer",
+							"minimum": 1,
+							"maximum": 50
+						}
+					},
+					{
+						"name": "verbose",
+						"in": "query",
+						"required": false,
+						"description": "Return the raw response (agingWip as every open item's id and ageSeconds)",
+						"schema": {
+							"type": "boolean"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "OK",
+						"content": {
+							"application/json": {
+								"schema": {}
+							}
+						}
+					},
+					"400": {
+						"$ref": "#/components/responses/Error"
+					},
+					"401": {
+						"$ref": "#/components/responses/Error"
+					},
+					"403": {
+						"$ref": "#/components/responses/Error"
+					},
+					"404": {
+						"$ref": "#/components/responses/Error"
+					},
+					"409": {
+						"$ref": "#/components/responses/Error"
+					}
+				},
+				"x-tier": "read",
+				"x-keywords": [
+					"cycle time",
+					"lead time",
+					"throughput",
+					"wip",
+					"cfd",
+					"dora",
+					"velocity",
+					"aging"
 				]
 			}
 		},
@@ -2268,7 +2476,20 @@
 										]
 									},
 									"assigneeId": {
-										"description": "UUID of the user to assign",
+										"description": "UUID of the user to assign (shorthand for a one-element assigneeIds)",
+										"type": "string",
+										"format": "uuid"
+									},
+									"assigneeIds": {
+										"description": "UUIDs of the users to assign, in display order (max 20); governs when present",
+										"maxItems": 20,
+										"type": "array",
+										"items": {
+											"type": "string",
+											"format": "uuid"
+										}
+									},
+									"sprintId": {
 										"type": "string",
 										"format": "uuid"
 									},
@@ -2670,7 +2891,20 @@
 													]
 												},
 												"assigneeId": {
-													"description": "UUID of the user to assign",
+													"description": "UUID of the user to assign (shorthand for a one-element assigneeIds)",
+													"type": "string",
+													"format": "uuid"
+												},
+												"assigneeIds": {
+													"description": "UUIDs of the users to assign, in display order (max 20); governs when present",
+													"maxItems": 20,
+													"type": "array",
+													"items": {
+														"type": "string",
+														"format": "uuid"
+													}
+												},
+												"sprintId": {
 													"type": "string",
 													"format": "uuid"
 												},
@@ -3466,6 +3700,22 @@
 										]
 									},
 									"assigneeId": {
+										"type": [
+											"string",
+											"null"
+										],
+										"format": "uuid"
+									},
+									"assigneeIds": {
+										"description": "UUIDs of the users to assign, in display order (max 20); [] clears",
+										"maxItems": 20,
+										"type": "array",
+										"items": {
+											"type": "string",
+											"format": "uuid"
+										}
+									},
+									"sprintId": {
 										"type": [
 											"string",
 											"null"
@@ -4663,6 +4913,11 @@
 										],
 										"minimum": 1,
 										"maximum": 100
+									},
+									"color": {
+										"description": "Optional color (hex or named)",
+										"type": "string",
+										"maxLength": 50
 									}
 								},
 								"required": [
@@ -4772,8 +5027,8 @@
 				"tags": [
 					"projects"
 				],
-				"summary": "Update a project name, description, archived state, or epic-closing behaviour (owner/admin only)",
-				"description": "Update a project name, description, archived state, or epic-closing behaviour (owner/admin only). Set archived: true to hide it from the default project list, false to restore it. epicAutoClose: true closes an epic automatically when its last child is done/cancelled; false (default) makes update_issue/finish_work return parentReadyToClose:{ref} instead.",
+				"summary": "Update a project name, description, color, archived state, or epic-closing behaviour (owner/admin only)",
+				"description": "Update a project name, description, color, archived state, or epic-closing behaviour (owner/admin only). Set archived: true to hide it from the default project list, false to restore it. epicAutoClose: true closes an epic automatically when its last child is done/cancelled; false (default) makes update_issue/finish_work return parentReadyToClose:{ref} instead.",
 				"parameters": [
 					{
 						"name": "id",
@@ -4821,6 +5076,14 @@
 										],
 										"minimum": 1,
 										"maximum": 100
+									},
+									"color": {
+										"description": "New project color (hex or named; null clears it)",
+										"type": [
+											"string",
+											"null"
+										],
+										"maxLength": 50
 									},
 									"archived": {
 										"description": "Archive (true) or unarchive (false)",
@@ -5756,7 +6019,7 @@
 					"flow-metrics"
 				],
 				"summary": "Time-in-state (leadTime, cycleTime, timeInProgress, reviewLatency, agingWip), collaboration-shape (humanInterventions, autonomyRatio, flowE…",
-				"description": "Time-in-state (leadTime, cycleTime, timeInProgress, reviewLatency, agingWip), collaboration-shape (humanInterventions, autonomyRatio, flowEfficiency — human attention, not an agent-vs-human split), volume-over-time (wipOverTime, throughputOverTime, cfdOverTime, arrivalVsCompletionOverTime, bugShareOverTime, bugTypeTracked), and factoryHealth (leaseExpiries, abandonedClaims, gateRejections, wipCapPressure) metrics for a project. Full definitions: /projektor/agents/flow-metrics/. Two easily-confused pairs: autonomyRatio divides by cycleTime (claimed→done) while flowEfficiency divides by leadTime (ready→done), so flowEfficiency is always ≤ autonomyRatio when there's a ready→claimed queue; and bugTypeTracked:false (no 'bug' task type in the workspace) is distinct from a genuine 0% bug share. Bucketing defaults to weekly (current ISO week plus the preceding 5 weeks); pass granularity: 'day' for daily buckets. agingWip lists only the oldest 10 open items as {ref,title,status,ageDays} (agingWipLimit for more, agingWipTotal for the count); verbose:true returns the raw response.",
+				"description": "Time-in-state (leadTime, cycleTime, timeInProgress, reviewLatency, agingWip), collaboration-shape (humanInterventions, autonomyRatio, flowEfficiency — human attention, not an agent-vs-human split), volume-over-time (wipOverTime, throughputOverTime, cfdOverTime, arrivalVsCompletionOverTime, bugShareOverTime, bugTypeTracked), and factoryHealth (leaseExpiries, abandonedClaims, gateRejections, wipCapPressure) metrics. Full definitions: /projektor/agents/flow-metrics/. Two easily-confused pairs: autonomyRatio divides by cycleTime (claimed→done) while flowEfficiency divides by leadTime (ready→done), so flowEfficiency is always ≤ autonomyRatio when there's a ready→claimed queue; and bugTypeTracked:false (no 'bug' task type in the workspace) is distinct from a genuine 0% bug share. Bucketing defaults to weekly (current ISO week plus the preceding 5 weeks); pass granularity: 'day' for daily buckets. agingWip lists only the oldest 10 open items as {ref,title,status,ageDays} (agingWipLimit for more, agingWipTotal for the count); verbose:true returns the raw response. Scoped to one project.",
 				"parameters": [
 					{
 						"name": "projectId",
@@ -5872,7 +6135,7 @@
 					"sprints"
 				],
 				"summary": "List sprints for a project, ordered by creation date",
-				"description": "List sprints for a project, ordered by creation date",
+				"description": "List sprints for a project, ordered by creation date. Omit projectId for a workspace-wide list across every project visible to the caller.",
 				"parameters": [
 					{
 						"$ref": "#/components/parameters/WorkspaceSlug"
@@ -5880,8 +6143,8 @@
 					{
 						"name": "projectId",
 						"in": "query",
-						"required": true,
-						"description": "Project UUID",
+						"required": false,
+						"description": "Project UUID. Omit for a workspace-wide list across every project visible to the caller.",
 						"schema": {
 							"type": "string",
 							"format": "uuid"

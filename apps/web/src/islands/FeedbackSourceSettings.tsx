@@ -1,3 +1,4 @@
+import { ExclamationTriangleIcon } from "@heroicons/react/24/outline";
 import { useState } from "preact/hooks";
 import { apiFetch } from "../utils/api-client";
 import { Button } from "./ui/Button";
@@ -36,8 +37,9 @@ function formatDate(ts: number): string {
 function NewTokenReveal({ token, onDismiss }: { token: string; onDismiss: () => void }) {
 	return (
 		<div class="bg-surface border border-border rounded-md p-4">
-			<p class="text-danger-text text-[0.8rem] my-1">
-				⚠ Copy this token now — you won't be able to see it again.
+			<p class="text-danger-text text-[0.8rem] my-1 flex items-center gap-1.5">
+				<ExclamationTriangleIcon className="h-4 w-4" aria-hidden="true" /> Copy this token now — you
+				won't be able to see it again.
 			</p>
 			<code class="block font-mono text-[0.8rem] px-2 py-[0.375rem] bg-bg border border-border rounded break-all">
 				{token}

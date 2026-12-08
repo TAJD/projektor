@@ -1,3 +1,4 @@
+import { ArrowRightIcon, PlusIcon } from "@heroicons/react/24/outline";
 import { useCallback, useEffect, useState } from "preact/hooks";
 import {
 	currentProject,
@@ -9,6 +10,7 @@ import { apiFetch } from "../utils/api-client";
 import { dateInputToUnix, formatUnixDate } from "../utils/date-input";
 import { issueUrl } from "../utils/issue-url";
 import { fetchAllIssues } from "../utils/paginate";
+import { fetchProjects, readUrlProjectId } from "../utils/resolve-project-id";
 import type { CustomFieldValue, ProjectLookup as Project } from "./board-utils";
 import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
@@ -262,13 +264,20 @@ function VelocityChart({ data, loading }: { data: SprintVelocity[]; loading: boo
 
 function useSprintData(workspaceSlug: string | undefined) {
 	const [project, setProject] = useState<Project | null>(null);
+	const [projects, setProjects] = useState<Project[]>([]);
 	const [sprints, setSprints] = useState<Sprint[]>([]);
 	const [loading, setLoading] = useState(true);
 	const [fetchError, setFetchError] = useState<string | null>(null);
 
+	// Global mode: no project hint in the URL (the All Projects context). The
+	// page shows every project's sprints and never resolves a fallback project —
+	// ensureProjectResolved (and its localStorage/first-project fallback) is
+	// skipped entirely here. Scoped mode below is unchanged.
+	const isGlobal = readUrlProjectId() === null;
+
 	useEffect(() => {
-		ensureProjectResolved(workspaceSlug);
-	}, [workspaceSlug]);
+		if (!isGlobal) ensureProjectResolved(workspaceSlug);
+	}, [workspaceSlug, isGlobal]);
 
 	const projectId = projectReady.value ? (currentProject.value?.id ?? null) : undefined;
 	const error = storeProjectError.value ?? fetchError;
@@ -298,16 +307,57 @@ function useSprintData(workspaceSlug: string | undefined) {
 		[workspaceSlug]
 	);
 
+	const fetchAllSprints = useCallback(async () => {
+		setLoading(true);
+		setFetchError(null);
+		try {
+			const [allProjects, sprintData] = await Promise.all([
+				fetchProjects<Project>(workspaceSlug),
+				apiFetch<{ items: Sprint[] }>("/api/sprints", { workspaceSlug }).catch(() => null),
+			]);
+			setProjects(allProjects);
+			setProject(null);
+			if (sprintData) {
+				setSprints(Array.isArray(sprintData?.items) ? sprintData.items : []);
+			}
+		} catch (e) {
+			setFetchError(String(e));
+		} finally {
+			setLoading(false);
+		}
+	}, [workspaceSlug]);
+
 	useEffect(() => {
+		if (isGlobal) {
+			fetchAllSprints();
+			return;
+		}
 		if (projectId === undefined) return;
 		if (!projectId) {
 			setLoading(false);
 			return;
 		}
 		fetchSprints(projectId);
-	}, [projectId, fetchSprints]);
+	}, [isGlobal, projectId, fetchSprints, fetchAllSprints]);
 
-	return { projectId: projectId ?? null, project, sprints, loading, error, fetchSprints };
+	// Mode-aware refetch for the create/complete hooks: global re-lists every
+	// project's sprints, scoped re-lists the one project.
+	const refetch = useCallback(async () => {
+		if (isGlobal) await fetchAllSprints();
+		else if (projectId) await fetchSprints(projectId);
+	}, [isGlobal, projectId, fetchSprints, fetchAllSprints]);
+
+	return {
+		isGlobal,
+		projectId: projectId ?? null,
+		project,
+		projects,
+		sprints,
+		loading,
+		error,
+		fetchSprints,
+		refetch,
+	};
 }
 
 function useSprintVelocity(sprints: readonly Sprint[], workspaceSlug: string | undefined) {
@@ -350,15 +400,30 @@ function useSprintVelocity(sprints: readonly Sprint[], workspaceSlug: string | u
 function useSprintCreateForm(
 	projectId: string | null,
 	workspaceSlug: string | undefined,
-	refetch: (pid: string) => Promise<void>
+	refetch: () => Promise<void>,
+	projects: readonly Project[],
+	isGlobal: boolean
 ) {
 	const [showCreate, setShowCreate] = useState(false);
 	const [createName, setCreateName] = useState("");
 	const [createGoal, setCreateGoal] = useState("");
 	const [createStart, setCreateStart] = useState("");
 	const [createEnd, setCreateEnd] = useState("");
+	// Global mode: a sprint belongs to one project, so the form carries a
+	// project picker (default: first project). Scoped mode keeps using projectId.
+	const [createProjectId, setCreateProjectId] = useState("");
 	const [creating, setCreating] = useState(false);
 	const [createError, setCreateError] = useState<string | null>(null);
+
+	useEffect(() => {
+		if (!isGlobal || projects.length === 0) return;
+		if (!projects.some((p) => p.id === createProjectId)) {
+			setCreateProjectId(projects[0].id);
+		}
+	}, [isGlobal, projects, createProjectId]);
+
+	// The project the new sprint will belong to.
+	const createTargetId = isGlobal ? createProjectId : projectId;
 
 	function open() {
 		setShowCreate(true);
@@ -375,7 +440,7 @@ function useSprintCreateForm(
 
 	async function submit(e: Event) {
 		e.preventDefault();
-		if (!projectId || !createName.trim()) return;
+		if (!createTargetId || !createName.trim()) return;
 
 		setCreating(true);
 		setCreateError(null);
@@ -383,10 +448,10 @@ function useSprintCreateForm(
 			await apiFetch("/api/sprints", {
 				method: "POST",
 				workspaceSlug,
-				body: buildCreateSprintBody(projectId, createName, createGoal, createStart, createEnd),
+				body: buildCreateSprintBody(createTargetId, createName, createGoal, createStart, createEnd),
 			});
 			setShowCreate(false);
-			await refetch(projectId);
+			await refetch();
 		} catch (e) {
 			setCreateError(String(e));
 		} finally {
@@ -400,6 +465,9 @@ function useSprintCreateForm(
 		createGoal,
 		createStart,
 		createEnd,
+		createProjectId,
+		setCreateProjectId,
+		createTargetId,
 		creating,
 		createError,
 		setCreateName,
@@ -413,10 +481,9 @@ function useSprintCreateForm(
 }
 
 function useSprintComplete(
-	projectId: string | null,
 	sprints: readonly Sprint[],
 	workspaceSlug: string | undefined,
-	refetch: (pid: string) => Promise<void>
+	refetch: () => Promise<void>
 ) {
 	const [completeId, setCompleteId] = useState<string | null>(null);
 	const [completing, setCompleting] = useState(false);
@@ -449,7 +516,7 @@ function useSprintComplete(
 			if (sprintBeingCompleted) {
 				setCompletionSummary({ sprint: sprintBeingCompleted, issues });
 			}
-			if (projectId) await refetch(projectId);
+			await refetch();
 		} catch (e) {
 			setCompleteError(String(e));
 		} finally {
@@ -471,14 +538,40 @@ function useSprintComplete(
 
 interface SprintManagerContentProps {
 	project: Project | null;
+	projects: readonly Project[];
+	isGlobal: boolean;
 	sprints: Sprint[];
 	createForm: ReturnType<typeof useSprintCreateForm>;
 	complete: ReturnType<typeof useSprintComplete>;
 	velocity: ReturnType<typeof useSprintVelocity>;
 }
 
+/** Global mode groups sprints under their project (projects-list order; a
+ * sprint whose project is not in the list lands under "Unknown project"). */
+function groupSprintsByProject(
+	sprints: readonly Sprint[],
+	projects: readonly Project[]
+): Array<{ project: Project | null; sprints: Sprint[] }> {
+	const groups: Array<{ project: Project | null; sprints: Sprint[] }> = projects.map((p) => ({
+		project: p,
+		sprints: [],
+	}));
+	const byId = new Map(projects.map((p, i) => [p.id, groups[i]]));
+	const unknown: Sprint[] = [];
+	for (const s of sprints) {
+		const g = byId.get(s.projectId);
+		if (g) g.sprints.push(s);
+		else unknown.push(s);
+	}
+	const nonEmpty = groups.filter((g) => g.sprints.length > 0);
+	if (unknown.length > 0) nonEmpty.push({ project: null, sprints: unknown });
+	return nonEmpty;
+}
+
 function SprintManagerContent({
 	project,
+	projects,
+	isGlobal,
 	sprints,
 	createForm,
 	complete,
@@ -488,6 +581,13 @@ function SprintManagerContent({
 	const completedSprints = completedSprintsOf(sprints);
 	const showActiveNotice = shouldShowActiveNotice(activeCount, createForm.showCreate);
 	const showVelocity = shouldShowVelocity(completedSprints.length, velocity.velocityLoading);
+	// The "already active" warning is per project: in global mode it counts
+	// active sprints in the project the new sprint would belong to, not across
+	// the whole workspace.
+	const createTargetActiveCount = isGlobal
+		? activeCountOf(sprints.filter((s) => s.projectId === createForm.createTargetId))
+		: activeCount;
+	const groups = isGlobal ? groupSprintsByProject(sprints, projects) : null;
 
 	return (
 		<div>
@@ -512,14 +612,14 @@ function SprintManagerContent({
 			)}
 
 			{/* Active sprint warning */}
-			{showActiveNotice && <ActiveSprintNotice sprints={sprints} />}
+			{showActiveNotice && <ActiveSprintNotice sprints={sprints} isGlobal={isGlobal} />}
 
 			{/* Header row */}
 			<div class="flex justify-between items-center mb-4">
 				<p class="m-0 text-sm text-text-muted">{sprintCountLabel(sprints.length)}</p>
 				{!createForm.showCreate && (
 					<Button variant="primary" size="sm" onClick={createForm.open}>
-						+ New sprint
+						<PlusIcon className="h-4 w-4" aria-hidden="true" /> New sprint
 					</Button>
 				)}
 			</div>
@@ -527,7 +627,11 @@ function SprintManagerContent({
 			{/* Create form */}
 			{createForm.showCreate && (
 				<CreateSprintForm
-					activeCount={activeCount}
+					activeCount={createTargetActiveCount}
+					projects={projects}
+					isGlobal={isGlobal}
+					createProjectId={createForm.createProjectId}
+					onProjectChange={createForm.setCreateProjectId}
 					createName={createForm.createName}
 					createGoal={createForm.createGoal}
 					createStart={createForm.createStart}
@@ -543,16 +647,45 @@ function SprintManagerContent({
 				/>
 			)}
 
-			{/* Sprint list */}
-			<SprintList
-				sprints={sprints}
-				completeId={complete.completeId}
-				completing={complete.completing}
-				completeError={complete.completeError}
-				onStartComplete={complete.start}
-				onConfirmComplete={complete.confirm}
-				onCancelComplete={complete.cancel}
-			/>
+			{/* Sprint list — grouped by project in global mode, flat when scoped.
+			    An empty global list falls through to the flat list so its
+			    "No sprints yet" empty state still renders. */}
+			{groups && groups.length > 0 ? (
+				groups.map(({ project: groupProject, sprints: groupSprints }) => (
+					<section key={groupProject?.id ?? "unknown"} class="mb-6 last:mb-0">
+						<h2 class="m-0 mb-3 text-sm font-semibold text-text-base flex items-center gap-2">
+							{groupProject ? groupProject.name : "Unknown project"}
+							{groupProject && (
+								<span class="font-mono text-xs px-2 py-[0.125rem] rounded bg-surface border border-border text-text-muted">
+									{groupProject.key}
+								</span>
+							)}
+							<span class="font-normal text-text-muted">
+								{sprintCountLabel(groupSprints.length)}
+							</span>
+						</h2>
+						<SprintList
+							sprints={groupSprints}
+							completeId={complete.completeId}
+							completing={complete.completing}
+							completeError={complete.completeError}
+							onStartComplete={complete.start}
+							onConfirmComplete={complete.confirm}
+							onCancelComplete={complete.cancel}
+						/>
+					</section>
+				))
+			) : (
+				<SprintList
+					sprints={sprints}
+					completeId={complete.completeId}
+					completing={complete.completing}
+					completeError={complete.completeError}
+					onStartComplete={complete.start}
+					onConfirmComplete={complete.confirm}
+					onCancelComplete={complete.cancel}
+				/>
+			)}
 
 			{/* Velocity chart */}
 			{showVelocity && (
@@ -563,13 +696,15 @@ function SprintManagerContent({
 }
 
 export default function SprintManager({ workspaceSlug }: Props) {
-	const { projectId, project, sprints, loading, error, fetchSprints } =
+	const { isGlobal, projectId, project, projects, sprints, loading, error, refetch } =
 		useSprintData(workspaceSlug);
 	const velocity = useSprintVelocity(sprints, workspaceSlug);
-	const createForm = useSprintCreateForm(projectId, workspaceSlug, fetchSprints);
-	const complete = useSprintComplete(projectId, sprints, workspaceSlug, fetchSprints);
+	const createForm = useSprintCreateForm(projectId, workspaceSlug, refetch, projects, isGlobal);
+	const complete = useSprintComplete(sprints, workspaceSlug, refetch);
 
-	if (!projectId && !loading) {
+	// "No project specified" is the scoped-mode gate only: in global mode a
+	// null projectId is expected (the page lists every project).
+	if (!isGlobal && !projectId && !loading) {
 		return <p class="text-text-muted">No project specified. Add ?projectId= to the URL.</p>;
 	}
 
@@ -584,6 +719,8 @@ export default function SprintManager({ workspaceSlug }: Props) {
 	return (
 		<SprintManagerContent
 			project={project}
+			projects={projects}
+			isGlobal={isGlobal}
 			sprints={sprints}
 			createForm={createForm}
 			complete={complete}
@@ -613,11 +750,21 @@ const ACTIVE_SPRINT_NOTICE_CLASS =
 	"mb-4 px-[0.875rem] py-[0.625rem] bg-sprint-notice-bg " +
 	"border border-sprint-notice-border rounded-md text-sm text-status-in-progress";
 
-function ActiveSprintNotice({ sprints }: { sprints: Sprint[] }) {
-	const active = sprints.find((s) => s.status === "active");
+function ActiveSprintNotice({ sprints, isGlobal }: { sprints: Sprint[]; isGlobal: boolean }) {
+	const active = sprints.filter((s) => s.status === "active");
+	const first = active[0];
+	// Global mode can have one active sprint per project — name the count
+	// instead of implying a single active sprint.
+	if (isGlobal && active.length > 1) {
+		return (
+			<div role="status" class={ACTIVE_SPRINT_NOTICE_CLASS}>
+				<strong>{active.length} sprints</strong> are currently active across projects.
+			</div>
+		);
+	}
 	return (
 		<div role="status" class={ACTIVE_SPRINT_NOTICE_CLASS}>
-			Sprint <strong>{active?.name}</strong> is currently active.
+			Sprint <strong>{first?.name}</strong> is currently active.
 		</div>
 	);
 }
@@ -628,6 +775,10 @@ const CREATE_FORM_ACTIVE_WARNING_CLASS =
 
 interface CreateSprintFormProps {
 	activeCount: number;
+	projects: readonly Project[];
+	isGlobal: boolean;
+	createProjectId: string;
+	onProjectChange: (v: string) => void;
 	createName: string;
 	createGoal: string;
 	createStart: string;
@@ -693,6 +844,10 @@ function SprintDateFields({
 
 function CreateSprintForm({
 	activeCount,
+	projects,
+	isGlobal,
+	createProjectId,
+	onProjectChange,
 	createName,
 	createGoal,
 	createStart,
@@ -718,6 +873,29 @@ function CreateSprintForm({
 			)}
 
 			<form onSubmit={onSubmit}>
+				{isGlobal && projects.length > 1 && (
+					<div class="mb-4">
+						<label
+							class="block text-[0.78rem] font-semibold text-text-muted mb-[0.3rem] uppercase tracking-[0.04em]"
+							for="spr-project"
+						>
+							Project *
+						</label>
+						<select
+							id="spr-project"
+							class="w-full px-3 py-[0.4rem] border border-border rounded text-sm bg-bg text-text-base"
+							value={createProjectId}
+							onChange={(e) => onProjectChange((e.target as HTMLSelectElement).value)}
+						>
+							{projects.map((p) => (
+								<option key={p.id} value={p.id}>
+									{p.name}
+								</option>
+							))}
+						</select>
+					</div>
+				)}
+
 				<div class="mb-4">
 					<label
 						class="block text-[0.78rem] font-semibold text-text-muted mb-[0.3rem] uppercase tracking-[0.04em]"
@@ -884,7 +1062,7 @@ function SprintRow({
 					variant="outline"
 					size="sm"
 				>
-					View issues →
+					View issues <ArrowRightIcon className="h-4 w-4" aria-hidden="true" />
 				</Button>
 
 				{sprint.status === "active" && (
