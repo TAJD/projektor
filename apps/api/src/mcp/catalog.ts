@@ -17,6 +17,7 @@ import { playbooksTools } from "./playbooks";
 import { projectActivityTools } from "./project-activity";
 import { projectsTools } from "./projects";
 import { resourceLimitsTools } from "./resource-limits";
+import { schoolTools } from "./school";
 import { sprintsTools } from "./sprints";
 import { taskStatusesTools } from "./task-statuses";
 import { taskTypesTools } from "./task-types";
@@ -110,6 +111,7 @@ export const TOOL_DOMAINS: ToolDomain[] = [
 		group: "Project data",
 		tools: resourceLimitsTools,
 	},
+	{ domain: "school", title: "School scrum", group: "Project data", tools: schoolTools },
 ];
 
 /** Total number of MCP tools across all domains. */

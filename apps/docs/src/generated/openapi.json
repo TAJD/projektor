@@ -6140,6 +6140,193 @@
 				]
 			}
 		},
+		"/api/school/scrum": {
+			"get": {
+				"operationId": "get_scrum",
+				"tags": [
+					"school"
+				],
+				"summary": "Read the school scrum record",
+				"description": "Read the school scrum record: sprints (number, title, start, review, goal), PBIs and Tasks (ref, id, status word, points/estimate, revision) and each sprint's summary (points, hours, done hours, unset counts; dropped items are left out)",
+				"parameters": [
+					{
+						"$ref": "#/components/parameters/WorkspaceSlug"
+					},
+					{
+						"name": "sprint",
+						"in": "query",
+						"required": false,
+						"description": "Only this sprint's PBIs and Tasks",
+						"schema": {
+							"type": "integer",
+							"minimum": 1,
+							"maximum": 999
+						}
+					},
+					{
+						"name": "body",
+						"in": "query",
+						"required": false,
+						"description": "Include PBI/Task bodies (default false)",
+						"schema": {
+							"anyOf": [
+								{
+									"type": "boolean"
+								},
+								{
+									"type": "string",
+									"enum": [
+										"0",
+										"1"
+									]
+								}
+							]
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "OK",
+						"content": {
+							"application/json": {
+								"schema": {}
+							}
+						}
+					},
+					"400": {
+						"$ref": "#/components/responses/Error"
+					},
+					"401": {
+						"$ref": "#/components/responses/Error"
+					},
+					"403": {
+						"$ref": "#/components/responses/Error"
+					},
+					"404": {
+						"$ref": "#/components/responses/Error"
+					},
+					"409": {
+						"$ref": "#/components/responses/Error"
+					}
+				},
+				"x-tier": "read",
+				"x-keywords": [
+					"scrum",
+					"sprint",
+					"pbi",
+					"task",
+					"school",
+					"bot",
+					"burndown",
+					"velocity"
+				]
+			},
+			"post": {
+				"operationId": "scrum_write",
+				"tags": [
+					"school"
+				],
+				"summary": "Write the school scrum record all-or-nothing",
+				"description": "Write the school scrum record all-or-nothing. ops: sprint {number,title?,start?,review?,goal?}, pbi {ref|id, sprint?, title?, body?, points?, status?, assignees?, genre?, size?, revision?}, task {ref|id, pbi, sprint?, title?, body?, estimate?, status?, assignees?, revision?}, close {ref|id, reason?}, reopen {ref|id}, order {sprint, pbis:[ref]}, baseline {sprint}. An item with an unknown ref is created; a known ref is updated and `changed` lists what moved. status is one of 未整理・壁打ち中・着手可能・作業中・レビュー中・完了・見送り. Use a new requestId per write: the same body again returns alreadyProcessed, another body is request_id_reused. On result_unknown read the record before deciding to resend",
+				"parameters": [
+					{
+						"$ref": "#/components/parameters/WorkspaceSlug"
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"requestId": {
+										"type": "string",
+										"pattern": "^[A-Za-z0-9_.:-]{12,80}$",
+										"description": "New for every write (12-80 chars). Resending the same body returns the first result"
+									},
+									"ops": {
+										"minItems": 1,
+										"maxItems": 200,
+										"type": "array",
+										"items": {},
+										"description": "Ops applied all-or-nothing: sprint, pbi, task, close, reopen, order, baseline (see docs/SCRUM-BOT.md in ideaboost-whiteboard)"
+									},
+									"read": {
+										"description": "Also return the record after writing",
+										"type": "object",
+										"properties": {
+											"sprint": {
+												"description": "Only this sprint's PBIs and Tasks",
+												"type": "integer",
+												"minimum": 1,
+												"maximum": 999
+											},
+											"body": {
+												"description": "Include PBI/Task bodies (default false)",
+												"anyOf": [
+													{
+														"type": "boolean"
+													},
+													{
+														"type": "string",
+														"enum": [
+															"0",
+															"1"
+														]
+													}
+												]
+											}
+										}
+									}
+								},
+								"required": [
+									"requestId",
+									"ops"
+								]
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "OK",
+						"content": {
+							"application/json": {
+								"schema": {}
+							}
+						}
+					},
+					"400": {
+						"$ref": "#/components/responses/Error"
+					},
+					"401": {
+						"$ref": "#/components/responses/Error"
+					},
+					"403": {
+						"$ref": "#/components/responses/Error"
+					},
+					"404": {
+						"$ref": "#/components/responses/Error"
+					},
+					"409": {
+						"$ref": "#/components/responses/Error"
+					}
+				},
+				"x-tier": "write",
+				"x-min-role": "member",
+				"x-keywords": [
+					"scrum",
+					"sprint",
+					"pbi",
+					"task",
+					"school",
+					"bot",
+					"burndown",
+					"velocity"
+				]
+			}
+		},
 		"/api/sprints": {
 			"get": {
 				"operationId": "list_sprints",

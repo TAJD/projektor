@@ -12,6 +12,17 @@ export const SCHOOL_DROPPED_STATUS = {
 	position: 7,
 } as const;
 
+/**
+ * 壁打ち中: a PBI being talked through, not yet ready to start. The team keeps it apart from
+ * 着手可能 (todo), so it is a status of its own rather than a word stored beside todo.
+ */
+export const SCHOOL_DISCUSSING_STATUS = {
+	key: "discussing",
+	name: "壁打ち中",
+	category: "todo",
+	position: 2,
+} as const;
+
 /** Workspace-wide fields: Task estimate in hours (burndown) and PBI refinement size. */
 export const SCHOOL_CUSTOM_FIELDS = [
 	{ key: "estimate_hours", label: "見積もり時間", type: "number", options: null },
@@ -23,21 +34,23 @@ export async function seedSchoolDefaults(db: D1Database, workspaceId: string): P
 	const now = Math.floor(Date.now() / 1000);
 
 	// task_statuses has a unique (workspace_id, key) index, so this is a no-op once present.
-	await orm
-		.insert(schema.taskStatuses)
-		.values({
-			id: crypto.randomUUID(),
-			workspaceId,
-			key: SCHOOL_DROPPED_STATUS.key,
-			name: SCHOOL_DROPPED_STATUS.name,
-			category: SCHOOL_DROPPED_STATUS.category,
-			color: null,
-			position: SCHOOL_DROPPED_STATUS.position,
-			isDefault: 0,
-			isReviewStep: 0,
-			isBacklog: 0,
-		})
-		.onConflictDoNothing();
+	for (const status of [SCHOOL_DROPPED_STATUS, SCHOOL_DISCUSSING_STATUS]) {
+		await orm
+			.insert(schema.taskStatuses)
+			.values({
+				id: crypto.randomUUID(),
+				workspaceId,
+				key: status.key,
+				name: status.name,
+				category: status.category,
+				color: null,
+				position: status.position,
+				isDefault: 0,
+				isReviewStep: 0,
+				isBacklog: 0,
+			})
+			.onConflictDoNothing();
+	}
 
 	// custom_field_definitions has no unique index on the key, so check first.
 	for (const field of SCHOOL_CUSTOM_FIELDS) {

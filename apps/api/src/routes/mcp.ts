@@ -25,6 +25,7 @@ import { projectActivityTools } from "../mcp/project-activity";
 import { projectsTools } from "../mcp/projects";
 import { getPrompt, listPrompts } from "../mcp/prompts";
 import { resourceLimitsTools } from "../mcp/resource-limits";
+import { schoolTools } from "../mcp/school";
 import { sprintsTools } from "../mcp/sprints";
 import { taskStatusesTools } from "../mcp/task-statuses";
 import { taskTypesTools } from "../mcp/task-types";
@@ -408,6 +409,7 @@ export const coreMCPTools: MCPTool[] = [
 	...codeHeatmapTools,
 	...toolUsageTools,
 	...resourceLimitsTools,
+	...schoolTools,
 ];
 
 function jsonRpcResult(id: unknown, result: unknown) {

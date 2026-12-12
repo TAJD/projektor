@@ -25,6 +25,7 @@ import { toolUsageOperations } from "./operations/tool-usage";
 import { wikiOperations } from "./operations/wiki";
 import { workflowOperations } from "./operations/workflow";
 import { workspaceOperations } from "./operations/workspaces";
+import { schoolScrumOperations } from "./school/scrum/operations";
 
 export const ALL_OPERATIONS: readonly Operation[] = [
 	...agentMessageOperations,
@@ -45,6 +46,7 @@ export const ALL_OPERATIONS: readonly Operation[] = [
 	...projectActivityOperations,
 	...projectOperations,
 	...resourceLimitsOperations,
+	...schoolScrumOperations,
 	...sprintOperations,
 	...taskStatusOperations,
 	...taskTypeOperations,
