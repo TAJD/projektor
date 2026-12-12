@@ -274,7 +274,7 @@ export default function DailyScrum({ workspaceSlug }: Props) {
 			const entry = view.entries[userId];
 			try {
 				const saved = await apiFetch<DailyEntry>(
-					`/api/school/daily/entries/${view.date}/${userId}`,
+					`/api/school/daily/entries/${view.date}/${encodeURIComponent(userId)}`,
 					{
 						workspaceSlug,
 						method: "PUT",

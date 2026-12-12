@@ -146,30 +146,41 @@ async function knownDays(ctx: ServiceCtx, from: string, to: string): Promise<Kno
 	return new Map(rows.map((r) => [r.date, { school: r.school === 1, event: r.event }]));
 }
 
+/**
+ * A daily member who has no Laminar account (yet): "gh:<GitHub login>", the key the current board's
+ * roster uses. The login stays in D1 only. Members with an account use their user id.
+ */
+export const LOGIN_MEMBER = /^gh:[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?$/i;
+
 /** The daily's members, in speaking order. Falls back to every workspace member by name. */
 export async function dailyMembers(ctx: ServiceCtx): Promise<DailyMember[]> {
 	const orm = drizzle(ctx.db, { schema });
-	const rows = await orm
+	const joined = await orm
 		.select({
 			userId: schoolDailyMembers.userId,
 			callNames: schoolDailyMembers.callNames,
 			avatarHash: schoolDailyMembers.avatarHash,
 			name: schema.users.name,
+			member: schema.workspaceMembers.userId,
 		})
 		.from(schoolDailyMembers)
-		.innerJoin(
+		.leftJoin(
 			schema.workspaceMembers,
 			and(
 				eq(schema.workspaceMembers.userId, schoolDailyMembers.userId),
 				eq(schema.workspaceMembers.workspaceId, schoolDailyMembers.workspaceId)
 			)
 		)
-		.innerJoin(schema.users, eq(schema.users.id, schoolDailyMembers.userId))
+		.leftJoin(schema.users, eq(schema.users.id, schoolDailyMembers.userId))
 		.where(
 			and(eq(schoolDailyMembers.workspaceId, ctx.workspaceId), eq(schoolDailyMembers.active, 1))
 		)
-		.orderBy(asc(schoolDailyMembers.position), asc(schema.users.name))
+		.orderBy(asc(schoolDailyMembers.position), asc(schoolDailyMembers.userId))
 		.all();
+	// An account that left the workspace drops out; a login member stays.
+	const rows = joined
+		.filter((r) => r.member !== null || LOGIN_MEMBER.test(r.userId))
+		.map((r) => ({ ...r, name: r.name ?? r.userId.slice(3) }));
 	if (rows.length > 0)
 		return rows.map((r) => ({
 			userId: r.userId,
@@ -561,17 +572,19 @@ export async function putMember(
 ) {
 	requireAdmin(ctx);
 	const orm = drizzle(ctx.db, { schema });
-	const member = await orm
-		.select({ userId: schema.workspaceMembers.userId })
-		.from(schema.workspaceMembers)
-		.where(
-			and(
-				eq(schema.workspaceMembers.workspaceId, ctx.workspaceId),
-				eq(schema.workspaceMembers.userId, userId)
+	if (!LOGIN_MEMBER.test(userId)) {
+		const member = await orm
+			.select({ userId: schema.workspaceMembers.userId })
+			.from(schema.workspaceMembers)
+			.where(
+				and(
+					eq(schema.workspaceMembers.workspaceId, ctx.workspaceId),
+					eq(schema.workspaceMembers.userId, userId)
+				)
 			)
-		)
-		.get();
-	if (!member) throw new NotFoundError("Member not found");
+			.get();
+		if (!member) throw new NotFoundError("Member not found");
+	}
 	const set: Partial<typeof schoolDailyMembers.$inferInsert> = {};
 	if (input.position !== undefined) {
 		if (!Number.isSafeInteger(input.position)) throw invalid("position", "must be an integer");

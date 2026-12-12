@@ -79,6 +79,33 @@ describe("school daily API", () => {
 		expect(view.canWrite).toBe(true);
 	});
 
+	it("takes members without an account by GitHub login, next to account members", async () => {
+		const login = "gh:test-sora";
+		for (const [id, body] of [
+			[login, { position: 0, callNames: ["テストそら"] }],
+			[member.id, { position: 1, callNames: ["テスト花子"] }],
+		] as const) {
+			const res = await call(owner.token, `/members/${encodeURIComponent(id)}`, {
+				method: "PUT",
+				body: JSON.stringify(body),
+			});
+			expect(res.status).toBe(200);
+		}
+		expect(
+			(await call(owner.token, "/members/gh:-bad", { method: "PUT", body: "{}" })).status
+		).toBe(404);
+		const view = (await (await call(member.token, "?date=2026-12-10")).json()) as View;
+		expect(view.members.map((m) => [m.userId, m.name])).toEqual([
+			[login, "テストそら"],
+			[member.id, "テスト花子"],
+		]);
+		const put = await call(member.token, `/entries/2026-12-10/${encodeURIComponent(login)}`, {
+			method: "PUT",
+			body: JSON.stringify({ rev: 0, fields: { today: "画面のテスト" } }),
+		});
+		expect(put.status).toBe(200);
+	});
+
 	it("only lets an admin set up members, the calendar and avatars", async () => {
 		expect(
 			(await call(member.token, `/members/${member.id}`, { method: "PUT", body: "{}" })).status
