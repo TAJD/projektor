@@ -57,7 +57,7 @@
 
 ## 学校の画面の置き場所
 
-- レビュー用まとめ: `apps/web/src/school/review/`（画面は `/review?sprint=<番号>`、Sprint の画面の学校の欄の「レビュー用」から開く）。新しい API は無く、`/api/school/scrum` と `/api/school/scrum/flow` を読むだけ。
+- レビュー用まとめ: `apps/web/src/school/review/`（画面は `/review?sprint=<番号>`、Sprint の画面の学校の欄の「レビュー用」から開く）。PBI・SP・ベロシティ・バーンダウン（`school/scrum/Burndown.tsx`）・デモゴール（PBI 本文の見出しから）・残ったタスク・反省・スライド用のコピー。反省は `apps/api/src/school/review/`（表 `school_review_notes`、`GET /api/school/review/notes?sprint=N`、`POST /api/school/review/notes {ops:[{op:"note", sprint, field, text, revision?}]}`。field は `good`・`change`・`reason:<Task の ref>`）。
 
 ## Wiki の直し（上流のファイルを書き換えた所）
 

@@ -9,6 +9,7 @@ export interface ReviewItem {
 	kind: "pbi" | "task";
 	sprint: number | null;
 	title: string;
+	body?: string;
 	status: string;
 	state: "open" | "closed";
 	reason: "completed" | "not_planned" | null;
@@ -107,4 +108,20 @@ export function filterChoices(rows: ReviewRow[]) {
 		for (const a of r.item.assignees) if (!people.includes(a)) people.push(a);
 	}
 	return { genres, people };
+}
+
+/** The key a Task's pbi points at (the PBI's ref, else its number). */
+export const pbiKey = (p: Pick<ReviewItem, "ref" | "id">) => String(p.ref ?? p.id);
+
+/** Tasks left at the review (neither done nor dropped), by their PBI. */
+export function remainingTasks(snap: ReviewSnapshot, rows: ReviewRow[]) {
+	const out = new Map<string, ReviewItem[]>();
+	for (const r of rows) {
+		if (r.group === "dropped") continue;
+		const left = snap.tasks.filter(
+			(t) => t.pbi != null && String(t.pbi) === pbiKey(r.item) && groupOf(t) === "doing"
+		);
+		if (left.length) out.set(pbiKey(r.item), left);
+	}
+	return out;
 }

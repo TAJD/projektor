@@ -13,6 +13,7 @@ import { serviceErrToResponse } from "../../http/error-adapter";
 import { authMiddleware } from "../../middleware/auth";
 import { workspaceMiddleware } from "../../middleware/workspace";
 import { ctxFromHono } from "../../services/types";
+import { REVIEW_BASE, schoolReviewRouter } from "../review/routes";
 import { type AiEnv, aiConfigured, runAi } from "./ai";
 import { type DeviceEnv, MIC_USER, micFromRequest } from "./device";
 import { type LiveEnv, micVoiceToken, notifyLive, openLive, sameOrigin } from "./live";
@@ -244,6 +245,11 @@ export function mountSchoolDaily(app: Hono<HonoEnv>) {
 	app.all(BASE, forward);
 	app.all(`${BASE}/*`, forward);
 	app.all("/api/daily/:what", (c) => micRouter.fetch(c.req.raw, c.env, c.executionCtx));
+	// The sprint review's notes (src/school/review).
+	const review = (c: Context<HonoEnv>) =>
+		schoolReviewRouter.fetch(c.req.raw, c.env, c.executionCtx);
+	app.all(REVIEW_BASE, review);
+	app.all(`${REVIEW_BASE}/*`, review);
 	// The sheet relay on mini (passphrase only; 404 until the secrets are set).
 	app.all(RELAY_PATH, (c) => handleSheetRelay(c.req.raw, schoolEnv(c)));
 }
