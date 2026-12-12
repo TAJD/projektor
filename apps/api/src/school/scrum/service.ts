@@ -62,6 +62,9 @@ const TABLES = [
 	// GitHub login → Laminar user, filled in D1 only (never in code or git). Empty is fine: the
 	// logins still live in github_assignees, and Projektor's assignees are left alone.
 	`CREATE TABLE IF NOT EXISTS school_people (workspace_id TEXT NOT NULL, login TEXT NOT NULL, user_id TEXT NOT NULL, PRIMARY KEY (workspace_id, login))`,
+	// An email waiting for its Laminar user (D1 only, never returned): joined into school_people
+	// once a user with that email is a member of the workspace.
+	`CREATE TABLE IF NOT EXISTS school_people_emails (workspace_id TEXT NOT NULL, login TEXT NOT NULL, email TEXT NOT NULL, PRIMARY KEY (workspace_id, login))`,
 	`CREATE TABLE IF NOT EXISTS school_locks (workspace_id TEXT PRIMARY KEY, until INTEGER NOT NULL)`,
 	// A PBI's shares of work (weights) now, and the first ones it was given (never overwritten).
 	`CREATE TABLE IF NOT EXISTS school_weights (issue_id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, weights TEXT NOT NULL, first TEXT, updated_at INTEGER NOT NULL)`,
@@ -159,6 +162,8 @@ export interface ScrumSnapshot {
 	tasks: ScrumItem[];
 	summary: ReturnType<typeof sprintSummary>[];
 	plan: PlanEntry[];
+	/** GitHub logins in school_people: joined to a Laminar user, or waiting for one. No emails. */
+	people: { login: string; linked: boolean }[];
 }
 
 export interface PrRef {
@@ -358,7 +363,26 @@ export async function load(
 			...(prs.get(r.issue_id) ?? []),
 			{ repo: r.repo, number: r.number, state: r.state },
 		]);
-	return { sprints, rows: rows.results, plan, prs };
+	const people = (
+		await ctx.db
+			.prepare(
+				`SELECT login, 1 AS linked FROM school_people WHERE workspace_id = ?
+				 UNION ALL SELECT login, 0 FROM school_people_emails WHERE workspace_id = ?
+				   AND login NOT IN (SELECT login FROM school_people WHERE workspace_id = ?)
+				 ORDER BY login`
+			)
+			.bind(ctx.workspaceId, ctx.workspaceId, ctx.workspaceId)
+			.all<{ login: string; linked: number }>()
+	).results.map((r) => ({ login: r.login, linked: r.linked === 1 }));
+	const members = new Set(
+		(
+			await ctx.db
+				.prepare("SELECT user_id FROM workspace_members WHERE workspace_id = ?")
+				.bind(ctx.workspaceId)
+				.all<{ user_id: string }>()
+		).results.map((r) => r.user_id)
+	);
+	return { sprints, rows: rows.results, plan, prs, people, members };
 }
 
 export function snapshotOf(
@@ -420,6 +444,7 @@ export function snapshotOf(
 		tasks,
 		summary: [],
 		plan: data.plan,
+		people: data.people,
 	};
 	const sprintNumbers = opts.sprint ? [opts.sprint] : snap.sprints.map((s) => s.number);
 	snap.summary = sprintNumbers.map((n) => sprintSummary(snap, n));
@@ -459,6 +484,7 @@ export async function readScrum(ctx: ServiceCtx, raw: unknown): Promise<ScrumSna
 	const parsed = ScrumReadSchema.safeParse(raw ?? {});
 	if (!parsed.success) throw new ValidationError(parsed.error.flatten());
 	await ensureSchoolTables(ctx.db);
+	await bindPeople(ctx);
 	const projectId = await project(ctx, false);
 	return snapshotOf(await load(ctx, projectId, await fieldIds(ctx, projectId, false)), parsed.data);
 }
@@ -514,6 +540,8 @@ type Action =
 			entry: Omit<PlanEntry, "kind" | "updatedAt"> | null;
 			ref: string;
 	  }
+	| { kind: "person"; index: number; login: string; email?: string; userId?: string }
+	| { kind: "unperson"; index: number; login: string }
 	| { kind: "pr"; index: number; pr: PrRef & { title: string | null }; keys: string[] };
 
 interface HistoryRow {
@@ -604,6 +632,76 @@ export async function writeScrum(ctx: ServiceCtx, raw: unknown, now: () => numbe
 	}
 }
 
+/**
+ * Joins waiting emails (school_people_emails) to the workspace's users with that email, so a
+ * person who signs in for the first time is joined on the next read or write here. When
+ * someone was joined (or `force`, after a person op), Laminar's assignees are set again from
+ * github_assignees on every issue of the project, the imported ones included.
+ */
+export async function bindPeople(ctx: ServiceCtx, force = false) {
+	const pending = await ctx.db
+		.prepare("SELECT COUNT(*) AS n FROM school_people_emails WHERE workspace_id = ?")
+		.bind(ctx.workspaceId)
+		.first<{ n: number }>();
+	let joined = 0;
+	if (pending?.n) {
+		const r = await ctx.db
+			.prepare(
+				`INSERT INTO school_people (workspace_id, login, user_id)
+				 SELECT e.workspace_id, e.login, u.id FROM school_people_emails e
+				 JOIN users u ON lower(u.email) = e.email
+				 JOIN workspace_members m ON m.user_id = u.id AND m.workspace_id = e.workspace_id
+				 WHERE e.workspace_id = ?
+				 ON CONFLICT(workspace_id, login) DO UPDATE SET user_id = excluded.user_id`
+			)
+			.bind(ctx.workspaceId)
+			.run();
+		joined = r.meta.changes;
+		if (joined)
+			await ctx.db
+				.prepare(
+					"DELETE FROM school_people_emails WHERE workspace_id = ? AND login IN (SELECT login FROM school_people WHERE workspace_id = ?)"
+				)
+				.bind(ctx.workspaceId, ctx.workspaceId)
+				.run();
+	}
+	if (joined || force) await reassign(ctx);
+}
+
+/** Sets each issue's Laminar assignees to the joined users of its github_assignees logins. */
+async function reassign(ctx: ServiceCtx) {
+	const projectId = await project(ctx, false);
+	if (!projectId) return;
+	const data = await load(ctx, projectId, await fieldIds(ctx, projectId, false));
+	const people = new Map(
+		(
+			await ctx.db
+				.prepare("SELECT login, user_id FROM school_people WHERE workspace_id = ?")
+				.bind(ctx.workspaceId)
+				.all<{ login: string; user_id: string }>()
+		).results.map((r) => [r.login.toLowerCase(), r.user_id])
+	);
+	const current = new Map<string, string[]>();
+	for (const r of (
+		await ctx.db
+			.prepare(
+				"SELECT issue_id, user_id FROM issue_assignees WHERE workspace_id = ? ORDER BY position"
+			)
+			.bind(ctx.workspaceId)
+			.all<{ issue_id: string; user_id: string }>()
+	).results)
+		current.set(r.issue_id, [...(current.get(r.issue_id) ?? []), r.user_id]);
+	for (const row of data.rows) {
+		const target = [
+			...new Set(logins(row.assignees).flatMap((l) => people.get(l.toLowerCase()) ?? [])),
+		];
+		if (!target.length) continue;
+		const now = current.get(row.id) ?? [];
+		if (now.length === target.length && target.every((id) => now.includes(id))) continue;
+		await updateIssue(ctx, row.id, { assigneeIds: target });
+	}
+}
+
 async function writeLocked(
 	ctx: ServiceCtx,
 	input: { read?: unknown },
@@ -656,6 +754,18 @@ async function writeLocked(
 		)
 		.bind(JSON.stringify(results), ctx.workspaceId, requestId)
 		.run();
+	// The write is done; joining people and setting assignees is retried on later calls.
+	try {
+		await bindPeople(
+			ctx,
+			plan.actions.some((a) => a.kind === "person" || a.kind === "unperson")
+		);
+	} catch (e) {
+		console.error(
+			"school scrum: setting assignees from logins failed",
+			e instanceof Error ? e.message : e
+		);
+	}
 	return {
 		ok: true as const,
 		results,
@@ -947,6 +1057,24 @@ function simulate(ops: ScrumOp[], data: Awaited<ReturnType<typeof load>>, now: (
 				results.push({ op: "plan", ref: op.ref, created: false, changed: ["plan"] });
 				break;
 			}
+			case "person": {
+				if (op.userId !== undefined && !data.members.has(op.userId))
+					throw ScrumError("user_not_found", 404, index);
+				actions.push({
+					kind: "person",
+					index,
+					login: op.login.toLowerCase(),
+					email: op.email,
+					userId: op.userId,
+				});
+				results.push({ op: "person", ref: op.login, created: false, changed: ["person"] });
+				break;
+			}
+			case "unperson": {
+				actions.push({ kind: "unperson", index, login: op.login.toLowerCase() });
+				results.push({ op: "unperson", ref: op.login, created: false, changed: ["person"] });
+				break;
+			}
 			case "pr": {
 				// Keys, not issue ids: an item made earlier in this request has its id only after it runs.
 				const keys = [...new Set(op.refs.flatMap((ref) => byRef.get(ref) ?? []))];
@@ -1165,6 +1293,31 @@ async function execute(
 					.bind(ctx.workspaceId, r.issueId, r.at, r.field, r.value, r.key)
 			);
 			for (let i = 0; i < stmts.length; i += 50) await ctx.db.batch(stmts.slice(i, i + 50));
+		} else if (a.kind === "person" || a.kind === "unperson") {
+			const ws = ctx.workspaceId;
+			const stmts = [
+				ctx.db
+					.prepare("DELETE FROM school_people WHERE workspace_id = ? AND lower(login) = ?")
+					.bind(ws, a.login),
+				ctx.db
+					.prepare("DELETE FROM school_people_emails WHERE workspace_id = ? AND lower(login) = ?")
+					.bind(ws, a.login),
+			];
+			if (a.kind === "person" && a.userId)
+				stmts.push(
+					ctx.db
+						.prepare("INSERT INTO school_people (workspace_id, login, user_id) VALUES (?, ?, ?)")
+						.bind(ws, a.login, a.userId)
+				);
+			if (a.kind === "person" && a.email)
+				stmts.push(
+					ctx.db
+						.prepare(
+							"INSERT INTO school_people_emails (workspace_id, login, email) VALUES (?, ?, ?)"
+						)
+						.bind(ws, a.login, a.email)
+				);
+			await ctx.db.batch(stmts);
 		} else if (a.kind === "pr") {
 			const { repo, number, state, title } = a.pr;
 			await ctx.db.batch([

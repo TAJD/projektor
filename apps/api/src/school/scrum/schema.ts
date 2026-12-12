@@ -190,6 +190,25 @@ const PrOp = z
 	})
 	.strict();
 
+/**
+ * GitHub login → Laminar user (school_people). By the user's id, or by email: an email with
+ * no Laminar user yet is kept and joined once that person has signed in. The email stays in
+ * D1 only; reads return the login and whether it is joined.
+ */
+const PersonOp = z
+	.object({
+		op: z.literal("person"),
+		login: Login,
+		email: z.string().trim().toLowerCase().email().max(254).optional(),
+		userId: z.string().min(1).max(64).optional(),
+	})
+	.strict()
+	.refine(
+		(p) => (p.email === undefined) !== (p.userId === undefined),
+		"person: email or userId, one of them"
+	);
+const UnpersonOp = z.object({ op: z.literal("unperson"), login: Login }).strict();
+
 export const ScrumOpSchema = z.discriminatedUnion("op", [
 	SprintOp,
 	PbiOp,
@@ -203,6 +222,8 @@ export const ScrumOpSchema = z.discriminatedUnion("op", [
 	PlanOp,
 	UnplanOp,
 	PrOp,
+	PersonOp,
+	UnpersonOp,
 ]);
 export type ScrumOp = z.infer<typeof ScrumOpSchema>;
 
@@ -230,7 +251,7 @@ export const ScrumWriteSchema = z.object({
 		}),
 	ops: z.array(z.unknown()).min(1).max(200).meta({
 		description:
-			"Ops applied all-or-nothing: sprint, pbi, task, close, reopen, order, baseline, days, event, plan, unplan, pr (docs/SCHOOL-SCRUM.md)",
+			"Ops applied all-or-nothing: sprint, pbi, task, close, reopen, order, baseline, days, event, plan, unplan, pr, person, unperson (docs/SCHOOL-SCRUM.md)",
 	}),
 	read: ScrumReadSchema.optional().meta({ description: "Also return the record after writing" }),
 });

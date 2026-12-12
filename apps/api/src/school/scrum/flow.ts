@@ -6,7 +6,7 @@ import type { ServiceCtx } from "../../services/types";
 import { addDays, jstDate, jstStartUnix, type KnownDays, schoolDaysIn } from "../daily/calendar";
 import { readEvents, type SchoolEvent } from "./events";
 import { ScrumBaselineSchema, ScrumFlowSchema, ScrumHistorySchema, type Weight } from "./schema";
-import { ensureSchoolTables, fieldIds, load, project, snapshotOf } from "./service";
+import { bindPeople, ensureSchoolTables, fieldIds, load, project, snapshotOf } from "./service";
 
 const round = (n: number) => Math.round(n * 100) / 100;
 
@@ -245,6 +245,7 @@ export async function readFlow(ctx: ServiceCtx, raw: unknown, nowMs: number = Da
 	const parsed = ScrumFlowSchema.safeParse(raw ?? {});
 	if (!parsed.success) throw new ValidationError(parsed.error.flatten());
 	await ensureSchoolTables(ctx.db);
+	await bindPeople(ctx);
 	const projectId = await project(ctx, false);
 	const data = await load(ctx, projectId, await fieldIds(ctx, projectId, false));
 	const today = jstDate(nowMs);

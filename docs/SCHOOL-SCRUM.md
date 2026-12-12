@@ -11,6 +11,9 @@ ideaboost-whiteboard の `/bot/scrum` と同じ形の口。`POST /bot/scrum`（=
 - `points`・`estimate`・`size`・`genre` に `null`、`assignees` に `[]` を送ると消える。Projektor は null の custom field を読み飛ばすので、口が値の行を消し、issue の revision を進める。
 - 壁打ち中は Status `discussing`（区分は todo）として、着手可能（`todo`）と分けて持つ。見送りは `dropped`（区分は cancelled）。
 - `school_people`（login → Laminar の利用者）に行があるときだけ、Laminar の担当も login から付ける。中身は D1 にだけ入れ、コードと git には書かない。空なら Laminar の担当には触らない。
+- 入れ方：`{op:"person", login, email}` か `{op:"person", login, userId}`（まとめて送れる。同じ login は置き換え、`{op:"unperson", login}` で消す）。メールは D1 の `school_people_emails` にだけ置き、`GET /bot/scrum` の `people` は `{login, linked}` だけを返す（結果・エラーにもメールを出さない）。
+- まだ Laminar に居ないメールは待たせておき、その人が初めてログインしてワークスペースに入った後、次の `/bot/scrum` の読み書きか Sprint の画面の読み込みで結ばれる（ログインの処理そのものには手を入れていない）。
+- 結ばれたとき（と person / unperson を送ったとき）は、取り込み済みを含むプロジェクトの全 issue で `github_assignees` から Laminar の担当を付け直す（結ばれた login が 1 人も居ない issue はそのまま）。
 
 ## 決まり
 - 同じ requestId と同じ本文は `alreadyProcessed`、別の本文は `request_id_reused`。`revision` が古ければ `conflict`。途中で基盤の失敗が起きたら `result_unknown`（自動で送り直さず、読み直して判断する）。
