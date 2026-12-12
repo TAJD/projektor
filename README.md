@@ -1,6 +1,9 @@
-> **ideaboost-scrum**: [TAJD/projektor](https://github.com/TAJD/projektor) の fork（学校のスクラムの記録用）。上流への追従は `git fetch upstream && git merge upstream/main` をブランチで行い、PR で main へ入れる。
-> 学校用に足すものは `apps/api/src/school/`（画面は `apps/web/src/school/`）にまとめ、上流のファイルへの変更は呼び出しの 1〜2 行に留める（merge の衝突を小さくするため）。
-> 上流の Pages 公開とリリースのワークフローはこの fork では止めてあり（Actions の設定で無効）、CI（`ci.yml`）だけが動く。上流へは Issue・PR を出さない。
+# Laminar（ラミナー）
+
+> 学校のスクラムの記録用のボード。[TAJD/projektor](https://github.com/TAJD/projektor)（MIT、著作権表示は `LICENSE` のまま）の fork で、画面と MCP の名前だけ Laminar にしている（上流との差は [docs/FORK.md](docs/FORK.md)）。
+> 上流への追従は `git fetch upstream && git merge upstream/main` をブランチで行い、PR で main へ入れる。学校用に足すものは `apps/api/src/school/` と `deploy/laminar/` にまとめ、上流のファイルへの変更は呼び出しの 1〜2 行に留める。
+> 上流の Pages 公開とリリースのワークフローはこの fork では止めてあり、CI（`ci.yml`）だけが動く。上流へは Issue・PR を出さない。
+> 以下は上流 Projektor の README。
 
 # projektor
 

@@ -2,19 +2,27 @@
 
 ## 上流の追従（merge の手順）
 
-上流 Projektor は「ソースは触らず、リリースの事前ビルド（`v*` タグの成果物）を設定だけのリポジトリからデプロイする」前提（`apps/docs/src/content/docs/contributing/releasing.md`）。この fork は学校の機能を足すためにソースを持ち、`deploy/ideaboost/deploy.sh` でソースからビルドして出す。そのため次の形で上流に追いつく。
+上流 Projektor は「ソースは触らず、リリースの事前ビルド（`v*` タグの成果物）を設定だけのリポジトリからデプロイする」前提（`apps/docs/src/content/docs/contributing/releasing.md`）。この fork は学校の機能を足すためにソースを持ち、`deploy/laminar/deploy.sh` でソースからビルドして出す。そのため次の形で上流に追いつく。
 
 1. `git fetch upstream && git switch -c sync/upstream-YYYYMMDD origin/main && git merge upstream/main`（rebase はしない。fork の履歴を保つ）。
 2. 衝突は下の「上流のファイルを書き換えた所」の表の行にだけ出る想定。表の「何を」どおりに足し直す。
 3. migration の番号が上流と重なっても、ファイル名が違えば両方当たる（学校のものは `NNNN_school_*.sql`）。`apps/api/src/test/migrations.ts` の import は両方残す。
-4. `pnpm --filter @projektor/api test`・`pnpm --filter @projektor/web test`・`pnpm turbo type-check` が通ってから PR で main へ入れ、`deploy/ideaboost/deploy.sh` で出す。
+4. `pnpm --filter @projektor/api test`・`pnpm --filter @projektor/web test`・`pnpm turbo type-check` が通ってから PR で main へ入れ、`deploy/laminar/deploy.sh` で出す。
+
+## 名前（Laminar）
+
+上流のソースは「Projektor」のまま。名前は設定から入れる。
+- 動いている画面と API: `deploy/laminar/wrangler.jsonc` の `BRAND_NAME=Laminar`・`BRAND_MARK=L`（上流の `/api/config/brand` の仕組み）。
+- 最初の表示（ビルド済みの HTML・JS・manifest・アイコン）: `deploy/laminar/brand.mjs` がデプロイ前に `apps/web/dist` を書き換える。フォント名の「Projektor Mono」は残す。L のアイコンは `deploy/laminar/brand/`。
+- ホストは `laminar.junhat6.com`。旧 `scrum.junhat6.com` の画面は 301 で移し、`/api`・`/bot`・`/mcp` と認証の経路は両方で答える（`deploy/laminar/entry.ts`）。Worker・D1・KV・R2 の名前は最初の `ideaboost-scrum` のまま。
+- `LICENSE` の著作権表示は上流のまま残す（MIT の条件）。
 
 ## 置き場所の決まり
 
 - API・記録: `apps/api/src/school/`（デイリーは `apps/api/src/school/daily/`）。画面: `apps/web/src/school/`（デイリーは `apps/web/src/school/daily/`）。
 - 表は上流の `packages/db/src/schema` に足さず、`apps/api/src/school/**/schema.ts` に drizzle の定義を置く。SQL は `packages/db/migrations/NNNN_school_*.sql`。
 - 学校の表には外部キーを付けない（`ON DELETE` を付けると上流の FK 掃除の許可リストを書き換えることになるため）。どの読み書きも `workspace_id` で絞る。
-- 学校の画面用の口（`/api/school/daily`）は MCP に出さず、自前の小さな Hono アプリ（認証・workspace の middleware 込み）にまとめ、本体からは `app.all` 1 本で渡す。上流の operation 一覧・OpenAPI・その許可リストの試験に混ぜない（それらは上流の API の REST と MCP の揃いを守るためのもの）。エージェントにも使わせる学校の口（`/bot/scrum`・`scrum_read`/`scrum_write`）は operation として登録する。
+- 学校の画面用の口（`/api/school/daily`）は MCP に出さず、自前の小さな Hono アプリ（認証・workspace の middleware 込み）にまとめ、本体からは `app.all` 1 本で渡す。上流の operation 一覧・OpenAPI・その許可リストの試験に混ぜない（それらは上流の API の REST と MCP の揃いを守るためのもの）。エージェントにも使わせる学校の口（`/bot/scrum`・`get_scrum`/`scrum_write`。形と取り込み済みの記録との照合は [SCHOOL-SCRUM.md](SCHOOL-SCRUM.md)）は operation として登録する。
 - 実名・メールアドレス・呼び名・Discord の ID は git に書かず、記録（D1）にだけ入れる。試験データは作り物だけ。
 
 ## 上流のファイルを書き換えた所
@@ -24,11 +32,17 @@
 | `apps/api/src/index.ts` | `seedSchoolDefaults` の import と呼び出し | workspace を作るときに学校の既定値（見送りの Status・estimate_hours・size）を入れる |
 | `apps/api/src/services/workspaces.ts` | `seedSchoolDefaults` の import と呼び出し | 同上（workspace 作成の経路） |
 | `apps/api/src/index.ts` | `mountSchoolDaily` の import と `mountSchoolDaily(app)` の 1 行 | デイリーの API（`/api/school/daily`）を載せる |
+| `apps/api/src/index.ts` | `schoolScrumRouter` の import、`/api/school/scrum` の middleware と `/bot/*` の rate limit・認証、route 2 行 | 学校のスクラムの記録の口 |
+| `apps/api/src/mcp/catalog.ts`・`apps/api/src/routes/mcp.ts`・`apps/api/src/openapi.ts` | `schoolTools`／`schoolScrumOperations` の import と 1 行 | MCP の `get_scrum`・`scrum_write` と OpenAPI |
+| `apps/api/src/routes/mcp.ts` | MCP の説明文の「Projektor」を `BRAND_NAME` に置き換える 1 行 | MCP に Laminar と名乗らせる |
+| `apps/api/src/test/openapi.test.ts` | REST の表に `GET/POST /bot/scrum` の 2 行 | 書き込み口の別名を表に載せる |
+| `bundle-budget.json` | `worker.js` の予算 | 学校の口の分だけ Worker が大きくなった |
+| `README.md` | 先頭に Laminar の説明 | fork であることと追従の決まり |
 | `apps/api/src/test/migrations.ts` | `0085_school_daily.sql` の import と配列への 1 行 | 試験の D1 に学校の表を作る |
 | `apps/web/src/layouts/Base.astro` | サイドバーの `Daily` の 1 行、アイコンの型に `'daily'`、マイクのアイコンの SVG | サイドバーにデイリーの入口を 1 つ足す |
 | `bundle-budget.json` | 最初に読む JS・CSS の基準に `DailyScrum.js` と `daily.css` を足す | 上流の CI の容量検査は、基準に無いファイルを失敗にする。上流と合わせるときに衝突したら、上流側を取ってからこの行を足し直す |
 
-上流に無いファイル（足しただけ）: `apps/api/src/school/**`、`apps/web/src/school/**`、`apps/web/src/pages/daily.astro`、`packages/db/migrations/0085_school_daily.sql`、`deploy/ideaboost/**`、この文書。
+上流に無いファイル（足しただけ）: `apps/api/src/school/**`、`apps/web/src/school/**`、`apps/web/src/pages/daily.astro`、`packages/db/migrations/0085_school_daily.sql`、`deploy/laminar/**`、この文書。
 
 ## これから載せるもの（器と置き場所だけ決めてある）
 

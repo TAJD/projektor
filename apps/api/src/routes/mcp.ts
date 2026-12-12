@@ -144,7 +144,7 @@ router.post("/:workspaceId", async (c) => {
 							(w) => w.version,
 							() => null
 						)
-					),
+					).replace(/\bProjektor\b/g, c.env.BRAND_NAME?.trim() || "Projektor"),
 				})
 			);
 

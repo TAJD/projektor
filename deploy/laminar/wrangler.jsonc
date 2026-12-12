@@ -1,22 +1,27 @@
-// ideaboost-scrum を Cloudflare に出す設定（上流の apps/api/wrangler.toml はローカル開発用のまま触らない）。
-// ホストは scrum.junhat6.com だけ。先に Cloudflare Access のアプリ（ideaboost-scrum）で覆ってある。
+// Laminar を Cloudflare に出す設定（上流の apps/api/wrangler.toml はローカル開発用のまま触らない）。
+// Worker・D1・KV・R2 の名前は最初の ideaboost-scrum のまま（変えると作り直しになる）。
+// ホストは laminar.junhat6.com。旧 scrum.junhat6.com の画面は laminar へ 301、/api・/bot・/mcp は両方で答える（entry.ts）。
+// 両方のホストを先に Cloudflare Access のアプリ（ideaboost-scrum）で覆ってある。
 // workers.dev とプレビュー URL は切る（Access の外から入れる経路を作らない）。
 // 秘密（JWT_SECRET・ADMIN_EMAILS・CF_ACCESS_TEAM_DOMAIN・CF_ACCESS_AUDIENCE）は wrangler secret put だけで置く。
 {
 	"$schema": "../../node_modules/wrangler/config-schema.json",
 	"name": "ideaboost-scrum",
-	"main": "../../apps/api/src/index.ts",
+	"main": "./entry.ts",
 	"account_id": "29a0469ba7d11f29ac94e3ed41f388a8",
 	"compatibility_date": "2024-09-23",
 	"compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public", "cache_option_enabled"],
 	"alias": { "../locales/index.js": "../../apps/api/src/lib/empty-module.ts" },
 	"workers_dev": false,
 	"preview_urls": false,
-	"routes": [{ "pattern": "scrum.junhat6.com", "custom_domain": true }],
+	"routes": [
+		{ "pattern": "laminar.junhat6.com", "custom_domain": true },
+		{ "pattern": "scrum.junhat6.com", "custom_domain": true }
+	],
 	"assets": {
 		"directory": "../../apps/web/dist",
 		"binding": "ASSETS",
-		"run_worker_first": ["/api/*", "/mcp/*", "/auth/*", "/oauth/*", "/wiki", "/.well-known/*", "/bot/*"]
+		"run_worker_first": true
 	},
 	"triggers": { "crons": ["0 3 * * *"] },
 	"d1_databases": [
@@ -41,7 +46,10 @@
 	"vars": {
 		"ENVIRONMENT": "production",
 		"DEFAULT_WORKSPACE_SLUG": "projektor",
-		"DEFAULT_WORKSPACE_NAME": "IdeaBoost Scrum",
+		"DEFAULT_WORKSPACE_NAME": "Laminar",
+		"BRAND_NAME": "Laminar",
+		"BRAND_MARK": "L",
+		"CANONICAL_HOST": "laminar.junhat6.com",
 		"AUTO_JOIN_ROLE": "viewer"
 	}
 }
