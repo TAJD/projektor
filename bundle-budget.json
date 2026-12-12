@@ -33,7 +33,7 @@
     "Field.js": 320,
     "FiltersPopover.js": 3141,
     "flow-charts.js": 23802,
-    "global.css": 15009,
+    "global.css": 15274,
     "GlossaryHelp.js": 1135,
     "GroupManager.js": 4180,
     "InformationCircleIcon.js": 433,
@@ -68,7 +68,7 @@
     "ShareView.js": 1795,
     "slugify.js": 109,
     "SprintManager.js": 5383,
-    "SchoolSprintPanel.js": 3837,
+    "SchoolSprintPanel.js": 3901,
     "SprintReview.js": 2719,
     "status.js": 70,
     "Switch.js": 301,
@@ -76,7 +76,8 @@
     "TokenManager.js": 3948,
     "urls.js": 94,
     "WikiPage.js": 17742,
-    "workspace.js": 155
+    "workspace.js": 155,
+    "SchoolOverview.js": 4916
   },
   "lazy": {
     "abnfDiagram-N423BO3Z.js": 902,

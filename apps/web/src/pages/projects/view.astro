@@ -2,12 +2,14 @@
 import Base from '../../layouts/Base.astro';
 import ProjectNav from '../../islands/ProjectNav';
 import ProjectLanding from '../../islands/ProjectLanding';
+import SchoolOverview from '../../school/scrum/SchoolOverview';
 
 const workspaceSlug = import.meta.env.PUBLIC_WORKSPACE_SLUG as string | undefined;
 ---
 <Base title="Project — Projektor">
   <ProjectNav client:load workspaceSlug={workspaceSlug} pageLabel="Overview" />
   <div class="page-container">
+    <SchoolOverview client:load workspaceSlug={workspaceSlug} />
     <ProjectLanding client:load workspaceSlug={workspaceSlug} />
   </div>
 </Base>

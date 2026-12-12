@@ -113,7 +113,7 @@ function WeightBar({
 	);
 }
 
-const PR_STATES = [
+export const PR_STATES = [
 	{ key: "merged", label: "マージ済み", color: "var(--color-status-done)" },
 	{ key: "open", label: "オープン", color: "var(--color-accent)" },
 	{ key: "closed", label: "クローズ", color: "var(--color-text-muted)" },

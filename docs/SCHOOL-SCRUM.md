@@ -46,6 +46,7 @@ ideaboost-whiteboard の `/bot/scrum` と同じ形の口。`POST /bot/scrum`（=
 - Sprint の日：開始日（計画の日。前の Sprint のレビューの日と同じ）を 0 日目とし、その次の学校日からレビューの日までを 1〜n 日目とする（学校の Sprint は 6 日）。0 日目の値が理想線の起点になる。
 - バーンダウンの図は使い回せる部品 `apps/web/src/school/scrum/Burndown.tsx`（`<Burndown days={flow.days} />`、範囲・済み・薄い理想線）。レビュー用まとめなど他の画面もこれを使う。
 - 画面の絞り込み（ジャンル・人）は `apps/web/src/school/scrum/filters.tsx`。URL の `?genre=`・`?who=` に持ち、Sprint の画面とプロジェクトの画面で続く。人の名前はデイリーのメンバーの呼び名（D1、flow の `names`）、無ければ login。
+- プロジェクトの Overview（SCRUM だけ）の上に `apps/web/src/school/scrum/SchoolOverview.tsx`：今（今のボードの決め方。残りが理想線より全体の 10% 以内なら順調・25% 以内なら注意・それより上は遅れ、ここまでの速さで終わるかを 1 文）・予定（今の Sprint の開始から 2/8 まで。plan のレーン「スプリント」に Sprint の期間）・ひと（Task の時間は担当で等分、担当が無ければ PBI の担当）。タブは URL の `?school=`。
 
 ## 予定（plan）
 - `plan {ref, lane, title, date}`（節目）か `plan {ref, lane, title, start, end}`（帯）。同じ ref は上書き。`unplan {ref}` で消す。lane は スプリント・ハッカソン・アプリ・発信・その他。200 件まで。
