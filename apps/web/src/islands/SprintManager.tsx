@@ -262,6 +262,8 @@ function VelocityChart({ data, loading }: { data: SprintVelocity[]; loading: boo
 	);
 }
 
+const SPRINTS_LOAD_ERROR = "Couldn't load sprints. Try again.";
+
 function useSprintData(workspaceSlug: string | undefined) {
 	const [project, setProject] = useState<Project | null>(null);
 	const [projects, setProjects] = useState<Project[]>([]);
@@ -299,8 +301,8 @@ function useSprintData(workspaceSlug: string | undefined) {
 				if (ticket !== requestRef.current) return;
 				setProject(proj);
 				setSprints(Array.isArray(sprintData?.items) ? sprintData.items : []);
-			} catch (e) {
-				if (ticket === requestRef.current) setFetchError(String(e));
+			} catch {
+				if (ticket === requestRef.current) setFetchError(SPRINTS_LOAD_ERROR);
 			} finally {
 				if (ticket === requestRef.current) setLoading(false);
 			}
@@ -321,8 +323,8 @@ function useSprintData(workspaceSlug: string | undefined) {
 			setProjects(allProjects);
 			setProject(null);
 			setSprints(Array.isArray(sprintData?.items) ? sprintData.items : []);
-		} catch (e) {
-			if (ticket === requestRef.current) setFetchError(String(e));
+		} catch {
+			if (ticket === requestRef.current) setFetchError(SPRINTS_LOAD_ERROR);
 		} finally {
 			if (ticket === requestRef.current) setLoading(false);
 		}
