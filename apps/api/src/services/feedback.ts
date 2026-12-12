@@ -122,6 +122,7 @@ export interface FeedbackView {
 	appVersion: string | null;
 	status: string;
 	linkedIssueId: string | null;
+	linkedIssueRef: string | null;
 	createdAt: number;
 }
 
@@ -137,6 +138,7 @@ interface FeedbackJoinRow {
 	app_version: string | null;
 	status: string;
 	linked_issue_id: string | null;
+	linked_issue_ref: string | null;
 	created_at: number;
 }
 
@@ -162,11 +164,14 @@ export async function listFeedback(ctx: ServiceCtx, input: unknown): Promise<Fee
 	const { results } = await ctx.db
 		.prepare(
 			`SELECT f.id, f.source_id, s.name AS source_name, f.rating, f.rating_scale, f.body,
-            f.submitter_label, f.source_url, f.app_version, f.status, f.linked_issue_id, f.created_at
+            f.submitter_label, f.source_url, f.app_version, f.status, f.linked_issue_id, f.created_at,
+            p.key || '-' || i.number AS linked_issue_ref
        FROM feedback f
        LEFT JOIN feedback_sources s ON s.id = f.source_id
+       LEFT JOIN issues i ON i.id = f.linked_issue_id AND i.workspace_id = f.workspace_id
+       LEFT JOIN projects p ON p.id = i.project_id
        WHERE ${clauses.join(" AND ")}
-       ORDER BY f.created_at DESC`
+       ORDER BY f.created_at DESC, f.rowid DESC`
 		)
 		.bind(...binds)
 		.all<FeedbackJoinRow>();
@@ -183,6 +188,7 @@ export async function listFeedback(ctx: ServiceCtx, input: unknown): Promise<Fee
 		appVersion: r.app_version,
 		status: r.status,
 		linkedIssueId: r.linked_issue_id,
+		linkedIssueRef: r.linked_issue_ref,
 		createdAt: r.created_at,
 	}));
 }
@@ -404,6 +410,7 @@ export interface FeedbackSourceSummary {
 	sourceId: string;
 	sourceName: string | null;
 	totalCount: number;
+	newCount: number;
 	versions: FeedbackVersionSummary[];
 }
 
@@ -412,6 +419,7 @@ interface FeedbackSummaryRow {
 	source_name: string | null;
 	app_version: string | null;
 	total: number;
+	new_count: number;
 	thumbs_up: number;
 	thumbs_total: number;
 	five_star_avg: number | null;
@@ -434,6 +442,7 @@ export async function getFeedbackSummary(
 			`SELECT
          f.source_id, s.name AS source_name, f.app_version,
          COUNT(*) AS total,
+         SUM(CASE WHEN f.status = 'new' THEN 1 ELSE 0 END) AS new_count,
          SUM(CASE WHEN f.rating_scale = 'thumbs' AND f.rating > 0 THEN 1 ELSE 0 END) AS thumbs_up,
          SUM(CASE WHEN f.rating_scale = 'thumbs' THEN 1 ELSE 0 END) AS thumbs_total,
          AVG(CASE WHEN f.rating_scale = 'five_star' THEN f.rating END) AS five_star_avg,
@@ -453,10 +462,17 @@ export async function getFeedbackSummary(
 	for (const r of results ?? []) {
 		let src = bySource.get(r.source_id);
 		if (!src) {
-			src = { sourceId: r.source_id, sourceName: r.source_name, totalCount: 0, versions: [] };
+			src = {
+				sourceId: r.source_id,
+				sourceName: r.source_name,
+				totalCount: 0,
+				newCount: 0,
+				versions: [],
+			};
 			bySource.set(r.source_id, src);
 		}
 		src.totalCount += r.total;
+		src.newCount += r.new_count;
 		src.versions.push({
 			appVersion: r.app_version,
 			totalCount: r.total,

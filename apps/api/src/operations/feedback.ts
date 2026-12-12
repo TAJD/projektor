@@ -57,8 +57,9 @@ export const feedbackOperations = [
 		tier: "read",
 		summary:
 			"List a project's feedback sources. Each entry includes id, name, description, whether " +
-			"it is active, its allowed origins, a truncated token preview (never the raw token), and " +
-			"created/revoked timestamps. Admin/owner only.",
+			"it is active, its allowed origins, a token preview showing the token's last 4 characters " +
+			"(never the raw token; null for sources minted before previews existed, until rotated), " +
+			"and created/revoked timestamps. Anyone who can see the project can read.",
 		input: ListFeedbackSourcesSchema,
 		run: (ctx, input) => listFeedbackSources(ctx, input),
 	}),
@@ -69,8 +70,9 @@ export const feedbackOperations = [
 		path: "/api/feedback-sources/:sourceId",
 		tier: "read",
 		summary:
-			"Look up a single feedback source by id, including its projectId. Workspace-scoped: a " +
-			"sourceId from another workspace 404s. Any workspace member can read.",
+			"Look up a single feedback source by id, including its projectId. 404s for a source in " +
+			"another workspace or in a project the caller can't see. Anyone who can see the project " +
+			"can read.",
 		input: GetFeedbackSourceSchema,
 		run: (ctx, input) => getFeedbackSource(ctx, input),
 	}),
@@ -81,7 +83,8 @@ export const feedbackOperations = [
 		path: `${SOURCES}/:sourceId`,
 		tier: "write",
 		summary:
-			"Update a feedback source's name, description, or active state. Setting isActive to false " +
+			"Update a feedback source's name, description, allowed origins, or active state. " +
+			"allowedOrigins replaces the whole list; null or [] removes the restriction. Setting isActive to false " +
 			"is a kill switch: submissions against the source's token are immediately rejected (this is " +
 			"reversible — set it back to true to resume; contrast with revoke_feedback_source, which is " +
 			"permanent). Admin/owner only.",
