@@ -37,11 +37,22 @@
 		{ "binding": "OAUTH_KV", "id": "a8929e1733a546a98dca8746c9cd681a" }
 	],
 	"r2_buckets": [{ "binding": "R2", "bucket_name": "ideaboost-scrum-files" }],
-	"durable_objects": { "bindings": [{ "name": "RATE_LIMITER", "class_name": "RateLimiter" }] },
+	// SCHOOL_AI_BUDGET: デイリーの Workers AI の 1 日の neurons の上限（今のボードと同じ予約・精算、apps/api/src/school/daily/budget.ts）。
+	// SCHOOL_DAILY_LIVE: デイリーの生中継（教室のマイクと、開いている他の画面）。
+	"durable_objects": {
+		"bindings": [
+			{ "name": "RATE_LIMITER", "class_name": "RateLimiter" },
+			{ "name": "SCHOOL_AI_BUDGET", "class_name": "SchoolAiBudget" },
+			{ "name": "SCHOOL_DAILY_LIVE", "class_name": "SchoolDailyLive" }
+		]
+	},
 	"migrations": [
 		{ "tag": "v1", "new_sqlite_classes": ["WorkspaceHub"] },
-		{ "tag": "v2", "new_sqlite_classes": ["RateLimiter"] }
+		{ "tag": "v2", "new_sqlite_classes": ["RateLimiter"] },
+		{ "tag": "v3", "new_sqlite_classes": ["SchoolAiBudget", "SchoolDailyLive"] }
 	],
+	// デイリーの AI の提案（今のボードと同じ Workers AI。呼ぶ前に SCHOOL_AI_BUDGET で上限を確かめる）。
+	"ai": { "binding": "AI" },
 	"observability": { "enabled": false },
 	"vars": {
 		"ENVIRONMENT": "production",

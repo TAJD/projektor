@@ -10,6 +10,7 @@ import type { Env } from "@projektor/types";
 import api from "../../apps/api/src/index";
 
 export { RateLimiter, WorkspaceHub } from "../../apps/api/src/index";
+export { SchoolAiBudget, SchoolDailyLive } from "../../apps/api/src/school/daily/objects";
 
 const APP_PATH = /^\/(?:api|bot|mcp|auth|oauth|\.well-known)(?:\/|$)|^\/wiki$/;
 
