@@ -116,6 +116,15 @@ function mockFetchMovePage(revisions: readonly unknown[] = []) {
 	});
 }
 
+async function flushPendingWork() {
+	vi.useFakeTimers();
+	try {
+		await vi.advanceTimersByTimeAsync(0);
+	} finally {
+		vi.useRealTimers();
+	}
+}
+
 async function movePageToOther(fetchMock: ReturnType<typeof mockFetchMovePage>) {
 	vi.stubGlobal("fetch", fetchMock);
 	render(<WikiPage slug="my-page" />);
@@ -1649,7 +1658,7 @@ describe("WikiPage — PROJ-808 Restore disabled while editing", () => {
 
 			fireEvent.click(restoreButton);
 			// Give a (wrongly) started restore time to fetch the old revision and PUT it.
-			await new Promise((r) => setTimeout(r, 50));
+			await flushPendingWork();
 			expect(confirmSpy).not.toHaveBeenCalled();
 			expect(fetchMock.mock.calls.some(([u]) => String(u).endsWith("/revisions/rev-old"))).toBe(
 				false
@@ -2072,7 +2081,7 @@ describe("out-of-order page/revision responses (PROJ-801)", () => {
 		// A's responses finally arrive.
 		slowPageA.resolve(jsonResponse(PAGE_A));
 		slowRevsA.resolve(jsonResponse([REV_A]));
-		await new Promise((r) => setTimeout(r, 20));
+		await flushPendingWork();
 
 		expect(screen.getByText("Page B")).toBeTruthy();
 		expect(screen.queryByText("Page A")).toBeNull();
@@ -2100,12 +2109,21 @@ describe("WikiPage — PROJ-860 memoised markdown rendering", () => {
 		expect(callsAfterMount).toBeGreaterThan(0);
 
 		const searchInput = screen.getByLabelText(/Search wiki pages/i);
-		fireEvent.input(searchInput, { target: { value: "a" } });
-		fireEvent.input(searchInput, { target: { value: "ab" } });
-		fireEvent.input(searchInput, { target: { value: "abc" } });
-		// Let the debounced search fire and its response land, so any re-render it
-		// triggers has already happened by the time we assert.
-		await new Promise((r) => setTimeout(r, 350));
+		const searchCalls = () =>
+			vi.mocked(fetch).mock.calls.filter(([u]) => String(u).includes("/api/wiki/search")).length;
+		vi.useFakeTimers();
+		try {
+			fireEvent.input(searchInput, { target: { value: "a" } });
+			fireEvent.input(searchInput, { target: { value: "ab" } });
+			fireEvent.input(searchInput, { target: { value: "abc" } });
+			await vi.advanceTimersByTimeAsync(299);
+			expect(searchCalls()).toBe(0);
+			await vi.advanceTimersByTimeAsync(1);
+			expect(searchCalls()).toBe(1);
+			await vi.advanceTimersByTimeAsync(0);
+		} finally {
+			vi.useRealTimers();
+		}
 
 		expect(vi.mocked(markdownUtils.renderMdWithWikilinks).mock.calls.length).toBe(callsAfterMount);
 	});
@@ -2380,7 +2398,7 @@ describe("WikiPage — PROJ-802 hash link scroll on load/nav/back-forward", () =
 		editButton.focus();
 		// Wait until the rebuilt content has its ids again, i.e. the TOC rebuild happened.
 		await waitFor(() => expect(document.getElementById("usage")?.tagName).toBe("H2"));
-		await new Promise((r) => setTimeout(r, 50));
+		await flushPendingWork();
 
 		expect(scrollIntoView.mock.calls.length).toBe(scrollsAfterLoad);
 		expect(document.activeElement).toBe(editButton);
@@ -2402,7 +2420,7 @@ describe("WikiPage — PROJ-802 hash link scroll on load/nav/back-forward", () =
 		await screen.findByText("My Page");
 		await waitFor(() => expect(document.getElementById("usage")).toBeTruthy());
 		expect(document.getElementById("wiki-page-tree")).toBeTruthy();
-		await new Promise((r) => setTimeout(r, 50));
+		await flushPendingWork();
 
 		expect(scrollIntoView).not.toHaveBeenCalled();
 		expect(document.activeElement).not.toBe(document.getElementById("wiki-page-tree"));
