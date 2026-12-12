@@ -27,6 +27,25 @@ const Body = z.string().max(20_000);
 const SprintNumber = z.number().int().min(1).max(999);
 const Revision = z.number().int().min(0);
 /** An item is addressed by the bot's own ref, or by the record's short number. */
+/**
+ * How a PBI's work is shared: up to 6 people, each a login and a share (percent), adding up
+ * to 100. The values at sprint start are kept apart (baseline) and never overwritten.
+ */
+export const WEIGHT_PEOPLE_MAX = 6;
+const Weights = z
+	.array(z.object({ login: Login, share: z.number().min(0).max(100) }).strict())
+	.max(WEIGHT_PEOPLE_MAX)
+	.superRefine((ws, ctx) => {
+		if (ws.length === 0) return;
+		const total = ws.reduce((a, w) => a + w.share, 0);
+		if (Math.abs(total - 100) > 0.01)
+			ctx.addIssue({ code: "custom", message: `weights: shares add up to ${total}, not 100` });
+		const seen = new Set(ws.map((w) => w.login.toLowerCase()));
+		if (seen.size !== ws.length)
+			ctx.addIssue({ code: "custom", message: "weights: a login twice" });
+	});
+export type Weight = { login: string; share: number };
+
 const Target = { ref: Ref.optional(), id: z.number().int().min(1).optional() };
 
 const SprintOp = z
@@ -52,6 +71,7 @@ const PbiOp = z
 		assignees: z.array(Login).max(12).optional(),
 		genre: z.enum(GENRES).nullable().optional(),
 		size: z.enum(SIZES).nullable().optional(),
+		weights: Weights.nullable().optional(),
 		revision: Revision.optional(),
 	})
 	.strict();
@@ -88,7 +108,71 @@ const OrderOp = z
 	.object({ op: z.literal("order"), sprint: SprintNumber, pbis: z.array(Ref).min(1).max(200) })
 	.strict();
 
+// No `replace`: the first values of a sprint are never overwritten (unlike the board's op).
 const BaselineOp = z.object({ op: z.literal("baseline"), sprint: SprintNumber }).strict();
+
+/** The school calendar (school_days, shared with the daily): school = false for a day off. */
+const DaysOp = z
+	.object({
+		op: z.literal("days"),
+		days: z
+			.array(
+				z
+					.object({
+						date: Day,
+						school: z.boolean(),
+						event: z.string().trim().max(24).nullable().optional(),
+					})
+					.strict()
+			)
+			.min(1)
+			.max(400),
+	})
+	.strict();
+
+/**
+ * One event of the board's history (ideaboost-whiteboard, GET /bot/scrum/history), as the
+ * board keeps it, with the item named by its ref (ideaboost_ref) instead of the board's id.
+ * Only what the hours burndown replays is stored (create, pbi, sprint, estimate, points,
+ * status, state, reason, delete); other fields are accepted and skipped. `seq` is the
+ * board's: the same seq is stored once, so sending the history again adds nothing.
+ * `at` is unix milliseconds (the board's clock).
+ */
+const EventOp = z
+	.object({
+		op: z.literal("event"),
+		seq: z.number().int().min(1),
+		at: z.number().int().min(0),
+		actor: z.string().max(80).nullable().optional(),
+		ref: Ref.nullable(),
+		sprint: z.number().int().nullable().optional(),
+		field: z.string().min(1).max(40),
+		old: z.unknown().optional(),
+		new: z.unknown().optional(),
+	})
+	.strict();
+
+/** The plan (予定): a milestone (date) or a band (start..end) on a lane. Same ref overwrites. */
+export const PLAN_LANES = ["スプリント", ...GENRES] as const;
+const PlanOp = z
+	.object({
+		op: z.literal("plan"),
+		ref: Ref,
+		lane: z.enum(PLAN_LANES),
+		title: z.string().trim().min(1).max(40),
+		date: Day.optional(),
+		start: Day.optional(),
+		end: Day.optional(),
+	})
+	.strict()
+	.refine(
+		(p) =>
+			p.date !== undefined
+				? p.start === undefined && p.end === undefined
+				: p.start !== undefined && p.end !== undefined && p.start <= p.end,
+		"plan: date for a milestone, or start <= end for a band"
+	);
+const UnplanOp = z.object({ op: z.literal("unplan"), ref: Ref }).strict();
 
 export const ScrumOpSchema = z.discriminatedUnion("op", [
 	SprintOp,
@@ -98,6 +182,10 @@ export const ScrumOpSchema = z.discriminatedUnion("op", [
 	ReopenOp,
 	OrderOp,
 	BaselineOp,
+	DaysOp,
+	EventOp,
+	PlanOp,
+	UnplanOp,
 ]);
 export type ScrumOp = z.infer<typeof ScrumOpSchema>;
 
@@ -125,7 +213,35 @@ export const ScrumWriteSchema = z.object({
 		}),
 	ops: z.array(z.unknown()).min(1).max(200).meta({
 		description:
-			"Ops applied all-or-nothing: sprint, pbi, task, close, reopen, order, baseline (see docs/SCRUM-BOT.md in ideaboost-whiteboard)",
+			"Ops applied all-or-nothing: sprint, pbi, task, close, reopen, order, baseline, days, event, plan, unplan (docs/SCHOOL-SCRUM.md)",
 	}),
 	read: ScrumReadSchema.optional().meta({ description: "Also return the record after writing" }),
+});
+
+const SprintRef = {
+	sprint: z.coerce.number().int().min(1).max(999).optional().meta({ description: "Sprint number" }),
+	sprintId: z
+		.string()
+		.uuid()
+		.optional()
+		.meta({ description: "Sprint UUID (instead of the number)" }),
+};
+export const ScrumFlowSchema = z.object(SprintRef);
+export const ScrumHistorySchema = z.object({
+	since: z.coerce
+		.number()
+		.int()
+		.min(0)
+		.optional()
+		.meta({ description: "Only events after this seq" }),
+	limit: z.coerce
+		.number()
+		.int()
+		.min(1)
+		.max(5000)
+		.optional()
+		.meta({ description: "At most this many (default 2000)" }),
+});
+export const ScrumBaselineSchema = z.object({
+	sprint: z.coerce.number().int().min(1).max(999).meta({ description: "Sprint number" }),
 });

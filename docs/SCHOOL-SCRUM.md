@@ -16,3 +16,34 @@ ideaboost-whiteboard の `/bot/scrum` と同じ形の口。`POST /bot/scrum`（=
 - 同じ requestId と同じ本文は `alreadyProcessed`、別の本文は `request_id_reused`。`revision` が古ければ `conflict`。途中で基盤の失敗が起きたら `result_unknown`（自動で送り直さず、読み直して判断する）。
 - ワークスペースごとに 1 本ずつ書く（30 秒で外れるロック、重なれば `busy`）。
 - revision は issue の `updated_at`（秒）なので、同じ秒の 2 回目の変更は競合として見えない。
+
+## 重み（貢献の割合）
+- PBI の op に `weights: [{login, share}]`。6 人まで・login は重ならない・share の合計は 100（±0.01）。`null` か `[]` で消す。
+- 今の値は `school_weights.weights`、最初に付けた値は `school_weights.first`（上書きしない）。
+- Sprint の最初の値は `baseline {sprint}` で写す（PBI の SP と重み、Task の見積）。**写しは置き換えない**（今のボードの `replace` は受けない）。後から「全員同じ」に直しても、写しと `first` は残る。
+- `baseline` が送られていなくても、開始日の次の日以降の最初の書き込みの前に、その時点の値で写す（開始日＝計画の日は待つ）。
+- 運用：Sprint の初日（計画が終わった後）に bot が `{"op":"baseline","sprint":<番号>}` を送る。
+  送り忘れても 2 日目の最初の書き込みで自動で写る。写しは `GET /bot/scrum/baseline?sprint=<番号>` で確かめる。
+  写しに重みが無い PBI は、画面では最初に付けた重み（`first`）を開始の値として出す。
+
+## 時間で数えるバーンダウン（`GET /bot/scrum/flow?sprint=<番号>`、MCP `get_scrum_flow`）
+- 日ごとの値は、変更の記録 `school_events` を再生して出す（`apps/api/src/school/scrum/events.ts`）。SCRUM プロジェクトの issue と見積・SP に SQLite の trigger を付け、Status 区分・Sprint・親・種類・見積・SP が変わるたびに 1 行残す。UI・MCP・/bot/scrum・取り込みのどこから書いても残る。
+  - Projektor の `activity` を使わない理由：作った時の値が無く、消した値も残らず、前の値も無いので、Sprint への出入りや途中で足した Task が「最初からあった」と区別できない。
+  - trigger より前からある issue は、作った時刻に今の値で 1 組（`source = 'seed'`）。閉じたものは閉じた時刻（done_at）まで開いていた扱い。
+- 今のボードの履歴は `event` op で入れる（`source = 'board'`）。形は今のボードの `GET /bot/scrum/history` の 1 件に、item の代わりに `ref`（ideaboost_ref）を付けたもの：`{op:"event", seq, at(ミリ秒), actor?, ref, sprint?, field, old?, new?}`。
+  - 使うのは create・delete・pbi・sprint・estimate・points・status・state・reason。ほかの field（title など）と、Laminar に無い ref の event は読み飛ばす（`changed: []`）。
+  - 同じ `seq` は 1 回だけ残る（送り直しても増えない）。`pbi` は親の ref（文字列）で送る。今のボードの id（数）だけのときは、今の親を使う。
+  - 再生では、ボードの「完了」か completed で閉じたものを済み、「見送り」か not_planned で閉じたものを見送りとする（今のボードの itemComplete / itemDropped と同じ）。
+- `GET /bot/scrum/history?since=<seq>&limit=` で記録を読む（MCP `get_scrum_history`）。
+- 返すもの：
+  - `days`：学校日（`school_days`、無い日は平日を学校日）ごとに、その日の終わり（今日は今）の `total`（見送りを除く見積）・`done`・`remaining`・`deferred`（見送りの見積）・`unestimated`・`openUnestimated`・`tasks`・`points`・`added`・`removed`。まだ来ていない日・記録の前の日は `null`（0 にしない）。
+  - `points`：今のボードの `/bot/scrum/flow` と同じ形（開始から各暦日の終わりと今、`at` はミリ秒、`totalHours`・`remainingHours`・`deferredHours`・`openUnestimated` ほか）。照合用。
+  - `now`：今の値。`velocity`：Sprint ごとの完了 PBI の SP（見送りは数えない、Projektor の速度と同じ数え方）と、終わった直近 3 Sprint の平均。`pbis`：重みの今と開始の値。
+- 学校日の暦は `days {days:[{date, school, event?}]}` op で入れる。デイリーと同じ表 `school_days`。
+
+## 予定（plan）
+- `plan {ref, lane, title, date}`（節目）か `plan {ref, lane, title, start, end}`（帯）。同じ ref は上書き。`unplan {ref}` で消す。lane は スプリント・ハッカソン・アプリ・発信・その他。200 件まで。
+- `GET /bot/scrum` の `plan` に `{ref, kind, lane, title, start, end, updatedAt}` で返す（今のボードと同じ形）。
+
+## まとめ（summary）
+- Sprint ごとのまとめに、今のボードと同じく `deferredHours`・`deferred`（見送りの見積と件数）と `openUnestimated`（見積なしで終わっていない Task、見送りを含む）を足した。

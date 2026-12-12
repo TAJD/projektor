@@ -89,6 +89,9 @@ describe("school scrum record (/bot/scrum)", () => {
 				hoursUnset: 1,
 				doneHours: 0,
 				closedTasks: 0,
+				deferredHours: 0,
+				deferred: 0,
+				openUnestimated: 1,
 			},
 		]);
 		const p1 = s.pbis.find((p: Json) => p.ref === "p1");

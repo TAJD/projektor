@@ -12,7 +12,7 @@ running server.
 
 <!-- gen-mcp-catalog:start - generated block; run `pnpm --filter @projektor/api gen:catalog` to refresh -->
 
-**131 tools across 26 domains.**
+**134 tools across 26 domains.**
 
 ## Coordination
 
@@ -277,6 +277,9 @@ running server.
 | Tool | Description | Kind |
 |------|-------------|------|
 | `get_scrum` | Read the school scrum record: sprints (number, title, start, review, goal), PBIs and Tasks (ref, id, status word, points/estimate, revision) and each sprint's summary (points, hours, done hours, unset counts; dropped items are left out) | read-only |
-| `scrum_write` | Write the school scrum record all-or-nothing. ops: sprint {number,title?,start?,review?,goal?}, pbi {ref\|id, sprint?, title?, body?, points?, status?, assignees?, genre?, size?, revision?}, task {ref\|id, pbi, sprint?, title?, body?, estimate?, status?, assignees?, revision?}, close {ref\|id, reason?}, reopen {ref\|id}, order {sprint, pbis:[ref]}, baseline {sprint}. An item with an unknown ref is created; a known ref is updated and `changed` lists what moved. status is one of 未整理・壁打ち中・着手可能・作業中・レビュー中・完了・見送り. Use a new requestId per write: the same body again returns alreadyProcessed, another body is request_id_reused. On result_unknown read the record before deciding to resend | write |
+| `get_scrum_flow` | A sprint's hours burndown by school day (total = scope, done, remaining, unestimated, Tasks added/removed since the day before; null for days not reached), velocity per sprint (points of PBIs closed as done, average of the last 3 ended sprints) and each PBI's weights now and at sprint start. Default sprint: the one running today | read-only |
+| `get_scrum_baseline` | The first values of a sprint (PBI points and weights, Task estimates) as kept at its start. Null if none yet | read-only |
+| `get_scrum_history` | The change log the hours burndown replays (Laminar's own changes and the board's history sent by the event op), oldest first | read-only |
+| `scrum_write` | Write the school scrum record all-or-nothing. ops: sprint {number,title?,start?,review?,goal?}, pbi {ref\|id, sprint?, title?, body?, points?, status?, assignees?, genre?, size?, weights?, revision?}, task {ref\|id, pbi, sprint?, title?, body?, estimate?, status?, assignees?, revision?}, close {ref\|id, reason?}, reopen {ref\|id}, order {sprint, pbis:[ref]}, baseline {sprint}, days {days:[{date, school, event?}]} (the school calendar), event {seq, at(ms), actor?, ref, sprint?, field, old?, new?} (one event of the board's history; same seq stored once), plan {ref, lane, title, date \| start+end}, unplan {ref}. pbi.weights: up to 6 {login, share} adding up to 100 (null clears); the values at sprint start are kept by baseline (taken automatically after the first day if not sent) and never replaced. An item with an unknown ref is created; a known ref is updated and `changed` lists what moved. status is one of 未整理・壁打ち中・着手可能・作業中・レビュー中・完了・見送り. Use a new requestId per write: the same body again returns alreadyProcessed, another body is request_id_reused. On result_unknown read the record before deciding to resend | write |
 
 <!-- gen-mcp-catalog:end -->

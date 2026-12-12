@@ -39,10 +39,10 @@
 | `apps/api/src/index.ts` | `seedSchoolDefaults` の import と呼び出し | workspace を作るときに学校の既定値（見送りの Status・estimate_hours・size）を入れる |
 | `apps/api/src/services/workspaces.ts` | `seedSchoolDefaults` の import と呼び出し | 同上（workspace 作成の経路） |
 | `apps/api/src/index.ts` | `mountSchoolDaily` の import と `mountSchoolDaily(app)` の 1 行 | デイリーの API（`/api/school/daily`）を載せる |
-| `apps/api/src/index.ts` | `schoolScrumRouter` の import、`/api/school/scrum` の middleware と `/bot/*` の rate limit・認証、route 2 行 | 学校のスクラムの記録の口 |
+| `apps/api/src/index.ts` | `schoolScrumRouter` の import、`/api/school/scrum` と `/api/school/scrum/*` の middleware と `/bot/*` の rate limit・認証、route 2 行 | 学校のスクラムの記録の口（flow・baseline・history を含む） |
 | `apps/api/src/mcp/catalog.ts`・`apps/api/src/routes/mcp.ts`・`apps/api/src/openapi.ts` | `schoolTools`／`schoolScrumOperations` の import と 1 行 | MCP の `get_scrum`・`scrum_write` と OpenAPI |
 | `apps/api/src/routes/mcp.ts` | MCP の説明文の「Projektor」を `BRAND_NAME` に置き換える 1 行 | MCP に Laminar と名乗らせる |
-| `apps/api/src/test/openapi.test.ts` | REST の表に `GET/POST /bot/scrum` の 2 行 | 書き込み口の別名を表に載せる |
+| `apps/api/src/test/openapi.test.ts` | REST の表に `GET/POST /bot/scrum` と `GET /bot/scrum/flow`・`/baseline`・`/history` の行 | 口の別名を表に載せる |
 | `bundle-budget.json` | `worker.js` の予算 | 学校の口の分だけ Worker が大きくなった |
 | `README.md` | 先頭に Laminar の説明 | fork であることと追従の決まり |
 | `apps/api/src/test/migrations.ts` | `0085_school_daily.sql` の import と配列への 1 行 | 試験の D1 に学校の表を作る |
@@ -85,3 +85,6 @@
 | `.github/workflows/release.yml` | `ci`（`release` は `needs` で一緒に止まる） |
 
 `ci.yml` は PR の検査としてそのまま使う。fork だけの workflow は `.github/workflows/deploy-laminar.yml`（足しただけ）。
+
+## 上流の表に付けた trigger
+`apps/api/src/school/scrum/events.ts` は、上流の `issues` と `custom_field_values` に AFTER trigger（`school_ev_*`）を付ける。書くのは `school_events` だけで、上流の表の値は変えない。SCRUM プロジェクトの issue だけが対象。上流の migration が `issues` を作り直して trigger が消えても、次の要求で付け直す（`CREATE TRIGGER IF NOT EXISTS`）。

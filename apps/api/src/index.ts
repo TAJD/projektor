@@ -288,6 +288,7 @@ app.use("/api/task-statuses/*", authMiddleware, workspaceMiddleware);
 app.use("/api/custom-fields/*", authMiddleware, workspaceMiddleware);
 app.use("/api/sprints/*", authMiddleware, workspaceMiddleware);
 app.use("/api/school/scrum", authMiddleware, workspaceMiddleware);
+app.use("/api/school/scrum/*", authMiddleware, workspaceMiddleware);
 // The board bot's address (ideaboost-whiteboard /bot/scrum): Access service token + Bearer pk_.
 app.use("/bot/*", rateLimitMiddleware, authMiddleware, workspaceMiddleware);
 app.use("/api/agents/*", authMiddleware, workspaceMiddleware);

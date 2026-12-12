@@ -21,12 +21,14 @@ import { createProject } from "../../services/projects";
 import { createSprint, updateSprint } from "../../services/sprints";
 import type { ServiceCtx } from "../../services/types";
 import { seedSchoolDefaults } from "../seed";
+import { ensureEventLog } from "./events";
 import {
 	type ScrumOp,
 	ScrumOpSchema,
 	ScrumReadSchema,
 	ScrumWriteSchema,
 	type StatusLabel,
+	type Weight,
 } from "./schema";
 
 export const SCHOOL_PROJECT = { key: "SCRUM", name: "学校のスクラム" } as const;
@@ -61,12 +63,17 @@ const TABLES = [
 	// logins still live in github_assignees, and Projektor's assignees are left alone.
 	`CREATE TABLE IF NOT EXISTS school_people (workspace_id TEXT NOT NULL, login TEXT NOT NULL, user_id TEXT NOT NULL, PRIMARY KEY (workspace_id, login))`,
 	`CREATE TABLE IF NOT EXISTS school_locks (workspace_id TEXT PRIMARY KEY, until INTEGER NOT NULL)`,
+	// A PBI's shares of work (weights) now, and the first ones it was given (never overwritten).
+	`CREATE TABLE IF NOT EXISTS school_weights (issue_id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, weights TEXT NOT NULL, first TEXT, updated_at INTEGER NOT NULL)`,
+	// The plan (予定): milestones and bands on lanes, same shape as the board's plan.
+	`CREATE TABLE IF NOT EXISTS school_plan (workspace_id TEXT NOT NULL, ref TEXT NOT NULL, lane TEXT NOT NULL, title TEXT NOT NULL, start TEXT NOT NULL, end TEXT, updated_at INTEGER NOT NULL, PRIMARY KEY (workspace_id, ref))`,
 	`CREATE TABLE IF NOT EXISTS school_baselines (workspace_id TEXT NOT NULL, sprint INTEGER NOT NULL, at INTEGER NOT NULL, actor TEXT NOT NULL, snapshot TEXT NOT NULL, PRIMARY KEY (workspace_id, sprint))`,
 ];
 const ready = new WeakSet<D1Database>();
 export async function ensureSchoolTables(db: D1Database) {
 	if (ready.has(db)) return;
 	await db.batch(TABLES.map((q) => db.prepare(q)));
+	await ensureEventLog(db);
 	ready.add(db);
 }
 
@@ -111,6 +118,7 @@ interface Row {
 	points: string | null;
 	estimate: string | null;
 	size: string | null;
+	weights: string | null;
 }
 
 export interface ScrumItem {
@@ -131,6 +139,7 @@ export interface ScrumItem {
 	size?: string | null;
 	pbi?: string | number | null;
 	rank?: number | null;
+	weights?: Weight[];
 }
 export interface ScrumSprint {
 	number: number;
@@ -144,11 +153,24 @@ export interface ScrumSnapshot {
 	pbis: ScrumItem[];
 	tasks: ScrumItem[];
 	summary: ReturnType<typeof sprintSummary>[];
+	plan: PlanEntry[];
+}
+
+/** One line of the plan: a milestone (end null) or a band (start..end). */
+export interface PlanEntry {
+	ref: string;
+	kind: "milestone" | "band";
+	lane: string;
+	title: string;
+	start: string;
+	end: string | null;
+	updatedAt: number;
 }
 
 function labelOf(r: Pick<Row, "status">): StatusLabel {
 	return KEY_TO_LABEL[r.status] ?? "未整理";
 }
+const weightsOf = (v: string | null): Weight[] => (v ? (JSON.parse(v) as Weight[]) : []);
 const num = (v: string | null) => (v === null || v === "" ? null : Number(v));
 const logins = (v: string | null) =>
 	v
@@ -158,7 +180,7 @@ const logins = (v: string | null) =>
 				.filter(Boolean)
 		: [];
 
-async function project(ctx: ServiceCtx, create: boolean): Promise<string | null> {
+export async function project(ctx: ServiceCtx, create: boolean): Promise<string | null> {
 	const row = await ctx.db
 		.prepare("SELECT id FROM projects WHERE workspace_id = ? AND key = ?")
 		.bind(ctx.workspaceId, SCHOOL_PROJECT.key)
@@ -182,7 +204,7 @@ const PROJECT_FIELDS = [
 ] as const;
 
 /** One definition per key: the project's own if it has one, else the workspace's. */
-async function fieldIds(
+export async function fieldIds(
 	ctx: ServiceCtx,
 	projectId: string | null,
 	create: boolean
@@ -227,7 +249,7 @@ interface SprintRow {
 	mapped: boolean;
 }
 
-async function load(
+export async function load(
 	ctx: ServiceCtx,
 	projectId: string | null,
 	ids: Partial<Record<FieldKey, string>>
@@ -277,18 +299,43 @@ async function load(
 		? await ctx.db
 				.prepare(
 					`SELECT i.id, i.number, i.title, i.body, COALESCE(ts.key, i.status) AS status, COALESCE(ts.category, i.status_category) AS status_category, i.sprint_id, i.parent_id, i.updated_at,
-					        tt.key AS type_key, COALESCE(${field("ideaboost_ref")}, si.ref) AS ref, si.prev_label, ${field("github_assignees")} AS assignees, si.genre, si.rank, si.own_sprint,
+					        tt.key AS type_key, COALESCE(${field("ideaboost_ref")}, si.ref) AS ref, si.prev_label, ${field("github_assignees")} AS assignees, si.genre, si.rank, si.own_sprint, sw.weights,
 					        ${field("story_points")} AS points, ${field("estimate_hours")} AS estimate, ${field("size")} AS size
-					 FROM issues i LEFT JOIN task_types tt ON tt.id = i.type_id LEFT JOIN task_statuses ts ON ts.id = i.status_id LEFT JOIN school_items si ON si.issue_id = i.id
+					 FROM issues i LEFT JOIN task_types tt ON tt.id = i.type_id LEFT JOIN task_statuses ts ON ts.id = i.status_id LEFT JOIN school_items si ON si.issue_id = i.id LEFT JOIN school_weights sw ON sw.issue_id = i.id
 					 WHERE i.project_id = ? AND i.workspace_id = ? ORDER BY i.number`
 				)
 				.bind(projectId, ctx.workspaceId)
 				.all<Row>()
 		: { results: [] as Row[] };
-	return { sprints, rows: rows.results };
+	const plan = (
+		await ctx.db
+			.prepare(
+				"SELECT ref, lane, title, start, end, updated_at FROM school_plan WHERE workspace_id = ? ORDER BY start, ref"
+			)
+			.bind(ctx.workspaceId)
+			.all<{
+				ref: string;
+				lane: string;
+				title: string;
+				start: string;
+				end: string | null;
+				updated_at: number;
+			}>()
+	).results.map(
+		(r): PlanEntry => ({
+			ref: r.ref,
+			kind: r.end === null ? "milestone" : "band",
+			lane: r.lane,
+			title: r.title,
+			start: r.start,
+			end: r.end,
+			updatedAt: r.updated_at,
+		})
+	);
+	return { sprints, rows: rows.results, plan };
 }
 
-function snapshotOf(
+export function snapshotOf(
 	data: Awaited<ReturnType<typeof load>>,
 	opts: { sprint?: number; body?: boolean }
 ): ScrumSnapshot {
@@ -312,7 +359,14 @@ function snapshotOf(
 	};
 	const pbis = data.rows
 		.filter((r) => r.type_key !== "task")
-		.map((r) => ({ ...item(r), points: num(r.points), genre: r.genre, size: r.size, rank: r.rank }))
+		.map((r) => ({
+			...item(r),
+			points: num(r.points),
+			genre: r.genre,
+			size: r.size,
+			rank: r.rank,
+			weights: weightsOf(r.weights),
+		}))
 		.sort(
 			(a, b) =>
 				(a.rank ?? Number.MAX_SAFE_INTEGER) - (b.rank ?? Number.MAX_SAFE_INTEGER) || a.id - b.id
@@ -338,6 +392,7 @@ function snapshotOf(
 		pbis,
 		tasks,
 		summary: [],
+		plan: data.plan,
 	};
 	const sprintNumbers = opts.sprint ? [opts.sprint] : snap.sprints.map((s) => s.number);
 	snap.summary = sprintNumbers.map((n) => sprintSummary(snap, n));
@@ -351,7 +406,9 @@ function snapshotOf(
 /** The numbers a sprint review and the board count: dropped PBIs and Tasks are left out. */
 export function sprintSummary(snap: Pick<ScrumSnapshot, "pbis" | "tasks">, sprint: number) {
 	const pbis = snap.pbis.filter((p) => p.sprint === sprint && p.reason !== "not_planned");
-	const tasks = snap.tasks.filter((t) => t.sprint === sprint && t.reason !== "not_planned");
+	const all = snap.tasks.filter((t) => t.sprint === sprint);
+	const tasks = all.filter((t) => t.reason !== "not_planned");
+	const dropped = all.filter((t) => t.reason === "not_planned");
 	const sum = (xs: (number | null | undefined)[]) => xs.reduce<number>((a, x) => a + (x ?? 0), 0);
 	return {
 		sprint,
@@ -363,6 +420,11 @@ export function sprintSummary(snap: Pick<ScrumSnapshot, "pbis" | "tasks">, sprin
 		hoursUnset: tasks.filter((t) => t.estimate == null).length,
 		doneHours: sum(tasks.filter((t) => t.state === "closed").map((t) => t.estimate)),
 		closedTasks: tasks.filter((t) => t.state === "closed").length,
+		// Dropped work is not finished work (the board's rule, 2026-12-07): the screen adds it
+		// to the rest. openUnestimated counts unfinished Tasks with no estimate, dropped included.
+		deferredHours: sum(dropped.map((t) => t.estimate)),
+		deferred: dropped.length,
+		openUnestimated: all.filter((t) => t.estimate == null && t.reason !== "completed").length,
 	};
 }
 
@@ -396,6 +458,7 @@ interface SimItem {
 	genre: string | null;
 	size: string | null;
 	rank: number | null;
+	weights: Weight[];
 }
 
 type Action =
@@ -411,7 +474,35 @@ type Action =
 	  }
 	| { kind: "item"; index: number; key: string; create: boolean; fields: Set<string> }
 	| { kind: "rank"; index: number; keys: string[] }
-	| { kind: "baseline"; index: number; sprint: number };
+	| { kind: "baseline"; index: number; sprint: number }
+	| {
+			kind: "days";
+			index: number;
+			days: { date: string; school: boolean; event?: string | null }[];
+	  }
+	| { kind: "history"; index: number; rows: HistoryRow[] }
+	| {
+			kind: "plan";
+			index: number;
+			entry: Omit<PlanEntry, "kind" | "updatedAt"> | null;
+			ref: string;
+	  };
+
+interface HistoryRow {
+	key: string;
+	issueId: string;
+	at: number;
+	field: string;
+	value: string | null;
+}
+
+/** The board's Status as the category the replay counts (done / cancelled / the rest). */
+const BOARD_CATEGORY: Record<string, string> = {
+	完了: "done",
+	見送り: "cancelled",
+	作業中: "in_progress",
+	レビュー中: "in_progress",
+};
 
 const isoDate = (d: string | null, endOfDay = false) =>
 	d === null
@@ -509,6 +600,8 @@ async function writeLocked(
 	if (!claimed.meta.changes) throw ScrumError("result_unknown", 409);
 	let index = 0;
 	try {
+		const asked = new Set(plan.actions.flatMap((a) => (a.kind === "baseline" ? [a.sprint] : [])));
+		await baselineStartedSprints(ctx, data, now, asked);
 		await execute(ctx, projectId, ids, plan, now, (i) => {
 			index = i;
 		});
@@ -575,6 +668,7 @@ function simulate(ops: ScrumOp[], data: Awaited<ReturnType<typeof load>>, now: (
 			genre: r.genre,
 			size: r.size,
 			rank: r.rank,
+			weights: weightsOf(r.weights),
 		});
 		if (r.ref) byRef.set(r.ref, key);
 		byNumber.set(r.number, key);
@@ -699,6 +793,7 @@ function simulate(ops: ScrumOp[], data: Awaited<ReturnType<typeof load>>, now: (
 						genre: null,
 						size: null,
 						rank: null,
+						weights: [],
 					};
 					items.set(key, it);
 					if (op.ref) byRef.set(op.ref, key);
@@ -716,6 +811,7 @@ function simulate(ops: ScrumOp[], data: Awaited<ReturnType<typeof load>>, now: (
 					set(it, changed, "points", op.points);
 					set(it, changed, "genre", op.genre);
 					set(it, changed, "size", op.size);
+					if (op.weights !== undefined) set(it, changed, "weights", op.weights ?? []);
 					if (changed.has("sprint")) childrenFollow(it);
 				} else {
 					if (op.pbi !== undefined) {
@@ -793,6 +889,41 @@ function simulate(ops: ScrumOp[], data: Awaited<ReturnType<typeof load>>, now: (
 				needSprint(index, op.sprint);
 				actions.push({ kind: "baseline", index, sprint: op.sprint });
 				results.push({ op: "baseline", created: false, changed: [] });
+				break;
+			}
+			case "days": {
+				actions.push({ kind: "days", index, days: op.days });
+				results.push({ op: "days", created: false, changed: ["days"] });
+				break;
+			}
+			case "event": {
+				const rows = historyRows(op, items, byRef, data.sprints);
+				if (rows.length) actions.push({ kind: "history", index, rows });
+				results.push({
+					op: "event",
+					ref: op.ref,
+					created: false,
+					changed: rows.length ? ["history"] : [],
+				});
+				break;
+			}
+			case "plan": {
+				const entry = {
+					ref: op.ref,
+					lane: op.lane,
+					title: op.title,
+					start: op.date ?? (op.start as string),
+					end: op.date !== undefined ? null : (op.end as string),
+				};
+				actions.push({ kind: "plan", index, ref: op.ref, entry });
+				results.push({ op: "plan", ref: op.ref, created: false, changed: ["plan"] });
+				break;
+			}
+			case "unplan": {
+				if (!data.plan.some((p) => p.ref === op.ref))
+					throw ScrumError("plan_not_found", 404, index, op.ref);
+				actions.push({ kind: "plan", index, ref: op.ref, entry: null });
+				results.push({ op: "unplan", ref: op.ref, created: false, changed: ["plan"] });
 				break;
 			}
 		}
@@ -970,44 +1101,191 @@ async function execute(
 				}
 			}
 			await saveItem(it);
-		} else if (a.kind === "rank") {
-			for (const key of a.keys) await saveItem(plan.items.get(key) as SimItem);
-		} else {
-			const exists = await ctx.db
-				.prepare("SELECT 1 FROM school_baselines WHERE workspace_id = ? AND sprint = ?")
-				.bind(ctx.workspaceId, a.sprint)
-				.first();
-			if (!exists) {
-				const snap = snapshotOf(await load(ctx, projectId, ids), { sprint: a.sprint });
-				const pick = {
-					pbis: snap.pbis.map((p) => ({ ref: p.ref, id: p.id, points: p.points ?? null })),
-					tasks: snap.tasks.map((t) => ({
-						ref: t.ref,
-						id: t.id,
-						pbi: t.pbi,
-						estimate: t.estimate ?? null,
-					})),
-				};
+			if (a.fields.has("weights") || (a.create && it.weights.length)) {
+				const w = JSON.stringify(it.weights);
 				await ctx.db
 					.prepare(
-						"INSERT OR IGNORE INTO school_baselines (workspace_id, sprint, at, actor, snapshot) VALUES (?, ?, ?, ?, ?)"
+						`INSERT INTO school_weights (issue_id, workspace_id, weights, first, updated_at) VALUES (?, ?, ?, ?, ?)
+						 ON CONFLICT(issue_id) DO UPDATE SET weights = excluded.weights,
+						   first = COALESCE(school_weights.first, excluded.first), updated_at = excluded.updated_at`
 					)
-					.bind(ctx.workspaceId, a.sprint, now(), ctx.userId, JSON.stringify(pick))
+					.bind(it.issueId, ctx.workspaceId, w, it.weights.length ? w : null, now())
 					.run();
-				const r = plan.results[a.index];
-				if (r) r.created = true;
 			}
+		} else if (a.kind === "rank") {
+			for (const key of a.keys) await saveItem(plan.items.get(key) as SimItem);
+		} else if (a.kind === "history") {
+			// The board's seq keeps each event once; sending it again rewrites the same rows.
+			const stmts = a.rows.map((r) =>
+				ctx.db
+					.prepare(
+						`INSERT INTO school_events (workspace_id, issue_id, at, field, value, source, key) VALUES (?, ?, ?, ?, ?, 'board', ?)
+						 ON CONFLICT(workspace_id, key) DO UPDATE SET issue_id = excluded.issue_id, at = excluded.at, value = excluded.value`
+					)
+					.bind(ctx.workspaceId, r.issueId, r.at, r.field, r.value, r.key)
+			);
+			for (let i = 0; i < stmts.length; i += 50) await ctx.db.batch(stmts.slice(i, i + 50));
+		} else if (a.kind === "plan") {
+			if (a.entry === null)
+				await ctx.db
+					.prepare("DELETE FROM school_plan WHERE workspace_id = ? AND ref = ?")
+					.bind(ctx.workspaceId, a.ref)
+					.run();
+			else {
+				const count = await ctx.db
+					.prepare("SELECT COUNT(*) AS n FROM school_plan WHERE workspace_id = ? AND ref <> ?")
+					.bind(ctx.workspaceId, a.ref)
+					.first<{ n: number }>();
+				if ((count?.n ?? 0) >= PLAN_MAX) throw ScrumError("plan_full", 409, a.index);
+				const e = a.entry;
+				await ctx.db
+					.prepare(
+						`INSERT INTO school_plan (workspace_id, ref, lane, title, start, end, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+						 ON CONFLICT(workspace_id, ref) DO UPDATE SET lane = excluded.lane, title = excluded.title,
+						   start = excluded.start, end = excluded.end, updated_at = excluded.updated_at`
+					)
+					.bind(ctx.workspaceId, e.ref, e.lane, e.title, e.start, e.end, now())
+					.run();
+			}
+		} else if (a.kind === "days") {
+			// The same calendar the daily reads (school_days); a date with no row is a weekday rule.
+			const stmts = a.days.map((d) =>
+				ctx.db
+					.prepare(
+						`INSERT INTO school_days (workspace_id, date, school, event) VALUES (?, ?, ?, ?)
+						 ON CONFLICT(workspace_id, date) DO UPDATE SET school = excluded.school, event = excluded.event`
+					)
+					.bind(ctx.workspaceId, d.date, d.school ? 1 : 0, d.event ?? null)
+			);
+			for (let i = 0; i < stmts.length; i += 50) await ctx.db.batch(stmts.slice(i, i + 50));
+		} else {
+			const created = await takeBaseline(ctx, await load(ctx, projectId, ids), a.sprint, now);
+			const r = plan.results[a.index];
+			if (r) r.created = created;
 		}
 	}
 }
 
-export async function readBaseline(ctx: ServiceCtx, sprint: number) {
-	await ensureSchoolTables(ctx.db);
-	const row = await ctx.db
+const PLAN_MAX = 200;
+const HISTORY_FIELDS = new Set([
+	"create",
+	"delete",
+	"pbi",
+	"sprint",
+	"estimate",
+	"points",
+	"status",
+	"state",
+	"reason",
+]);
+
+/**
+ * One board event as rows of school_events (fields the replay reads, see ./events.ts).
+ * The item is found by its ref; an event for an item Laminar doesn't have, or a field the
+ * burndown doesn't use, is skipped. A PBI named by the board's own id (a number) can't be
+ * matched, so the Task's current parent stands in.
+ */
+function historyRows(
+	op: Extract<ScrumOp, { op: "event" }>,
+	items: Map<string, SimItem>,
+	byRef: Map<string, string>,
+	sprints: { number: number; sprint_id: string }[]
+): HistoryRow[] {
+	if (op.ref === null || !HISTORY_FIELDS.has(op.field)) return [];
+	const it = items.get(byRef.get(op.ref) ?? "");
+	if (!it?.issueId) return [];
+	const issueId = it.issueId;
+	const at = Math.floor(op.at / 1000);
+	const sprintId = (v: unknown) =>
+		typeof v === "number" ? (sprints.find((s) => s.number === v)?.sprint_id ?? null) : null;
+	const parentId = (v: unknown) => {
+		if (v === null) return null;
+		const byRefKey = typeof v === "string" ? byRef.get(v) : undefined;
+		const key = byRefKey ?? it.parent;
+		return key ? (items.get(key)?.issueId ?? null) : null;
+	};
+	const str = (v: unknown) => (v === null || v === undefined ? null : String(v));
+	const rows: HistoryRow[] = [];
+	const add = (field: string, value: string | null) =>
+		rows.push({ key: `board:${op.seq}:${field}`, issueId, at, field, value });
+	const set = (field: string, v: unknown) => {
+		if (field === "pbi") add("parent", parentId(v));
+		else if (field === "sprint") add("sprint", sprintId(v));
+		else if (field === "estimate" || field === "points") add(field, str(v));
+		else if (field === "status")
+			add("bstatus", typeof v === "string" ? (BOARD_CATEGORY[v] ?? "todo") : null);
+		else if (field === "state") add("bstate", str(v));
+		else if (field === "reason") add("breason", str(v));
+	};
+	if (op.field === "delete") add("exists", "0");
+	else if (op.field === "create") {
+		const v = (op.new ?? {}) as Record<string, unknown>;
+		add("exists", "1");
+		add("kind", v.kind === "task" ? "task" : "story");
+		for (const f of ["pbi", "sprint", "estimate", "points", "status", "state", "reason"])
+			if (f in v) set(f, v[f]);
+	} else set(op.field, op.new);
+	return rows;
+}
+
+/**
+ * Keeps the sprint's first PBI points, weights and Task estimates, once. Never replaced:
+ * later edits (even "everyone the same") leave this copy as it was.
+ */
+async function takeBaseline(
+	ctx: ServiceCtx,
+	data: Awaited<ReturnType<typeof load>>,
+	sprint: number,
+	now: () => number
+): Promise<boolean> {
+	const snap = snapshotOf(data, { sprint });
+	const pick = {
+		pbis: snap.pbis.map((p) => ({
+			ref: p.ref,
+			id: p.id,
+			title: p.title,
+			points: p.points ?? null,
+			weights: p.weights ?? [],
+		})),
+		tasks: snap.tasks.map((t) => ({
+			ref: t.ref,
+			id: t.id,
+			pbi: t.pbi,
+			estimate: t.estimate ?? null,
+		})),
+	};
+	const r = await ctx.db
 		.prepare(
-			"SELECT at, actor, snapshot FROM school_baselines WHERE workspace_id = ? AND sprint = ?"
+			"INSERT OR IGNORE INTO school_baselines (workspace_id, sprint, at, actor, snapshot) VALUES (?, ?, ?, ?, ?)"
 		)
-		.bind(ctx.workspaceId, sprint)
-		.first<{ at: number; actor: string; snapshot: string }>();
-	return row ? { sprint, at: row.at, ...JSON.parse(row.snapshot) } : null;
+		.bind(ctx.workspaceId, sprint, now(), ctx.userId, JSON.stringify(pick))
+		.run();
+	return r.meta.changes > 0;
+}
+
+/**
+ * A sprint past its first (planning) day with no baseline yet gets one before this write
+ * changes anything, so the first values survive even if the bot never sent `baseline`.
+ */
+async function baselineStartedSprints(
+	ctx: ServiceCtx,
+	data: Awaited<ReturnType<typeof load>>,
+	now: () => number,
+	asked: Set<number>
+) {
+	const today = new Date(now() + 9 * 3600_000).toISOString().slice(0, 10);
+	const have = new Set(
+		(
+			await ctx.db
+				.prepare("SELECT sprint FROM school_baselines WHERE workspace_id = ?")
+				.bind(ctx.workspaceId)
+				.all<{ sprint: number }>()
+		).results.map((r) => r.sprint)
+	);
+	for (const s of data.sprints) {
+		// A baseline op in this request takes it itself (and reports created).
+		if (have.has(s.number) || asked.has(s.number) || !s.start || s.start >= today) continue;
+		if (s.review && s.review < today) continue;
+		await takeBaseline(ctx, data, s.number, now);
+	}
 }
