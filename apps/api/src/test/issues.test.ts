@@ -2950,6 +2950,63 @@ describe("Issues — multiple assignees", () => {
 		};
 		expect(issue.assignees.map((r) => r.id)).toEqual([b.id, a.id]);
 	});
+
+	async function updateActivityDiff(id: string) {
+		const row = await env.DB.prepare(
+			"SELECT diff FROM activity WHERE entity_id = ? AND entity_type = 'issue' AND action = 'updated' ORDER BY created_at DESC, rowid DESC LIMIT 1"
+		)
+			.bind(id)
+			.first<{ diff: string | null }>();
+		return JSON.parse(row?.diff ?? "{}") as Record<string, unknown>;
+	}
+
+	async function patchIssue(id: string, body: Record<string, unknown>) {
+		const res = await SELF.fetch(`http://localhost/api/issues/${id}`, {
+			method: "PATCH",
+			headers: authHeaders(token, slug),
+			body: JSON.stringify(body),
+		});
+		expect(res.status).toBe(200);
+	}
+
+	it("a lone assigneeId replaces the set and the activity records who was removed (PROJ-1124)", async () => {
+		const a = await member("lone-a@example.com");
+		const b = await member("lone-b@example.com");
+		const c = await member("lone-c@example.com");
+		const { json } = await createIssue({ title: "Lone replace", assigneeIds: [a.id, b.id] });
+		const id = json.id as string;
+		await patchIssue(id, { assigneeId: c.id });
+		const issue = await getIssue(id);
+		expect(issue.assignees.map((r) => r.id)).toEqual([c.id]);
+		const diff = await updateActivityDiff(id);
+		expect(diff.addedAssigneeIds).toEqual([c.id]);
+		expect([...(diff.removedAssigneeIds as string[])].sort()).toEqual([a.id, b.id].sort());
+	});
+
+	it("a lone assigneeId matching one current assignee records only the other as removed (PROJ-1124)", async () => {
+		const a = await member("lone-keep-a@example.com");
+		const b = await member("lone-keep-b@example.com");
+		const { json } = await createIssue({ title: "Lone keep", assigneeIds: [a.id, b.id] });
+		const id = json.id as string;
+		await patchIssue(id, { assigneeId: a.id });
+		const diff = await updateActivityDiff(id);
+		expect(diff.removedAssigneeIds).toEqual([b.id]);
+		expect(diff.addedAssigneeIds).toBeUndefined();
+	});
+
+	it("an update that leaves the assignee set alone records no assignee set keys (PROJ-1124)", async () => {
+		const a = await member("lone-none-a@example.com");
+		const { json } = await createIssue({ title: "Untouched", assigneeIds: [a.id] });
+		const id = json.id as string;
+		await patchIssue(id, { title: "Renamed" });
+		let diff = await updateActivityDiff(id);
+		expect(diff.addedAssigneeIds).toBeUndefined();
+		expect(diff.removedAssigneeIds).toBeUndefined();
+		await patchIssue(id, { assigneeIds: [a.id] });
+		diff = await updateActivityDiff(id);
+		expect(diff.addedAssigneeIds).toBeUndefined();
+		expect(diff.removedAssigneeIds).toBeUndefined();
+	});
 });
 
 describe("PROJ-931 — compact MCP responses", () => {

@@ -2476,7 +2476,7 @@
 										]
 									},
 									"assigneeId": {
-										"description": "UUID of the user to assign (shorthand for a one-element assigneeIds)",
+										"description": "UUID of the single user to assign (shorthand for a one-element assigneeIds); use assigneeIds to assign several",
 										"type": "string",
 										"format": "uuid"
 									},
@@ -2891,7 +2891,7 @@
 													]
 												},
 												"assigneeId": {
-													"description": "UUID of the user to assign (shorthand for a one-element assigneeIds)",
+													"description": "UUID of the single user to assign (shorthand for a one-element assigneeIds); use assigneeIds to assign several",
 													"type": "string",
 													"format": "uuid"
 												},
@@ -3700,6 +3700,7 @@
 										]
 									},
 									"assigneeId": {
+										"description": "UUID of the single user to assign; REPLACES all current assignees (null clears them). To add or remove one assignee among several, send the full assigneeIds list instead",
 										"type": [
 											"string",
 											"null"
@@ -3707,7 +3708,7 @@
 										"format": "uuid"
 									},
 									"assigneeIds": {
-										"description": "UUIDs of the users to assign, in display order (max 20); [] clears",
+										"description": "Full set of assignee UUIDs, in display order (max 20; empty array clears); replaces the current set and governs over assigneeId. The activity entry records addedAssigneeIds and removedAssigneeIds",
 										"maxItems": 20,
 										"type": "array",
 										"items": {

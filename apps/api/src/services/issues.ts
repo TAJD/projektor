@@ -691,17 +691,33 @@ async function requireAddedAssigneesAreMembers(
 	issueId: string,
 	assigneeIds: readonly string[],
 	field: string
-): Promise<void> {
+): Promise<string[]> {
 	const current = await ctx.db
 		.prepare("SELECT user_id FROM issue_assignees WHERE issue_id = ? AND workspace_id = ?")
 		.bind(issueId, ctx.workspaceId)
 		.all<{ user_id: string }>();
-	const kept = new Set(current.results.map((r) => r.user_id));
+	const currentIds = current.results.map((r) => r.user_id);
+	const kept = new Set(currentIds);
 	await requireWorkspaceMembers(
 		ctx,
 		assigneeIds.filter((uid) => !kept.has(uid)),
 		field
 	);
+	return currentIds;
+}
+
+function assigneeSetChange(
+	currentIds: readonly string[],
+	nextIds: readonly string[]
+): Record<string, string[]> {
+	const current = new Set(currentIds);
+	const next = new Set(nextIds);
+	const added = [...next].filter((uid) => !current.has(uid));
+	const removed = [...current].filter((uid) => !next.has(uid));
+	return {
+		...(added.length > 0 ? { addedAssigneeIds: added } : {}),
+		...(removed.length > 0 ? { removedAssigneeIds: removed } : {}),
+	};
 }
 
 async function loadAssigneesByIssue(
@@ -2351,7 +2367,7 @@ export async function updateIssue(ctx: ServiceCtx, rawId: string, raw: unknown) 
 		fetchExistingForUpdate(ctx, orm, id),
 		// PROJ-785: every newly added assignee must be a member of this workspace; one
 		// kept after their removal from it doesn't block reassigning the issue.
-		resolvedAssigneeIds && resolvedAssigneeIds.length > 0
+		resolvedAssigneeIds
 			? requireAddedAssigneesAreMembers(
 					ctx,
 					id,
@@ -2384,7 +2400,7 @@ export async function updateIssue(ctx: ServiceCtx, rawId: string, raw: unknown) 
 		if (!canWriteProject(projRole)) throw new ForbiddenError("Insufficient permissions");
 	}
 
-	settledValue(assigneeCheck);
+	const currentAssigneeIds = settledValue(assigneeCheck);
 
 	// Multiple assignees (Dec 2026): keep the two inputs in sync for the builders
 	// below — assigneeId is the first element of the resolved set, so the issue
@@ -2419,7 +2435,13 @@ export async function updateIssue(ctx: ServiceCtx, rawId: string, raw: unknown) 
 
 	const commentId = crypto.randomUUID();
 	const commentNow = now();
-	const diff = { ...buildUpdateDiffCore(data), ...buildUpdateDiffRefs(data) };
+	const diff = {
+		...buildUpdateDiffCore(data),
+		...buildUpdateDiffRefs(data),
+		...(currentAssigneeIds && resolvedAssigneeIds
+			? assigneeSetChange(currentAssigneeIds, resolvedAssigneeIds)
+			: {}),
+	};
 
 	// PROJ-870: the issue UPDATE (status_category included, from resolveStatus), the FTS delete+insert, the custom-field upserts, the completion-report
 	// comment insert, the gate-rejection insert, and the activity-log insert are all
