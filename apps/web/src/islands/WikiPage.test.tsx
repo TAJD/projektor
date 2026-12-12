@@ -12,6 +12,32 @@ import { __resetProjectStoreForTests } from "../lib/project-context";
 import * as markdownUtils from "../utils/markdown";
 import WikiPage, { assignHeadingIds, type ServerDraft, type WikiPageData } from "./WikiPage";
 
+vi.mock("./LazyMarkdownEditor", async () => {
+	const { h } = await import("preact");
+	return {
+		default: (props: {
+			value: string;
+			onChange: (v: string) => void;
+			ariaLabel?: string;
+			onImageFile?: (file: File) => Promise<string | null>;
+		}) =>
+			h("textarea", {
+				"data-markdown-editor": "",
+				"aria-label": props.ariaLabel ?? "Markdown editor",
+				value: props.value,
+				onInput: (e: Event) => props.onChange((e.target as HTMLTextAreaElement).value),
+				onPaste: (e: ClipboardEvent) => {
+					const file = e.clipboardData?.files?.[0];
+					if (file && props.onImageFile) {
+						void props.onImageFile(file).then((url) => {
+							if (url) props.onChange(`${props.value}![${file.name}](${url})`);
+						});
+					}
+				},
+			}),
+	};
+});
+
 // PROJ-860/PROJ-803: real marked/DOMPurify rendering (so headings, mermaid placeholders
 // etc. still show up in the DOM) wrapped in spies — `renderMdWithWikilinks`'s call count
 // is how PROJ-860's "typing in sidebar search causes 0 markdown parses" is asserted, and
@@ -88,6 +114,15 @@ function mockFetchMovePage(revisions: readonly unknown[] = []) {
 		}
 		return Promise.resolve({ ok: true, json: () => Promise.resolve(PAGE) });
 	});
+}
+
+async function flushPendingWork() {
+	vi.useFakeTimers();
+	try {
+		await vi.advanceTimersByTimeAsync(0);
+	} finally {
+		vi.useRealTimers();
+	}
 }
 
 async function movePageToOther(fetchMock: ReturnType<typeof mockFetchMovePage>) {
@@ -970,7 +1005,12 @@ describe("optimistic locking (PROJ-507)", () => {
 			expect(Object.keys(JSON.parse(putCall?.[1].body))).not.toContain("baseRevisionId");
 		});
 		// Let the post-save refetches settle so they don't render after teardown.
-		await screen.findByRole("button", { name: "Edit" });
+		await waitFor(() => {
+			const pageGets = fetchMock.mock.calls.filter(
+				([u, init]) => String(u) === "/api/wiki/my-page" && (init?.method ?? "GET") === "GET"
+			);
+			expect(pageGets.length).toBeGreaterThan(1);
+		});
 	});
 
 	// A move refetches the page; the revision list must survive that, or the next save
@@ -1618,7 +1658,7 @@ describe("WikiPage — PROJ-808 Restore disabled while editing", () => {
 
 			fireEvent.click(restoreButton);
 			// Give a (wrongly) started restore time to fetch the old revision and PUT it.
-			await new Promise((r) => setTimeout(r, 50));
+			await flushPendingWork();
 			expect(confirmSpy).not.toHaveBeenCalled();
 			expect(fetchMock.mock.calls.some(([u]) => String(u).endsWith("/revisions/rev-old"))).toBe(
 				false
@@ -1715,11 +1755,7 @@ describe("WikiPage — inline images & attachment badges (PROJ-494)", () => {
 		await screen.findByText("My Page");
 
 		fireEvent.click(screen.getByRole("button", { name: "Edit" }));
-		const content = await waitFor(() => {
-			const el = document.querySelector(".cm-content");
-			if (!el) throw new Error("cm-content not found");
-			return el as HTMLElement;
-		});
+		const content = await screen.findByLabelText("Markdown editor");
 
 		const file = new File(["fake"], "pasted.png", { type: "image/png" });
 		const clipboardData = {
@@ -1733,6 +1769,7 @@ describe("WikiPage — inline images & attachment badges (PROJ-494)", () => {
 		const form = uploadSpy.mock.calls[0][0] as FormData;
 		expect(form.get("entityType")).toBe("wiki_page");
 		expect(form.get("entityId")).toBe(PAGE.id);
+		await waitFor(() => expect((content as HTMLTextAreaElement).value).toContain("![pasted.png]("));
 	});
 });
 
@@ -2044,7 +2081,7 @@ describe("out-of-order page/revision responses (PROJ-801)", () => {
 		// A's responses finally arrive.
 		slowPageA.resolve(jsonResponse(PAGE_A));
 		slowRevsA.resolve(jsonResponse([REV_A]));
-		await new Promise((r) => setTimeout(r, 20));
+		await flushPendingWork();
 
 		expect(screen.getByText("Page B")).toBeTruthy();
 		expect(screen.queryByText("Page A")).toBeNull();
@@ -2072,12 +2109,21 @@ describe("WikiPage — PROJ-860 memoised markdown rendering", () => {
 		expect(callsAfterMount).toBeGreaterThan(0);
 
 		const searchInput = screen.getByLabelText(/Search wiki pages/i);
-		fireEvent.input(searchInput, { target: { value: "a" } });
-		fireEvent.input(searchInput, { target: { value: "ab" } });
-		fireEvent.input(searchInput, { target: { value: "abc" } });
-		// Let the debounced search fire and its response land, so any re-render it
-		// triggers has already happened by the time we assert.
-		await new Promise((r) => setTimeout(r, 350));
+		const searchCalls = () =>
+			vi.mocked(fetch).mock.calls.filter(([u]) => String(u).includes("/api/wiki/search")).length;
+		vi.useFakeTimers();
+		try {
+			fireEvent.input(searchInput, { target: { value: "a" } });
+			fireEvent.input(searchInput, { target: { value: "ab" } });
+			fireEvent.input(searchInput, { target: { value: "abc" } });
+			await vi.advanceTimersByTimeAsync(299);
+			expect(searchCalls()).toBe(0);
+			await vi.advanceTimersByTimeAsync(1);
+			expect(searchCalls()).toBe(1);
+			await vi.advanceTimersByTimeAsync(0);
+		} finally {
+			vi.useRealTimers();
+		}
 
 		expect(vi.mocked(markdownUtils.renderMdWithWikilinks).mock.calls.length).toBe(callsAfterMount);
 	});
@@ -2352,7 +2398,7 @@ describe("WikiPage — PROJ-802 hash link scroll on load/nav/back-forward", () =
 		editButton.focus();
 		// Wait until the rebuilt content has its ids again, i.e. the TOC rebuild happened.
 		await waitFor(() => expect(document.getElementById("usage")?.tagName).toBe("H2"));
-		await new Promise((r) => setTimeout(r, 50));
+		await flushPendingWork();
 
 		expect(scrollIntoView.mock.calls.length).toBe(scrollsAfterLoad);
 		expect(document.activeElement).toBe(editButton);
@@ -2374,7 +2420,7 @@ describe("WikiPage — PROJ-802 hash link scroll on load/nav/back-forward", () =
 		await screen.findByText("My Page");
 		await waitFor(() => expect(document.getElementById("usage")).toBeTruthy());
 		expect(document.getElementById("wiki-page-tree")).toBeTruthy();
-		await new Promise((r) => setTimeout(r, 50));
+		await flushPendingWork();
 
 		expect(scrollIntoView).not.toHaveBeenCalled();
 		expect(document.activeElement).not.toBe(document.getElementById("wiki-page-tree"));

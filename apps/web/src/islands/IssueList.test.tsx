@@ -938,7 +938,12 @@ describe("mount fetch count (perf regression)", () => {
 		// Let the lookup arrivals (projects/task-types) and URL sync settle —
 		// each used to refire the main list fetch via effect-dep identity churn.
 		await screen.findByRole("combobox", { name: "Filter by epic" });
-		await new Promise((r) => setTimeout(r, 50));
+		vi.useFakeTimers();
+		try {
+			await vi.advanceTimersByTimeAsync(0);
+		} finally {
+			vi.useRealTimers();
+		}
 
 		const urls = (mockFetch.mock.calls as [string][]).map((c) => String(c[0]));
 		const listCalls = urls.filter((u) => u.includes("/api/issues?") && !u.includes("typeId="));

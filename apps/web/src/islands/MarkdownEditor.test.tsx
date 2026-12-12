@@ -52,11 +52,14 @@ describe("MarkdownEditor", () => {
 		const run = vi.fn().mockResolvedValue(undefined);
 		vi.doMock("mermaid", () => ({ default: { initialize: vi.fn(), run } }));
 		vi.resetModules();
-		const { default: Editor } = await import("./MarkdownEditor");
-		render(<Editor value={"```mermaid\ngraph TD\n    A --> B\n```"} onChange={() => {}} />);
-		await waitFor(() => expect(run).toHaveBeenCalledTimes(1), { timeout: 2000 });
-		vi.doUnmock("mermaid");
-		vi.resetModules();
+		try {
+			const { default: Editor } = await import("./MarkdownEditor");
+			render(<Editor value={"```mermaid\ngraph TD\n    A --> B\n```"} onChange={() => {}} />);
+			await waitFor(() => expect(run).toHaveBeenCalledTimes(1), { timeout: 2000 });
+		} finally {
+			vi.doUnmock("mermaid");
+			vi.resetModules();
+		}
 	});
 
 	it("accepts and wires an onChange callback without throwing", () => {
