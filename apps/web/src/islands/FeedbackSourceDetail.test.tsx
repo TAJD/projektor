@@ -8,7 +8,7 @@ const SOURCE_A = {
 	description: null,
 	isActive: true,
 	allowedOrigins: null,
-	tokenPreview: "abcdef012345…",
+	tokenPreview: "fbk_…a1b2",
 	createdAt: 1000,
 	revokedAt: null,
 };
@@ -19,16 +19,30 @@ const SOURCE_B = {
 	description: null,
 	isActive: true,
 	allowedOrigins: null,
-	tokenPreview: "ffffff000000…",
+	tokenPreview: null,
 	createdAt: 900,
 	revokedAt: null,
 };
 
-function stubFetch(sources = [SOURCE_A, SOURCE_B], sourceProjectId = "p1") {
+function stubFetch(sources = [SOURCE_A, SOURCE_B], sourceProjectId = "p1", role = "owner") {
+	let rotated = false;
 	vi.stubGlobal(
 		"fetch",
 		vi.fn().mockImplementation((url: string) => {
 			const u = String(url);
+			if (/\/api\/workspaces\/[^/]+$/.test(u)) {
+				return Promise.resolve({
+					ok: true,
+					json: () => Promise.resolve({ currentUserRole: role }),
+				});
+			}
+			if (u.endsWith("/rotate")) {
+				rotated = true;
+				return Promise.resolve({
+					ok: true,
+					json: () => Promise.resolve({ token: "fbk_rotated_token_value" }),
+				});
+			}
 			if (/\/api\/feedback-sources\/[^/]+$/.test(u)) {
 				const found = sources.find((s) => s.id === u.split("/").pop());
 				if (!found)
@@ -39,7 +53,10 @@ function stubFetch(sources = [SOURCE_A, SOURCE_B], sourceProjectId = "p1") {
 				});
 			}
 			if (u.includes("/feedback-sources")) {
-				return Promise.resolve({ ok: true, json: () => Promise.resolve(sources) });
+				const list = rotated
+					? sources.map((s) => (s.id === "s1" ? { ...s, tokenPreview: "fbk_…alue" } : s))
+					: sources;
+				return Promise.resolve({ ok: true, json: () => Promise.resolve(list) });
 			}
 			if (u.includes("/feedback/summary")) {
 				return Promise.resolve({ ok: true, json: () => Promise.resolve([]) });
@@ -67,15 +84,33 @@ describe("FeedbackSourceDetail", () => {
 		await screen.findByRole("heading", { name: "Onboarding survey" });
 		expect(screen.getByRole("tab", { name: "Items", selected: true })).toBeTruthy();
 		expect(screen.getByRole("tab", { name: "Summary" })).toBeTruthy();
-		expect(screen.getByRole("tab", { name: "Settings" })).toBeTruthy();
+		expect(await screen.findByRole("tab", { name: "Settings" })).toBeTruthy();
+	});
+
+	it("hides the Settings tab from a non-admin", async () => {
+		stubFetch([SOURCE_A, SOURCE_B], "p1", "member");
+		render(<FeedbackSourceDetail workspaceSlug="my-ws" projectId="p1" sourceId="s1" />);
+		await screen.findByRole("heading", { name: "Onboarding survey" });
+		await waitFor(() => expect(screen.getAllByRole("tab")).toHaveLength(2));
+		expect(screen.queryByRole("tab", { name: "Settings" })).toBeNull();
 	});
 
 	it("switching to the Settings tab renders token/status controls", async () => {
 		stubFetch();
 		render(<FeedbackSourceDetail workspaceSlug="my-ws" projectId="p1" sourceId="s1" />);
 		await screen.findByRole("heading", { name: "Onboarding survey" });
-		fireEvent.click(screen.getByRole("tab", { name: "Settings" }));
-		expect(await screen.findByText("abcdef012345…")).toBeTruthy();
+		fireEvent.click(await screen.findByRole("tab", { name: "Settings" }));
+		expect(await screen.findByText("fbk_…a1b2")).toBeTruthy();
+	});
+
+	it("keeps a rotated token on screen through the sources refetch", async () => {
+		stubFetch();
+		render(<FeedbackSourceDetail workspaceSlug="my-ws" projectId="p1" sourceId="s1" />);
+		fireEvent.click(await screen.findByRole("tab", { name: "Settings" }));
+		fireEvent.click(await screen.findByRole("button", { name: "Rotate token…" }));
+		fireEvent.click(screen.getByRole("button", { name: "Rotate token" }));
+		expect(await screen.findByText("fbk_…alue")).toBeTruthy();
+		expect(screen.getByText("fbk_rotated_token_value")).toBeTruthy();
 	});
 
 	it("shows a not-found state for an unknown sourceId", async () => {

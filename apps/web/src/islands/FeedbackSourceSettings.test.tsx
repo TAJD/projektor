@@ -7,8 +7,8 @@ const SOURCE: FeedbackSource = {
 	name: "Onboarding survey",
 	description: "post-signup",
 	isActive: true,
-	allowedOrigins: null,
-	tokenPreview: "abcdef012345…",
+	allowedOrigins: ["https://app.example"],
+	tokenPreview: "fbk_…a1b2",
 	createdAt: 1000,
 	revokedAt: null,
 };
@@ -28,66 +28,118 @@ function stubFetch() {
 	return fetchMock;
 }
 
+function renderSettings(source: FeedbackSource = SOURCE, onChanged = vi.fn()) {
+	render(
+		<FeedbackSourceSettings
+			source={source}
+			projectId="p1"
+			workspaceSlug="my-ws"
+			onChanged={onChanged}
+		/>
+	);
+	return onChanged;
+}
+
+function bodyOf(fetchMock: ReturnType<typeof stubFetch>, method: string) {
+	const call = fetchMock.mock.calls.find((c) => c[1]?.method === method);
+	return call?.[1]?.body ? JSON.parse(String(call[1].body)) : undefined;
+}
+
 describe("FeedbackSourceSettings", () => {
-	it("renders token preview and created date", () => {
+	it("shows the token hint, origins and the setup snippet with a placeholder token", () => {
 		stubFetch();
-		render(
-			<FeedbackSourceSettings
-				source={SOURCE}
-				projectId="p1"
-				workspaceSlug="my-ws"
-				onChanged={() => {}}
-			/>
+		renderSettings();
+		expect(screen.getByText("fbk_…a1b2")).toBeTruthy();
+		expect((screen.getByLabelText("Allowed origins") as HTMLTextAreaElement).value).toBe(
+			"https://app.example"
 		);
-		expect(screen.getByText("abcdef012345…")).toBeTruthy();
+		expect(screen.getByText(/Bearer YOUR_SOURCE_TOKEN/)).toBeTruthy();
+		expect(screen.getByText(`${window.location.origin}/api/feedback/submit`)).toBeTruthy();
 	});
 
-	it("toggling active PATCHes isActive and calls onChanged", async () => {
+	it("explains a missing hint on a source minted before hints existed", () => {
+		stubFetch();
+		renderSettings({ ...SOURCE, tokenPreview: null });
+		expect(screen.getByText(/rotate to see one/i)).toBeTruthy();
+	});
+
+	it("saves only the changed fields, clearing origins with null", async () => {
 		const fetchMock = stubFetch();
-		const onChanged = vi.fn();
-		render(
-			<FeedbackSourceSettings
-				source={SOURCE}
-				projectId="p1"
-				workspaceSlug="my-ws"
-				onChanged={onChanged}
-			/>
-		);
-		fireEvent.click(screen.getByRole("button", { name: /^Active$/i }));
+		const onChanged = renderSettings();
+		const save = screen.getByRole("button", { name: "Save changes" }) as HTMLButtonElement;
+		expect(save.disabled).toBe(true);
+
+		fireEvent.input(screen.getByLabelText(/^Name/), { target: { value: "Renamed" } });
+		fireEvent.input(screen.getByLabelText("Allowed origins"), { target: { value: "  " } });
+		fireEvent.click(save);
+
 		await vi.waitFor(() => expect(onChanged).toHaveBeenCalled());
-		const call = fetchMock.mock.calls.find((c) => c[1]?.method === "PATCH");
-		expect(JSON.parse(String(call?.[1]?.body))).toEqual({ isActive: false });
+		expect(bodyOf(fetchMock, "PATCH")).toEqual({ name: "Renamed", allowedOrigins: null });
+		expect(await screen.findByText("Saved.")).toBeTruthy();
 	});
 
-	it("rotating requires confirmation, then shows the new raw token once", async () => {
-		stubFetch();
-		render(
-			<FeedbackSourceSettings
-				source={SOURCE}
-				projectId="p1"
-				workspaceSlug="my-ws"
-				onChanged={() => {}}
-			/>
-		);
-		fireEvent.click(screen.getByRole("button", { name: /Rotate token/i }));
-		fireEvent.click(screen.getByRole("button", { name: /^Yes$/i }));
-		expect(await screen.findByText("fbk_rotated_token")).toBeTruthy();
-		expect(screen.getByText(/won't be able to see it again/i)).toBeTruthy();
-	});
-
-	it("revoking DELETEs the source and calls onChanged", async () => {
+	it("Pause PATCHes isActive false", async () => {
 		const fetchMock = stubFetch();
-		const onChanged = vi.fn();
-		render(
-			<FeedbackSourceSettings
-				source={SOURCE}
-				projectId="p1"
-				workspaceSlug="my-ws"
-				onChanged={onChanged}
-			/>
-		);
-		fireEvent.click(screen.getByRole("button", { name: /Revoke source/i }));
+		const onChanged = renderSettings();
+		fireEvent.click(screen.getByRole("button", { name: "Pause source" }));
+		await vi.waitFor(() => expect(onChanged).toHaveBeenCalled());
+		expect(bodyOf(fetchMock, "PATCH")).toEqual({ isActive: false });
+	});
+
+	it("a paused source says so and offers Resume", () => {
+		stubFetch();
+		renderSettings({ ...SOURCE, isActive: false });
+		expect(screen.getByText(/Paused: submissions are rejected/)).toBeTruthy();
+		expect(screen.getByRole("button", { name: "Resume source" })).toBeTruthy();
+	});
+
+	it("rotating requires confirmation, then shows the new raw token in the snippet", async () => {
+		stubFetch();
+		renderSettings();
+		fireEvent.click(screen.getByRole("button", { name: "Rotate token…" }));
+		expect(screen.getByText(/current token stops working/i)).toBeTruthy();
+		fireEvent.click(screen.getByRole("button", { name: "Rotate token" }));
+		expect(await screen.findByText("fbk_rotated_token")).toBeTruthy();
+		expect(screen.getByText(/Bearer fbk_rotated_token/)).toBeTruthy();
+		expect(screen.getByText(/shown only once/i)).toBeTruthy();
+	});
+
+	it("revoking asks for confirmation; Cancel sends nothing", () => {
+		const fetchMock = stubFetch();
+		renderSettings();
+		fireEvent.click(screen.getByRole("button", { name: "Revoke source…" }));
+		fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+		expect(fetchMock.mock.calls.some((c) => c[1]?.method === "DELETE")).toBe(false);
+	});
+
+	it("confirming revoke DELETEs the source and calls onChanged", async () => {
+		const fetchMock = stubFetch();
+		const onChanged = renderSettings();
+		fireEvent.click(screen.getByRole("button", { name: "Revoke source…" }));
+		fireEvent.click(screen.getByRole("button", { name: "Revoke source" }));
 		await vi.waitFor(() => expect(onChanged).toHaveBeenCalled());
 		expect(fetchMock.mock.calls.some((c) => c[1]?.method === "DELETE")).toBe(true);
+	});
+
+	it("a revoked source is read-only", () => {
+		stubFetch();
+		renderSettings({ ...SOURCE, revokedAt: 2000 });
+		expect(screen.getByText(/can't accept submissions/)).toBeTruthy();
+		expect(screen.queryByRole("button", { name: /Save changes|Pause|Rotate|Revoke/ })).toBeNull();
+		expect(screen.getByText("https://app.example")).toBeTruthy();
+	});
+
+	it("shows the API error when a change fails", async () => {
+		vi.stubGlobal(
+			"fetch",
+			vi.fn().mockResolvedValue({
+				ok: false,
+				status: 409,
+				json: () => Promise.resolve({ error: "revoked" }),
+			})
+		);
+		renderSettings();
+		fireEvent.click(screen.getByRole("button", { name: "Pause source" }));
+		expect(await screen.findByRole("alert")).toBeTruthy();
 	});
 });
