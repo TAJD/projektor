@@ -11,6 +11,7 @@ import {
 	requestSheet,
 	SHEET_LEASE_MS,
 	type SheetEnv,
+	sheetButtonOn,
 	sheetCell,
 	sheetDateAllowed,
 	sheetNames,
@@ -40,6 +41,7 @@ function fakeEnv(queue: DailySheetQueue, extra: Partial<SheetEnv> = {}): SheetEn
 		sheetFinish: queue.finish.bind(queue),
 	};
 	return {
+		DAILY_SHEET_ON: "1",
 		DAILY_SHEET_RELAY_SECRET: SECRET,
 		DAILY_SHEET_MEMBERS: NAMES,
 		SCHOOL_DAILY_LIVE: { getByName: () => api },
@@ -66,6 +68,18 @@ describe("the sheet's cells and names", () => {
 		);
 		expect([...m]).toEqual([["test-mina", "架空 みな"]]);
 		expect(sheetNames("not json").size).toBe(0);
+	});
+	it("shows the button only when switched on", () => {
+		const e = {
+			DAILY_SHEET_RELAY_SECRET: SECRET,
+			DAILY_SHEET_MEMBERS: NAMES,
+			SCHOOL_DAILY_LIVE: { getByName: () => ({}) },
+		};
+		expect(sheetButtonOn(e)).toBe(false);
+		expect(sheetButtonOn({ ...e, DAILY_SHEET_ON: "1" })).toBe(true);
+		expect(sheetButtonOn({ ...e, DAILY_SHEET_ON: "1", DAILY_SHEET_MEMBERS: undefined })).toBe(
+			false
+		);
 	});
 	it("allows today and up to 7 days back", () => {
 		expect(sheetDateAllowed("2026-12-11", NOW)).toBe(true);
@@ -215,6 +229,15 @@ describe("asking from the end screen", () => {
 			},
 			{ login: "test-sora", absent: true, yesterday: "", today: "", blockers: "" },
 		]);
+		// Off until the relay is switched: no request, even with everything else set.
+		await expect(
+			requestSheet(
+				ctx(),
+				fakeEnv(q, { DAILY_SHEET_ON: undefined }),
+				{ requestId: "req-0009", date: "2026-12-11" },
+				NOW
+			)
+		).rejects.toThrow();
 		await expect(
 			requestSheet(ctx("viewer"), fakeEnv(q), { requestId: "req-0002", date: "2026-12-11" }, NOW)
 		).rejects.toThrow();

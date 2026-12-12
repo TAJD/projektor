@@ -22,7 +22,7 @@ import {
 	RELAY_PATH,
 	requestSheet,
 	type SheetEnv,
-	sheetConfigured,
+	sheetButtonOn,
 	sheetStatus,
 } from "./sheet";
 import { openVoice, voiceConfigured } from "./voice";
@@ -35,7 +35,7 @@ export function dailyFeatures(env: SchoolEnv) {
 	return {
 		voice: voiceConfigured(env),
 		ai: aiConfigured(env),
-		sheet: sheetConfigured(env),
+		sheet: sheetButtonOn(env),
 	};
 }
 

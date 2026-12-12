@@ -311,6 +311,8 @@ export type SheetQueueApi = {
 	sheetFinish(id: string, result: SheetResult): Promise<boolean>;
 };
 export interface SheetEnv {
+	/** "1" shows the button. Off until the relay on mini is switched to Laminar (docs/SCHOOL-DAILY.md). */
+	DAILY_SHEET_ON?: string;
 	DAILY_SHEET_RELAY_SECRET?: string;
 	DAILY_SHEET_MEMBERS?: string;
 	SCHOOL_DAILY_LIVE?: { getByName(name: string): unknown };
@@ -320,6 +322,8 @@ export const sheetConfigured = (env: SheetEnv) =>
 	env.DAILY_SHEET_RELAY_SECRET.length >= 32 &&
 	sheetNames(env.DAILY_SHEET_MEMBERS).size > 0 &&
 	!!env.SCHOOL_DAILY_LIVE;
+/** The end screen's button: set up, and switched on (until then a press would wait 3 days for nobody). */
+export const sheetButtonOn = (env: SheetEnv) => env.DAILY_SHEET_ON === "1" && sheetConfigured(env);
 const queueOf = (env: SheetEnv) =>
 	env.SCHOOL_DAILY_LIVE?.getByName(SHEET_QUEUE_NAME) as unknown as SheetQueueApi;
 
@@ -382,7 +386,7 @@ export async function requestSheet(
 ) {
 	if (ctx.role === undefined || ctx.role === "viewer" || !ctx.userId)
 		throw new ForbiddenError("Insufficient permissions");
-	if (!sheetConfigured(env)) throw new NotFoundError("The sheet is not set up");
+	if (!sheetButtonOn(env)) throw new NotFoundError("The sheet is not set up");
 	const requestId = input.requestId;
 	if (typeof requestId !== "string" || !/^[A-Za-z0-9-]{8,80}$/.test(requestId))
 		throw bad("invalid_request");
