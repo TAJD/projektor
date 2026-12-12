@@ -1,7 +1,7 @@
 import { env, SELF } from "cloudflare:test";
 import type { Env } from "@projektor/types";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { bumpRateCounter, LIMITER_TIMEOUT_MS } from "../middleware/rate-limit";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { bumpRateCounter, LIMITER_TIMEOUT_MS, limiterTimeoutMs } from "../middleware/rate-limit";
 import { authHeaders, seedFixture } from "./helpers";
 import { seedRateLimitCounter } from "./rate-limit-reset";
 
@@ -235,6 +235,11 @@ describe("PROJ-867: counters live in the RateLimiter Durable Object, not D1", ()
 		it("allows the request when the Durable Object doesn't answer in time", async () => {
 			const fake = fakeNamespace(() => new Promise(() => {}));
 			env.RATE_LIMITER = fake.ns;
+			const savedTimeout = env.RATE_LIMITER_TIMEOUT_MS;
+			env.RATE_LIMITER_TIMEOUT_MS = String(LIMITER_TIMEOUT_MS);
+			onTestFinished(() => {
+				env.RATE_LIMITER_TIMEOUT_MS = savedTimeout;
+			});
 			const fixture = await seedFixture();
 			const started = Date.now();
 			const res = await SELF.fetch(ENDPOINT, {
@@ -243,6 +248,28 @@ describe("PROJ-867: counters live in the RateLimiter Durable Object, not D1", ()
 			expect(fake.calls.n).toBeGreaterThan(0);
 			expect(res.status).toBe(200);
 			expect(Date.now() - started).toBeLessThan(LIMITER_TIMEOUT_MS + 5_000);
+		});
+	});
+
+	describe("limiterTimeoutMs", () => {
+		const base = { ENVIRONMENT: "development" } as Env;
+
+		it("defaults to LIMITER_TIMEOUT_MS", () => {
+			expect(limiterTimeoutMs(base)).toBe(LIMITER_TIMEOUT_MS);
+		});
+
+		it("takes a configured deadline", () => {
+			expect(limiterTimeoutMs({ ...base, RATE_LIMITER_TIMEOUT_MS: "250" })).toBe(250);
+		});
+
+		it('drops the deadline for "0" outside production', () => {
+			expect(limiterTimeoutMs({ ...base, RATE_LIMITER_TIMEOUT_MS: "0" })).toBeNull();
+		});
+
+		it('keeps the deadline for "0" in production', () => {
+			expect(
+				limiterTimeoutMs({ ENVIRONMENT: "production", RATE_LIMITER_TIMEOUT_MS: "0" } as Env)
+			).toBe(LIMITER_TIMEOUT_MS);
 		});
 	});
 
