@@ -27,7 +27,7 @@
 
 	--sidebar-width: 220px;
 	--sidebar-width-collapsed: 56px;
-	--topbar-height: 56px;
+	--topbar-height: 60px;
 
 	--radius-sm: 4px;
 	--radius-md: 6px;
@@ -36,10 +36,14 @@
 	--radius-full: 999px;
 	--radius-round: 50%;
 
-	--row-py: 0.5rem;
+	/* Comfortable spacing scale (Dec 2026): components felt cramped at the old
+	   0.5rem unit, so the base unit, row padding and control height all grew one
+	   step. The compact density variant below stays tight on purpose — it is the
+	   opt-in dense mode, not the default. */
+	--row-py: 0.625rem;
 	--font-size-base: 0.875rem;
-	--space-unit: 0.5rem;
-	--control-height: 2.25rem;
+	--space-unit: 0.625rem;
+	--control-height: 2.5rem;
 
 	--priority-urgent-solid: #dc2626;
 	--priority-high-solid: #d97706;

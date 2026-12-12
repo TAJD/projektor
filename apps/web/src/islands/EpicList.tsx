@@ -1,10 +1,18 @@
+import { ArrowDownIcon, ArrowUpIcon, PlusIcon } from "@heroicons/react/24/outline";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
-import { useCurrentProject } from "../lib/project-context";
+import {
+	currentProject,
+	ensureProjectResolved,
+	projectReady,
+	projectsList,
+	projectError as storeProjectError,
+} from "../lib/project-context";
 import { statusDisplayName } from "../lib/status";
 import { apiFetch } from "../utils/api-client";
 import { issueUrl } from "../utils/issue-url";
 import { PRIORITY_OPTIONS } from "../utils/issue-utils";
 import { fetchAllIssues } from "../utils/paginate";
+import { fetchProjects, readUrlProjectId } from "../utils/resolve-project-id";
 import {
 	CATEGORY_COLORS,
 	type Issue,
@@ -118,7 +126,15 @@ function computeDerivedStatuses(epics: readonly Issue[]): TaskStatus[] {
 
 function sortIndicator(key: SortKey, sortBy: SortKey, sortDir: "asc" | "desc") {
 	if (sortBy !== key) return null;
-	return <span class="ml-1 opacity-60">{sortDir === "asc" ? "↑" : "↓"}</span>;
+	return (
+		<span class="ml-1 inline-flex opacity-60">
+			{sortDir === "asc" ? (
+				<ArrowUpIcon className="h-3.5 w-3.5" aria-hidden="true" />
+			) : (
+				<ArrowDownIcon className="h-3.5 w-3.5" aria-hidden="true" />
+			)}
+		</span>
+	);
 }
 
 interface EpicListHeaderProps {
@@ -156,7 +172,7 @@ function EpicListHeader(props: EpicListHeaderProps) {
 			/>
 			{props.epicTypeId && (
 				<Button variant="primary" size="sm" onClick={props.onOpenCreate}>
-					+ New epic
+					<PlusIcon className="h-4 w-4" aria-hidden="true" /> New epic
 				</Button>
 			)}
 		</div>
@@ -227,6 +243,15 @@ function useEpicFilters() {
 
 function useProjectSelection(workspaceSlug: string | undefined) {
 	const [epicTypeId, setEpicTypeId] = useState<string | null>(null);
+	const [globalProjects, setGlobalProjects] = useState<ProjectMeta[]>([]);
+	const [globalReady, setGlobalReady] = useState(false);
+	const [globalError, setGlobalError] = useState<string | null>(null);
+
+	// Global mode: no project hint in the URL (the All Projects context). The
+	// page lists every project's epics and never resolves a fallback project —
+	// the store's localStorage/first-project fallback is skipped entirely.
+	// Scoped mode keeps the store behaviour exactly as before.
+	const isGlobal = readUrlProjectId() === null;
 
 	useEffect(() => {
 		(async () => {
@@ -245,18 +270,40 @@ function useProjectSelection(workspaceSlug: string | undefined) {
 		})();
 	}, [workspaceSlug]);
 
-	const {
-		project,
-		projects,
-		error: projectError,
-		ready: projectIdReady,
-	} = useCurrentProject(workspaceSlug);
+	useEffect(() => {
+		if (isGlobal) {
+			fetchProjects<ProjectMeta>(workspaceSlug)
+				.then((list) => setGlobalProjects(list))
+				.catch(() => setGlobalError("Failed to load projects"))
+				.finally(() => setGlobalReady(true));
+		} else {
+			ensureProjectResolved(workspaceSlug);
+		}
+	}, [workspaceSlug, isGlobal]);
 
-	return { projectId: project?.id ?? null, projectIdReady, projectError, epicTypeId, projects };
+	if (isGlobal) {
+		return {
+			isGlobal,
+			projectId: null as string | null,
+			projectIdReady: globalReady,
+			projectError: globalError,
+			epicTypeId,
+			projects: globalProjects,
+		};
+	}
+	return {
+		isGlobal,
+		projectId: currentProject.value?.id ?? null,
+		projectIdReady: projectReady.value,
+		projectError: storeProjectError.value,
+		epicTypeId,
+		projects: projectsList.value,
+	};
 }
 
 interface UseEpicsDataOptions {
 	projectId: string | null;
+	isGlobal: boolean;
 	projectIdReady: boolean;
 	epicTypeId: string | null;
 	workspaceSlug: string | undefined;
@@ -267,6 +314,7 @@ interface UseEpicsDataOptions {
 
 function useEpicsData({
 	projectId,
+	isGlobal,
 	projectIdReady,
 	epicTypeId,
 	workspaceSlug,
@@ -279,21 +327,18 @@ function useEpicsData({
 	const [error, setError] = useState<string | null>(null);
 
 	const fetchEpics = useCallback(async () => {
-		if (!projectId) {
-			setLoading(false);
-			return;
-		}
 		if (!epicTypeId) return; // stay loading while task-types resolves
 		setLoading(true);
 		setError(null);
 		try {
 			const qs = new URLSearchParams({
-				project: projectId,
 				typeId: epicTypeId,
 				// PROJ-441: child rollups computed server-side in one grouped query,
 				// attached per item — replaces the old per-epic getIssue fan-out.
 				includeRollups: "1",
 			});
+			// Global mode omits the project filter: every project's epics.
+			if (!isGlobal && projectId) qs.set("project", projectId);
 			applyDateRangeParams(qs, filterDateField, filterDateFrom, filterDateTo);
 			setEpics(await fetchAllIssues<EpicItem>(qs, workspaceSlug));
 		} catch (e) {
@@ -301,7 +346,15 @@ function useEpicsData({
 		} finally {
 			setLoading(false);
 		}
-	}, [projectId, epicTypeId, workspaceSlug, filterDateField, filterDateFrom, filterDateTo]);
+	}, [
+		projectId,
+		isGlobal,
+		epicTypeId,
+		workspaceSlug,
+		filterDateField,
+		filterDateFrom,
+		filterDateTo,
+	]);
 
 	useEffect(() => {
 		if (projectIdReady) fetchEpics();
@@ -387,7 +440,7 @@ export default function EpicList({ workspaceSlug }: Props) {
 		setFilterDateTo,
 	} = useEpicFilters();
 
-	const { projectId, projectIdReady, projectError, epicTypeId, projects } =
+	const { isGlobal, projectId, projectIdReady, projectError, epicTypeId, projects } =
 		useProjectSelection(workspaceSlug);
 
 	const [sortBy, setSortBy] = useState<SortKey>("created_at");
@@ -395,6 +448,7 @@ export default function EpicList({ workspaceSlug }: Props) {
 
 	const { epics, loading, error, fetchEpics } = useEpicsData({
 		projectId,
+		isGlobal,
 		projectIdReady,
 		epicTypeId,
 		workspaceSlug,
@@ -459,6 +513,7 @@ export default function EpicList({ workspaceSlug }: Props) {
 			<EpicsTable
 				epics={epics}
 				filteredEpics={filteredEpics}
+				isGlobal={isGlobal}
 				sortBy={sortBy}
 				sortDir={sortDir}
 				toggleSort={toggleSort}
@@ -485,12 +540,20 @@ export default function EpicList({ workspaceSlug }: Props) {
 interface EpicsTableProps {
 	epics: EpicItem[];
 	filteredEpics: EpicItem[];
+	isGlobal: boolean;
 	sortBy: SortKey;
 	sortDir: "asc" | "desc";
 	toggleSort: (key: SortKey) => void;
 }
 
-function EpicsTable({ epics, filteredEpics, sortBy, sortDir, toggleSort }: EpicsTableProps) {
+function EpicsTable({
+	epics,
+	filteredEpics,
+	isGlobal,
+	sortBy,
+	sortDir,
+	toggleSort,
+}: EpicsTableProps) {
 	if (epics.length === 0) {
 		return (
 			<EmptyState
@@ -512,6 +575,7 @@ function EpicsTable({ epics, filteredEpics, sortBy, sortDir, toggleSort }: Epics
 					<thead>
 						<tr>
 							<th class={TH_CLASS}>Title</th>
+							{isGlobal && <th class={TH_CLASS}>Project</th>}
 							<th class={TH_CLASS}>Status</th>
 							<th
 								class={`${TH_CLASS} cursor-pointer select-none hover:text-text-base`}
@@ -524,21 +588,21 @@ function EpicsTable({ epics, filteredEpics, sortBy, sortDir, toggleSort }: Epics
 					</thead>
 					<tbody>
 						{sorted.map((ep) => (
-							<EpicRow key={ep.id} ep={ep} rollup={ep.rollup} />
+							<EpicRow key={ep.id} ep={ep} rollup={ep.rollup} isGlobal={isGlobal} />
 						))}
 					</tbody>
 				</table>
 			</div>
 			<div class="hidden max-sm:flex max-sm:flex-col max-sm:gap-3">
 				{sorted.map((ep) => (
-					<EpicMobileCard key={ep.id} ep={ep} rollup={ep.rollup} />
+					<EpicMobileCard key={ep.id} ep={ep} rollup={ep.rollup} isGlobal={isGlobal} />
 				))}
 			</div>
 		</>
 	);
 }
 
-function EpicMobileCard({ ep, rollup }: EpicRowProps) {
+function EpicMobileCard({ ep, rollup, isGlobal }: EpicRowProps) {
 	const statusColor = CATEGORY_COLORS[ep.status_category ?? ""] ?? "var(--text-muted)";
 	return (
 		<Card>
@@ -548,6 +612,9 @@ function EpicMobileCard({ ep, rollup }: EpicRowProps) {
 			>
 				{ep.title}
 			</a>
+			{isGlobal && (
+				<div class="text-xs text-text-muted">{ep.project_name ?? ep.project_key ?? "—"}</div>
+			)}
 			<div class="flex justify-between items-center gap-2">
 				<span class="font-medium text-[0.8rem]" style={{ color: statusColor }}>
 					{statusDisplayName(ep.status_name, ep.status_key)}
@@ -566,9 +633,10 @@ function EpicMobileCard({ ep, rollup }: EpicRowProps) {
 interface EpicRowProps {
 	ep: Issue;
 	rollup: EpicRollup | undefined;
+	isGlobal: boolean;
 }
 
-function EpicRow({ ep, rollup }: EpicRowProps) {
+function EpicRow({ ep, rollup, isGlobal }: EpicRowProps) {
 	const statusColor = CATEGORY_COLORS[ep.status_category ?? ""] ?? "var(--text-muted)";
 	return (
 		<tr class="group">
@@ -580,6 +648,11 @@ function EpicRow({ ep, rollup }: EpicRowProps) {
 					{ep.title}
 				</a>
 			</td>
+			{isGlobal && (
+				<td class={CELL_CLASS}>
+					<span class="text-xs text-text-muted">{ep.project_name ?? ep.project_key ?? "—"}</span>
+				</td>
+			)}
 			<td class={CELL_CLASS}>
 				<span class="font-medium text-[0.8rem]" style={{ color: statusColor }}>
 					{statusDisplayName(ep.status_name, ep.status_key)}

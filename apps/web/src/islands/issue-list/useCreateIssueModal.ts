@@ -3,6 +3,7 @@ import { useEffect, useState } from "preact/hooks";
 import { ApiOfflineError, apiFetch } from "../../utils/api-client";
 import type { Issue, TaskStatus } from "../board-utils";
 import { buildCreateIssuePayload, buildOptimisticIssue } from "../IssueList-helpers";
+import type { Member, SprintOption } from "../issue-detail-helpers";
 import type { ProjectMeta } from "./types";
 
 interface Params {
@@ -30,8 +31,54 @@ export function useCreateIssueModal({
 	const [createStatusId, setCreateStatusId] = useState("");
 	const [createProjectId, setCreateProjectId] = useState("");
 	const [createTypeId, setCreateTypeId] = useState("");
+	const [createAssigneeIds, setCreateAssigneeIds] = useState<string[]>([]);
+	const [createSprintId, setCreateSprintId] = useState("");
+	const [members, setMembers] = useState<Member[]>([]);
+	const [sprints, setSprints] = useState<SprintOption[]>([]);
 	const [submittingCreate, setSubmittingCreate] = useState(false);
 	const [createError, setCreateError] = useState<string | null>(null);
+
+	// Workspace members feed the Assignee field — same source as IssueDetail's
+	// assignee dropdown (GET /api/workspaces/:slug). No slug, no fetch; a failed
+	// fetch leaves the list empty and the field hidden, never an error.
+	useEffect(() => {
+		if (!workspaceSlug) return;
+		(async () => {
+			try {
+				const data = await apiFetch<{ members: Member[] }>(`/api/workspaces/${workspaceSlug}`, {
+					workspaceSlug,
+				});
+				if (Array.isArray(data?.members)) setMembers(data.members);
+			} catch {
+				// non-fatal — the Assignee field simply stays hidden
+			}
+		})();
+	}, [workspaceSlug]);
+
+	// The selected project's sprints feed the Sprint field — same source as
+	// IssueDetail's sprint dropdown (GET /api/sprints?projectId=…). Reloads when
+	// the project changes (and clears the picked sprint, which belonged to the
+	// old project); a failed fetch leaves the field hidden, never an error.
+	useEffect(() => {
+		setCreateSprintId("");
+		setSprints([]);
+		if (!workspaceSlug || !createProjectId) return;
+		let cancelled = false;
+		(async () => {
+			try {
+				const data = await apiFetch<{ items: SprintOption[] }>(
+					`/api/sprints?projectId=${encodeURIComponent(createProjectId)}`,
+					{ workspaceSlug }
+				);
+				if (!cancelled && Array.isArray(data?.items)) setSprints(data.items);
+			} catch {
+				// non-fatal — the Sprint field simply stays hidden
+			}
+		})();
+		return () => {
+			cancelled = true;
+		};
+	}, [workspaceSlug, createProjectId]);
 
 	// Escape closes the create modal
 	useEffect(() => {
@@ -53,6 +100,8 @@ export function useCreateIssueModal({
 		setCreatePriority("medium");
 		setCreateStatusId("");
 		setCreateTypeId("");
+		setCreateAssigneeIds([]);
+		setCreateSprintId("");
 		setCreateError(null);
 		setShowCreateModal(true);
 	}
@@ -69,6 +118,8 @@ export function useCreateIssueModal({
 			createPriority,
 			createStatusId,
 			createTypeId,
+			createAssigneeIds,
+			createSprintId,
 		};
 		try {
 			const created = await apiFetch<{ id: string; number: number }>("/api/issues", {
@@ -81,6 +132,7 @@ export function useCreateIssueModal({
 				projects,
 				statuses,
 				taskTypes,
+				members,
 			});
 			setIssues((prev) => [newIssue, ...prev]);
 			setShowCreateModal(false);
@@ -110,6 +162,12 @@ export function useCreateIssueModal({
 		setCreateProjectId,
 		createTypeId,
 		setCreateTypeId,
+		createAssigneeIds,
+		setCreateAssigneeIds,
+		createSprintId,
+		setCreateSprintId,
+		members,
+		sprints,
 		submittingCreate,
 		createError,
 		openCreateModal,

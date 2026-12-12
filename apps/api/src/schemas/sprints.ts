@@ -4,7 +4,10 @@ import { IssueIdOrRefSchema } from "./common";
 const SprintStatusEnum = z.enum(["planned", "active", "completed"]);
 
 export const ListSprintsSchema = z.object({
-	projectId: z.string().uuid().meta({ description: "Project UUID" }),
+	projectId: z.string().uuid().optional().meta({
+		description:
+			"Project UUID. Omit for a workspace-wide list across every project visible to the caller.",
+	}),
 });
 
 export const CreateSprintSchema = z.object({

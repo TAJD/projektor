@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { GetFlowMetricsSchema } from "../schemas/flow-metrics";
+import { GetFlowMetricsSchema, GetWorkspaceFlowMetricsSchema } from "../schemas/flow-metrics";
 import { getFlowMetrics } from "../services/flow-metrics";
 import { getIssuesBatch } from "../services/issues";
 import type { ServiceCtx } from "../services/types";
@@ -10,7 +10,9 @@ const MAX_AGING_WIP = 50;
 
 type AgingItem = { id: string; status: string; ageSeconds: number };
 
-const FlowMetricsInput = GetFlowMetricsSchema.safeExtend({
+// Shared by the project-scoped and workspace-wide operations: the aging-WIP
+// enrichment inputs (limit/verbose) are identical on both.
+const AgingWipInput = {
 	agingWipLimit: z
 		.number()
 		.int()
@@ -21,7 +23,44 @@ const FlowMetricsInput = GetFlowMetricsSchema.safeExtend({
 	verbose: z.boolean().optional().meta({
 		description: "Return the raw response (agingWip as every open item's id and ageSeconds)",
 	}),
-});
+};
+
+const FlowMetricsInput = GetFlowMetricsSchema.safeExtend(AgingWipInput);
+const WorkspaceFlowMetricsInput = GetWorkspaceFlowMetricsSchema.safeExtend(AgingWipInput);
+
+const FLOW_METRICS_KEYWORDS = [
+	"cycle time",
+	"lead time",
+	"throughput",
+	"wip",
+	"cfd",
+	"dora",
+	"velocity",
+	"aging",
+];
+
+const FLOW_METRICS_SUMMARY_BODY =
+	"Time-in-state (leadTime, cycleTime, timeInProgress, reviewLatency, agingWip), " +
+	"collaboration-shape (humanInterventions, autonomyRatio, flowEfficiency — human " +
+	"attention, not an agent-vs-human split), volume-over-time (wipOverTime, throughputOverTime, cfdOverTime, " +
+	"arrivalVsCompletionOverTime, bugShareOverTime, bugTypeTracked), and factoryHealth " +
+	"(leaseExpiries, abandonedClaims, gateRejections, wipCapPressure) metrics. " +
+	"Full definitions: /projektor/agents/flow-metrics/. Two easily-confused pairs: autonomyRatio divides by " +
+	"cycleTime (claimed→done) while flowEfficiency divides by leadTime (ready→done), so " +
+	"flowEfficiency is always ≤ autonomyRatio when there's a ready→claimed queue; and " +
+	"bugTypeTracked:false (no 'bug' task type in the workspace) is distinct from a genuine " +
+	"0% bug share. Bucketing defaults to weekly (current ISO week plus the preceding 5 " +
+	"weeks); pass granularity: 'day' for daily buckets. agingWip lists only the oldest " +
+	`${DEFAULT_AGING_WIP} open items as {ref,title,status,ageDays} (agingWipLimit for more, ` +
+	"agingWipTotal for the count); verbose:true returns the raw response.";
+
+function flowMetricsMcpResult(
+	result: { agingWip: AgingItem[] } & Record<string, unknown>,
+	input: { agingWipLimit: number; verbose?: boolean },
+	ctx: ServiceCtx
+) {
+	return input.verbose ? result : oldestAgingWip(ctx, result, input.agingWipLimit);
+}
 
 async function oldestAgingWip(
 	ctx: ServiceCtx,
@@ -60,31 +99,38 @@ export const flowMetricsOperations = [
 		path: "/api/projects/:projectId/flow-metrics",
 		domain: "flow-metrics",
 		tier: "read",
-		keywords: ["cycle time", "lead time", "throughput", "wip", "cfd", "dora", "velocity", "aging"],
-		summary:
-			"Time-in-state (leadTime, cycleTime, timeInProgress, reviewLatency, agingWip), " +
-			"collaboration-shape (humanInterventions, autonomyRatio, flowEfficiency — human " +
-			"attention, not an agent-vs-human split), volume-over-time (wipOverTime, throughputOverTime, cfdOverTime, " +
-			"arrivalVsCompletionOverTime, bugShareOverTime, bugTypeTracked), and factoryHealth " +
-			"(leaseExpiries, abandonedClaims, gateRejections, wipCapPressure) metrics for a project. " +
-			"Full definitions: /projektor/agents/flow-metrics/. Two easily-confused pairs: autonomyRatio divides by " +
-			"cycleTime (claimed→done) while flowEfficiency divides by leadTime (ready→done), so " +
-			"flowEfficiency is always ≤ autonomyRatio when there's a ready→claimed queue; and " +
-			"bugTypeTracked:false (no 'bug' task type in the workspace) is distinct from a genuine " +
-			"0% bug share. Bucketing defaults to weekly (current ISO week plus the preceding 5 " +
-			"weeks); pass granularity: 'day' for daily buckets. agingWip lists only the oldest " +
-			`${DEFAULT_AGING_WIP} open items as {ref,title,status,ageDays} (agingWipLimit for more, ` +
-			"agingWipTotal for the count); verbose:true returns the raw response.",
+		keywords: FLOW_METRICS_KEYWORDS,
+		summary: FLOW_METRICS_SUMMARY_BODY + " Scoped to one project.",
 		input: FlowMetricsInput,
 		run: (ctx, { projectId, since, until, granularity }) =>
 			getFlowMetrics(ctx, { projectId, since, until, granularity }),
-		mcpResult: (result, { agingWipLimit, verbose }, ctx) =>
-			verbose
-				? result
-				: oldestAgingWip(
-						ctx,
-						result as { agingWip: AgingItem[] } & Record<string, unknown>,
-						agingWipLimit
-					),
+		mcpResult: (result, input, ctx) =>
+			flowMetricsMcpResult(
+				result as { agingWip: AgingItem[] } & Record<string, unknown>,
+				input,
+				ctx
+			),
+	}),
+	defineOperation({
+		id: "get_workspace_flow_metrics",
+		method: "GET",
+		path: "/api/flow-metrics",
+		domain: "flow-metrics",
+		tier: "read",
+		keywords: FLOW_METRICS_KEYWORDS,
+		summary:
+			"Workspace-wide version of get_flow_metrics: the same metrics aggregated " +
+			"across every project visible to the caller (owner/admin see all; everyone " +
+			"else only granted projects) — percentiles and time series are computed " +
+			"over the combined issue set, never merged from per-project aggregates. " +
+			FLOW_METRICS_SUMMARY_BODY,
+		input: WorkspaceFlowMetricsInput,
+		run: (ctx, { since, until, granularity }) => getFlowMetrics(ctx, { since, until, granularity }),
+		mcpResult: (result, input, ctx) =>
+			flowMetricsMcpResult(
+				result as { agingWip: AgingItem[] } & Record<string, unknown>,
+				input,
+				ctx
+			),
 	}),
 ];

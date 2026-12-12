@@ -2,9 +2,11 @@ import type { Dispatch, StateUpdater } from "preact/hooks";
 import { useCallback, useRef } from "preact/hooks";
 import { PRIORITY_OPTIONS } from "../../utils/issue-utils";
 import type { TaskStatus } from "../board-utils";
+import type { Member, SprintOption } from "../issue-detail-helpers";
 import MarkdownEditor from "../LazyMarkdownEditor";
 import { Button } from "../ui/Button";
 import { useModalFocus } from "../ui/Dialog";
+import MultiSelect from "../ui/MultiSelect";
 import Select from "../ui/Select";
 import type { ProjectMeta } from "./types";
 
@@ -28,6 +30,12 @@ interface CreateIssueModalProps {
 	setCreateTypeId: Dispatch<StateUpdater<string>>;
 	createStatusId: string;
 	setCreateStatusId: Dispatch<StateUpdater<string>>;
+	createAssigneeIds: string[];
+	setCreateAssigneeIds: Dispatch<StateUpdater<string[]>>;
+	createSprintId: string;
+	setCreateSprintId: Dispatch<StateUpdater<string>>;
+	members: Member[];
+	sprints: SprintOption[];
 	createError: string | null;
 	submittingCreate: boolean;
 	submitCreate: (e: Event) => void;
@@ -52,6 +60,12 @@ function CreateIssueModalFields({
 	setCreateTypeId,
 	createStatusId,
 	setCreateStatusId,
+	createAssigneeIds,
+	setCreateAssigneeIds,
+	createSprintId,
+	setCreateSprintId,
+	members,
+	sprints,
 	projects,
 	taskTypes,
 	statuses,
@@ -126,6 +140,35 @@ function CreateIssueModalFields({
 						options={[
 							{ value: "", label: defaultStatusLabel(statuses) },
 							...statuses.map((s) => ({ value: s.id, label: s.name })),
+						]}
+					/>
+				</div>
+			)}
+
+			{members.length > 0 && (
+				<div>
+					{/* biome-ignore lint/a11y/noLabelWithoutControl: MultiSelect uses ariaLabel for accessibility */}
+					<label class={FIELD_CAPTION_CLASS}>Assignees</label>
+					<MultiSelect
+						ariaLabel="Select assignees"
+						values={createAssigneeIds}
+						onChange={setCreateAssigneeIds}
+						options={members.map((m) => ({ value: m.id, label: m.name ?? m.email }))}
+					/>
+				</div>
+			)}
+
+			{sprints.length > 0 && (
+				<div>
+					{/* biome-ignore lint/a11y/noLabelWithoutControl: Select uses ariaLabel for accessibility */}
+					<label class={FIELD_CAPTION_CLASS}>Sprint</label>
+					<Select
+						ariaLabel="Select sprint"
+						value={createSprintId}
+						onChange={setCreateSprintId}
+						options={[
+							{ value: "", label: "No sprint" },
+							...sprints.map((s) => ({ value: s.id, label: s.name })),
 						]}
 					/>
 				</div>

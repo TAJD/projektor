@@ -1,3 +1,9 @@
+import {
+	ArrowLeftIcon,
+	ArrowRightIcon,
+	ExclamationTriangleIcon,
+	LinkIcon,
+} from "@heroicons/react/24/outline";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { apiFetch } from "../utils/api-client";
 import { applyShareBrand, type WorkspaceBrandDto } from "../utils/brand";
@@ -46,15 +52,21 @@ function ErrorState({ error }: { error: string }) {
 	const isExpired = error === "not_found";
 	return (
 		<div class="p-8 text-center">
-			<p class="text-5xl mb-4">{isExpired ? "🔗" : "⚠"}</p>
+			<p class="text-5xl mb-4">
+				{isExpired ? (
+					<LinkIcon className="mx-auto block h-12 w-12" aria-hidden="true" />
+				) : (
+					<ExclamationTriangleIcon className="mx-auto block h-12 w-12" aria-hidden="true" />
+				)}
+			</p>
 			<h2 class="mb-2">{isExpired ? "Link not found or expired" : "Something went wrong"}</h2>
 			<p class="text-text-muted">
 				{isExpired
 					? "This share link may have expired (links are valid for 3 days) or the URL is incorrect."
 					: "Unable to load the shared issue. Please try again later."}
 			</p>
-			<a href="/" class="text-accent no-underline mt-6 inline-block">
-				← Go to Projektor
+			<a href="/" class="text-accent no-underline mt-6 inline-flex items-center gap-1">
+				<ArrowLeftIcon className="h-4 w-4" aria-hidden="true" /> Go to Projektor
 			</a>
 		</div>
 	);
@@ -160,8 +172,8 @@ export default function ShareView() {
 			{/* Banner */}
 			<div class="bg-surface border border-border rounded-md py-[0.625rem] px-4 mb-6 flex items-center justify-between flex-wrap gap-2 text-[0.8125rem] text-text-muted">
 				<span>Shared view · Expires {formatDate(issue.expires_at)}</span>
-				<a href="/" class="text-accent no-underline font-medium">
-					Sign in to collaborate →
+				<a href="/" class="text-accent no-underline font-medium inline-flex items-center gap-1">
+					Sign in to collaborate <ArrowRightIcon className="h-4 w-4" aria-hidden="true" />
 				</a>
 			</div>
 

@@ -1,3 +1,4 @@
+import { XMarkIcon } from "@heroicons/react/24/outline";
 import type { Dispatch, StateUpdater } from "preact/hooks";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { categoryColor, type TaskStatus } from "../board-utils";
@@ -280,9 +281,9 @@ function FiltersPopoverContent(
 							props.setFilterDateFrom("");
 							props.setFilterDateTo("");
 						}}
-						class="bg-transparent border-none text-text-muted cursor-pointer text-[0.8rem] p-0"
+						class="bg-transparent border-none text-text-muted cursor-pointer text-[0.8rem] p-0 inline-flex items-center gap-1"
 					>
-						✕ Clear all
+						<XMarkIcon className="h-4 w-4" aria-hidden="true" /> Clear all
 					</button>
 				</div>
 			)}

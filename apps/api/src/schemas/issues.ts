@@ -61,6 +61,14 @@ export const CreateIssueSchema = z
 		statusId: TaxonomyIdSchema.nullable().optional(),
 		priority: PriorityEnum.optional(),
 		assigneeId: z.string().uuid().optional(),
+		// Multiple assignees (Dec 2026): the full set, in display order. When
+		// present it governs — a lone assigneeId is treated as a one-element set.
+		assigneeIds: z
+			.array(z.string().uuid())
+			.max(20)
+			.optional()
+			.meta({ description: "UUIDs of the users to assign, in display order (max 20)" }),
+		sprintId: z.string().uuid().optional(),
 		type: z.string().min(1).optional(),
 		labels: z.array(z.string().max(50)).max(20).optional(),
 		parentId: z.string().nullable().optional(),
@@ -104,6 +112,15 @@ export const UpdateIssueSchema = z
 		statusId: TaxonomyIdSchema.nullable().optional(),
 		priority: PriorityEnum.optional(),
 		assigneeId: z.string().uuid().nullable().optional(),
+		// Multiple assignees (Dec 2026): replaces the whole set when present (an
+		// empty array clears all assignees); a lone assigneeId is treated as a
+		// one-element set. issues.assignee_id is kept as the first element.
+		assigneeIds: z
+			.array(z.string().uuid())
+			.max(20)
+			.optional()
+			.meta({ description: "UUIDs of the users to assign, in display order (max 20); [] clears" }),
+		sprintId: z.string().uuid().nullable().optional(),
 		labels: z.array(z.string().max(50)).max(20).optional(),
 		parentId: z.string().nullable().optional(),
 		typeId: TaxonomyIdSchema.nullable().optional(),

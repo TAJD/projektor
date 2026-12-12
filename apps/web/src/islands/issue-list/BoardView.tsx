@@ -1,31 +1,42 @@
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { issueUrl } from "../../utils/issue-url";
+import { projectColorForIssue, projectRefStyle } from "../../utils/project-color";
 import {
 	assigneeInitials,
+	assigneeNames,
 	BOARD_COLUMNS,
 	categoryColor,
 	getBacklogIssues,
 	getBoardColumnIssues,
 	getDropStatusForColumn,
 	type Issue,
+	issueAssignees,
 	type TaskStatus,
 } from "../board-utils";
 import { getStoryPoints, priorityBadge, StatusSelect, spBadge } from "./issue-render-helpers";
+import type { ProjectMeta } from "./types";
 
 function BoardCard({
 	issue,
+	projects,
 	statuses,
 	dragIssueId,
 	setDragIssueId,
 	changeStatus,
 }: {
 	issue: Issue;
+	/** Projects for the ref tint — a card's ref takes its project's colour. */
+	projects: ProjectMeta[];
 	statuses: TaskStatus[];
 	dragIssueId: string | null;
 	setDragIssueId: (id: string | null) => void;
 	changeStatus: (issueId: string, statusId: string) => void;
 }) {
 	const pts = getStoryPoints(issue);
+	// Multiple assignees (Dec 2026): the avatar shows the first assignee's
+	// initials, with a "+N" for the rest; the tooltip lists the full set.
+	const assignees = issueAssignees(issue);
+	const firstAssignee = assignees[0];
 	return (
 		<div
 			key={issue.id}
@@ -49,7 +60,10 @@ function BoardCard({
 				}}
 				onDragEnd={() => setDragIssueId(null)}
 			>
-				<div class="font-mono text-[0.72rem] text-text-muted mb-1">
+				<div
+					class="font-mono text-[0.72rem] text-text-muted mb-1"
+					style={projectRefStyle(projectColorForIssue(projects, issue.project_id ?? null))}
+				>
 					{issue.project_key ? `${issue.project_key}-${issue.number}` : `#${issue.number}`}
 				</div>
 				<div class="text-sm font-medium text-text-base leading-[1.35] mb-2">{issue.title}</div>
@@ -58,15 +72,21 @@ function BoardCard({
 						{priorityBadge(issue)}
 						{pts && spBadge(pts)}
 					</div>
-					{issue.assignee_name && (
-						<span
-							title={issue.assignee_name}
-							class={[
-								"w-6 h-6 rounded-full bg-accent text-on-accent text-[0.68rem] font-bold flex items-center",
-								"justify-center shrink-0 uppercase",
-							].join(" ")}
-						>
-							{assigneeInitials(issue.assignee_name)}
+					{firstAssignee && (
+						<span class="flex items-center gap-1 shrink-0" title={assigneeNames(assignees)}>
+							<span
+								class={[
+									"w-6 h-6 rounded-full bg-accent text-on-accent text-[0.68rem] font-bold flex items-center",
+									"justify-center shrink-0 uppercase",
+								].join(" ")}
+							>
+								{assigneeInitials(firstAssignee.name ?? firstAssignee.id)}
+							</span>
+							{assignees.length > 1 && (
+								<span class="text-[0.68rem] font-bold text-text-muted">
+									+{assignees.length - 1}
+								</span>
+							)}
 						</span>
 					)}
 				</div>
@@ -115,12 +135,15 @@ function BacklogNote({ count, onShowBacklog }: { count: number; onShowBacklog?: 
 
 export default function BoardView({
 	issues,
+	projects,
 	statuses,
 	changeStatus,
 	onShowBacklog,
 	onShowDone,
 }: {
 	issues: Issue[];
+	/** Projects for the ref tint — a card's ref takes its project's colour. */
+	projects: ProjectMeta[];
 	statuses: TaskStatus[];
 	changeStatus: (issueId: string, statusId: string) => void;
 	onShowBacklog?: () => void;
@@ -241,6 +264,7 @@ export default function BoardView({
 										<BoardCard
 											key={issue.id}
 											issue={issue}
+											projects={projects}
 											statuses={statuses}
 											dragIssueId={dragIssueId}
 											setDragIssueId={setDragIssueId}

@@ -1,7 +1,16 @@
 import { useState } from "preact/hooks";
 import { formatIssueRef } from "../../lib/issue-ref";
 import { issueUrl } from "../../utils/issue-url";
-import { getBacklogIssues, type Issue, type SortKey, type TaskStatus } from "../board-utils";
+import { projectColorForIssue, projectRefStyle } from "../../utils/project-color";
+import {
+	assigneeLabel,
+	assigneeNames,
+	getBacklogIssues,
+	type Issue,
+	issueAssignees,
+	type SortKey,
+	type TaskStatus,
+} from "../board-utils";
 import {
 	getStoryPoints,
 	PrioritySelect,
@@ -10,6 +19,7 @@ import {
 	spBadge,
 	statusBadge,
 } from "./issue-render-helpers";
+import type { ProjectMeta } from "./types";
 
 function applyBacklogOrder(issues: readonly Issue[], backlogOrder: string[]): readonly Issue[] {
 	if (backlogOrder.length === 0) return issues;
@@ -78,6 +88,8 @@ function BacklogTableHead({
 
 interface RowProps {
 	issue: Issue;
+	/** Projects for the ref tint — a row's ref takes its project's colour. */
+	projects: ProjectMeta[];
 	statuses: TaskStatus[];
 	updatingId: string | null;
 	updatingPriorityId: string | null;
@@ -93,6 +105,7 @@ interface RowProps {
 
 function BacklogRow({
 	issue,
+	projects,
 	statuses,
 	updatingId,
 	updatingPriorityId,
@@ -106,6 +119,9 @@ function BacklogRow({
 	onDragEnd,
 }: RowProps) {
 	const pts = getStoryPoints(issue);
+	// Multiple assignees (Dec 2026): first name + overflow, with the full set
+	// in the tooltip.
+	const assignees = issueAssignees(issue);
 	return (
 		<tr
 			key={issue.id}
@@ -133,6 +149,7 @@ function BacklogRow({
 				<a
 					href={issueUrl(issue.project_key, issue.number, issue.title, issue.id)}
 					class="text-text-muted font-mono text-[0.8rem] no-underline hover:underline focus:underline"
+					style={projectRefStyle(projectColorForIssue(projects, issue.project_id ?? null))}
 				>
 					{formatIssueRef(issue.project_key, issue.number)}
 				</a>
@@ -156,7 +173,11 @@ function BacklogRow({
 				</div>
 			</td>
 			<td class="px-3 py-2 align-middle whitespace-nowrap text-text-base">
-				{issue.assignee_name ?? <span class="text-text-muted">—</span>}
+				{assignees.length === 0 ? (
+					<span class="text-text-muted">—</span>
+				) : (
+					<span title={assigneeNames(assignees)}>{assigneeLabel(assignees)}</span>
+				)}
 			</td>
 			<td class="px-3 py-2 align-middle whitespace-nowrap">
 				<StatusSelect
@@ -172,10 +193,13 @@ function BacklogRow({
 
 function BacklogMobileCards({
 	issues,
+	projects,
 	updatingPriorityId,
 	changePriority,
 }: {
 	issues: readonly Issue[];
+	/** Projects for the ref tint — a card's ref takes its project's colour. */
+	projects: ProjectMeta[];
 	updatingPriorityId: string | null;
 	changePriority: (issueId: string, priority: string) => void;
 }) {
@@ -186,6 +210,7 @@ function BacklogMobileCards({
 					<a
 						href={issueUrl(issue.project_key, issue.number, issue.title, issue.id)}
 						class="inline-block font-mono text-[0.8rem] text-text-muted no-underline hover:underline focus:underline mb-1"
+						style={projectRefStyle(projectColorForIssue(projects, issue.project_id ?? null))}
 					>
 						{formatIssueRef(issue.project_key, issue.number)}
 					</a>
@@ -211,6 +236,8 @@ function BacklogMobileCards({
 
 interface BacklogViewProps {
 	issues: Issue[];
+	/** Projects for the ref tint — a row's ref takes its project's colour. */
+	projects: ProjectMeta[];
 	statuses: TaskStatus[];
 	updatingId: string | null;
 	updatingPriorityId: string | null;
@@ -223,6 +250,7 @@ interface BacklogViewProps {
 
 export default function BacklogView({
 	issues,
+	projects,
 	statuses,
 	updatingId,
 	updatingPriorityId,
@@ -290,6 +318,7 @@ export default function BacklogView({
 							<BacklogRow
 								key={issue.id}
 								issue={issue}
+								projects={projects}
 								statuses={statuses}
 								updatingId={updatingId}
 								updatingPriorityId={updatingPriorityId}
@@ -309,6 +338,7 @@ export default function BacklogView({
 
 			<BacklogMobileCards
 				issues={orderedIssues}
+				projects={projects}
 				updatingPriorityId={updatingPriorityId}
 				changePriority={changePriority}
 			/>

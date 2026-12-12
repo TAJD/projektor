@@ -1,3 +1,4 @@
+import { ArrowDownIcon, ArrowUpIcon } from "@heroicons/react/24/outline";
 import type { RefObject } from "preact";
 import type { Dispatch, StateUpdater } from "preact/hooks";
 import { useState } from "preact/hooks";
@@ -133,6 +134,7 @@ function SortControls({
 				onChange={(v) => setSortBy(v as SortKey)}
 				options={[
 					{ value: "created_at", label: "Created" },
+					{ value: "project", label: "Project" },
 					{ value: "updated", label: "Updated" },
 					{ value: "priority", label: "Priority" },
 					{ value: "status", label: "Status" },
@@ -148,7 +150,11 @@ function SortControls({
 				aria-label={sortDir === "asc" ? "Sort descending" : "Sort ascending"}
 				onClick={() => setSortDir((d) => (d === "asc" ? "desc" : "asc"))}
 			>
-				{sortDir === "asc" ? "↑" : "↓"}
+				{sortDir === "asc" ? (
+					<ArrowUpIcon className="h-4 w-4" aria-hidden="true" />
+				) : (
+					<ArrowDownIcon className="h-4 w-4" aria-hidden="true" />
+				)}
 			</Button>
 		</span>
 	);

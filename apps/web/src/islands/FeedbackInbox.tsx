@@ -1,3 +1,4 @@
+import { PlusIcon } from "@heroicons/react/24/outline";
 import { useCallback, useEffect, useState } from "preact/hooks";
 import {
 	currentProject,
@@ -6,6 +7,7 @@ import {
 	projectError as storeProjectError,
 } from "../lib/project-context";
 import { apiFetch } from "../utils/api-client";
+import { fetchProjects, readUrlProjectId } from "../utils/resolve-project-id";
 import { useIsWorkspaceAdmin } from "../utils/workspace-role";
 import FeedbackList from "./FeedbackList";
 import { FEEDBACK_GUIDE_URL } from "./FeedbackSetupSnippet";
@@ -20,6 +22,13 @@ interface SourceSummary {
 	totalCount: number;
 	newCount?: number;
 	versions: FeedbackVersionSummary[];
+}
+
+interface WorkspaceSource extends FeedbackSource {
+	projectId: string;
+	projectName: string;
+	totalCount: number;
+	lastSeenAt: number;
 }
 
 interface Props {
@@ -45,6 +54,7 @@ const CARD_CLASS =
 	"flex flex-col gap-2 p-4 bg-surface border border-border rounded-lg no-underline shadow-xs " +
 	"transition-all duration-150 hover:border-accent hover:-translate-y-px";
 const H2 = "m-0 text-base font-bold text-text-base";
+const GRID = "grid gap-4 grid-cols-[repeat(auto-fill,minmax(240px,1fr))]";
 
 function SourceCard({ source, summary }: { source: FeedbackSource; summary?: SourceSummary }) {
 	const total = summary?.totalCount ?? 0;
@@ -83,9 +93,27 @@ function NewSourceCard({ onClick }: { onClick: () => void }) {
 			onClick={onClick}
 			class={`${CARD_CLASS} items-center justify-center text-text-muted font-medium min-h-[104px] cursor-pointer`}
 		>
-			+ New source
+			<PlusIcon className="h-4 w-4" aria-hidden="true" /> New source
 		</button>
 	);
+}
+
+function groupSourcesByProject(
+	sources: readonly WorkspaceSource[]
+): Array<{ projectId: string; projectName: string; sources: WorkspaceSource[] }> {
+	const groups: Array<{ projectId: string; projectName: string; sources: WorkspaceSource[] }> = [];
+	const byProject = new Map<string, WorkspaceSource[]>();
+	for (const s of sources) {
+		const list = byProject.get(s.projectId);
+		if (list) {
+			list.push(s);
+		} else {
+			const next: WorkspaceSource[] = [s];
+			byProject.set(s.projectId, next);
+			groups.push({ projectId: s.projectId, projectName: s.projectName, sources: next });
+		}
+	}
+	return groups;
 }
 
 function NoSources({
@@ -122,18 +150,49 @@ function NoSources({
 	);
 }
 
-function useSources(projectId: string, workspaceSlug?: string) {
+function workspaceSummaries(list: readonly WorkspaceSource[]): SourceSummary[] {
+	return list.map((s) => ({
+		sourceId: s.id,
+		sourceName: s.name,
+		totalCount: s.totalCount,
+		versions: [
+			{
+				appVersion: null,
+				totalCount: s.totalCount,
+				withCommentCount: 0,
+				thumbsUpPct: null,
+				avgFiveStar: null,
+				lastSeenAt: s.lastSeenAt,
+			},
+		],
+	}));
+}
+
+function useSources(projectId: string, isGlobal: boolean, workspaceSlug?: string) {
 	const [sources, setSources] = useState<FeedbackSource[]>([]);
+	const [workspaceSources, setWorkspaceSources] = useState<WorkspaceSource[]>([]);
+	const [projects, setProjects] = useState<Array<{ id: string; name: string }>>([]);
 	const [summaries, setSummaries] = useState<SourceSummary[]>([]);
 	const [loading, setLoading] = useState(true);
 	const [error, setError] = useState<string | null>(null);
 
 	const fetchAll = useCallback(
 		async (opts?: Readonly<{ background?: boolean }>) => {
-			if (!projectId) return;
+			if (!isGlobal && !projectId) return;
 			if (!opts?.background) setLoading(true);
 			setError(null);
 			try {
+				if (isGlobal) {
+					const [rows, allProjects] = await Promise.all([
+						apiFetch<WorkspaceSource[]>("/api/feedback-sources", { workspaceSlug }),
+						fetchProjects<{ id: string; name: string }>(workspaceSlug),
+					]);
+					const list = Array.isArray(rows) ? rows : [];
+					setWorkspaceSources(list);
+					setProjects(allProjects);
+					setSummaries(workspaceSummaries(list));
+					return;
+				}
 				const [sourcesData, summaryData] = await Promise.all([
 					apiFetch<FeedbackSource[]>(`/api/projects/${projectId}/feedback-sources`, {
 						workspaceSlug,
@@ -150,41 +209,54 @@ function useSources(projectId: string, workspaceSlug?: string) {
 				if (!opts?.background) setLoading(false);
 			}
 		},
-		[projectId, workspaceSlug]
+		[isGlobal, projectId, workspaceSlug]
 	);
 
-	return { sources, summaries, loading, setLoading, error, fetchAll };
+	return {
+		sources,
+		workspaceSources,
+		projects,
+		summaries,
+		loading,
+		setLoading,
+		error,
+		fetchAll,
+	};
 }
 
 export default function FeedbackInbox({ workspaceSlug, projectId: projectIdProp }: Props) {
-	useEffect(() => {
-		if (!projectIdProp) ensureProjectResolved(workspaceSlug);
-	}, [projectIdProp, workspaceSlug]);
+	const isGlobal = projectIdProp === undefined && readUrlProjectId() === null;
 
-	const resolvedReady = projectIdProp !== undefined || projectReady.value;
-	const projectId = projectIdProp ?? currentProject.value?.id ?? "";
-	const resolveError = projectIdProp ? null : storeProjectError.value;
+	useEffect(() => {
+		if (!projectIdProp && !isGlobal) ensureProjectResolved(workspaceSlug);
+	}, [projectIdProp, isGlobal, workspaceSlug]);
+
+	const resolvedReady = projectIdProp !== undefined || isGlobal || projectReady.value;
+	const projectId = projectIdProp ?? (isGlobal ? "" : (currentProject.value?.id ?? ""));
+	const resolveError = projectIdProp || isGlobal ? null : storeProjectError.value;
 	const isAdmin = useIsWorkspaceAdmin(workspaceSlug);
 	const {
 		sources,
+		workspaceSources,
+		projects,
 		summaries,
 		loading,
 		setLoading,
 		error: fetchError,
 		fetchAll,
-	} = useSources(projectId, workspaceSlug);
+	} = useSources(projectId, isGlobal, workspaceSlug);
 	const error = resolveError ?? fetchError;
 	const [showCreate, setShowCreate] = useState(false);
 	const refreshCounts = useCallback(() => fetchAll({ background: true }), [fetchAll]);
 
 	useEffect(() => {
 		if (!resolvedReady) return;
-		if (!projectId) {
+		if (!isGlobal && !projectId) {
 			setLoading(false);
 			return;
 		}
 		fetchAll();
-	}, [resolvedReady, projectId, fetchAll, setLoading]);
+	}, [resolvedReady, isGlobal, projectId, fetchAll, setLoading]);
 
 	if (loading) return <p aria-live="polite">Loading feedback…</p>;
 	if (error) {
@@ -196,8 +268,50 @@ export default function FeedbackInbox({ workspaceSlug, projectId: projectIdProp 
 	}
 
 	const summaryBySource = new Map(summaries.map((s) => [s.sourceId, s]));
-	const hasSources = sources.length > 0;
 
+	if (isGlobal) {
+		const groups = groupSourcesByProject(workspaceSources);
+		return (
+			<section>
+				<h1 class="text-xl font-bold text-text-base mb-4">Feedback sources</h1>
+				{groups.length === 0 ? (
+					<NoSources isAdmin={isAdmin} onCreate={() => setShowCreate(true)} />
+				) : (
+					groups.map(({ projectId: groupProjectId, projectName, sources: groupSources }) => (
+						<section key={groupProjectId} class="mb-6 last:mb-0">
+							<h2 class="m-0 mb-3 text-sm font-semibold text-text-base">
+								{projectName}{" "}
+								<span class="font-normal text-text-muted">
+									{groupSources.length} source{groupSources.length !== 1 ? "s" : ""}
+								</span>
+							</h2>
+							<div class={GRID}>
+								{groupSources.map((s) => (
+									<SourceCard key={s.id} source={s} summary={summaryBySource.get(s.id)} />
+								))}
+							</div>
+						</section>
+					))
+				)}
+				{isAdmin && groups.length > 0 && (
+					<div class={`${GRID} mt-4`}>
+						<NewSourceCard onClick={() => setShowCreate(true)} />
+					</div>
+				)}
+				{showCreate && (
+					<NewSourceModal
+						projectId={projects[0]?.id ?? ""}
+						projects={projects}
+						workspaceSlug={workspaceSlug}
+						onClose={() => setShowCreate(false)}
+						onCreated={refreshCounts}
+					/>
+				)}
+			</section>
+		);
+	}
+
+	const hasSources = sources.length > 0;
 	return (
 		<section class="flex flex-col gap-8">
 			<div>
@@ -222,7 +336,7 @@ export default function FeedbackInbox({ workspaceSlug, projectId: projectIdProp 
 							Workspace owners and admins create and configure sources.
 						</p>
 					)}
-					<div class="grid gap-4 grid-cols-[repeat(auto-fill,minmax(240px,1fr))]">
+					<div class={GRID}>
 						{sources.map((s) => (
 							<SourceCard key={s.id} source={s} summary={summaryBySource.get(s.id)} />
 						))}

@@ -1,3 +1,4 @@
+import { CheckIcon, ChevronDownIcon, XMarkIcon } from "@heroicons/react/24/outline";
 import type { JSX, Ref } from "preact";
 import { useCallback, useEffect, useId, useRef, useState } from "preact/hooks";
 import { Portal } from "./Popover";
@@ -11,7 +12,7 @@ export interface SelectOption {
 	 */
 	action?: {
 		ariaLabel: string;
-		/** Defaults to "×". */
+		/** Defaults to an X close icon. */
 		icon?: string;
 		onClick: () => void;
 	};
@@ -69,7 +70,8 @@ export function computeMenuPosition(rect: DOMRect): MenuPos {
 // *reposition* on scroll and height-only resizes. CD-294: iOS fires `resize` on
 // keyboard show/hide and on Safari chrome collapsing, so closing there made
 // every dropdown vanish the moment it was tapped.
-function useCloseOnOutside(
+// Exported for MultiSelect, which shares the same menu behavior.
+export function useCloseOnOutside(
 	open: boolean,
 	close: () => void,
 	reposition: () => void,
@@ -116,7 +118,8 @@ function useCloseOnOutside(
 }
 
 // PROJ-848: the page behind an open mobile sheet must not scroll.
-function useBodyScrollLock(active: boolean) {
+// Exported for MultiSelect, which shares the same sheet behavior.
+export function useBodyScrollLock(active: boolean) {
 	useEffect(() => {
 		if (!active) return;
 		const prev = document.body.style.overflow;
@@ -293,6 +296,12 @@ function SelectMenu({
 						onChoose(i);
 					}}
 				>
+					{/* The selected option's check is the same left slot MultiSelect
+					    uses; the old CSS ::after check is gone, so without this
+					    the single-select would show no selected marker at all. */}
+					<span class="select-option-check" aria-hidden="true">
+						{opt.value === value ? <CheckIcon className="h-4 w-4" /> : null}
+					</span>
 					{opt.action ? <span class="grow">{opt.label}</span> : opt.label}
 					{opt.action && (
 						<button
@@ -304,7 +313,7 @@ function SelectMenu({
 							}}
 							class="ml-auto bg-transparent border-none cursor-pointer text-text-muted px-[0.2rem] py-0 text-[0.85rem] leading-none shrink-0"
 						>
-							{opt.action.icon ?? "×"}
+							{opt.action.icon ?? <XMarkIcon className="h-4 w-4" />}
 						</button>
 					)}
 				</li>
@@ -444,7 +453,7 @@ export default function Select({
 			>
 				<span>{label}</span>
 				<span class="select-caret" aria-hidden="true">
-					▾
+					<ChevronDownIcon className="h-4 w-4" />
 				</span>
 			</button>
 			{open &&

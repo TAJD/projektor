@@ -17,6 +17,7 @@ import { linkPreviewOperations } from "./operations/link-previews";
 import { playbookOperations } from "./operations/playbooks";
 import { projectActivityOperations } from "./operations/project-activity";
 import { projectOperations } from "./operations/projects";
+import { resourceLimitsOperations } from "./operations/resource-limits";
 import { sprintOperations } from "./operations/sprints";
 import { taskStatusOperations } from "./operations/task-statuses";
 import { taskTypeOperations } from "./operations/task-types";
@@ -43,6 +44,7 @@ export const ALL_OPERATIONS: readonly Operation[] = [
 	...playbookOperations,
 	...projectActivityOperations,
 	...projectOperations,
+	...resourceLimitsOperations,
 	...sprintOperations,
 	...taskStatusOperations,
 	...taskTypeOperations,

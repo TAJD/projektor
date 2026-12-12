@@ -144,7 +144,14 @@ function shapePrioritized(r: PrioritizedRaw): Record<string, unknown> {
 const createIssueInput = CreateIssueSchema.extend({
 	projectId: d(z.string(), "UUID of the project, or a project key like PROJ"),
 	statusId: d(CreateIssueSchema.shape.statusId, "UUID of the task status to assign"),
-	assigneeId: d(CreateIssueSchema.shape.assigneeId, "UUID of the user to assign"),
+	assigneeId: d(
+		CreateIssueSchema.shape.assigneeId,
+		"UUID of the user to assign (shorthand for a one-element assigneeIds)"
+	),
+	assigneeIds: d(
+		CreateIssueSchema.shape.assigneeIds,
+		"UUIDs of the users to assign, in display order (max 20); governs when present"
+	),
 	parentId: d(
 		CreateIssueSchema.shape.parentId,
 		"UUID of the parent issue, or a ref like PROJ-42 (optional; max depth 5)"

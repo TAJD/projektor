@@ -16,6 +16,7 @@ import { linkPreviewsTools } from "./link-previews";
 import { playbooksTools } from "./playbooks";
 import { projectActivityTools } from "./project-activity";
 import { projectsTools } from "./projects";
+import { resourceLimitsTools } from "./resource-limits";
 import { sprintsTools } from "./sprints";
 import { taskStatusesTools } from "./task-statuses";
 import { taskTypesTools } from "./task-types";
@@ -103,6 +104,12 @@ export const TOOL_DOMAINS: ToolDomain[] = [
 		tools: codeHeatmapTools,
 	},
 	{ domain: "tool-usage", title: "Tool usage", group: "Project data", tools: toolUsageTools },
+	{
+		domain: "resource-limits",
+		title: "Resource limits",
+		group: "Project data",
+		tools: resourceLimitsTools,
+	},
 ];
 
 /** Total number of MCP tools across all domains. */

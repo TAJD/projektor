@@ -106,6 +106,7 @@ type ApiFetchOpts = {
 	body?: unknown;
 	headers?: Record<string, string>;
 	on401?: "reload" | "throw";
+	retryDeleteOnNetworkError?: boolean;
 };
 
 export async function apiFetch<T = unknown>(path: string, opts: ApiFetchOpts = {}): Promise<T> {
@@ -200,6 +201,30 @@ async function describeApiError(res: Response): Promise<string> {
 	return String(res.status);
 }
 
+// A fetch that rejects got no response at all — the request may have reached
+// the Worker or died on the way, so only an idempotent method may be retried.
+// Browser verification of the v11 delete button saw the first DELETE of two
+// different issues fail this way and the manual retry succeed, both times after
+// the tab had sat blocked on the native confirm dialog for ~2 minutes; the
+// in-app confirm (DeleteIssueButton) removes that stall, and this one retry
+// covers the remaining transient class instead of making the user retry by hand.
+// POST/PATCH/PUT are never retried: a lost response there must not re-run a
+// non-idempotent mutation.
+async function fetchWithTransientRetry(
+	path: string,
+	method: string,
+	opts: ApiFetchOpts,
+	isFormData: boolean
+): Promise<Response> {
+	try {
+		return await fetch(path, buildRequestInit(method, opts, isFormData));
+	} catch (e) {
+		if (method !== "DELETE") throw e;
+		await new Promise((resolve) => setTimeout(resolve, 200));
+		return fetch(path, buildRequestInit(method, opts, isFormData));
+	}
+}
+
 async function apiFetchUncached<T>(
 	path: string,
 	opts: ApiFetchOpts,
@@ -209,7 +234,17 @@ async function apiFetchUncached<T>(
 	const isFormData = opts.body instanceof FormData;
 	let res: Response;
 	try {
-		res = await fetch(path, buildRequestInit(method, opts, isFormData));
+		// Only DELETE goes through the retry wrapper: the extra await in it
+		// adds a microtask tick to the resolution chain, and on the shared
+		// GET path that tick delayed the in-flight-GET dedupe entry's
+		// clearing past a remount's fetch — the remount joined the
+		// still-pending fetch instead of issuing its own (IssueList date
+		// filter test, PROJ-212). Every other method keeps the exact
+		// original fetch call so shared timing is untouched.
+		res =
+			method === "DELETE" && opts.retryDeleteOnNetworkError
+				? await fetchWithTransientRetry(path, method, opts, isFormData)
+				: await fetch(path, buildRequestInit(method, opts, isFormData));
 	} catch {
 		if (reauthReloadInFlight) return new Promise<T>(() => {});
 		throw new ApiOfflineError(path, method);

@@ -1522,3 +1522,72 @@ describe("PROJ-979: Access service-token JWT alongside a pk_ token", () => {
 		expect(res.status).toBe(401);
 	});
 });
+
+// ---------------------------------------------------------------------------
+// Display-name rename survives re-login (Dec 2026): upsertUserByEmail used to
+// run ON CONFLICT(email) DO UPDATE SET name = excluded.name, so every login
+// after the caches expired overwrote a renamed display name (e.g. Kiwi) with
+// the email prefix (kiwiyaaa). The conflict arm is now DO NOTHING: a stored
+// name is authoritative, new users still get the email-prefix default.
+// ---------------------------------------------------------------------------
+
+describe("renamed display name survives re-login", () => {
+	it("second CF Access login keeps the renamed name after both caches expire", async () => {
+		const keyPair = (await crypto.subtle.generateKey(
+			{
+				name: "RSASSA-PKCS1-v1_5",
+				modulusLength: 2048,
+				publicExponent: new Uint8Array([1, 0, 1]),
+				hash: "SHA-256",
+			},
+			true,
+			["sign", "verify"]
+		)) as CryptoKeyPair;
+		const publicJwk = (await crypto.subtle.exportKey("jwk", keyPair.publicKey)) as JsonWebKey;
+
+		const domain = "test-rename.example.com";
+		const audience = "rename-audience";
+		const email = `kiwiyaaa-${crypto.randomUUID().slice(0, 8)}@example.com`;
+
+		env.CF_ACCESS_TEAM_DOMAIN = domain;
+		env.CF_ACCESS_AUDIENCE = audience;
+		await env.KV.put("cf-access-certs", JSON.stringify([publicJwk]));
+
+		const jwt = await signTestJwt(keyPair.privateKey, {
+			exp: Math.floor(Date.now() / 1000) + 3600,
+			aud: audience,
+			iss: `https://${domain}`,
+			email,
+		});
+
+		const first = await SELF.fetch("http://localhost/auth/me", {
+			headers: { "Cf-Access-Jwt-Assertion": jwt },
+		});
+		expect(first.status).toBe(200);
+		const firstBody = (await first.json()) as {
+			user: { id: string; email: string; name: string };
+		};
+		expect(firstBody.user.email).toBe(email);
+		// First login provisions the user with the email-prefix default.
+		expect(firstBody.user.name).toBe(email.split("@")[0]);
+
+		// Rename the display name directly in D1, as the rename flow does.
+		await env.DB.prepare("UPDATE users SET name = ? WHERE email = ?").bind("Kiwi", email).run();
+
+		// Expire both caches so the second login re-runs the D1 upsert path —
+		// the in-memory cache (5 min) and the KV entry (5 min) would otherwise
+		// serve the pre-rename row without touching D1 at all.
+		resetAuthCachesForTests();
+		await env.KV.delete(`user-by-email:${email}`);
+
+		const second = await SELF.fetch("http://localhost/auth/me", {
+			headers: { "Cf-Access-Jwt-Assertion": jwt },
+		});
+		expect(second.status).toBe(200);
+		const secondBody = (await second.json()) as {
+			user: { id: string; email: string; name: string };
+		};
+		expect(secondBody.user.id).toBe(firstBody.user.id);
+		expect(secondBody.user.name).toBe("Kiwi");
+	});
+});

@@ -1,3 +1,4 @@
+import { Bars3Icon, ChevronRightIcon, PlusIcon, XMarkIcon } from "@heroicons/react/24/outline";
 import { Fragment, type RefObject } from "preact";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
 import { currentProject, ensureProjectResolved, projectReady } from "../lib/project-context";
@@ -773,8 +774,8 @@ function WikiFilterBar({
 	return (
 		<details class="wiki-filters mb-3 group" open={activeCount > 0}>
 			<summary class="cursor-pointer select-none text-[0.8rem] text-text-muted py-1 list-none flex items-center gap-1.5">
-				<span aria-hidden="true" class="inline-block transition-transform group-open:rotate-90">
-					▸
+				<span aria-hidden="true" class="inline-flex transition-transform group-open:rotate-90">
+					<ChevronRightIcon className="h-4 w-4" aria-hidden="true" />
 				</span>
 				Filters
 				{activeCount > 0 && (
@@ -890,7 +891,7 @@ function WikiSidebar({
 			<ScopeControl workspaceSlug={workspaceSlug} projectId={projectId} />
 			{!isPublicViewer && (
 				<Button variant="primary" onClick={onCreate} class="w-full mb-4 max-sm:min-h-[44px]">
-					+ New page
+					<PlusIcon className="h-4 w-4" aria-hidden="true" /> New page
 				</Button>
 			)}
 			<input
@@ -1295,7 +1296,7 @@ function PageActionOverflowMenu({
 						class="page-action-menu-item"
 						onClick={() => runAndClose(() => onStartCreateChild(pageId))}
 					>
-						+ Child page
+						<PlusIcon className="h-4 w-4" aria-hidden="true" /> Child page
 					</button>
 					<button
 						type="button"
@@ -1652,7 +1653,7 @@ function AttachmentEntry({
 					aria-label={`Delete ${attachment.filename}`}
 					class="bg-transparent border-none text-text-muted px-[0.125rem] leading-none"
 				>
-					×
+					<XMarkIcon className="h-4 w-4" aria-hidden="true" />
 				</Button>
 			)}
 		</div>
@@ -3898,21 +3899,7 @@ function WikiPageShell(
 					aria-controls="wiki-page-tree"
 					onClick={() => drawer.setOpen((o) => !o)}
 				>
-					<svg
-						width="16"
-						height="16"
-						viewBox="0 0 24 24"
-						fill="none"
-						stroke="currentColor"
-						stroke-width="2"
-						stroke-linecap="round"
-						stroke-linejoin="round"
-						aria-hidden="true"
-					>
-						<line x1="3" y1="6" x2="21" y2="6" />
-						<line x1="3" y1="12" x2="21" y2="12" />
-						<line x1="3" y1="18" x2="21" y2="18" />
-					</svg>
+					<Bars3Icon className="h-4 w-4" aria-hidden="true" />
 					Pages
 				</button>
 			)}
@@ -4409,7 +4396,7 @@ function UndoToastBar({ toast, onDismiss }: { toast: UndoToast; onDismiss: () =>
 				class="bg-transparent border-none cursor-pointer text-text-muted"
 				onClick={onDismiss}
 			>
-				×
+				<XMarkIcon className="h-4 w-4" aria-hidden="true" />
 			</button>
 		</div>
 	);

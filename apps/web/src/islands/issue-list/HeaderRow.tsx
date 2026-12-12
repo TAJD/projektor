@@ -1,3 +1,4 @@
+import { PlusIcon } from "@heroicons/react/24/outline";
 import { getBacklogIssues, type Issue } from "../board-utils";
 import { Button } from "../ui/Button";
 import type { ViewMode } from "./types-view";
@@ -61,7 +62,7 @@ export default function HeaderRow({
 			<div class="flex gap-2 items-center max-sm:justify-between">
 				{projectsCount > 0 && (
 					<Button variant="primary" size="sm" onClick={openCreateModal}>
-						+ New issue
+						<PlusIcon className="h-4 w-4" aria-hidden="true" /> New issue
 					</Button>
 				)}
 

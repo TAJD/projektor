@@ -278,6 +278,17 @@ export async function seedIssue(
 	)
 		.bind(opts?.statusId ?? null, id)
 		.run();
+	// Multiple assignees (Dec 2026): a seeded issue must carry the same join row
+	// the service writes on create, or list/get reads (assignees array,
+	// assignee=me filter) would disagree with the assignee_id on the row.
+	if (opts?.assigneeId) {
+		await env.DB.prepare(
+			`INSERT INTO issue_assignees (issue_id, user_id, workspace_id, position, created_at)
+			 VALUES (?, ?, ?, 0, ?)`
+		)
+			.bind(id, opts.assigneeId, workspaceId, now)
+			.run();
+	}
 	const row = await env.DB.prepare("SELECT number FROM issues WHERE id = ?")
 		.bind(id)
 		.first<{ number: number }>();
@@ -384,8 +395,8 @@ export async function seedFixture(
 }
 
 /** Seed a workspace fixture plus a project in it — the common `beforeEach` shape across API tests. */
-export async function seedProjectFixture(opts?: Readonly<{ role?: string }>) {
-	const fixture = await seedFixture({ role: opts?.role });
+export async function seedProjectFixture(opts?: Readonly<{ role?: string; email?: string }>) {
+	const fixture = await seedFixture({ role: opts?.role, email: opts?.email });
 	const project = await seedProject(fixture.workspace.id);
 	// PROJ-311: access is default-deny, so a non-admin fixture would otherwise see
 	// nothing. Grant the fixture user their workspace role on the project so the

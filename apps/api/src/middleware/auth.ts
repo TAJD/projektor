@@ -652,11 +652,14 @@ async function upsertUserByEmail(
 	const name = email.split("@")[0];
 	const now = Math.floor(Date.now() / 1000);
 
+	// A stored display name is authoritative: a rename (e.g. kiwiyaaa -> Kiwi)
+	// must survive the next login, so the conflict arm inserts nothing.
+	// New users still get the email-prefix name from the INSERT itself.
 	await db
 		.prepare(
 			`INSERT INTO users (id, email, name, created_at)
      VALUES (?, ?, ?, ?)
-     ON CONFLICT(email) DO UPDATE SET name = excluded.name`
+     ON CONFLICT(email) DO NOTHING`
 		)
 		.bind(id, email, name, now)
 		.run();

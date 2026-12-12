@@ -20,6 +20,8 @@ export const CreateProjectSchema = z.object({
 	agentWipLimit: z.number().int().min(1).max(100).nullable().optional().meta({
 		description: "Max issues one agent may hold in this project (null = workspace default)",
 	}),
+	// Optional display colour (hex or named), used to tint the project key badge.
+	color: z.string().max(50).optional().meta({ description: "Optional color (hex or named)" }),
 });
 
 export const UpdateProjectSchema = CreateProjectSchema.partial().extend({
@@ -28,6 +30,13 @@ export const UpdateProjectSchema = CreateProjectSchema.partial().extend({
 		description: "New project key (changes the prefix of the project's issue refs)",
 	}),
 	archived: z.boolean().optional().meta({ description: "Archive (true) or unarchive (false)" }),
+	// Colour: null clears a previously set colour.
+	color: z
+		.string()
+		.max(50)
+		.nullable()
+		.optional()
+		.meta({ description: "New project color (hex or named; null clears it)" }),
 	// PROJ-962: close an epic automatically when its last child is done/cancelled.
 	epicAutoClose: z.boolean().optional().meta({
 		description:

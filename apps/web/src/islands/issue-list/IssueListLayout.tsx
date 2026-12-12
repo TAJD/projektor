@@ -141,6 +141,7 @@ function IssueListMain({
 				searchQuery={search.searchQuery}
 				view={view}
 				issues={filtered}
+				projects={data.projects}
 				statuses={data.statuses}
 				updatingId={data.updatingId}
 				updatingPriorityId={data.updatingPriorityId}
@@ -176,6 +177,12 @@ function IssueListMain({
 					setCreateTypeId={createModal.setCreateTypeId}
 					createStatusId={createModal.createStatusId}
 					setCreateStatusId={createModal.setCreateStatusId}
+					createAssigneeIds={createModal.createAssigneeIds}
+					setCreateAssigneeIds={createModal.setCreateAssigneeIds}
+					createSprintId={createModal.createSprintId}
+					setCreateSprintId={createModal.setCreateSprintId}
+					members={createModal.members}
+					sprints={createModal.sprints}
 					createError={createModal.createError}
 					submittingCreate={createModal.submittingCreate}
 					submitCreate={createModal.submitCreate}

@@ -1,3 +1,4 @@
+import { CheckIcon } from "@heroicons/react/24/outline";
 import type { RefObject } from "preact";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import {
@@ -5,13 +6,16 @@ import {
 	ensureProjectResolved,
 	type ProjectSummary,
 	projectReady,
+	projectsList,
 	projectError as storeProjectError,
 } from "../lib/project-context";
 import { statusDisplayName } from "../lib/status";
 import { apiFetch } from "../utils/api-client";
+import { PROJECT_COLORS, projectBadgeStyle } from "../utils/project-color";
 import { usePublicViewer } from "../utils/public-viewer";
 import ProjectFlowCharts from "./ProjectFlowCharts";
 import { Button } from "./ui/Button";
+import { useModalFocus } from "./ui/Dialog";
 
 interface Project {
 	id: string;
@@ -19,6 +23,8 @@ interface Project {
 	key: string;
 	slug: string | null;
 	description: string | null;
+	/** Optional display colour (hex or named); null = no colour. */
+	color: string | null;
 	archivedAt: number | null;
 	workspaceId: string;
 	createdAt: number;
@@ -160,6 +166,168 @@ function useDescriptionEditing(
 		cancelEditDesc,
 		saveDesc,
 	};
+}
+
+/** PATCHes the project colour (null clears it) and reports it back via onSaved. */
+function useProjectColor(
+	project: Project | null,
+	workspaceSlug: string | undefined,
+	onSaved: (color: string | null) => void
+) {
+	const [saving, setSaving] = useState(false);
+	const [saveError, setSaveError] = useState<string | null>(null);
+
+	async function saveColor(color: string | null) {
+		if (!project || saving) return;
+		setSaving(true);
+		setSaveError(null);
+		try {
+			await apiFetch(`/api/projects/${project.id}`, {
+				method: "PATCH",
+				workspaceSlug,
+				body: { color },
+			});
+			onSaved(color);
+		} catch (e) {
+			setSaveError(`Save failed: ${String(e)}`);
+		} finally {
+			setSaving(false);
+		}
+	}
+
+	return { saving, saveError, saveColor };
+}
+
+/** Preset swatch row + "None" (clear). Lives in the project settings modal — the
+ * only place a project's colour is set. */
+function ProjectColorPicker({
+	color,
+	saving,
+	saveError,
+	onPick,
+}: {
+	color: string | null;
+	saving: boolean;
+	saveError: string | null;
+	onPick: (color: string | null) => void;
+}) {
+	return (
+		<fieldset class="mt-3 border-0 p-0 m-0" aria-label="Project colour">
+			<div class="text-xs font-semibold text-text-muted uppercase tracking-[0.05em] mb-2">
+				Colour
+			</div>
+			<div class="flex items-center gap-2 flex-wrap">
+				{PROJECT_COLORS.map((c) => {
+					const selected = color === c.value;
+					return (
+						<button
+							key={c.value}
+							type="button"
+							title={c.name}
+							aria-label={`Set colour ${c.name}`}
+							aria-pressed={selected}
+							disabled={saving}
+							onClick={() => onPick(c.value)}
+							class="w-6 h-6 rounded-full border-2 cursor-pointer disabled:opacity-50 inline-flex items-center justify-center text-[11px] font-bold leading-none"
+							style={{
+								backgroundColor: c.value,
+								borderColor: selected ? "var(--text-base)" : "transparent",
+								// The check is the selected marker: a ring alone
+								// reads the same as a keyboard focus ring, so a
+								// merely focused swatch looked "selected" in
+								// verification. White + shadow stays legible on
+								// every preset, including light Amber.
+								color: "#fff",
+								textShadow: "0 1px 2px rgba(0,0,0,0.55)",
+							}}
+						>
+							{selected ? <CheckIcon className="h-3 w-3" aria-hidden="true" /> : null}
+						</button>
+					);
+				})}
+				<button
+					type="button"
+					disabled={saving}
+					aria-pressed={color == null}
+					onClick={() => onPick(null)}
+					class={`text-xs px-2 py-1 rounded border cursor-pointer disabled:opacity-50 ${
+						color == null
+							? // "None" had no visible selected state at all — a
+								// null colour read as "nothing selected". The
+								// border is an inline style, not a Tailwind
+								// arbitrary value (PROJ-756 forbids those).
+								"bg-surface text-text-base font-semibold"
+							: "border-border bg-surface text-text-muted"
+					}`}
+					style={color == null ? { borderColor: "var(--text-base)" } : undefined}
+				>
+					None
+				</button>
+			</div>
+			{saveError && (
+				<p role="alert" class="m-0 mt-1 text-xs text-red-600">
+					{saveError}
+				</p>
+			)}
+		</fieldset>
+	);
+}
+
+/**
+ * Project settings modal. For now it holds only the colour picker — the one
+ * place a project's colour is set. Same dialog shell as the New issue modal
+ * (backdrop click + Escape to close, focus trapped while open).
+ */
+function ProjectSettingsModal({
+	project,
+	colorSaving,
+	colorSaveError,
+	saveColor,
+	onClose,
+}: {
+	project: Project;
+	colorSaving: boolean;
+	colorSaveError: string | null;
+	saveColor: (color: string | null) => void;
+	onClose: () => void;
+}) {
+	const panelRef = useRef<HTMLDivElement>(null);
+	useModalFocus(true, onClose, panelRef);
+	return (
+		// biome-ignore lint/a11y/noStaticElementInteractions: backdrop click-to-close; Escape handles keyboard
+		// biome-ignore lint/a11y/useKeyWithClickEvents: see above
+		<div
+			class="fixed inset-0 z-[120] flex items-start justify-center pt-12 bg-black/40 max-sm:items-end max-sm:pt-0"
+			onClick={(e) => {
+				if (e.target === e.currentTarget) onClose();
+			}}
+		>
+			<div
+				class="bg-bg border border-border rounded-lg w-full max-w-[480px] max-h-[80dvh] mx-4 flex flex-col overflow-hidden max-sm:h-[100dvh] max-sm:max-h-[100dvh] max-sm:rounded-none max-sm:mx-0"
+				ref={panelRef}
+				role="dialog"
+				aria-modal="true"
+				aria-label={`Settings for ${project.name}`}
+			>
+				<h2 class="shrink-0 px-6 pt-6 pb-4 text-lg font-bold text-text-base">
+					{project.name} settings
+				</h2>
+				<div class="flex-1 min-h-0 overflow-y-auto overscroll-contain px-6 pb-6">
+					<ProjectColorPicker
+						color={project.color}
+						saving={colorSaving}
+						saveError={colorSaveError}
+						onPick={saveColor}
+					/>
+				</div>
+				<div class="shrink-0 sticky bottom-0 flex gap-2 border-t border-border bg-bg px-6 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+					<Button type="button" variant="outline" onClick={onClose}>
+						Done
+					</Button>
+				</div>
+			</div>
+		</div>
+	);
 }
 
 function DescriptionEditor({
@@ -407,6 +575,26 @@ export default function ProjectLanding({ workspaceSlug }: Props) {
 		setProject((prev) => (prev ? { ...prev, description } : prev))
 	);
 
+	const {
+		saving: colorSaving,
+		saveError: colorSaveError,
+		saveColor,
+	} = useProjectColor(project, workspaceSlug, (color) => {
+		setProject((prev) => (prev ? { ...prev, color } : prev));
+		// The header badge (ProjectNav) reads the shared signals, not this
+		// island's local state — sync them so the badge retints immediately.
+		if (project && currentProject.value?.id === project.id) {
+			currentProject.value = { ...currentProject.value, color };
+		}
+		if (project) {
+			projectsList.value = projectsList.value.map((p) =>
+				p.id === project.id ? { ...p, color } : p
+			);
+		}
+	});
+
+	const [showSettings, setShowSettings] = useState(false);
+
 	const [archiving, setArchiving] = useState(false);
 	const toggleArchived = useCallback(async () => {
 		if (!project || archiving) return;
@@ -477,18 +665,30 @@ export default function ProjectLanding({ workspaceSlug }: Props) {
 
 				<div class="flex items-center gap-3 mb-2">
 					<h1 class="m-0 text-2xl font-bold text-text-base">{project.name}</h1>
-					<span class={KEY_BADGE_CLASS}>{project.key}</span>
+					<span class={KEY_BADGE_CLASS} style={projectBadgeStyle(project.color)}>
+						{project.key}
+					</span>
 					{project.archivedAt != null && <span class={KEY_BADGE_CLASS}>Archived</span>}
 					{!isPublicViewer && (
-						<Button
-							type="button"
-							variant="outline"
-							size="sm"
-							onClick={toggleArchived}
-							disabled={archiving}
-						>
-							{project.archivedAt != null ? "Unarchive" : "Archive"}
-						</Button>
+						<>
+							<Button
+								type="button"
+								variant="outline"
+								size="sm"
+								onClick={() => setShowSettings(true)}
+							>
+								Settings
+							</Button>
+							<Button
+								type="button"
+								variant="outline"
+								size="sm"
+								onClick={toggleArchived}
+								disabled={archiving}
+							>
+								{project.archivedAt != null ? "Unarchive" : "Archive"}
+							</Button>
+						</>
 					)}
 				</div>
 
@@ -512,6 +712,16 @@ export default function ProjectLanding({ workspaceSlug }: Props) {
 			<ProjectFlowCharts workspaceSlug={workspaceSlug} projectId={project.id} />
 			<RecentIssuesSection issues={recentIssues} />
 			<RecentWikiSection pages={recentWiki} />
+
+			{showSettings && (
+				<ProjectSettingsModal
+					project={project}
+					colorSaving={colorSaving}
+					colorSaveError={colorSaveError}
+					saveColor={saveColor}
+					onClose={() => setShowSettings(false)}
+				/>
+			)}
 		</div>
 	);
 }

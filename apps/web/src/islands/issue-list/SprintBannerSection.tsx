@@ -1,3 +1,4 @@
+import { XMarkIcon } from "@heroicons/react/24/outline";
 import type { Dispatch, StateUpdater } from "preact/hooks";
 import { useState } from "preact/hooks";
 import { apiFetch } from "../../utils/api-client";
@@ -274,9 +275,9 @@ function SprintBannerView({
 				<button
 					type="button"
 					onClick={() => setFilterSprintId("")}
-					class="ml-auto py-[0.2rem] px-2 rounded border border-border bg-bg text-text-muted cursor-pointer text-[0.78rem]"
+					class="ml-auto py-[0.2rem] px-2 rounded border border-border bg-bg text-text-muted cursor-pointer text-[0.78rem] inline-flex items-center gap-1"
 				>
-					✕ Clear sprint
+					<XMarkIcon className="h-4 w-4" aria-hidden="true" /> Clear sprint
 				</button>
 			</div>
 			{sprintDetail.goal && <p class="mt-1 text-sm text-text-muted m-0">{sprintDetail.goal}</p>}

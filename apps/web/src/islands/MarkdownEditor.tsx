@@ -2,6 +2,7 @@ import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { markdown } from "@codemirror/lang-markdown";
 import { EditorSelection, EditorState } from "@codemirror/state";
 import { EditorView, keymap, type ViewUpdate } from "@codemirror/view";
+import { ListBulletIcon } from "@heroicons/react/24/outline";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { fetchLinkPreview, hydrateLinkCards } from "../utils/link-cards";
 import {
@@ -238,7 +239,7 @@ function EditorToolbar({
 				onClick={direct(onBulletList)}
 				title="Bullet list"
 			>
-				• List
+				<ListBulletIcon className="h-4 w-4" aria-hidden="true" /> List
 			</button>
 			<button
 				type="button"

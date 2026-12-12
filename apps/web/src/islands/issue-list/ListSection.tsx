@@ -1,8 +1,10 @@
 import { useEffect, useRef } from "preact/hooks";
 import { formatIssueRef } from "../../lib/issue-ref";
 import { issueUrl } from "../../utils/issue-url";
+import { projectColorForIssue, projectRefStyle } from "../../utils/project-color";
 import { useMediaQuery } from "../../utils/use-media-query";
 import type { Issue, SortKey, TaskStatus } from "../board-utils";
+import { assigneeLabel, assigneeNames, issueAssignees } from "../board-utils";
 import {
 	getStoryPoints,
 	PrioritySelect,
@@ -11,10 +13,13 @@ import {
 	spBadge,
 	statusBadge,
 } from "./issue-render-helpers";
+import type { ProjectMeta } from "./types";
 
 interface ListSectionProps {
 	issues: Issue[];
 	statuses: TaskStatus[];
+	/** Projects for the ref tint — a row's ref takes its project's colour. */
+	projects: ProjectMeta[];
 	updatingId: string | null;
 	updatingPriorityId: string | null;
 	changeStatus: (issueId: string, statusId: string) => void;
@@ -30,6 +35,8 @@ interface ListSectionProps {
 interface RowsProps {
 	issues: Issue[];
 	statuses: TaskStatus[];
+	/** Projects for the ref tint — a row's ref takes its project's colour. */
+	projects: ProjectMeta[];
 	updatingId: string | null;
 	updatingPriorityId: string | null;
 	changeStatus: (issueId: string, statusId: string) => void;
@@ -39,6 +46,7 @@ interface RowsProps {
 function DesktopTable({
 	issues,
 	statuses,
+	projects,
 	updatingId,
 	updatingPriorityId,
 	changeStatus,
@@ -93,12 +101,18 @@ function DesktopTable({
 				<tbody>
 					{issues.map((issue) => {
 						const pts = getStoryPoints(issue);
+						// Multiple assignees (Dec 2026): first name + overflow, with the
+						// full set in the tooltip.
+						const assignees = issueAssignees(issue);
 						return (
 							<tr key={issue.id} class="border-b border-border">
 								<td class="px-3 py-2 align-middle whitespace-nowrap">
 									<a
 										href={issueUrl(issue.project_key, issue.number, issue.title, issue.id)}
 										class="text-text-muted font-mono text-[0.8rem] no-underline hover:underline focus:underline"
+										style={projectRefStyle(
+											projectColorForIssue(projects, issue.project_id ?? null)
+										)}
 									>
 										{formatIssueRef(issue.project_key, issue.number)}
 									</a>
@@ -122,7 +136,11 @@ function DesktopTable({
 									</div>
 								</td>
 								<td class="px-3 py-2 align-middle whitespace-nowrap text-text-base">
-									{issue.assignee_name ?? <span class="text-text-muted">—</span>}
+									{assignees.length === 0 ? (
+										<span class="text-text-muted">—</span>
+									) : (
+										<span title={assigneeNames(assignees)}>{assigneeLabel(assignees)}</span>
+									)}
 								</td>
 								<td class="px-3 py-2 align-middle whitespace-nowrap">
 									<StatusSelect
@@ -141,7 +159,7 @@ function DesktopTable({
 	);
 }
 
-function MobileCards({ issues, updatingPriorityId, changePriority }: RowsProps) {
+function MobileCards({ issues, projects, updatingPriorityId, changePriority }: RowsProps) {
 	return (
 		<div class="hidden max-sm:flex max-sm:flex-col max-sm:gap-3">
 			{issues.map((issue) => (
@@ -150,7 +168,10 @@ function MobileCards({ issues, updatingPriorityId, changePriority }: RowsProps) 
 						href={issueUrl(issue.project_key, issue.number, issue.title, issue.id)}
 						class="block no-underline mb-2 group"
 					>
-						<span class="block font-mono text-[0.75rem] text-text-muted mb-0.5">
+						<span
+							class="block font-mono text-[0.75rem] text-text-muted mb-0.5"
+							style={projectRefStyle(projectColorForIssue(projects, issue.project_id ?? null))}
+						>
 							{formatIssueRef(issue.project_key, issue.number)}
 						</span>
 						<span class="block text-[0.95rem] leading-snug text-text-base font-medium group-hover:underline group-focus:underline">
@@ -174,6 +195,7 @@ function MobileCards({ issues, updatingPriorityId, changePriority }: RowsProps) 
 export default function ListSection({
 	issues,
 	statuses,
+	projects,
 	updatingId,
 	updatingPriorityId,
 	changeStatus,
@@ -215,6 +237,7 @@ export default function ListSection({
 				<DesktopTable
 					issues={issues}
 					statuses={statuses}
+					projects={projects}
 					updatingId={updatingId}
 					updatingPriorityId={updatingPriorityId}
 					changeStatus={changeStatus}
@@ -229,6 +252,7 @@ export default function ListSection({
 				<MobileCards
 					issues={issues}
 					statuses={statuses}
+					projects={projects}
 					updatingId={updatingId}
 					updatingPriorityId={updatingPriorityId}
 					changeStatus={changeStatus}

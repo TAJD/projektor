@@ -70,7 +70,7 @@
 			}
 		},
 		{
-			"includes": ["apps/web/src/islands/ui/Select.tsx"],
+			"includes": ["apps/web/src/islands/ui/Select.tsx", "apps/web/src/islands/ui/MultiSelect.tsx"],
 			"linter": {
 				"rules": {
 					"a11y": {

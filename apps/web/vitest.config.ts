@@ -6,7 +6,24 @@ import { defineConfig } from 'vitest/config';
 // which is load-bearing: point tsconfig's jsxImportSource at anything but preact and every .tsx
 // test fails to transform.
 export default defineConfig({
+  resolve: {
+    // Same alias the Astro build gets from preact({ compat: true }): React
+    // component libraries (e.g. @heroicons/react) resolve react to
+    // preact/compat, so their createElement calls produce Preact VNodes.
+    alias: [
+      { find: /^react$/, replacement: "preact/compat" },
+      { find: /^react\/jsx-runtime$/, replacement: "preact/jsx-runtime" },
+    ],
+  },
   test: {
+    // @heroicons/react must be transformed (not externalized) or its
+    // require("react") resolves to real React in the pnpm store and its
+    // elements come back as foreign objects Preact cannot render.
+    server: {
+      deps: {
+        inline: ["@heroicons/react"],
+      },
+    },
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],
     include: ['src/**/*.test.ts', 'src/**/*.test.tsx'],

@@ -5,6 +5,7 @@ import {
 	GetFeedbackSourceSchema,
 	ListFeedbackSchema,
 	ListFeedbackSourcesSchema,
+	ListWorkspaceFeedbackSourcesSchema,
 	RevokeFeedbackSourceSchema,
 	RotateFeedbackSourceSchema,
 	UpdateFeedbackSchema,
@@ -61,6 +62,20 @@ export const feedbackOperations = [
 			"(never the raw token; null for sources minted before previews existed, until rotated), " +
 			"and created/revoked timestamps. Anyone who can see the project can read.",
 		input: ListFeedbackSourcesSchema,
+		run: (ctx, input) => listFeedbackSources(ctx, input),
+	}),
+	defineOperation({
+		...base,
+		id: "list_workspace_feedback_sources",
+		method: "GET",
+		path: "/api/feedback-sources",
+		tier: "read",
+		summary:
+			"Workspace-wide version of list_feedback_sources: every feedback source in the " +
+			"workspace, ordered by project name. Each entry additionally carries its projectId, " +
+			"projectName, totalCount of submitted feedback, and lastSeenAt. Only sources in " +
+			"projects the caller can see are listed.",
+		input: ListWorkspaceFeedbackSourcesSchema,
 		run: (ctx, input) => listFeedbackSources(ctx, input),
 	}),
 	defineOperation({

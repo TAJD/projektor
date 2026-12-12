@@ -11,6 +11,8 @@ export interface ProjectSummary extends ProjectIdCandidate {
 	key: string;
 	name: string;
 	slug: string | null;
+	/** Optional display colour (hex or named); null = no colour. */
+	color: string | null;
 }
 
 export const currentProject = signal<ProjectSummary | null>(null);

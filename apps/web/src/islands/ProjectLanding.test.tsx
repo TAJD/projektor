@@ -15,6 +15,7 @@ const PROJECT = {
 	key: "PROJ",
 	slug: "projektor",
 	description: "An issue tracker.",
+	color: null,
 	archivedAt: null,
 	workspaceId: "w1",
 	createdAt: 0,
@@ -241,5 +242,117 @@ describe("ProjectLanding — public read-only demo viewer (PROJ-580)", () => {
 
 		expect(await screen.findByRole("button", { name: "Archive" })).toBeTruthy();
 		expect(screen.getByLabelText("Edit project description")).toBeTruthy();
+	});
+
+	it("hides the colour picker for the public viewer", async () => {
+		history.replaceState(null, "", "?id=p1");
+		mockFetchProject([], [], undefined, PROJECT, [PROJECT], "public-viewer@projektor.local");
+		render(<ProjectLanding />);
+		await screen.findByText("An issue tracker.");
+
+		// The picker lives in the settings modal, and the public viewer gets no
+		// Settings button — so there is no way to reach it.
+		expect(screen.queryByRole("button", { name: "Settings" })).toBeNull();
+		expect(screen.queryByLabelText("Project colour")).toBeNull();
+	});
+
+	it("shows None selected and no swatch selected when the project has no colour", async () => {
+		history.replaceState(null, "", "?id=p1");
+		mockFetchProject([], [], undefined, PROJECT, [PROJECT], "real-user@example.com");
+		render(<ProjectLanding />);
+		await screen.findByRole("heading", { name: "Projektor" });
+
+		fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+		await screen.findByLabelText("Project colour");
+
+		// Null colour = None is the selected option; no swatch may read as
+		// selected (a merely focused swatch was misread as selected in
+		// verification, so selection is a checkmark + pressed state now).
+		expect(screen.getByRole("button", { name: "None" }).getAttribute("aria-pressed")).toBe("true");
+		for (const name of ["Red", "Orange", "Amber", "Green", "Teal", "Blue", "Purple", "Pink"]) {
+			expect(
+				screen.getByRole("button", { name: `Set colour ${name}` }).getAttribute("aria-pressed")
+			).toBe("false");
+		}
+		expect(screen.queryByText("✓")).toBeNull();
+		// And no colour swatch renders a check icon either (the check is a
+		// Heroicons CheckIcon now, not the "✓" text glyph).
+		for (const name of ["Red", "Orange", "Amber", "Green", "Teal", "Blue", "Purple", "Pink"]) {
+			expect(
+				screen.getByRole("button", { name: `Set colour ${name}` }).querySelector("svg")
+			).toBeNull();
+		}
+	});
+
+	it("sets the project colour from the picker in the settings modal and tints the key badge", async () => {
+		history.replaceState(null, "", "?id=p1");
+		const fetchMock = mockFetchProject(
+			[],
+			[],
+			undefined,
+			PROJECT,
+			[PROJECT],
+			"real-user@example.com"
+		);
+		render(<ProjectLanding />);
+		await screen.findByRole("heading", { name: "Projektor" });
+
+		// The picker is no longer next to the description — it lives in the
+		// settings modal.
+		expect(screen.queryByLabelText("Project colour")).toBeNull();
+		fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+		expect(await screen.findByLabelText("Project colour")).toBeTruthy();
+
+		fireEvent.click(screen.getByRole("button", { name: "Set colour Blue" }));
+		await vi.waitFor(() =>
+			expect(screen.getByText("PROJ").style.borderColor).toBe("rgb(0, 144, 255)")
+		);
+		const patch = fetchMock.mock.calls.find(
+			([, opts]) =>
+				(opts as RequestInit | undefined)?.method === "PATCH" &&
+				JSON.parse(String((opts as RequestInit).body)).color === "#0090ff"
+		);
+		expect(patch).toBeTruthy();
+	});
+
+	it("clears the project colour from the picker in the settings modal", async () => {
+		history.replaceState(null, "", "?id=p1");
+		const coloured = { ...PROJECT, color: "#e5484d" };
+		const fetchMock = mockFetchProject(
+			[],
+			[],
+			undefined,
+			coloured,
+			[coloured],
+			"real-user@example.com"
+		);
+		render(<ProjectLanding />);
+		await screen.findByRole("heading", { name: "Projektor" });
+		expect(screen.getByText("PROJ").style.borderColor).toBe("rgb(229, 72, 77)");
+
+		fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+		fireEvent.click(await screen.findByRole("button", { name: "None" }));
+		await vi.waitFor(() => expect(screen.getByText("PROJ").style.borderColor).toBe(""));
+		const patch = fetchMock.mock.calls.find(
+			([, opts]) =>
+				(opts as RequestInit | undefined)?.method === "PATCH" &&
+				JSON.parse(String((opts as RequestInit).body)).color === null
+		);
+		expect(patch).toBeTruthy();
+	});
+
+	it("opens the settings modal from the header Settings button and closes it with Done", async () => {
+		history.replaceState(null, "", "?id=p1");
+		mockFetchProject();
+		render(<ProjectLanding />);
+		await screen.findByRole("heading", { name: "Projektor" });
+
+		fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+		expect(await screen.findByRole("dialog", { name: "Settings for Projektor" })).toBeTruthy();
+
+		fireEvent.click(screen.getByRole("button", { name: "Done" }));
+		await vi.waitFor(() =>
+			expect(screen.queryByRole("dialog", { name: "Settings for Projektor" })).toBeNull()
+		);
 	});
 });

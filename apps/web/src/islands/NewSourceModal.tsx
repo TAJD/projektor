@@ -1,12 +1,17 @@
-import { useState } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
 import { apiFetch } from "../utils/api-client";
 import FeedbackSetupSnippet from "./FeedbackSetupSnippet";
 import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
 import { Input, Textarea } from "./ui/Input";
+import Select from "./ui/Select";
 
 interface Props {
 	projectId: string;
+	/** Global mode passes the workspace's projects so the new source can be
+	 * aimed at one project via a picker (default: the first). When omitted
+	 * the modal posts to projectId exactly as before. */
+	projects?: Array<{ id: string; name: string }>;
 	workspaceSlug?: string;
 	onClose: () => void;
 	onCreated: () => void;
@@ -36,6 +41,9 @@ function NewSourceForm({
 	error,
 	onSubmit,
 	onCancel,
+	projects,
+	selectedProjectId,
+	onProjectChange,
 }: {
 	name: string;
 	setName: (v: string) => void;
@@ -47,6 +55,9 @@ function NewSourceForm({
 	error: string | null;
 	onSubmit: (e: Event) => void;
 	onCancel: () => void;
+	projects?: Array<{ id: string; name: string }>;
+	selectedProjectId: string;
+	onProjectChange: (v: string) => void;
 }) {
 	return (
 		<form onSubmit={onSubmit}>
@@ -54,6 +65,20 @@ function NewSourceForm({
 				<p role="alert" class="text-danger-text mb-3 text-sm">
 					{error}
 				</p>
+			)}
+			{projects && projects.length > 1 && (
+				<div class="mb-[0.875rem]">
+					{/* biome-ignore lint/a11y/noLabelWithoutControl: Select uses ariaLabel for accessibility */}
+					<label class="block text-[0.78rem] font-semibold text-text-muted mb-[0.3rem] uppercase tracking-[0.04em]">
+						Project
+					</label>
+					<Select
+						ariaLabel="Select project"
+						value={selectedProjectId}
+						onChange={onProjectChange}
+						options={projects.map((p) => ({ value: p.id, label: p.name }))}
+					/>
+				</div>
 			)}
 			<div class="mb-[0.875rem]">
 				<label
@@ -116,13 +141,28 @@ function NewSourceForm({
 	);
 }
 
-export default function NewSourceModal({ projectId, workspaceSlug, onClose, onCreated }: Props) {
+export default function NewSourceModal({
+	projectId,
+	projects,
+	workspaceSlug,
+	onClose,
+	onCreated,
+}: Props) {
 	const [name, setName] = useState("");
 	const [description, setDescription] = useState("");
 	const [origins, setOrigins] = useState("");
 	const [creating, setCreating] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const [newToken, setNewToken] = useState<string | null>(null);
+	const [selectedProjectId, setSelectedProjectId] = useState(projectId);
+
+	// Keep the picker on a valid project as the list loads.
+	useEffect(() => {
+		if (!projects || projects.length === 0) return;
+		if (!projects.some((p) => p.id === selectedProjectId)) {
+			setSelectedProjectId(projects[0].id);
+		}
+	}, [projects, selectedProjectId]);
 
 	async function handleCreate(e: Event) {
 		e.preventDefault();
@@ -135,7 +175,7 @@ export default function NewSourceModal({ projectId, workspaceSlug, onClose, onCr
 			const parsed = parseOrigins(origins);
 			if (parsed) body.allowedOrigins = parsed;
 			const result = await apiFetch<NewSourceResult>(
-				`/api/projects/${projectId}/feedback-sources`,
+				`/api/projects/${selectedProjectId}/feedback-sources`,
 				{ method: "POST", workspaceSlug, body }
 			);
 			setNewToken(result.token);
@@ -179,6 +219,9 @@ export default function NewSourceModal({ projectId, workspaceSlug, onClose, onCr
 					error={error}
 					onSubmit={handleCreate}
 					onCancel={onClose}
+					projects={projects}
+					selectedProjectId={selectedProjectId}
+					onProjectChange={setSelectedProjectId}
 				/>
 			)}
 		</Dialog>

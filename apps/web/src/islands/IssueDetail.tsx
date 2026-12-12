@@ -1,14 +1,18 @@
+import { ArrowLeftIcon, ExclamationTriangleIcon } from "@heroicons/react/24/outline";
 import { useCallback, useEffect, useState } from "preact/hooks";
 import { formatIssueRef } from "../lib/issue-ref";
+import { currentProject } from "../lib/project-context";
 import { ApiError, apiFetch } from "../utils/api-client";
 import { claimPrefetchedIssue } from "../utils/issue-prefetch";
 import { issueUrl } from "../utils/issue-url";
 import { fetchAllIssues } from "../utils/paginate";
+import { issueAssignees } from "./board-utils";
 import {
 	AttachmentsSection,
 	BodySection,
 	ChildIssuesSection,
 	CommentsSection,
+	DeleteIssueButton,
 	ParentBadge,
 	RefChip,
 	RelationsSection,
@@ -22,6 +26,7 @@ import type {
 	IssueData,
 	IssueLink,
 	Member,
+	SprintOption,
 	TaskStatus,
 	TaskType,
 } from "./issue-detail-helpers";
@@ -114,6 +119,26 @@ async function loadIssue(ref: string, workspaceSlug: string | undefined): Promis
 	return apiFetch<IssueData>(`/api/issues/${ref}`, { workspaceSlug });
 }
 
+/**
+ * Where the "back to list" breadcrumb (and the post-delete redirect) goes.
+ * The list the issue was opened from is the referrer — but only a
+ * same-origin *list* page counts. Two traps the old check fell into:
+ *
+ * - It required a query string, so the bare All Projects list (/issues,
+ *   no query) was rejected as a referrer. The breadcrumb then fell back to
+ *   the issue's own project list (/issues?project=VODAFONE for a Vodafone
+ *   issue) — so opening an issue from All Projects and going back landed
+ *   on that project instead of All Projects. Scoped lists carry
+ *   ?project=…, so they worked, which is why the wrong destination only
+ *   showed up sometimes.
+ * - /issues/view is the issue detail route itself, not a list: a referrer
+ *   there means the user came from another issue, not from a list, so it
+ *   must not be treated as a "came from" list either.
+ *
+ * With no usable referrer (direct entry, suppressed referrer) the caller
+ * falls back to the issue's own project list — the only target the issue
+ * itself determines. That fallback never consults last-visited state.
+ */
 function useBackHref() {
 	const [backHref, setBackHref] = useState<string | null>(null);
 
@@ -122,8 +147,10 @@ function useBackHref() {
 			const ref = document.referrer;
 			if (!ref) return;
 			const url = new URL(ref);
-			if ((url.pathname.startsWith("/issues") || url.pathname.startsWith("/epics")) && url.search) {
-				setBackHref(url.pathname + url.search);
+			if (url.origin !== window.location.origin) return;
+			const path = url.pathname.replace(/\/+$/, "") || "/";
+			if (path === "/issues" || path === "/epics") {
+				setBackHref(path + url.search);
 			}
 		} catch {
 			// ignore — invalid referrer
@@ -131,6 +158,40 @@ function useBackHref() {
 	}, []);
 
 	return backHref;
+}
+
+/**
+ * The issue's project's sprints, for the sidebar Sprint selector. Same source
+ * as the issue list's sprint filter (GET /api/sprints?projectId=…). A failed
+ * fetch leaves the list empty and the field a dash, never an error.
+ */
+function useIssueSprints(issue: IssueData | null, workspaceSlug: string | undefined) {
+	const [sprints, setSprints] = useState<SprintOption[]>([]);
+	const projectId = issue?.project_id ?? null;
+
+	useEffect(() => {
+		if (!projectId) {
+			setSprints([]);
+			return;
+		}
+		let cancelled = false;
+		(async () => {
+			try {
+				const data = await apiFetch<{ items: SprintOption[] }>(
+					`/api/sprints?projectId=${encodeURIComponent(projectId)}`,
+					{ workspaceSlug }
+				);
+				if (!cancelled && Array.isArray(data?.items)) setSprints(data.items);
+			} catch {
+				// non-fatal — the Sprint field simply stays a dash
+			}
+		})();
+		return () => {
+			cancelled = true;
+		};
+	}, [projectId, workspaceSlug]);
+
+	return sprints;
 }
 
 function useIssueLinks(readKey: string, workspaceSlug: string | undefined) {
@@ -182,6 +243,26 @@ function useEpicRelations(issue: IssueData | null, workspaceSlug: string | undef
 			const canonical = issueUrl(issue.project_key, issue.number, issue.title, issue.id);
 			history.replaceState(null, "", canonical);
 			document.title = `${formatIssueRef(issue.project_key, issue.number)} - ${issue.title}`;
+		}
+
+		// Publish the issue's own project to the shared store so the page
+		// header (ProjectNav) shows this issue's project: on the
+		// /issues/view?id=… entry the URL carries no project key until the
+		// canonicalisation above rewrites it, and ProjectNav deliberately
+		// does not resolve from the sticky last-visited project there.
+		// Only id/key/name are known here (no slug/colour); ProjectNav
+		// upgrades to the full summary once the canonical URL gives it the
+		// path key. Never overwrite a summary for the same project.
+		if (issue.project_id && issue.project_key) {
+			if (!currentProject.value || currentProject.value.id !== issue.project_id) {
+				currentProject.value = {
+					id: issue.project_id,
+					key: issue.project_key,
+					name: issue.project_name ?? issue.project_key,
+					slug: null,
+					color: null,
+				};
+			}
 		}
 
 		// Fetch parent issue (any type — not just epics)
@@ -379,6 +460,7 @@ function useIssueMutations(
 	const [updatingStatus, setUpdatingStatus] = useState(false);
 	const [updatingPriority, setUpdatingPriority] = useState(false);
 	const [updatingAssignee, setUpdatingAssignee] = useState(false);
+	const [updatingSprint, setUpdatingSprint] = useState(false);
 	const [updatingType, setUpdatingType] = useState(false);
 	const [typeChangeError, setTypeChangeError] = useState<string | null>(null);
 
@@ -466,16 +548,21 @@ function useIssueMutations(
 		}
 	}
 
-	async function changeAssignee(assigneeId: string) {
+	async function changeAssignees(assigneeIds: string[]) {
 		if (!issue) return;
-		const member = members.find((m) => m.id === assigneeId) ?? null;
+		const previousNames = new Map(issueAssignees(issue).map((a) => [a.id, a.name]));
+		const chosen = assigneeIds.map((id) => {
+			const m = members.find((member) => member.id === id);
+			return { id, name: m ? (m.name ?? m.email) : (previousNames.get(id) ?? null) };
+		});
 
 		setIssue((prev) =>
 			prev
 				? {
 						...prev,
-						assignee_id: assigneeId || null,
-						assignee_name: member?.name ?? member?.email ?? null,
+						assignee_id: chosen[0]?.id ?? null,
+						assignee_name: chosen[0]?.name ?? null,
+						assignees: chosen,
 					}
 				: prev
 		);
@@ -485,7 +572,7 @@ function useIssueMutations(
 			await apiFetch(`/api/issues/${issueId}`, {
 				workspaceSlug,
 				method: "PATCH",
-				body: { assigneeId: assigneeId || null },
+				body: { assigneeIds },
 			});
 		} catch {
 			await fetchIssue();
@@ -494,15 +581,36 @@ function useIssueMutations(
 		}
 	}
 
+	async function changeSprint(sprintId: string) {
+		if (!issue) return;
+
+		setIssue((prev) => (prev ? { ...prev, sprint_id: sprintId || null } : prev));
+
+		setUpdatingSprint(true);
+		try {
+			await apiFetch(`/api/issues/${issueId}`, {
+				workspaceSlug,
+				method: "PATCH",
+				body: { sprintId: sprintId || null },
+			});
+		} catch {
+			await fetchIssue();
+		} finally {
+			setUpdatingSprint(false);
+		}
+	}
+
 	return {
 		updatingStatus,
 		updatingPriority,
 		updatingAssignee,
+		updatingSprint,
 		updatingType,
 		typeChangeError,
 		changeStatus,
 		changePriority,
-		changeAssignee,
+		changeAssignees,
+		changeSprint,
 		changeType,
 	};
 }
@@ -511,15 +619,18 @@ function IssueBreadcrumb({ issue, backHref }: { issue: IssueData; backHref: stri
 	return (
 		<nav class="text-sm text-text-muted mb-5">
 			{issue.type_key === "epic" ? (
-				<a href={backHref ?? "/epics"} class="text-text-muted no-underline">
-					← Epics
+				<a
+					href={backHref ?? "/epics"}
+					class="text-text-muted no-underline inline-flex items-center gap-1"
+				>
+					<ArrowLeftIcon className="h-4 w-4" aria-hidden="true" /> Epics
 				</a>
 			) : (
 				<a
 					href={backHref ?? `/issues${issue.project_key ? `?project=${issue.project_key}` : ""}`}
-					class="text-text-muted no-underline"
+					class="text-text-muted no-underline inline-flex items-center gap-1"
 				>
-					← Issues
+					<ArrowLeftIcon className="h-4 w-4" aria-hidden="true" /> Issues
 				</a>
 			)}
 		</nav>
@@ -548,14 +659,17 @@ function IssueDetailView(
 		statuses: TaskStatus[];
 		taskTypes: TaskType[];
 		members: Member[];
+		sprints: SprintOption[];
 		updatingStatus: boolean;
 		updatingPriority: boolean;
 		updatingAssignee: boolean;
+		updatingSprint: boolean;
 		updatingType: boolean;
 		typeChangeError: string | null;
 		changeStatus: (statusId: string) => void;
 		changePriority: (priority: string) => void;
-		changeAssignee: (assigneeId: string) => void;
+		changeAssignees: (assigneeIds: string[]) => void;
+		changeSprint: (sprintId: string) => void;
 		changeType: (typeId: string) => void;
 		fetchIssue: () => Promise<void>;
 	}>
@@ -572,7 +686,9 @@ function IssueDetailView(
 					class="mb-4 px-[0.875rem] py-2 bg-warning-bg border border-warning-border
 						rounded-md text-sm text-text-base flex items-center gap-2"
 				>
-					<span>⚠</span>
+					<span className="inline-flex">
+						<ExclamationTriangleIcon className="h-4 w-4" aria-hidden="true" />
+					</span>
 					<span>
 						Blocked by {props.blockedByLinks.length} issue
 						{props.blockedByLinks.length > 1 ? "s" : ""}
@@ -585,6 +701,12 @@ function IssueDetailView(
 				<div class="flex items-center gap-2 mb-3 flex-wrap">
 					<RefChip issueRef={props.issueRef} copyUrl={props.copyUrl} />
 					<ShareButton issueId={issueId} workspaceSlug={workspaceSlug} />
+					<DeleteIssueButton
+						issueId={issueId}
+						workspaceSlug={workspaceSlug}
+						backHref={props.backHref}
+						projectKey={issue.project_key}
+					/>
 					{issue.type_name && (
 						<span
 							class="inline-flex items-center px-2 py-[0.125rem] rounded bg-surface border
@@ -618,14 +740,17 @@ function IssueDetailView(
 						statuses={props.statuses}
 						taskTypes={props.taskTypes}
 						members={props.members}
+						sprints={props.sprints}
 						updatingStatus={props.updatingStatus}
 						updatingPriority={props.updatingPriority}
 						updatingAssignee={props.updatingAssignee}
+						updatingSprint={props.updatingSprint}
 						updatingType={props.updatingType}
 						typeChangeError={props.typeChangeError}
 						changeStatus={props.changeStatus}
 						changePriority={props.changePriority}
-						changeAssignee={props.changeAssignee}
+						changeAssignees={props.changeAssignees}
+						changeSprint={props.changeSprint}
 						changeType={props.changeType}
 						fetchIssue={props.fetchIssue}
 					/>
@@ -710,15 +835,19 @@ export default function IssueDetail({
 
 	const { parentEpic, childIssues } = useEpicRelations(issue, workspaceSlug);
 
+	const sprints = useIssueSprints(issue, workspaceSlug);
+
 	const {
 		updatingStatus,
 		updatingPriority,
 		updatingAssignee,
+		updatingSprint,
 		updatingType,
 		typeChangeError,
 		changeStatus,
 		changePriority,
-		changeAssignee,
+		changeAssignees,
+		changeSprint,
 		changeType,
 	} = useIssueMutations({
 		issue,
@@ -782,14 +911,17 @@ export default function IssueDetail({
 			statuses={statuses}
 			taskTypes={taskTypes}
 			members={members}
+			sprints={sprints}
 			updatingStatus={updatingStatus}
 			updatingPriority={updatingPriority}
 			updatingAssignee={updatingAssignee}
+			updatingSprint={updatingSprint}
 			updatingType={updatingType}
 			typeChangeError={typeChangeError}
 			changeStatus={changeStatus}
 			changePriority={changePriority}
-			changeAssignee={changeAssignee}
+			changeAssignees={changeAssignees}
+			changeSprint={changeSprint}
 			changeType={changeType}
 			fetchIssue={fetchIssue}
 		/>

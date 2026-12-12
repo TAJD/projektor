@@ -3,6 +3,7 @@ import BacklogView from "./BacklogView";
 import BoardView from "./BoardView";
 import ListSection from "./ListSection";
 import SearchResultsSection from "./SearchResultsSection";
+import type { ProjectMeta } from "./types";
 import type { ViewMode } from "./types-view";
 import type { SearchResult } from "./useIssueSearch";
 
@@ -13,6 +14,8 @@ interface MainContentProps {
 	searchQuery: string;
 	view: ViewMode;
 	issues: Issue[];
+	/** Projects for the ref tint — a row's ref takes its project's colour. */
+	projects: ProjectMeta[];
 	statuses: TaskStatus[];
 	updatingId: string | null;
 	updatingPriorityId: string | null;
@@ -36,6 +39,7 @@ export default function MainContent({
 	searchQuery,
 	view,
 	issues,
+	projects,
 	statuses,
 	updatingId,
 	updatingPriorityId,
@@ -63,6 +67,7 @@ export default function MainContent({
 		return (
 			<BoardView
 				issues={issues}
+				projects={projects}
 				statuses={statuses}
 				changeStatus={changeStatus}
 				onShowBacklog={onShowBacklog}
@@ -74,6 +79,7 @@ export default function MainContent({
 		return (
 			<BacklogView
 				issues={issues}
+				projects={projects}
 				statuses={statuses}
 				updatingId={updatingId}
 				updatingPriorityId={updatingPriorityId}
@@ -88,6 +94,7 @@ export default function MainContent({
 	return (
 		<ListSection
 			issues={issues}
+			projects={projects}
 			statuses={statuses}
 			updatingId={updatingId}
 			updatingPriorityId={updatingPriorityId}
