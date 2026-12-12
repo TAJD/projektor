@@ -56,6 +56,7 @@ import { toolUsageRouter } from "./routes/tool-usage";
 import { wikiRouter } from "./routes/wiki";
 import { workflowRouter } from "./routes/workflow";
 import { workspaceRootRouter, workspacesRouter } from "./routes/workspaces";
+import { mountSchoolDaily } from "./school/daily/routes";
 import { seedSchoolDefaults } from "./school/seed";
 import { seedDefaultCustomFields } from "./services/custom-fields";
 import { ServiceError } from "./services/errors";
@@ -353,6 +354,7 @@ app.route("/api/workflow", workflowRouter);
 app.route("/api/playbooks", playbooksRouter);
 app.route("/api/admin", resourceLimitsRouter);
 app.route("/api", realtimeRouter);
+mountSchoolDaily(app); // fork: the school daily scrum (src/school/daily)
 
 // PROJ-487 fix-up: /wiki is a static asset (wiki/index.html) that Cloudflare serves
 // directly without ever invoking the Worker — so the legacy `?slug=` query param can

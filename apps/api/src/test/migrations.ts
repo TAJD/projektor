@@ -86,6 +86,7 @@ import m0082 from "../../../../packages/db/migrations/0082_comment_agent_session
 import m0083 from "../../../../packages/db/migrations/0083_feedback_source_token_hint.sql?raw";
 import m0083ProjectColor from "../../../../packages/db/migrations/0083_project_color.sql?raw";
 import m0084 from "../../../../packages/db/migrations/0084_issue_assignees.sql?raw";
+import m0085SchoolDaily from "../../../../packages/db/migrations/0085_school_daily.sql?raw"; // fork: school daily
 
 export const MIGRATIONS = [
 	m0000,
@@ -174,4 +175,5 @@ export const MIGRATIONS = [
 	m0083,
 	m0083ProjectColor,
 	m0084,
+	m0085SchoolDaily,
 ];
