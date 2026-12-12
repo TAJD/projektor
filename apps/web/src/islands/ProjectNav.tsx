@@ -45,7 +45,8 @@ function isTabActive(path: string, activePath: string): boolean {
 	// A deployed instance serves each page at its trailing-slash URL ("/issues/"), while
 	// the dev server uses "/issues". Compare without the slash so the tab is marked
 	// active on both.
-	return activePath.replace(/\/+$/, "") === path;
+	const current = activePath.replace(/\/+$/, "");
+	return current === path || current.startsWith(`${path}/`);
 }
 
 const MORE_TRIGGER_RESERVE_PX = 84;
