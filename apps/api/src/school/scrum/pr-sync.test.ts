@@ -177,12 +177,17 @@ describe("syncSchoolPrs", () => {
 			],
 			"junhat6/laminar": [gh(7, "alpha", { state: "closed", merged_at: new Date().toISOString() })],
 			"engineer-first/kobe-student-hack-2027": 404,
+			"junhat6/kobe-student-hub": 403,
 		});
 		const [r] = (await syncSchoolPrs(env.DB, { fetch: f, force: true })).filter(
 			(x) => x.workspaceId === workspaceId
 		);
 		expect(r.repos.find((x) => x.repo === "engineer-first/kobe-student-hack-2027")?.status).toBe(
 			"unreadable"
+		);
+		// Refused by the rate limit: the code is kept so the reason can be read in D1.
+		expect(r.repos.find((x) => x.repo === "junhat6/kobe-student-hub")?.status).toBe(
+			"limited 403 left=?"
 		);
 		expect(r).toMatchObject({ prs: 3, linked: 2, unlinked: 1 });
 

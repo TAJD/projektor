@@ -161,7 +161,11 @@ type Fetch = (url: string, init: RequestInit) => Promise<Response>;
 const jst = (iso: string | null) => (iso ? jstDate(Date.parse(iso)) : null);
 
 /** Reads one repository. `etag` null means the first read (up to three pages). */
-async function readRepo(fetcher: Fetch, repo: string, etag: string | null) {
+async function readRepo(
+	fetcher: Fetch,
+	repo: string,
+	etag: string | null
+): Promise<{ status: string; etag: string | null; prs: GithubPr[] | null }> {
 	const pages = etag ? 1 : 3;
 	const all: GithubPr[] = [];
 	let first: string | null = null;
@@ -177,16 +181,22 @@ async function readRepo(fetcher: Fetch, repo: string, etag: string | null) {
 				},
 			}
 		);
-		if (page === 1 && res.status === 304) return { status: "ok" as const, etag, prs: null };
+		if (page === 1 && res.status === 304) return { status: "ok", etag, prs: null };
 		if (res.status === 404 || res.status === 401)
-			return { status: "unreadable" as const, etag: null, prs: null };
-		if (!res.ok) return { status: "limited" as const, etag, prs: null };
+			return { status: "unreadable", etag: null, prs: null };
+		if (!res.ok) {
+			// Why GitHub refused (403 / 429 with the rate limit left), kept in school_pr_repos.status.
+			// Pages already read are kept.
+			const why = `limited ${res.status} left=${res.headers.get("x-ratelimit-remaining") ?? "?"}`;
+			if (page === 1) return { status: why, etag, prs: null };
+			break;
+		}
 		if (page === 1) first = res.headers.get("etag");
 		const list = (await res.json()) as GithubPr[];
 		all.push(...list);
 		if (list.length < 100) break;
 	}
-	return { status: "ok" as const, etag: first, prs: all };
+	return { status: "ok", etag: first, prs: all };
 }
 
 export interface SyncResult {
