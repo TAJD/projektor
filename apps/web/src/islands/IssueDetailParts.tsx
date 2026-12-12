@@ -1950,13 +1950,17 @@ function PointsField({
 		setEditingPoints(true);
 	}
 
+	const savingRef = useRef(false);
+
 	async function savePoints() {
+		if (savingRef.current) return;
 		const parsed = parseStoryPoints(pointsValue);
 		if (pointsValue.trim() !== "" && parsed === null) {
 			setPointsError("Enter a number, like 3 or 0.5");
 			return;
 		}
 		setPointsError(null);
+		savingRef.current = true;
 		setSavingPoints(true);
 		try {
 			await apiFetch(`/api/issues/${issueId}`, {
@@ -1964,12 +1968,13 @@ function PointsField({
 				method: "PATCH",
 				body: { customFields: { story_points: parsed === null ? null : String(parsed) } },
 			});
+			setEditingPoints(false);
 			await fetchIssue();
 		} catch {
-			// non-fatal — revert display via fetchIssue
+			setPointsError("Couldn't save points. Try again.");
 		} finally {
+			savingRef.current = false;
 			setSavingPoints(false);
-			setEditingPoints(false);
 		}
 	}
 

@@ -1,5 +1,5 @@
 import type { Dispatch, StateUpdater } from "preact/hooks";
-import { useState } from "preact/hooks";
+import { useRef, useState } from "preact/hooks";
 import { apiFetch } from "../../utils/api-client";
 import type { Issue, TaskStatus } from "../board-utils";
 
@@ -13,10 +13,13 @@ export function useIssueMutations(
 	const [updatingId, setUpdatingId] = useState<string | null>(null);
 	const [updatingPriorityId, setUpdatingPriorityId] = useState<string | null>(null);
 	const [updateError, setUpdateError] = useState<string | null>(null);
+	const statusInFlight = useRef(new Set<string>());
+	const priorityInFlight = useRef(new Set<string>());
 
 	async function changeStatus(issueId: string, statusId: string) {
 		const status = statuses.find((s) => s.id === statusId);
-		if (!status) return;
+		if (!status || statusInFlight.current.has(issueId)) return;
+		statusInFlight.current.add(issueId);
 
 		setUpdateError(null);
 		setIssues((prev) =>
@@ -45,11 +48,14 @@ export function useIssueMutations(
 			// Revert by refetching authoritative data
 			await fetchIssues();
 		} finally {
-			setUpdatingId(null);
+			statusInFlight.current.delete(issueId);
+			setUpdatingId((cur) => (cur === issueId ? null : cur));
 		}
 	}
 
 	async function changePriority(issueId: string, priority: string) {
+		if (priorityInFlight.current.has(issueId)) return;
+		priorityInFlight.current.add(issueId);
 		setUpdateError(null);
 		setIssues((prev) => prev.map((i) => (i.id === issueId ? { ...i, priority } : i)));
 
@@ -64,7 +70,8 @@ export function useIssueMutations(
 			setUpdateError(`Priority update failed: ${String(e)}`);
 			await fetchIssues();
 		} finally {
-			setUpdatingPriorityId(null);
+			priorityInFlight.current.delete(issueId);
+			setUpdatingPriorityId((cur) => (cur === issueId ? null : cur));
 		}
 	}
 

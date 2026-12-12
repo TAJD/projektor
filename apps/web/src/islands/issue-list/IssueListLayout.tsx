@@ -138,6 +138,7 @@ function IssueListMain({
 				isSearchActive={search.isSearchActive}
 				searchLoading={search.searchLoading}
 				searchResults={search.searchResults}
+				searchError={search.searchError}
 				searchQuery={search.searchQuery}
 				view={view}
 				issues={filtered}
