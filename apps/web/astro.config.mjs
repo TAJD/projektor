@@ -2,6 +2,7 @@ import { defineConfig } from 'astro/config';
 import preact from '@astrojs/preact';
 import tailwindcss from '@tailwindcss/vite';
 import VitePWA from '@vite-pwa/astro';
+import { spaFallbackPage } from '@projektor/types';
 import { lazyOnlyChunkNames } from './scripts/lazy-only-chunks.mjs';
 
 // Populated during the client build and read back when workbox generates its precache
@@ -17,6 +18,22 @@ function collectLazyOnlyChunks() {
       // graph says anything about what a browser loads eagerly.
       if (this.environment?.name !== 'client') return;
       lazyOnlyChunks = lazyOnlyChunkNames(bundle);
+    },
+  };
+}
+
+function devPrettyUrlFallback() {
+  return {
+    name: 'projektor:dev-pretty-url-fallback',
+    apply: 'serve',
+    configureServer(server) {
+      server.middlewares.use((req, _res, next) => {
+        const [pathname, query] = (req.url ?? '').split('?');
+        const lastSegment = pathname.split('/').pop() ?? '';
+        const page = lastSegment.includes('.') ? null : spaFallbackPage(pathname);
+        if (page) req.url = page.replace(/\/index\.html$/, '') + (query ? `?${query}` : '');
+        next();
+      });
     },
   };
 }
@@ -79,7 +96,7 @@ export default defineConfig({
   vite: {
     // Tailwind v4 is a Vite plugin rather than an Astro integration; @astrojs/tailwind is
     // deprecated and was the only thing pinning astro to 5 (PROJ-302).
-    plugins: [tailwindcss(), collectLazyOnlyChunks()],
+    plugins: [tailwindcss(), collectLazyOnlyChunks(), devPrettyUrlFallback()],
     build: {
       rollupOptions: {
         output: {

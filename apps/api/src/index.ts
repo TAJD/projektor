@@ -1,5 +1,5 @@
 import type { Env, HonoEnv } from "@projektor/types";
-import { buildMcpAddCommand } from "@projektor/types";
+import { buildMcpAddCommand, spaFallbackPage } from "@projektor/types";
 import type { Context, Next } from "hono";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
@@ -388,17 +388,7 @@ app.get("*", async (c) => {
 	if (!c.env.ASSETS) return c.notFound();
 	const { pathname } = new URL(c.req.url);
 	const wikiSlugMatch = /^\/wiki\/([^/]+)\/?$/.exec(pathname);
-	const fallbackPath = /^\/projects\/[^/]+\/issues\/\d+\//.test(pathname)
-		? "/issues/view/index.html"
-		: /^\/projects\/view\/[^/]+/.test(pathname)
-			? "/projects/view/index.html"
-			: /^\/share\//.test(pathname)
-				? "/share/view/index.html"
-				: /^\/feedback\/[^/]+/.test(pathname)
-					? "/feedback/view/index.html"
-					: wikiSlugMatch
-						? "/wiki/view/index.html"
-						: "/index.html";
+	const fallbackPath = spaFallbackPage(pathname) ?? "/index.html";
 	const response = await c.env.ASSETS.fetch(
 		new Request(new URL(fallbackPath, c.req.url).toString())
 	);
