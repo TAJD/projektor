@@ -31,7 +31,10 @@ describe("school calendar", () => {
 		const k = known({ "2026-12-09": false });
 		const sprint = { startDate: jstStartUnix("2026-12-07"), endDate: jstStartUnix("2026-12-18") };
 		expect(schoolDaysIn(k, "2026-12-07", "2026-12-18")).toHaveLength(9);
-		expect(sprintDay(k, sprint, "2026-12-10")).toEqual({ day: 3, total: 9 });
+		// The start day is day 0 (planning, the last sprint's review); 1..n follow it.
+		expect(sprintDay(k, sprint, "2026-12-07")).toEqual({ day: 0, total: 8 });
+		expect(sprintDay(k, sprint, "2026-12-10")).toEqual({ day: 2, total: 8 });
+		expect(sprintDay(k, sprint, "2026-12-18")).toEqual({ day: 8, total: 8 });
 		expect(sprintDay(k, sprint, "2026-12-09")).toBeNull();
 		expect(sprintDay(k, { startDate: null, endDate: null }, "2026-12-10")).toBeNull();
 	});

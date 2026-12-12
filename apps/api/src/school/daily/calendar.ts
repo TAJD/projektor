@@ -60,8 +60,10 @@ export function schoolDaysIn(known: KnownDays, from: string, to: string): string
 }
 
 /**
- * Where `date` falls in a sprint, counted in school days: day N of M. Null when the
- * sprint has no dates or `date` is not a school day inside it.
+ * Where `date` falls in a sprint, counted in school days: day N of M. The start (planning) day
+ * is day 0, the same day as the last sprint's review; the school days after it up to the end
+ * are 1..M. The Sprint page's burndown counts the same way (apps/api/src/school/scrum/flow.ts).
+ * Null when the sprint has no dates or `date` is not a school day inside it.
  */
 export function sprintDay(
 	known: KnownDays,
@@ -69,7 +71,9 @@ export function sprintDay(
 	date: string
 ): { day: number; total: number } | null {
 	if (sprint.startDate == null || sprint.endDate == null) return null;
-	const days = schoolDaysIn(known, jstDateOfUnix(sprint.startDate), jstDateOfUnix(sprint.endDate));
+	const start = jstDateOfUnix(sprint.startDate);
+	const days = schoolDaysIn(known, addDays(start, 1), jstDateOfUnix(sprint.endDate));
+	if (date === start) return { day: 0, total: days.length };
 	const i = days.indexOf(date);
 	return i < 0 ? null : { day: i + 1, total: days.length };
 }

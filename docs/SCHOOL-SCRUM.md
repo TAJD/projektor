@@ -43,7 +43,7 @@ ideaboost-whiteboard の `/bot/scrum` と同じ形の口。`POST /bot/scrum`（=
   - `points`：今のボードの `/bot/scrum/flow` と同じ形（開始から各暦日の終わりと今、`at` はミリ秒、`totalHours`・`remainingHours`・`deferredHours`・`openUnestimated` ほか）。照合用。
   - `now`：今の値。`velocity`：Sprint ごとの完了 PBI の SP（見送りは数えない、Projektor の速度と同じ数え方）と、終わった直近 3 Sprint の平均。`pbis`：重みの今と開始の値。
 - 学校日の暦は `days {days:[{date, school, event?}]}` op で入れる。デイリーと同じ表 `school_days`。
-- Sprint の日：開始日（計画の日。前の Sprint のレビューの日と同じ）を 0 日目とし、その次の学校日からレビューの日までを 1〜n 日目とする（学校の Sprint は 6 日）。0 日目の値が理想線の起点になる。
+- Sprint の日：開始日（計画の日。前の Sprint のレビューの日と同じ）を 0 日目とし、その次の学校日からレビューの日までを 1〜n 日目とする（学校の Sprint は 6 日）。0 日目の値が理想線の起点になる。デイリーの「N 日目」（`apps/api/src/school/daily/calendar.ts` の `sprintDay`）もこれに合わせ、開始日を 0 日目と数える。
 - バーンダウンの図は使い回せる部品 `apps/web/src/school/scrum/Burndown.tsx`（`<Burndown days={flow.days} />`、範囲・済み・薄い理想線）。レビュー用まとめなど他の画面もこれを使う。
 - 画面の絞り込み（ジャンル・人）は `apps/web/src/school/scrum/filters.tsx`。URL の `?genre=`・`?who=` に持ち、Sprint の画面とプロジェクトの画面で続く。人の名前はデイリーのメンバーの呼び名（D1、flow の `names`）、無ければ login。
 - プロジェクトの Overview（SCRUM だけ）の上に `apps/web/src/school/scrum/SchoolOverview.tsx`：今（今のボードの決め方。残りが理想線より全体の 10% 以内なら順調・25% 以内なら注意・それより上は遅れ、ここまでの速さで終わるかを 1 文）・予定（今の Sprint の開始から 2/8 まで。plan のレーン「スプリント」に Sprint の期間）・ひと（Task の時間は担当で等分、担当が無ければ PBI の担当）。タブは URL の `?school=`。

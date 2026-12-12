@@ -242,7 +242,7 @@ describe("school daily API", () => {
 		const view = (await (await call(member.token, "?date=2026-12-11")).json()) as View;
 		expect(view.previousDate).toBe("2026-12-09");
 		expect(view.previous[member.id]).toEqual({ today: "一覧画面を作る", blockers: "" });
-		expect(view.sprint).toMatchObject({ name: "Sprint 3", day: 4, total: 9 });
+		expect(view.sprint).toMatchObject({ name: "Sprint 3", day: 3, total: 8 });
 		expect(view.tasks[member.id]).toEqual([
 			expect.objectContaining({ ref: `SCH-${task.number}`, title: "一覧画面" }),
 		]);
