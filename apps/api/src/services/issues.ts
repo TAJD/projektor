@@ -311,10 +311,9 @@ function addAssociationFilters(
 	// assignees, so the filter reads the join table, not issues.assignee_id.
 	if (assignee)
 		conditions.push(
-			sql`EXISTS (SELECT 1 FROM issue_assignees
-				WHERE issue_id = ${schema.issues.id}
-				AND user_id = ${assignee === "me" ? ctx.userId : assignee}
-				AND workspace_id = ${ctx.workspaceId})`
+			sql`${schema.issues.id} IN (SELECT issue_id FROM issue_assignees
+				WHERE workspace_id = ${ctx.workspaceId}
+				AND user_id = ${assignee === "me" ? ctx.userId : assignee})`
 		);
 	if (parentId) conditions.push(eq(schema.issues.parentId, parentId));
 	if (noParent) conditions.push(isNull(schema.issues.parentId));
@@ -390,7 +389,11 @@ async function buildListIssuesConditions(
 	ctx: ServiceCtx,
 	filters: ListIssuesFilters
 ): Promise<Condition[]> {
-	const conditions: Condition[] = [eq(schema.issues.workspaceId, ctx.workspaceId)];
+	const conditions: Condition[] = [
+		filters.assignee
+			? sql`+${schema.issues.workspaceId} = ${ctx.workspaceId}`
+			: eq(schema.issues.workspaceId, ctx.workspaceId),
+	];
 	// PROJ-311: default-deny — a non-admin only sees issues in projects their groups grant.
 	const visible = visibleProjectPredicate(ctx, schema.issues.projectId);
 	if (visible) conditions.push(visible);
@@ -683,6 +686,24 @@ function normalizeAssigneeIds(data: {
 
 // Batched assignee lookup for a page of issues, in position order. Workspace
 // scoped — a join row from another workspace can never leak in.
+async function requireAddedAssigneesAreMembers(
+	ctx: ServiceCtx,
+	issueId: string,
+	assigneeIds: readonly string[],
+	field: string
+): Promise<void> {
+	const current = await ctx.db
+		.prepare("SELECT user_id FROM issue_assignees WHERE issue_id = ? AND workspace_id = ?")
+		.bind(issueId, ctx.workspaceId)
+		.all<{ user_id: string }>();
+	const kept = new Set(current.results.map((r) => r.user_id));
+	await requireWorkspaceMembers(
+		ctx,
+		assigneeIds.filter((uid) => !kept.has(uid)),
+		field
+	);
+}
+
 async function loadAssigneesByIssue(
 	ctx: ServiceCtx,
 	orm: ReturnType<typeof drizzle>,
@@ -2328,12 +2349,12 @@ export async function updateIssue(ctx: ServiceCtx, rawId: string, raw: unknown) 
 	const [parentCheck, existingRead, assigneeCheck, customFieldsRead] = await Promise.allSettled([
 		"parentId" in data && data.parentId ? validateParent(ctx, data.parentId, id) : undefined,
 		fetchExistingForUpdate(ctx, orm, id),
-		// PROJ-785: every assignee must be a member of this workspace — otherwise
-		// we'd persist a dangling or wrong-workspace user reference. `[]` (clearing
-		// all assignees) and "not provided" (key absent) both skip this.
+		// PROJ-785: every newly added assignee must be a member of this workspace; one
+		// kept after their removal from it doesn't block reassigning the issue.
 		resolvedAssigneeIds && resolvedAssigneeIds.length > 0
-			? requireWorkspaceMembers(
+			? requireAddedAssigneesAreMembers(
 					ctx,
+					id,
 					resolvedAssigneeIds,
 					"assigneeIds" in data ? "assigneeIds" : "assigneeId"
 				)

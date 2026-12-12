@@ -1,5 +1,6 @@
-import { SELF } from "cloudflare:test";
-import { beforeEach, describe, expect, it } from "vitest";
+import { env, SELF } from "cloudflare:test";
+import { beforeEach, describe, expect, it, onTestFinished } from "vitest";
+import { USAGE_CACHE_KEY } from "../services/resource-limits";
 import { authHeaders, seedIssue, seedProjectFixture, seedWorkspaceRoles } from "./helpers";
 
 describe("Resource limits API", () => {
@@ -10,8 +11,16 @@ describe("Resource limits API", () => {
 	let userId: string;
 
 	beforeEach(async () => {
+		await env.KV.delete(USAGE_CACHE_KEY);
+		const email = `deploy-admin-${crypto.randomUUID().slice(0, 8)}@example.test`;
+		const previous = env.ADMIN_EMAILS;
+		env.ADMIN_EMAILS = email;
+		onTestFinished(() => {
+			env.ADMIN_EMAILS = previous;
+		});
 		({ token, slug, workspaceId, userId, projectId } = await seedProjectFixture({
 			role: "owner",
+			email,
 		}));
 	});
 
@@ -108,6 +117,31 @@ describe("Resource limits API", () => {
 		// The OAuth KV namespace is not bound to the Worker, so its usage is null.
 		expect(byId.get("kv-oauth")?.usage).toBeNull();
 		expect(byId.get("kv-oauth")?.usageNote).toMatch(/not bound to it/);
+	});
+
+	it("serves later visits from the KV cache instead of re-counting every table", async () => {
+		await seedIssue(workspaceId, projectId, userId, { title: "Before first visit" });
+		const first = (await (await getLimits(token, slug)).json()) as LimitsBody;
+		await seedIssue(workspaceId, projectId, userId, { title: "After first visit" });
+		const second = (await (await getLimits(token, slug)).json()) as LimitsBody;
+
+		const issueRows = (b: LimitsBody) => {
+			const usage = b.resources.find((r) => r.id === "d1")?.usage as unknown as
+				| { tables: Array<{ name: string; rows: number }> }
+				| undefined;
+			return usage?.tables.find((t) => t.name === "issues")?.rows;
+		};
+		expect(issueRows(first)).toBeGreaterThan(0);
+		expect(issueRows(second)).toBe(issueRows(first));
+		expect(second.generatedAt).toBe(first.generatedAt);
+		expect(await env.KV.get(USAGE_CACHE_KEY)).not.toBeNull();
+	});
+
+	it("refuses a workspace owner who is not a deployment admin", async () => {
+		const other = await seedProjectFixture({ role: "owner" });
+		const res = await getLimits(other.token, other.slug);
+		expect(res.status).toBe(403);
+		expect(await env.KV.get(USAGE_CACHE_KEY)).toBeNull();
 	});
 
 	it("refuses non-admin roles", async () => {

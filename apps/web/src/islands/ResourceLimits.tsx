@@ -1,5 +1,5 @@
 import { useEffect, useState } from "preact/hooks";
-import { apiFetch } from "../utils/api-client";
+import { ApiError, apiFetch } from "../utils/api-client";
 
 interface LimitEntry {
 	label: string;
@@ -119,6 +119,7 @@ function ResourceUsage({ resource }: { resource: ResourceLimitsResource }) {
 export default function ResourceLimits({ workspaceSlug }: { workspaceSlug?: string }) {
 	const [data, setData] = useState<ResourceLimitsResult | null>(null);
 	const [error, setError] = useState<string | null>(null);
+	const [forbidden, setForbidden] = useState(false);
 
 	useEffect(() => {
 		let cancelled = false;
@@ -129,7 +130,9 @@ export default function ResourceLimits({ workspaceSlug }: { workspaceSlug?: stri
 				});
 				if (!cancelled) setData(result);
 			} catch (e) {
-				if (!cancelled) setError(String(e));
+				if (cancelled) return;
+				if (e instanceof ApiError && e.status === 403) setForbidden(true);
+				else setError(String(e));
 			}
 		})();
 		return () => {
@@ -137,6 +140,13 @@ export default function ResourceLimits({ workspaceSlug }: { workspaceSlug?: stri
 		};
 	}, [workspaceSlug]);
 
+	if (forbidden)
+		return (
+			<p class="text-text-muted">
+				Resource usage covers the whole deployment, so only its admins (the emails in ADMIN_EMAILS)
+				can see it.
+			</p>
+		);
 	if (error)
 		return (
 			<p role="alert" class="text-danger-text">
@@ -183,9 +193,9 @@ export default function ResourceLimits({ workspaceSlug }: { workspaceSlug?: stri
 				</section>
 			))}
 			<p class="text-xs text-text-muted">
-				Free-plan limits as of {data.limitsAsOf}. Usage measured live at{" "}
-				{new Date(data.generatedAt * 1000).toLocaleString()}; limits are Cloudflare's published
-				Free-plan numbers, not live quotas.
+				Free-plan limits as of {data.limitsAsOf}. Usage measured at{" "}
+				{new Date(data.generatedAt * 1000).toLocaleString()} and refreshed every 6 hours; limits are
+				Cloudflare's published Free-plan numbers, not live quotas.
 			</p>
 		</div>
 	);

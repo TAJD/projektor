@@ -84,7 +84,7 @@ export default function MultiSelect({
 
 	function toggle(index: number) {
 		const opt = options[index];
-		if (!opt) return;
+		if (!opt || disabled) return;
 		onChange(
 			values.includes(opt.value) ? values.filter((v) => v !== opt.value) : [...values, opt.value]
 		);

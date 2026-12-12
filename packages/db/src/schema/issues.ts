@@ -199,8 +199,7 @@ export const issueAssignees = sqliteTable(
 	},
 	(t) => ({
 		pk: primaryKey({ columns: [t.issueId, t.userId] }),
-		issueIdx: index("issue_assignees_issue_idx").on(t.issueId),
-		userIdx: index("issue_assignees_user_idx").on(t.workspaceId, t.userId),
+		userIdx: index("issue_assignees_user_idx").on(t.workspaceId, t.userId, t.issueId),
 	})
 );
 

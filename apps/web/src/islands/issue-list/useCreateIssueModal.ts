@@ -61,10 +61,8 @@ export function useCreateIssueModal({
 	// old project); a failed fetch leaves the field hidden, never an error.
 	useEffect(() => {
 		setCreateSprintId("");
-		if (!workspaceSlug || !createProjectId) {
-			setSprints([]);
-			return;
-		}
+		setSprints([]);
+		if (!workspaceSlug || !createProjectId) return;
 		let cancelled = false;
 		(async () => {
 			try {

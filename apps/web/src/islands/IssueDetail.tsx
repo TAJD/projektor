@@ -6,6 +6,7 @@ import { ApiError, apiFetch } from "../utils/api-client";
 import { claimPrefetchedIssue } from "../utils/issue-prefetch";
 import { issueUrl } from "../utils/issue-url";
 import { fetchAllIssues } from "../utils/paginate";
+import { issueAssignees } from "./board-utils";
 import {
 	AttachmentsSection,
 	BodySection,
@@ -549,9 +550,10 @@ function useIssueMutations(
 
 	async function changeAssignees(assigneeIds: string[]) {
 		if (!issue) return;
-		const chosen = assigneeIds.flatMap((id) => {
+		const previousNames = new Map(issueAssignees(issue).map((a) => [a.id, a.name]));
+		const chosen = assigneeIds.map((id) => {
 			const m = members.find((member) => member.id === id);
-			return m ? [m] : [];
+			return { id, name: m ? (m.name ?? m.email) : (previousNames.get(id) ?? null) };
 		});
 
 		setIssue((prev) =>
@@ -559,8 +561,8 @@ function useIssueMutations(
 				? {
 						...prev,
 						assignee_id: chosen[0]?.id ?? null,
-						assignee_name: chosen[0] ? (chosen[0].name ?? chosen[0].email) : null,
-						assignees: chosen.map((m) => ({ id: m.id, name: m.name ?? m.email })),
+						assignee_name: chosen[0]?.name ?? null,
+						assignees: chosen,
 					}
 				: prev
 		);

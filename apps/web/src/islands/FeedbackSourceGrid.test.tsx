@@ -199,6 +199,44 @@ describe("FeedbackSourceGrid — global mode (no projectId prop, no URL hint)", 
 		expect(calledUrls.some((u) => u.endsWith("/api/feedback-sources"))).toBe(true);
 	});
 
+	it("gives two projects that share a name their own sections", async () => {
+		vi.stubGlobal(
+			"fetch",
+			vi.fn().mockImplementation((url: string) => {
+				const u = String(url);
+				if (u.endsWith("/api/feedback-sources")) {
+					return Promise.resolve({
+						ok: true,
+						json: () =>
+							Promise.resolve([
+								{ ...WORKSPACE_SOURCE_A, projectName: "Twin" },
+								{ ...WORKSPACE_SOURCE_B, projectName: "Twin" },
+							]),
+					});
+				}
+				if (u.endsWith("/api/projects")) {
+					return Promise.resolve({
+						ok: true,
+						json: () =>
+							Promise.resolve([
+								{ id: "p1", name: "Twin" },
+								{ id: "p2", name: "Twin" },
+							]),
+					});
+				}
+				return Promise.resolve({ ok: true, json: () => Promise.resolve([]) });
+			})
+		);
+		render(<FeedbackSourceGrid workspaceSlug="my-ws" />);
+		await screen.findByText("Onboarding survey");
+		const headings = screen.getAllByRole("heading", { level: 2 });
+		expect(headings).toHaveLength(2);
+		for (const heading of headings) {
+			expect(heading.textContent).toContain("Twin");
+			expect(heading.textContent).toContain("1 source");
+		}
+	});
+
 	it("offers a project picker in the New source modal", async () => {
 		stubGlobalFetch();
 		render(<FeedbackSourceGrid workspaceSlug="my-ws" />);

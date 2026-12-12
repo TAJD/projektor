@@ -2,6 +2,7 @@ import type { AuthInfo, HonoEnv, PluginContext, Role } from "@projektor/types";
 import type { Context } from "hono";
 import { mcpUsageQuery } from "../lib/usage";
 import { parseFileClaimTtlSeconds } from "./file-claims";
+import { parseEmailSet } from "./provisioning";
 
 // PROJ-889: one context type for REST and MCP — defined in @projektor/types as
 // PluginContext (so MCPTool handlers receive it without casts) and aliased here.
@@ -9,7 +10,7 @@ export type ServiceCtx = PluginContext;
 
 export function ctxFromHono(c: Context<HonoEnv>): ServiceCtx {
 	const workspace = c.get("workspace") as { id: string; name: string; slug: string };
-	const user = c.get("user") as { id: string };
+	const user = c.get("user") as { id: string; email?: string };
 	const role = c.get("role") as Role | undefined;
 	const authKind = c.get("authKind") as "human" | "agent" | undefined;
 	return {
@@ -31,6 +32,8 @@ export function ctxFromHono(c: Context<HonoEnv>): ServiceCtx {
 			fileClaimTtlSeconds: parseFileClaimTtlSeconds(c.env.FILE_CLAIM_TTL_SECONDS),
 			mcpUsage: mcpUsageQuery(c.env, workspace.id),
 			defaultWorkspaceSlug: c.env.DEFAULT_WORKSPACE_SLUG ?? "projektor",
+			deploymentAdmin:
+				user.email !== undefined && parseEmailSet(c.env.ADMIN_EMAILS).has(user.email.toLowerCase()),
 		},
 	};
 }

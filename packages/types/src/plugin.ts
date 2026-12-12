@@ -82,6 +82,7 @@ export interface PluginContext {
 		fileClaimTtlSeconds?: number;
 		mcpUsage?: (filter: McpUsageFilter) => Promise<McpUsageRow[]>;
 		defaultWorkspaceSlug?: string;
+		deploymentAdmin?: boolean;
 	};
 }
 

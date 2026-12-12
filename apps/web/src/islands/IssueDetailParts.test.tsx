@@ -20,7 +20,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fireEvent, render, screen, waitFor } from "@testing-library/preact";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { clearLinkPreviewCache } from "../utils/link-cards";
 import {
 	AttachmentsSection,
@@ -207,6 +207,9 @@ describe("CommentsSection — mermaid hydration", () => {
 // PROJ-1037: comments get the markdown editor (so a pasted link becomes a card) and a
 // bare link in a posted comment renders as a card.
 describe("CommentsSection — link cards (PROJ-1037)", () => {
+	beforeAll(async () => {
+		await import("./MarkdownEditor");
+	});
 	afterEach(() => {
 		vi.unstubAllGlobals();
 		clearLinkPreviewCache();

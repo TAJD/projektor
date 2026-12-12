@@ -1182,3 +1182,50 @@ describe("IssueDetail — back button target", () => {
 		await waitFor(() => expect(link.getAttribute("href")).toBe("/epics"));
 	});
 });
+
+describe("IssueDetail — changeAssignees with a departed assignee", () => {
+	it("keeps an assignee who left the workspace when another member is added", async () => {
+		const issue = {
+			...PLAIN_ISSUE_DATA,
+			assignee_id: "gone",
+			assignee_name: "Gone User",
+			assignees: [{ id: "gone", name: "Gone User" }],
+		};
+		const fetchMock = vi.fn().mockImplementation((url: string, opts?: RequestInit) => {
+			const u = String(url);
+			const respond = (body: unknown) =>
+				Promise.resolve({ ok: true, json: () => Promise.resolve(body) });
+			if (u.includes("/api/workspaces/")) {
+				return respond({
+					members: [
+						{ id: "carol", name: "Carol", email: "carol@example.com" },
+						{ id: "dave", name: "Dave", email: "dave@example.com" },
+					],
+				});
+			}
+			if (u.includes("/api/sprints")) return respond({ items: [] });
+			if (u.includes("/comments") || u.includes("/links")) return respond([]);
+			if (u.includes("task-statuses") || u.includes("task-types")) return respond([]);
+			if (u.includes("?parentId=")) return respond({ items: [] });
+			if (opts?.method === "PATCH") return respond({});
+			return respond(issue);
+		});
+		vi.stubGlobal("fetch", fetchMock);
+		render(<IssueDetail issueId="plain-1" workspaceSlug="my-ws" />);
+		await screen.findByText("Plain Task");
+
+		fireEvent.click(await screen.findByRole("combobox", { name: "Change assignees" }));
+		fireEvent.click(await screen.findByRole("option", { name: "Carol" }));
+
+		await waitFor(() => {
+			const patch = (fetchMock.mock.calls as [string, RequestInit][]).find(
+				([, opts]) => opts?.method === "PATCH"
+			);
+			expect(patch).toBeDefined();
+			expect(JSON.parse(String(patch?.[1].body))).toEqual({ assigneeIds: ["gone", "carol"] });
+		});
+		expect(screen.getByRole("combobox", { name: "Change assignees" }).textContent).toContain(
+			"Carol"
+		);
+	});
+});

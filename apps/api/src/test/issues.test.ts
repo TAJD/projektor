@@ -2820,6 +2820,35 @@ describe("Issues — multiple assignees", () => {
 		expect(issue.assignee_id).toBe(a.id);
 	});
 
+	it("REST PATCH keeps an assignee who has left the workspace and still adds a new one", async () => {
+		const gone = await member("multi-gone@example.com");
+		const fresh = await member("multi-fresh@example.com");
+		const { json } = await createIssue({ title: "Left the team", assigneeIds: [gone.id] });
+		const id = json.id as string;
+		await env.DB.prepare("DELETE FROM workspace_members WHERE workspace_id = ? AND user_id = ?")
+			.bind(workspaceId, gone.id)
+			.run();
+
+		const patchRes = await SELF.fetch(`http://localhost/api/issues/${id}`, {
+			method: "PATCH",
+			headers: authHeaders(token, slug),
+			body: JSON.stringify({ assigneeIds: [gone.id, fresh.id] }),
+		});
+		expect(patchRes.status).toBe(200);
+		expect((await getIssue(id)).assignees.map((r) => r.id)).toEqual([gone.id, fresh.id]);
+	});
+
+	it("REST PATCH still rejects adding a non-member who was not already assigned", async () => {
+		const otherFixture = await seedFixture();
+		const { json } = await createIssue({ title: "No outsiders", assigneeIds: [userId] });
+		const patchRes = await SELF.fetch(`http://localhost/api/issues/${json.id as string}`, {
+			method: "PATCH",
+			headers: authHeaders(token, slug),
+			body: JSON.stringify({ assigneeIds: [userId, otherFixture.user.id] }),
+		});
+		expect(patchRes.status).toBe(400);
+	});
+
 	it("REST PATCH assigneeId null clears the whole set", async () => {
 		const a = await member("multi-null-a@example.com");
 		const b = await member("multi-null-b@example.com");

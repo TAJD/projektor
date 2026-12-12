@@ -138,6 +138,25 @@ describe("SprintManager", () => {
 		localStorage.removeItem("projektor-last-project-id");
 	});
 
+	it("surfaces a failing global sprint list as an error, not the empty state", async () => {
+		vi.stubGlobal(
+			"fetch",
+			vi.fn().mockImplementation((url: string) => {
+				const u = String(url);
+				if (u.endsWith("/api/projects")) {
+					return Promise.resolve({ ok: true, json: () => Promise.resolve([PROJECT]) });
+				}
+				if (u.includes("/api/sprints")) {
+					return Promise.resolve({ ok: false, status: 500, json: () => Promise.resolve({}) });
+				}
+				return Promise.resolve({ ok: true, json: () => Promise.resolve({}) });
+			})
+		);
+		render(<SprintManager />);
+		expect(await screen.findByRole("alert")).toBeTruthy();
+		expect(screen.queryByText(/No sprints yet/i)).toBeNull();
+	});
+
 	it("groups sprints by project in global mode", async () => {
 		const otherProject = { id: "p2", name: "Other", key: "OTH" };
 		const otherSprint: Sprint = {

@@ -106,6 +106,7 @@ type ApiFetchOpts = {
 	body?: unknown;
 	headers?: Record<string, string>;
 	on401?: "reload" | "throw";
+	retryDeleteOnNetworkError?: boolean;
 };
 
 export async function apiFetch<T = unknown>(path: string, opts: ApiFetchOpts = {}): Promise<T> {
@@ -241,7 +242,7 @@ async function apiFetchUncached<T>(
 		// filter test, PROJ-212). Every other method keeps the exact
 		// original fetch call so shared timing is untouched.
 		res =
-			method === "DELETE"
+			method === "DELETE" && opts.retryDeleteOnNetworkError
 				? await fetchWithTransientRetry(path, method, opts, isFormData)
 				: await fetch(path, buildRequestInit(method, opts, isFormData));
 	} catch {

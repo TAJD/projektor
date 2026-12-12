@@ -105,6 +105,25 @@ describe("MultiSelect", () => {
 		expect(screen.queryByRole("listbox")).toBeNull();
 	});
 
+	it("ignores option clicks when disabled while the menu is open", () => {
+		const onChange = vi.fn();
+		const { rerender } = render(
+			<MultiSelect values={["a"]} options={OPTIONS} onChange={onChange} ariaLabel="Assignees" />
+		);
+		openMenu();
+		rerender(
+			<MultiSelect
+				values={["a"]}
+				options={OPTIONS}
+				onChange={onChange}
+				ariaLabel="Assignees"
+				disabled
+			/>
+		);
+		fireEvent.click(screen.getByRole("option", { name: "Ben" }));
+		expect(onChange).not.toHaveBeenCalled();
+	});
+
 	it("renders a disabled trigger when disabled", () => {
 		render(
 			<MultiSelect

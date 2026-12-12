@@ -85,17 +85,17 @@ function NewSourceCard({ onClick }: { onClick: () => void }) {
  * project name, then newest first). */
 function groupSourcesByProject(
 	sources: readonly WorkspaceSource[]
-): Array<{ projectName: string; sources: WorkspaceSource[] }> {
-	const groups: Array<{ projectName: string; sources: WorkspaceSource[] }> = [];
-	const byName = new Map<string, WorkspaceSource[]>();
+): Array<{ projectId: string; projectName: string; sources: WorkspaceSource[] }> {
+	const groups: Array<{ projectId: string; projectName: string; sources: WorkspaceSource[] }> = [];
+	const byProject = new Map<string, WorkspaceSource[]>();
 	for (const s of sources) {
-		const list = byName.get(s.projectName);
+		const list = byProject.get(s.projectId);
 		if (list) {
 			list.push(s);
 		} else {
 			const next: WorkspaceSource[] = [s];
-			byName.set(s.projectName, next);
-			groups.push({ projectName: s.projectName, sources: next });
+			byProject.set(s.projectId, next);
+			groups.push({ projectId: s.projectId, projectName: s.projectName, sources: next });
 		}
 	}
 	return groups;
@@ -232,8 +232,8 @@ export default function FeedbackSourceGrid({ workspaceSlug, projectId: projectId
 				{groups.length === 0 ? (
 					<p class="text-sm text-text-muted">No feedback sources yet.</p>
 				) : (
-					groups.map(({ projectName, sources: groupSources }) => (
-						<section key={projectName} class="mb-6 last:mb-0">
+					groups.map(({ projectId: groupProjectId, projectName, sources: groupSources }) => (
+						<section key={groupProjectId} class="mb-6 last:mb-0">
 							<h2 class="m-0 mb-3 text-sm font-semibold text-text-base">
 								{projectName}{" "}
 								<span class="font-normal text-text-muted">

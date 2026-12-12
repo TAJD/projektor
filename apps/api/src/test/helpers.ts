@@ -395,8 +395,8 @@ export async function seedFixture(
 }
 
 /** Seed a workspace fixture plus a project in it — the common `beforeEach` shape across API tests. */
-export async function seedProjectFixture(opts?: Readonly<{ role?: string }>) {
-	const fixture = await seedFixture({ role: opts?.role });
+export async function seedProjectFixture(opts?: Readonly<{ role?: string; email?: string }>) {
+	const fixture = await seedFixture({ role: opts?.role, email: opts?.email });
 	const project = await seedProject(fixture.workspace.id);
 	// PROJ-311: access is default-deny, so a non-admin fixture would otherwise see
 	// nothing. Grant the fixture user their workspace role on the project so the

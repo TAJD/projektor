@@ -228,6 +228,7 @@ export function DeleteIssueButton({
 			await apiFetch(`/api/issues/${issueId}`, {
 				workspaceSlug,
 				method: "DELETE",
+				retryDeleteOnNetworkError: true,
 			});
 			goBack();
 		} catch (e) {

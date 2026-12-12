@@ -1,3 +1,5 @@
+import * as cache from "./cache";
+import { ForbiddenError } from "./errors";
 import type { ServiceCtx } from "./types";
 
 // Free-plan limits, grounded in Cloudflare's own pricing/limits pages as of
@@ -153,10 +155,34 @@ async function r2Usage(ctx: ServiceCtx): Promise<R2Usage | null> {
  * guessed. No per-request counting: a KV write per request would burn the
  * 1,000/day free write quota. No Cloudflare management API calls: no token.
  */
-export async function getResourceLimits(ctx: ServiceCtx): Promise<ResourceLimitsResult> {
+export const USAGE_CACHE_KEY = "resource-limits:usage:v1";
+export const USAGE_CACHE_TTL_SECONDS = 6 * 60 * 60;
+
+interface MeasuredUsage {
+	measuredAt: number;
+	d1: D1Usage;
+	kv: KvUsage | null;
+	r2: R2Usage | null;
+}
+
+async function measuredUsage(ctx: ServiceCtx): Promise<MeasuredUsage> {
+	const cached = ctx.kv ? await cache.get<MeasuredUsage>(ctx.kv, USAGE_CACHE_KEY) : null;
+	if (cached) return cached;
 	const [d1, kv, r2] = await Promise.all([d1Usage(ctx), kvUsage(ctx), r2Usage(ctx)]);
+	const fresh = { measuredAt: Math.floor(Date.now() / 1000), d1, kv, r2 };
+	if (ctx.kv) await cache.set(ctx.kv, USAGE_CACHE_KEY, fresh, USAGE_CACHE_TTL_SECONDS);
+	return fresh;
+}
+
+export async function getResourceLimits(ctx: ServiceCtx): Promise<ResourceLimitsResult> {
+	if (!ctx.config?.deploymentAdmin) {
+		throw new ForbiddenError(
+			"Resource usage covers the whole deployment, so only deployment admins (ADMIN_EMAILS) can see it"
+		);
+	}
+	const { measuredAt, d1, kv, r2 } = await measuredUsage(ctx);
 	return {
-		generatedAt: Math.floor(Date.now() / 1000),
+		generatedAt: measuredAt,
 		limitsAsOf: LIMITS_AS_OF,
 		limitsSources: LIMITS_SOURCES,
 		resources: [
@@ -185,7 +211,7 @@ export async function getResourceLimits(ctx: ServiceCtx): Promise<ResourceLimits
 				// figures read as if a size had been measured.
 				usageNote:
 					d1.sizeBytes === null
-						? "Database size is not visible from inside the Worker — D1 only exposes schema PRAGMAs, not storage size. The row counts above are measured live."
+						? "Database size is not visible from inside the Worker — D1 only exposes schema PRAGMAs, not storage size. The row counts above are measured."
 						: null,
 				limits: [
 					{ label: "Rows read", value: "5,000,000 / day" },

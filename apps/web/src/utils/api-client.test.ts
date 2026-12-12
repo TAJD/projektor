@@ -114,25 +114,37 @@ describe("apiFetch", () => {
 		);
 	});
 
-	it("retries a DELETE once when fetch rejects, then succeeds", async () => {
+	it("retries an opted-in DELETE once when fetch rejects, then succeeds", async () => {
 		const fetchMock = vi
 			.fn()
 			.mockRejectedValueOnce(new TypeError("Failed to fetch"))
 			.mockResolvedValue({ ok: true, status: 204 });
 		vi.stubGlobal("fetch", fetchMock);
 
-		await expect(apiFetch("/api/issues/i1", { method: "DELETE" })).resolves.toBeUndefined();
+		await expect(
+			apiFetch("/api/issues/i1", { method: "DELETE", retryDeleteOnNetworkError: true })
+		).resolves.toBeUndefined();
 		expect(fetchMock).toHaveBeenCalledTimes(2);
 	});
 
-	it("throws ApiOfflineError when the DELETE retry also rejects", async () => {
+	it("throws ApiOfflineError when the opted-in DELETE retry also rejects", async () => {
 		const fetchMock = vi.fn().mockRejectedValue(new TypeError("Failed to fetch"));
 		vi.stubGlobal("fetch", fetchMock);
 
-		await expect(apiFetch("/api/issues/i1", { method: "DELETE" })).rejects.toBeInstanceOf(
+		await expect(
+			apiFetch("/api/issues/i1", { method: "DELETE", retryDeleteOnNetworkError: true })
+		).rejects.toBeInstanceOf(ApiOfflineError);
+		expect(fetchMock).toHaveBeenCalledTimes(2);
+	});
+
+	it("does not retry a DELETE that did not opt in", async () => {
+		const fetchMock = vi.fn().mockRejectedValue(new TypeError("Failed to fetch"));
+		vi.stubGlobal("fetch", fetchMock);
+
+		await expect(apiFetch("/api/comments/c1", { method: "DELETE" })).rejects.toBeInstanceOf(
 			ApiOfflineError
 		);
-		expect(fetchMock).toHaveBeenCalledTimes(2);
+		expect(fetchMock).toHaveBeenCalledTimes(1);
 	});
 
 	it("does not retry a POST when fetch rejects", async () => {

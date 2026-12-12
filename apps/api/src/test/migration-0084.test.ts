@@ -106,10 +106,7 @@ describe("0084 issue assignees backfill", () => {
 		const indexes = await env.DB.prepare(
 			"SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'issue_assignees' AND name NOT LIKE 'sqlite_autoindex%'"
 		).all<{ name: string }>();
-		expect(indexes.results.map((r) => r.name).sort()).toEqual([
-			"issue_assignees_issue_idx",
-			"issue_assignees_user_idx",
-		]);
+		expect(indexes.results.map((r) => r.name).sort()).toEqual(["issue_assignees_user_idx"]);
 
 		await expect(
 			env.DB.prepare(

@@ -11,8 +11,7 @@ CREATE TABLE issue_assignees (
   created_at INTEGER NOT NULL,
   PRIMARY KEY (issue_id, user_id)
 );
-CREATE INDEX issue_assignees_issue_idx ON issue_assignees(issue_id);
-CREATE INDEX issue_assignees_user_idx ON issue_assignees(workspace_id, user_id);
+CREATE INDEX issue_assignees_user_idx ON issue_assignees(workspace_id, user_id, issue_id);
 INSERT INTO issue_assignees (issue_id, user_id, workspace_id, position, created_at)
   SELECT id, assignee_id, workspace_id, 0, created_at FROM issues WHERE assignee_id IS NOT NULL;
 PRAGMA optimize;

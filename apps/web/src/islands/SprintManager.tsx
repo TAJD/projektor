@@ -313,13 +313,11 @@ function useSprintData(workspaceSlug: string | undefined) {
 		try {
 			const [allProjects, sprintData] = await Promise.all([
 				fetchProjects<Project>(workspaceSlug),
-				apiFetch<{ items: Sprint[] }>("/api/sprints", { workspaceSlug }).catch(() => null),
+				apiFetch<{ items: Sprint[] }>("/api/sprints", { workspaceSlug }),
 			]);
 			setProjects(allProjects);
 			setProject(null);
-			if (sprintData) {
-				setSprints(Array.isArray(sprintData?.items) ? sprintData.items : []);
-			}
+			setSprints(Array.isArray(sprintData?.items) ? sprintData.items : []);
 		} catch (e) {
 			setFetchError(String(e));
 		} finally {

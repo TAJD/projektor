@@ -101,7 +101,7 @@ describe("ResourceLimits", () => {
 							...r,
 							usage: { ...(r.usage as object), sizeBytes: null },
 							usageNote:
-								"Database size is not visible from inside the Worker — D1 only exposes schema PRAGMAs, not storage size. The row counts above are measured live.",
+								"Database size is not visible from inside the Worker — D1 only exposes schema PRAGMAs, not storage size. The row counts above are measured.",
 						}
 					: r
 			),
@@ -134,10 +134,18 @@ describe("ResourceLimits", () => {
 	});
 
 	it("shows an error when the endpoint fails", async () => {
-		mockFetch({ error: { message: "Forbidden" } }, false, 403);
+		mockFetch({ error: { message: "Internal error" } }, false, 500);
 		render(<ResourceLimits workspaceSlug="projektor" />);
 
 		expect(await screen.findByRole("alert")).toBeTruthy();
 		expect(screen.getByRole("alert").textContent).toMatch(/Failed to load resource limits/);
+	});
+
+	it("explains who can see usage instead of an error when the caller is not a deployment admin", async () => {
+		mockFetch({ error: { message: "Forbidden" } }, false, 403);
+		render(<ResourceLimits workspaceSlug="projektor" />);
+
+		expect(await screen.findByText(/only its admins/)).toBeTruthy();
+		expect(screen.queryByRole("alert")).toBeNull();
 	});
 });

@@ -4,7 +4,7 @@
 // was forwarded to Bold and wrapped subsequent typing in `**`.
 import { fireEvent, render, screen, waitFor } from "@testing-library/preact";
 import { useEffect, useState } from "preact/hooks";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Issue, TaskStatus } from "../board-utils";
 import CreateIssueModal, { defaultStatusLabel } from "./CreateIssueModal";
 import { useCreateIssueModal } from "./useCreateIssueModal";
@@ -288,6 +288,64 @@ describe("CreateIssueModal — Sprint field", () => {
 		render(<SprintHarness sprints={[]} />);
 		expect(screen.queryByText("Sprint", { selector: "label" })).toBeNull();
 		expect(screen.queryByRole("combobox", { name: "Select sprint" })).toBeNull();
+	});
+});
+
+function ProjectSwitchHarness() {
+	const [, setIssues] = useState<Issue[]>([]);
+	const modal = useCreateIssueModal({
+		workspaceSlug: "ws",
+		filterProject: "",
+		projects: TWO_PROJECTS,
+		statuses: STATUSES,
+		taskTypes: TASK_TYPES,
+		setIssues,
+	});
+	useEffect(() => {
+		modal.openCreateModal();
+	}, []);
+	return (
+		<CreateIssueModal
+			{...modal}
+			projects={TWO_PROJECTS}
+			taskTypes={TASK_TYPES}
+			statuses={STATUSES}
+		/>
+	);
+}
+
+describe("CreateIssueModal — sprint list on project switch", () => {
+	afterEach(() => {
+		vi.unstubAllGlobals();
+	});
+
+	it("drops the previous project's sprints while the new project's sprints are still loading", async () => {
+		vi.stubGlobal(
+			"fetch",
+			vi.fn().mockImplementation((url: string) => {
+				const u = String(url);
+				if (u.includes("/api/sprints?projectId=p1")) {
+					return Promise.resolve({ ok: true, json: () => Promise.resolve({ items: SPRINTS }) });
+				}
+				if (u.includes("/api/sprints?projectId=p2")) {
+					return new Promise(() => {});
+				}
+				return Promise.resolve({ ok: true, json: () => Promise.resolve({ members: [] }) });
+			})
+		);
+		render(<ProjectSwitchHarness />);
+
+		fireEvent.click(await screen.findByRole("combobox", { name: "Select sprint" }));
+		expect(await screen.findByRole("option", { name: "Sprint 1" })).toBeTruthy();
+		fireEvent.click(screen.getByRole("combobox", { name: "Select sprint" }));
+
+		fireEvent.click(screen.getByRole("combobox", { name: "Select project" }));
+		fireEvent.click(await screen.findByRole("option", { name: /Other/ }));
+
+		await waitFor(() =>
+			expect(screen.queryByRole("combobox", { name: "Select sprint" })).toBeNull()
+		);
+		expect(screen.queryByRole("option", { name: "Sprint 1" })).toBeNull();
 	});
 });
 
