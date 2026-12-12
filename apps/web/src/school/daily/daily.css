@@ -455,3 +455,26 @@
 		grid-template-columns: 1fr;
 	}
 }
+
+/* The microphone, as one dot beside the clock: green while listening, amber while
+   reconnecting on its own, red when it can't. */
+.sd-mic {
+	display: inline-block;
+	width: 0.625rem;
+	height: 0.625rem;
+	margin-right: 0.75rem;
+	border-radius: var(--radius-round);
+	background: var(--text-muted);
+	vertical-align: middle;
+}
+.sd-mic[data-state="listening"] {
+	background: var(--status-done);
+	box-shadow: 0 0 0 4px var(--status-done-bg);
+}
+.sd-mic[data-state="reconnecting"],
+.sd-mic[data-state="connecting"] {
+	background: var(--priority-high-solid);
+}
+.sd-mic[data-state="failed"] {
+	background: var(--status-cancelled);
+}

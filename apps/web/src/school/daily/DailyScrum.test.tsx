@@ -88,3 +88,38 @@ describe("DailyScrum", () => {
 		expect(screen.getByText("欠席")).toBeTruthy();
 	});
 });
+
+describe("DailyScrum with voice", () => {
+	it("routes what is heard into the speaker's fields", async () => {
+		const handlers: { onCommitted?: (t: string) => void } = {};
+		vi.doMock("./voice", () => ({
+			startVoice: (o: { onCommitted: (t: string) => void; onState: (s: string) => void }) => {
+				handlers.onCommitted = o.onCommitted;
+				o.onState("listening");
+				return { stop: () => {} };
+			},
+		}));
+		vi.resetModules();
+		const { default: Screen } = await import("./DailyScrum");
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(
+				async () =>
+					new Response(
+						JSON.stringify({ ...VIEW, entries: {}, features: { voice: true, ai: false } }),
+						{
+							headers: { "Content-Type": "application/json" },
+						}
+					)
+			)
+		);
+		render(<Screen workspaceSlug="ws" />);
+		fireEvent.click(await screen.findByRole("button", { name: /始める/ }));
+		expect(screen.getByRole("status", { name: "聞き取り中" })).toBeTruthy();
+		fireEvent.keyDown(window, { key: "ArrowDown" });
+		handlers.onCommitted?.("昨日やったことは一覧を作りました。今日やることは並び替えです");
+		await waitFor(() => expect(screen.getByDisplayValue("一覧を作りました。")).toBeTruthy());
+		expect(screen.getByDisplayValue("並び替えです")).toBeTruthy();
+		vi.doUnmock("./voice");
+	});
+});

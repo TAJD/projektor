@@ -14,6 +14,18 @@ import { authMiddleware } from "../../middleware/auth";
 import { workspaceMiddleware } from "../../middleware/workspace";
 import { ctxFromHono } from "../../services/types";
 import { getAvatar, getDaily, putAvatar, putDays, putEntry, putMember, putNote } from "./service";
+import { openVoice, voiceConfigured } from "./voice";
+
+type SchoolEnv = { ELEVENLABS_API_KEY?: string; GEMINI_API_KEY?: string; AI?: unknown };
+const schoolEnv = (c: Context<HonoEnv>) => c.env as unknown as SchoolEnv;
+
+/** What the screen may offer, from which secrets are set (display only; each route checks again). */
+export function dailyFeatures(env: SchoolEnv) {
+	return {
+		voice: voiceConfigured(env),
+		ai: !!env.AI || (typeof env.GEMINI_API_KEY === "string" && env.GEMINI_API_KEY.length >= 20),
+	};
+}
 
 const BASE = "/api/school/daily";
 
@@ -44,17 +56,20 @@ const queryWorkspace = async (c: Context<HonoEnv>, next: Next) => {
 	await next();
 };
 schoolDailyRouter.use("/avatars/*", queryWorkspace);
+// A WebSocket can't send X-Workspace-Slug either.
+schoolDailyRouter.use("/voice", queryWorkspace);
 schoolDailyRouter.use("*", authMiddleware, workspaceMiddleware);
 
 schoolDailyRouter.get(
 	"/",
 	handle(async (c) =>
-		c.json(
-			await getDaily(ctxFromHono(c), {
+		c.json({
+			...(await getDaily(ctxFromHono(c), {
 				date: c.req.query("date") || undefined,
 				projectId: c.req.query("projectId") || undefined,
-			})
-		)
+			})),
+			features: dailyFeatures(schoolEnv(c)),
+		})
 	)
 );
 
@@ -116,6 +131,15 @@ schoolDailyRouter.get(
 		return new Response(stream, {
 			headers: { "Content-Type": "image/webp", "Cache-Control": cache },
 		});
+	})
+);
+
+// The microphone's audio, relayed to speech-to-text (./voice.ts).
+schoolDailyRouter.get(
+	"/voice",
+	handle(async (c) => {
+		if (c.req.header("Upgrade") !== "websocket") return c.text("Expected Upgrade: websocket", 426);
+		return openVoice(ctxFromHono(c), schoolEnv(c), c.req.queries("keyterms") ?? []);
 	})
 );
 

@@ -178,7 +178,7 @@ describe("school daily API", () => {
 			assigneeId: member.id,
 		});
 		await env.DB.prepare("UPDATE issues SET sprint_id = ? WHERE id = ?")
-			.bind(sprint!.id, task.id)
+			.bind(sprint?.id, task.id)
 			.run();
 		await env.DB.prepare(
 			"INSERT INTO activity (id, workspace_id, entity_type, entity_id, actor_id, action, diff, created_at) VALUES (?, ?, 'issue', ?, ?, 'updated', ?, ?)"

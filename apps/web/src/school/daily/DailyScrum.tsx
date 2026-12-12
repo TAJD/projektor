@@ -23,9 +23,18 @@ import {
 	TEACHER,
 	TURN_GUIDE_MS,
 } from "./model";
+import { routeSegments } from "./phrases.js";
+import { startVoice, type VoiceState } from "./voice";
 
 const END = "end";
 type NotePhase = "general" | "teacher";
+const VOICE_LABEL: Record<VoiceState, string> = {
+	connecting: "マイクをつないでいます",
+	listening: "聞き取り中",
+	reconnecting: "つなぎ直しています",
+	stopped: "",
+	failed: "マイクがつながりません",
+};
 /** Events other modules (voice, captions, the classroom mic) use to drive the screen. */
 export const CAPTION_EVENT = "school-daily:caption";
 export const STEP_EVENT = "school-daily:step";
@@ -60,6 +69,13 @@ export default function DailyScrum({ workspaceSlug }: Props) {
 	const [now, setNow] = useState(Date.now());
 	const [laps, setLaps] = useState<Record<string, number>>({});
 	const [caption, setCaption] = useState("");
+	const [noteDrafts, setNoteDrafts] = useState<Partial<Record<NotePhase, string>>>({});
+	const [voiceState, setVoiceState] = useState<VoiceState | null>(null);
+	const voice = useRef<{ stop: () => void } | null>(null);
+	const phaseRef = useRef<string | null>(null);
+	const viewRef = useRef<DailyView | null>(null);
+	const routedField = useRef<Field | null>(null);
+	const heard = useRef("");
 	const [drafts, setDrafts] = useState<Record<string, Partial<Record<Field, string>>>>({});
 	const lapStart = useRef<number | null>(null);
 	const saveTimer = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
@@ -99,14 +115,67 @@ export default function DailyScrum({ workspaceSlug }: Props) {
 		lapStart.current = Date.now();
 	}, []);
 
+	phaseRef.current = phase;
+	viewRef.current = view;
+
+	// A committed transcript lands in the current speaker's fields: "昨日は…" / "今日は…" / "困っているのは…"
+	// pick the field, and text without a lead-in goes on in the field last used.
+	const hear = useCallback((text: string) => {
+		const key = phaseRef.current;
+		const v = viewRef.current;
+		heard.current = text;
+		setCaption(text);
+		if (!key || !v?.canWrite || key === END) return;
+		if (key === GENERAL || key === TEACHER) {
+			const k = key as NotePhase;
+			setNoteDrafts((d) => {
+				const cur = d[k] ?? v.notes[k].body;
+				return { ...d, [k]: cur ? `${cur}\n${text}` : text };
+			});
+			return;
+		}
+		const parts = routeSegments(text, routedField.current) as {
+			field: Field | null;
+			text: string;
+		}[];
+		setDrafts((d) => {
+			const next = { ...d[key] };
+			for (const part of parts) {
+				if (!part.field) continue;
+				routedField.current = part.field;
+				const cur = next[part.field] ?? v.entries[key]?.[part.field] ?? "";
+				next[part.field] = cur ? `${cur}\n${part.text}` : part.text;
+			}
+			return { ...d, [key]: next };
+		});
+	}, []);
+
+	const startListening = useCallback(() => {
+		const v = viewRef.current;
+		if (!v?.features?.voice || !v.canWrite || voice.current) return;
+		voice.current = startVoice({
+			workspaceSlug,
+			keyterms: v.members.flatMap((m) => m.callNames).slice(0, 30),
+			onPartial: (t) => setCaption(heard.current && t ? t : t || heard.current),
+			onCommitted: hear,
+			onState: setVoiceState,
+		});
+	}, [workspaceSlug, hear]);
+	const stopListening = useCallback(() => {
+		voice.current?.stop();
+		voice.current = null;
+	}, []);
+	useEffect(() => stopListening, [stopListening]);
+
 	const start = useCallback(() => {
+		startListening();
 		const t = Date.now();
 		setStartedAt(t);
 		setNow(t);
 		lapStart.current = t;
 		setPhase(GENERAL);
 		window.dispatchEvent(new CustomEvent("school-daily:started"));
-	}, []);
+	}, [startListening]);
 
 	const go = useCallback(
 		(delta: 1 | -1) => {
@@ -115,19 +184,24 @@ export default function DailyScrum({ workspaceSlug }: Props) {
 			if (next === phase) return;
 			closeLap(phase);
 			setCaption("");
+			heard.current = "";
+			routedField.current = null;
 			setPhase(next);
 			if (next === END) {
+				stopListening();
 				setNow(Date.now());
 				window.dispatchEvent(new CustomEvent("school-daily:ended"));
 			}
 		},
-		[phase, keys, absent, closeLap]
+		[phase, keys, absent, closeLap, stopListening]
 	);
 	const jump = useCallback(
 		(key: string) => {
 			if (phase === null || key === phase) return;
 			closeLap(phase);
 			setCaption("");
+			heard.current = "";
+			routedField.current = null;
 			setPhase(key);
 		},
 		[phase, closeLap]
@@ -190,7 +264,6 @@ export default function DailyScrum({ workspaceSlug }: Props) {
 		},
 		[view, drafts, workspaceSlug, load]
 	);
-	const [noteDrafts, setNoteDrafts] = useState<Partial<Record<NotePhase, string>>>({});
 	const saveNote = useCallback(
 		async (key: NotePhase) => {
 			const body = noteDrafts[key];
@@ -255,6 +328,15 @@ export default function DailyScrum({ workspaceSlug }: Props) {
 			</div>
 			{startedAt !== null && (
 				<div class="sd-clock" role="timer">
+					{voiceState && voiceState !== "stopped" && (
+						<span
+							class="sd-mic"
+							data-state={voiceState}
+							role="status"
+							aria-label={VOICE_LABEL[voiceState]}
+							title={VOICE_LABEL[voiceState]}
+						/>
+					)}
 					<b class={total > DAILY_LIMIT_MS ? "sd-over" : undefined}>{clock(total)}</b>
 					<span class="sd-muted"> / 15:00</span>
 				</div>
