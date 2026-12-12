@@ -144,7 +144,7 @@ export function guessWork(
 	return out;
 }
 
-interface GithubPr {
+export interface GithubPr {
 	number: number;
 	state: "open" | "closed";
 	title: string;
@@ -259,53 +259,121 @@ export async function syncSchoolPrs(
 			} catch {
 				got = { status: "limited", etag: r.etag, prs: null };
 			}
-			const stmts = [
-				db
-					.prepare(
-						"UPDATE school_pr_repos SET etag = ?, checked_at = ?, status = ? WHERE workspace_id = ? AND repo = ?"
-					)
-					.bind(got.etag, nowSec, got.status, ws, r.repo),
-			];
-			const humans = (got.prs ?? []).filter((p) => p.user && p.user.type !== "Bot");
-			for (const p of humans) {
-				const state = p.merged_at ? "merged" : p.state === "open" ? "open" : "closed";
-				const refs = workRefs(r.repo, {
-					number: p.number,
-					body: p.body,
-					branch: p.head?.ref ?? null,
-				});
-				stmts.push(
-					db
-						.prepare(
-							`INSERT INTO school_prs (workspace_id, repo, number, state, title, updated_at) VALUES (?, ?, ?, ?, ?, ?)
-							 ON CONFLICT(workspace_id, repo, number) DO UPDATE SET state = excluded.state, title = excluded.title, updated_at = excluded.updated_at`
-						)
-						.bind(ws, r.repo, p.number, state, p.title.slice(0, 300), nowSec),
-					db
-						.prepare(
-							`INSERT INTO school_pr_meta (workspace_id, repo, number, author, branch, opened_at, closed_at, refs) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-							 ON CONFLICT(workspace_id, repo, number) DO UPDATE SET author = excluded.author, branch = excluded.branch,
-							   opened_at = excluded.opened_at, closed_at = excluded.closed_at, refs = excluded.refs`
-						)
-						.bind(
-							ws,
-							r.repo,
-							p.number,
-							(p.user?.login ?? "").toLowerCase() || null,
-							(p.head?.ref ?? "").slice(0, 200) || null,
-							jst(p.created_at),
-							jst(p.merged_at ?? p.closed_at),
-							JSON.stringify(refs)
-						)
-				);
-			}
-			for (let i = 0; i < stmts.length; i += 50) await db.batch(stmts.slice(i, i + 50));
-			result.repos.push({ repo: r.repo, status: got.status, read: humans.length });
+			// A repository GitHub refused (or that is private) is skipped quietly: the mini's push
+			// (POST /bot/scrum/prs) fills it, and its status says so ("pushed ...") until then.
+			await db
+				.prepare(
+					`UPDATE school_pr_repos SET etag = ?, checked_at = ?,
+					   status = CASE WHEN ? <> 'ok' AND status LIKE 'pushed%' THEN status ELSE ? END
+					 WHERE workspace_id = ? AND repo = ?`
+				)
+				.bind(got.etag, nowSec, got.status, got.status, ws, r.repo)
+				.run();
+			const humans = await storePrs(db, ws, r.repo, got.prs ?? [], nowSec);
+			result.repos.push({ repo: r.repo, status: got.status, read: humans });
 		}
 		Object.assign(result, await relink(db, ws, nowMs));
 		out.push(result);
 	}
 	return out;
+}
+
+/**
+ * Keeps PRs as GitHub's REST API lists them (the cron's read, or the mini's push): state, title,
+ * author, branch, dates and the issue numbers in the body / branch. The body itself is not kept.
+ * The same repo + number is one PR, overwritten by whichever read comes last. Bots' PRs are
+ * left out. Returns how many were kept.
+ */
+export async function storePrs(
+	db: D1Database,
+	ws: string,
+	repo: string,
+	list: GithubPr[],
+	nowSec: number
+) {
+	const humans = list.filter((p) => p.user && p.user.type !== "Bot");
+	const stmts: D1PreparedStatement[] = [];
+	for (const p of humans) {
+		const state = p.merged_at ? "merged" : p.state === "open" ? "open" : "closed";
+		const refs = workRefs(repo, { number: p.number, body: p.body, branch: p.head?.ref ?? null });
+		stmts.push(
+			db
+				.prepare(
+					`INSERT INTO school_prs (workspace_id, repo, number, state, title, updated_at) VALUES (?, ?, ?, ?, ?, ?)
+					 ON CONFLICT(workspace_id, repo, number) DO UPDATE SET state = excluded.state, title = excluded.title, updated_at = excluded.updated_at`
+				)
+				.bind(ws, repo, p.number, state, p.title.slice(0, 300), nowSec),
+			db
+				.prepare(
+					`INSERT INTO school_pr_meta (workspace_id, repo, number, author, branch, opened_at, closed_at, refs) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+					 ON CONFLICT(workspace_id, repo, number) DO UPDATE SET author = excluded.author, branch = excluded.branch,
+					   opened_at = excluded.opened_at, closed_at = excluded.closed_at, refs = excluded.refs`
+				)
+				.bind(
+					ws,
+					repo,
+					p.number,
+					(p.user?.login ?? "").toLowerCase() || null,
+					(p.head?.ref ?? "").slice(0, 200) || null,
+					jst(p.created_at),
+					jst(p.merged_at ?? p.closed_at),
+					JSON.stringify(refs)
+				)
+		);
+	}
+	for (let i = 0; i < stmts.length; i += 50) await db.batch(stmts.slice(i, i + 50));
+	return humans.length;
+}
+
+/**
+ * The mini's push (POST /bot/scrum/prs): PRs it read with gh and the GitHub App's short-lived
+ * token, for repositories the cron cannot read without a key. Stored like the cron's read and
+ * linked by the same guesses (the bot's pr op still wins). Per repository: how many came, how
+ * many are linked to a PBI or Task, how many to nothing.
+ */
+export async function pushPrs(
+	ctx: { db: D1Database; workspaceId: string },
+	input: { repos: { repo: string; prs: GithubPr[] }[] },
+	nowMs: number = Date.now()
+) {
+	const { db, workspaceId: ws } = ctx;
+	await ensureSchoolTables(db);
+	const nowSec = Math.floor(nowMs / 1000);
+	const kept: Record<string, number> = {};
+	for (const r of input.repos) {
+		kept[r.repo] = await storePrs(db, ws, r.repo, r.prs, nowSec);
+		await db
+			.prepare(
+				`INSERT INTO school_pr_repos (workspace_id, repo, checked_at, status) VALUES (?, ?, ?, ?)
+				 ON CONFLICT(workspace_id, repo) DO UPDATE SET status = excluded.status`
+			)
+			.bind(ws, r.repo, nowSec, `pushed ${jstDate(nowMs)}`)
+			.run();
+	}
+	const total = await relink(db, ws, nowMs);
+	const rows = (
+		await db
+			.prepare(
+				`SELECT p.repo, COUNT(*) AS n,
+				   SUM(CASE WHEN EXISTS (SELECT 1 FROM school_pr_links l WHERE l.workspace_id = p.workspace_id AND l.repo = p.repo AND l.number = p.number)
+				         OR (COALESCE(m.by_bot, 0) = 0 AND EXISTS (SELECT 1 FROM school_pr_guesses g WHERE g.workspace_id = p.workspace_id AND g.repo = p.repo AND g.number = p.number))
+				       THEN 1 ELSE 0 END) AS linked
+				 FROM school_prs p LEFT JOIN school_pr_meta m ON m.workspace_id = p.workspace_id AND m.repo = p.repo AND m.number = p.number
+				 WHERE p.workspace_id = ? GROUP BY p.repo ORDER BY p.repo`
+			)
+			.bind(ws)
+			.all<{ repo: string; n: number; linked: number | null }>()
+	).results;
+	return {
+		received: kept,
+		repos: rows.map((r) => ({
+			repo: r.repo,
+			prs: r.n,
+			linked: r.linked ?? 0,
+			unlinked: r.n - (r.linked ?? 0),
+		})),
+		...total,
+	};
 }
 
 /** Decides every guess again for one workspace (the bot's own links are left alone). */

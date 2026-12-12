@@ -283,3 +283,52 @@ export const ScrumHistorySchema = z.object({
 export const ScrumBaselineSchema = z.object({
 	sprint: z.coerce.number().int().min(1).max(999).meta({ description: "Sprint number" }),
 });
+
+/**
+ * PRs as GitHub's REST API lists them (GET /repos/{repo}/pulls), pushed by the mini for the
+ * repositories the cron cannot read without a key. Only these fields are read; the body is used
+ * for the issue numbers in it and not kept.
+ */
+const GithubPrSchema = z.object({
+	number: z.number().int().min(1),
+	state: z.enum(["open", "closed"]),
+	title: z.string().max(1000),
+	body: z
+		.string()
+		.max(65_536)
+		.nullable()
+		.optional()
+		.transform((v) => v ?? null),
+	user: z.object({ login: z.string().max(100), type: z.string().max(40) }).nullable(),
+	head: z
+		.object({ ref: z.string().max(300) })
+		.nullable()
+		.optional()
+		.transform((v) => v ?? null),
+	created_at: z.string().max(40),
+	closed_at: z
+		.string()
+		.max(40)
+		.nullable()
+		.optional()
+		.transform((v) => v ?? null),
+	merged_at: z
+		.string()
+		.max(40)
+		.nullable()
+		.optional()
+		.transform((v) => v ?? null),
+});
+export const ScrumPrsSchema = z.object({
+	repos: z
+		.array(
+			z.object({
+				repo: z
+					.string()
+					.regex(/^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/, "repo: owner/name"),
+				prs: z.array(GithubPrSchema).max(500),
+			})
+		)
+		.min(1)
+		.max(10),
+});

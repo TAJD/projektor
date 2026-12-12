@@ -6533,6 +6533,182 @@
 				]
 			}
 		},
+		"/api/school/scrum/prs": {
+			"post": {
+				"operationId": "scrum_prs",
+				"tags": [
+					"school"
+				],
+				"summary": "Bring in GitHub PRs as GET /repos/{repo}/pulls lists them (repos",
+				"description": "Bring in GitHub PRs as GET /repos/{repo}/pulls lists them (repos: [{repo, prs}]), for repositories the hourly cron cannot read without a key. Kept like the cron's read (same repo+number is overwritten; bodies are only read for issue numbers) and linked to PBIs / Tasks by the same guesses; a link set by the pr op always wins. Returns per repository how many PRs there are and how many are linked",
+				"parameters": [
+					{
+						"$ref": "#/components/parameters/WorkspaceSlug"
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"repos": {
+										"minItems": 1,
+										"maxItems": 10,
+										"type": "array",
+										"items": {
+											"type": "object",
+											"properties": {
+												"repo": {
+													"type": "string",
+													"pattern": "^[A-Za-z0-9_.-]{1,100}\\/[A-Za-z0-9_.-]{1,100}$"
+												},
+												"prs": {
+													"maxItems": 500,
+													"type": "array",
+													"items": {
+														"type": "object",
+														"properties": {
+															"number": {
+																"type": "integer",
+																"minimum": 1
+															},
+															"state": {
+																"type": "string",
+																"enum": [
+																	"open",
+																	"closed"
+																]
+															},
+															"title": {
+																"type": "string",
+																"maxLength": 1000
+															},
+															"body": {
+																"type": [
+																	"string",
+																	"null"
+																],
+																"maxLength": 65536
+															},
+															"user": {
+																"type": [
+																	"object",
+																	"null"
+																],
+																"properties": {
+																	"login": {
+																		"type": "string",
+																		"maxLength": 100
+																	},
+																	"type": {
+																		"type": "string",
+																		"maxLength": 40
+																	}
+																},
+																"required": [
+																	"login",
+																	"type"
+																]
+															},
+															"head": {
+																"type": [
+																	"object",
+																	"null"
+																],
+																"properties": {
+																	"ref": {
+																		"type": "string",
+																		"maxLength": 300
+																	}
+																},
+																"required": [
+																	"ref"
+																]
+															},
+															"created_at": {
+																"type": "string",
+																"maxLength": 40
+															},
+															"closed_at": {
+																"type": [
+																	"string",
+																	"null"
+																],
+																"maxLength": 40
+															},
+															"merged_at": {
+																"type": [
+																	"string",
+																	"null"
+																],
+																"maxLength": 40
+															}
+														},
+														"required": [
+															"number",
+															"state",
+															"title",
+															"user",
+															"created_at"
+														]
+													}
+												}
+											},
+											"required": [
+												"repo",
+												"prs"
+											]
+										}
+									}
+								},
+								"required": [
+									"repos"
+								]
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "OK",
+						"content": {
+							"application/json": {
+								"schema": {}
+							}
+						}
+					},
+					"400": {
+						"$ref": "#/components/responses/Error"
+					},
+					"401": {
+						"$ref": "#/components/responses/Error"
+					},
+					"403": {
+						"$ref": "#/components/responses/Error"
+					},
+					"404": {
+						"$ref": "#/components/responses/Error"
+					},
+					"409": {
+						"$ref": "#/components/responses/Error"
+					}
+				},
+				"x-tier": "write",
+				"x-min-role": "member",
+				"x-keywords": [
+					"scrum",
+					"sprint",
+					"pbi",
+					"task",
+					"school",
+					"bot",
+					"burndown",
+					"velocity"
+				]
+			}
+		},
 		"/api/sprints": {
 			"get": {
 				"operationId": "list_sprints",

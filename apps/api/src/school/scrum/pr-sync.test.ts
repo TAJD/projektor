@@ -218,4 +218,56 @@ describe("syncSchoolPrs", () => {
 		// The second run asks with the ETag it was given.
 		expect(calls).toContain(`${IB} "${IB}"`);
 	});
+
+	it("takes the mini's push like the cron's read, and a refused cron does not undo it", async () => {
+		await write({
+			requestId: `push-${Date.now()}`,
+			ops: [
+				{ op: "sprint", number: 4, start: addDays(today, -2), review: addDays(today, 5) },
+				{
+					op: "pbi",
+					ref: "github:12",
+					sprint: 4,
+					title: "架空の PBI",
+					status: "作業中",
+					assignees: ["alpha"],
+				},
+			],
+		});
+		const pushed = await SELF.fetch("http://localhost/bot/scrum/prs", {
+			method: "POST",
+			headers,
+			body: JSON.stringify({
+				repos: [
+					{ repo: IB, prs: [gh(201, "alpha", { body: "#12" }), gh(202, "gamma")] },
+					{ repo: "engineer-first/kobe-student-hack-2027", prs: [gh(3, "delta")] },
+				],
+			}),
+		});
+		expect(pushed.status).toBe(200);
+		const body = (await pushed.json()) as Json;
+		expect(body.repos).toEqual([
+			{ repo: "engineer-first/idea-boost", prs: 2, linked: 1, unlinked: 1 },
+			{ repo: "engineer-first/kobe-student-hack-2027", prs: 1, linked: 0, unlinked: 1 },
+		]);
+		// The cron is refused for both: their PRs and "pushed" stay; the same PR read again is one row.
+		const { f } = fake({ [IB]: 403, "engineer-first/kobe-student-hack-2027": 404 });
+		const [r] = (await syncSchoolPrs(env.DB, { fetch: f, force: true })).filter(
+			(x) => x.workspaceId === workspaceId
+		);
+		expect(r.repos.find((x) => x.repo === IB)?.status).toMatch(/^limited 403/);
+		const row = await env.DB.prepare(
+			"SELECT status FROM school_pr_repos WHERE workspace_id = ? AND repo = ?"
+		)
+			.bind(workspaceId, IB)
+			.first<{ status: string }>();
+		expect(row?.status).toMatch(/^pushed /);
+		expect(r).toMatchObject({ prs: 3, linked: 1 });
+		const again = await SELF.fetch("http://localhost/bot/scrum/prs", {
+			method: "POST",
+			headers,
+			body: JSON.stringify({ repos: [{ repo: IB, prs: [gh(201, "alpha", { body: "#12" })] }] }),
+		});
+		expect(((await again.json()) as Json).prs).toBe(3);
+	});
 });

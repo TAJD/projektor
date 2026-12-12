@@ -1,10 +1,12 @@
 import { IDEMPOTENT_WRITE } from "../../mcp/annotations";
 import { defineOperation } from "../../operations/define";
 import { readBaseline, readFlow, readHistory } from "./flow";
+import { pushPrs } from "./pr-sync";
 import {
 	ScrumBaselineSchema,
 	ScrumFlowSchema,
 	ScrumHistorySchema,
+	ScrumPrsSchema,
 	ScrumReadSchema,
 	ScrumWriteSchema,
 } from "./schema";
@@ -92,5 +94,21 @@ export const schoolScrumOperations = [
 			"request_id_reused. On result_unknown read the record before deciding to resend",
 		input: ScrumWriteSchema,
 		run: (ctx, input) => writeScrum(ctx, input),
+	}),
+	defineOperation({
+		...base,
+		id: "scrum_prs",
+		method: "POST",
+		path: "/api/school/scrum/prs",
+		tier: "write",
+		minRole: "member",
+		annotations: IDEMPOTENT_WRITE,
+		summary:
+			"Bring in GitHub PRs as GET /repos/{repo}/pulls lists them (repos: [{repo, prs}]), for repositories the hourly " +
+			"cron cannot read without a key. Kept like the cron's read (same repo+number is overwritten; bodies are only read " +
+			"for issue numbers) and linked to PBIs / Tasks by the same guesses; a link set by the pr op always wins. " +
+			"Returns per repository how many PRs there are and how many are linked",
+		input: ScrumPrsSchema,
+		run: (ctx, input) => pushPrs(ctx, input),
 	}),
 ];

@@ -14,6 +14,7 @@ const HAND_WRITTEN: Record<string, string> = {
 	"GET /bot/scrum/flow": "alias of get_scrum_flow (school/scrum/routes.ts)",
 	"GET /bot/scrum/baseline": "alias of get_scrum_baseline (school/scrum/routes.ts)",
 	"GET /bot/scrum/history": "alias of get_scrum_history (school/scrum/routes.ts)",
+	"POST /bot/scrum/prs": "alias of scrum_prs (school/scrum/routes.ts)",
 	"GET /health": "infrastructure: liveness probe",
 	"GET /api/health": "infrastructure: liveness probe",
 	"GET /api/config/brand": "infrastructure: public branding for the login page, before auth",
