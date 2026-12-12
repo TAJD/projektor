@@ -153,6 +153,7 @@ describe("予定", () => {
 		);
 		const sprint = container.querySelector('[data-lane="スプリント"]');
 		expect(sprint?.textContent).toContain("S7");
+		expect(sprint?.textContent).not.toContain("S6");
 		expect(sprint?.textContent).toContain("架空の発表 2/8");
 		expect(container.querySelector('[data-lane="ハッカソン"]')?.textContent).toContain(
 			"架空の期間"

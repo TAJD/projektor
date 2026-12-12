@@ -78,8 +78,10 @@ export function PlanView({
 				const bands: Band[] = [];
 				const marks = snap.plan.filter((e) => e.lane === lane && !e.end && inside(e.start));
 				if (lane === SPRINT) {
+					// The last sprint ends on the day this one starts (its review is our planning day):
+					// leave it out rather than draw a one-day stub that pushes this sprint down a row.
 					for (const s of sprints)
-						if (s.review >= from)
+						if (s.review > from)
 							bands.push({
 								start: clip(s.start),
 								end: s.review,
