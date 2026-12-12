@@ -20,8 +20,22 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fireEvent, render, screen, waitFor } from "@testing-library/preact";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { clearLinkPreviewCache } from "../utils/link-cards";
+
+vi.mock("./LazyMarkdownEditor", async () => {
+	const { h } = await import("preact");
+	return {
+		default: (props: { value: string; onChange: (v: string) => void; ariaLabel?: string }) =>
+			h("textarea", {
+				"data-markdown-editor": "",
+				"aria-label": props.ariaLabel ?? "Markdown editor",
+				value: props.value,
+				onInput: (e: Event) => props.onChange((e.target as HTMLTextAreaElement).value),
+			}),
+	};
+});
+
 import {
 	AttachmentsSection,
 	BodySection,
@@ -207,9 +221,6 @@ describe("CommentsSection — mermaid hydration", () => {
 // PROJ-1037: comments get the markdown editor (so a pasted link becomes a card) and a
 // bare link in a posted comment renders as a card.
 describe("CommentsSection — link cards (PROJ-1037)", () => {
-	beforeAll(async () => {
-		await import("./MarkdownEditor");
-	});
 	afterEach(() => {
 		vi.unstubAllGlobals();
 		clearLinkPreviewCache();
@@ -226,12 +237,10 @@ describe("CommentsSection — link cards (PROJ-1037)", () => {
 			/>
 		);
 		// Progressive disclosure: a one-line prompt first; the editor appears on click.
-		expect(document.querySelector('.cm-content[aria-label="Add a comment"]')).toBeNull();
+		expect(screen.queryByLabelText("Add a comment")).toBeNull();
 		fireEvent.click(screen.getByRole("button", { name: "Add a comment…" }));
-		expect(await screen.findByLabelText("Add a comment")).toBeTruthy();
-		await waitFor(() =>
-			expect(document.querySelector('.cm-content[aria-label="Add a comment"]')).not.toBeNull()
-		);
+		const editor = await screen.findByLabelText("Add a comment");
+		expect(editor.hasAttribute("data-markdown-editor")).toBe(true);
 	});
 
 	it("collapses back to the prompt on Cancel when nothing was typed", async () => {
