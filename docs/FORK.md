@@ -43,6 +43,7 @@
 | `apps/api/src/mcp/catalog.ts`・`apps/api/src/routes/mcp.ts`・`apps/api/src/openapi.ts` | `schoolTools`／`schoolScrumOperations` の import と 1 行 | MCP の `get_scrum`・`scrum_write` と OpenAPI |
 | `apps/api/src/routes/mcp.ts` | MCP の説明文の「Projektor」を `BRAND_NAME` に置き換える 1 行 | MCP に Laminar と名乗らせる |
 | `apps/api/src/test/openapi.test.ts` | REST の表に `GET/POST /bot/scrum` と `GET /bot/scrum/flow`・`/baseline`・`/history` の行 | 口の別名を表に載せる |
+| `apps/web/src/islands/SprintManager.tsx` | `SchoolSprintPanel` の import、一覧の下に `<SchoolSprintPanel>`、プロジェクト SCRUM では上流のベロシティを出さない条件 | 学校の Sprint の画面（時間のバーンダウン・ベロシティ・重み）。ベロシティを 2 つ並べないため |
 | `bundle-budget.json` | `worker.js` の予算 | 学校の口の分だけ Worker が大きくなった |
 | `README.md` | 先頭に Laminar の説明 | fork であることと追従の決まり |
 | `apps/api/src/test/migrations.ts` | `0085_school_daily.sql` の import と配列への 1 行 | 試験の D1 に学校の表を作る |

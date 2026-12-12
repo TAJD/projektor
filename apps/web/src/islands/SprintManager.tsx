@@ -6,6 +6,7 @@ import {
 	projectReady,
 	projectError as storeProjectError,
 } from "../lib/project-context";
+import SchoolSprintPanel, { SCHOOL_PROJECT_KEY } from "../school/scrum/SchoolSprintPanel";
 import { apiFetch } from "../utils/api-client";
 import { dateInputToUnix, formatUnixDate } from "../utils/date-input";
 import { issueUrl } from "../utils/issue-url";
@@ -686,7 +687,7 @@ function SprintManagerContent({
 			)}
 
 			{/* Velocity chart */}
-			{showVelocity && (
+			{showVelocity && project?.key !== SCHOOL_PROJECT_KEY && (
 				<VelocityChart data={velocity.velocityData} loading={velocity.velocityLoading} />
 			)}
 		</div>
@@ -715,15 +716,22 @@ export default function SprintManager({ workspaceSlug }: Props) {
 		);
 
 	return (
-		<SprintManagerContent
-			project={project}
-			projects={projects}
-			isGlobal={isGlobal}
-			sprints={sprints}
-			createForm={createForm}
-			complete={complete}
-			velocity={velocity}
-		/>
+		<>
+			<SprintManagerContent
+				project={project}
+				projects={projects}
+				isGlobal={isGlobal}
+				sprints={sprints}
+				createForm={createForm}
+				complete={complete}
+				velocity={velocity}
+			/>
+			<SchoolSprintPanel
+				projectKey={isGlobal ? undefined : project?.key}
+				sprintId={(sprints.find((s) => s.status === "active") ?? sprints.at(-1))?.id}
+				workspaceSlug={workspaceSlug}
+			/>
+		</>
 	);
 }
 
