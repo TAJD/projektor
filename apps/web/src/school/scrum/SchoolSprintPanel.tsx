@@ -4,21 +4,18 @@
 // writes through /bot/scrum. Data: GET /api/school/scrum/flow (apps/api/src/school/scrum/flow.ts).
 import { useEffect, useState } from "preact/hooks";
 import { apiFetch } from "../../utils/api-client";
+import { Burndown, type FlowDay } from "./Burndown";
+
+// The review screen (school/review) imports the chart parts from here.
+export { Burndown, type FlowDay };
+
+import { nameOf, passes, SchoolFilterBar, subject, useSchoolFilter } from "./filters";
 
 export const SCHOOL_PROJECT_KEY = "SCRUM";
 
 interface Weight {
 	login: string;
 	share: number;
-}
-export interface FlowDay {
-	date: string;
-	day: number;
-	total: number | null;
-	done: number | null;
-	remaining: number | null;
-	deferred: number | null;
-	openUnestimated: number | null;
 }
 export interface SchoolFlow {
 	sprint: { number: number; title: string; start: string | null; review: string | null };
@@ -36,13 +33,13 @@ export interface SchoolFlow {
 		weights: Weight[];
 		start: Weight[] | null;
 		prs?: { open: number; merged: number; closed: number };
+		genre?: string | null;
+		people?: string[];
 	}[];
+	/** login → what the daily calls them (D1). */
+	names?: Record<string, string>;
 }
 
-// Drawn about as wide as it is shown at PC width, so the labels stay near 12px.
-const W = 900;
-const H = 280;
-const PAD = { l: 52, r: 24, t: 12, b: 28 };
 const SEGMENT_COLORS = [
 	"var(--color-chart-seq-3)",
 	"var(--color-chart-secondary)",
@@ -52,113 +49,6 @@ const SEGMENT_COLORS = [
 	"var(--color-chart-seq-2)",
 ];
 const fmt = (n: number) => String(Math.round(n * 10) / 10);
-const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
-
-/** Polyline paths, broken where a day has no value (never drawn as 0). */
-function paths(values: (number | null)[], x: (i: number) => number, y: (v: number) => number) {
-	const out: string[] = [];
-	let cur = "";
-	values.forEach((v, i) => {
-		if (v === null) {
-			if (cur) out.push(cur);
-			cur = "";
-			return;
-		}
-		cur += `${cur ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`;
-	});
-	if (cur) out.push(cur);
-	return out;
-}
-
-export function Burndown({ days }: { days: FlowDay[] }) {
-	const scope = days.map((d) => (d.total === null ? null : d.total + (d.deferred ?? 0)));
-	const done = days.map((d) => d.done);
-	// A round top (10, 20, 50, 100, 200, ... steps of a quarter) so the ticks read as whole hours.
-	const top = Math.max(1, ...scope.map((v) => v ?? 0));
-	const step = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500].find((s) => top / s <= 4) ?? 1000;
-	const max = Math.ceil(top / step) * step;
-	const n = Math.max(days.length - 1, 1);
-	const x = (i: number) => PAD.l + (i / n) * (W - PAD.l - PAD.r);
-	const y = (v: number) => PAD.t + (1 - v / max) * (H - PAD.t - PAD.b);
-	const ticks = Array.from({ length: Math.round(max / step) + 1 }, (_, i) => i * step);
-	const series = [
-		{ key: "scope", label: "範囲", color: "var(--color-accent)", values: scope },
-		{ key: "done", label: "済み", color: "var(--color-status-done)", values: done },
-	];
-	return (
-		<div>
-			<svg
-				viewBox={`0 0 ${W} ${H}`}
-				class="w-full h-auto"
-				role="img"
-				aria-label="バーンダウン（時間）"
-			>
-				{ticks.map((t) => (
-					<g key={t}>
-						<line
-							x1={PAD.l}
-							x2={W - PAD.r}
-							y1={y(t)}
-							y2={y(t)}
-							stroke="var(--color-border)"
-							stroke-width="1"
-						/>
-						<text
-							x={PAD.l - 6}
-							y={y(t) + 4}
-							text-anchor="end"
-							font-size="12"
-							fill="var(--color-text-muted)"
-						>
-							{fmt(t)}h
-						</text>
-					</g>
-				))}
-				{days.map((d, i) => (
-					<text
-						key={d.date}
-						x={x(i)}
-						y={H - 6}
-						text-anchor="middle"
-						font-size="12"
-						fill="var(--color-text-muted)"
-					>
-						{md(d.date)}
-					</text>
-				))}
-				{series.map((s) =>
-					paths(s.values, x, y).map((p) => (
-						<path
-							key={`${s.key}${p}`}
-							d={p}
-							fill="none"
-							stroke={s.color}
-							stroke-width="2"
-							data-series={s.key}
-						/>
-					))
-				)}
-				{series.map((s) =>
-					s.values.map((v, i) =>
-						v === null ? null : (
-							<circle key={`${s.key}${days[i].date}`} cx={x(i)} cy={y(v)} r="3" fill={s.color}>
-								<title>{`${md(days[i].date)} ${s.label} ${fmt(v)}h`}</title>
-							</circle>
-						)
-					)
-				)}
-			</svg>
-			<div class="mt-2 flex gap-4 text-xs text-text-muted">
-				{series.map((s) => (
-					<span key={s.key} class="inline-flex items-center gap-1">
-						<span class="inline-block w-3 h-[2px]" style={{ background: s.color }} />
-						{s.label}
-					</span>
-				))}
-			</div>
-		</div>
-	);
-}
 
 export function Velocity({ v, current }: { v: SchoolFlow["velocity"]; current: number }) {
 	const shown = v.sprints.filter((s) => s.ended || s.sprint === current).slice(-6);
@@ -198,10 +88,12 @@ const sameWeights = (a: Weight[], b: Weight[]) =>
 function WeightBar({
 	weights,
 	colors,
+	names,
 	muted,
 }: {
 	weights: Weight[];
 	colors: Map<string, string>;
+	names: Record<string, string>;
 	muted?: boolean;
 }) {
 	if (!weights.length) return <span class="text-xs text-text-muted">—</span>;
@@ -212,9 +104,9 @@ function WeightBar({
 					key={w.login}
 					class="min-w-0 px-1 text-[0.65rem] leading-5 text-white truncate"
 					style={{ width: `${w.share}%`, background: colors.get(w.login) }}
-					title={`${w.login} ${fmt(w.share)}%`}
+					title={`${nameOf(names, w.login)} ${fmt(w.share)}%`}
 				>
-					{w.login} {fmt(w.share)}%
+					{nameOf(names, w.login)} {fmt(w.share)}%
 				</div>
 			))}
 		</div>
@@ -248,7 +140,12 @@ function PrCounts({ prs }: { prs?: { open: number; merged: number; closed: numbe
 	);
 }
 
-function Weights({ pbis }: { pbis: SchoolFlow["pbis"] }) {
+/**
+ * The sprint's PBIs, one line each (the subject only): SP, PR count and state, and the
+ * weights column only when some PBI has weights (an all-empty column says nothing).
+ */
+function PbiRows({ pbis, names }: { pbis: SchoolFlow["pbis"]; names: Record<string, string> }) {
+	const withWeights = pbis.some((p) => p.weights.length > 0 || (p.start?.length ?? 0) > 0);
 	const colors = new Map<string, string>();
 	for (const p of pbis)
 		for (const w of [...p.weights, ...(p.start ?? [])])
@@ -257,28 +154,35 @@ function Weights({ pbis }: { pbis: SchoolFlow["pbis"] }) {
 	return (
 		<div
 			class="grid gap-y-2 gap-x-4 items-center"
-			style={{ gridTemplateColumns: "minmax(0,2fr) 3rem 5rem minmax(0,3fr)" }}
+			style={{
+				gridTemplateColumns: withWeights
+					? "minmax(0,2fr) 3rem 5rem minmax(0,3fr)"
+					: "minmax(0,1fr) 3rem 5rem",
+			}}
+			data-weights={withWeights}
 		>
 			{pbis.map((p) => {
 				const changed = p.start !== null && p.start.length > 0 && !sameWeights(p.start, p.weights);
 				return (
 					<div key={p.id} class="contents" data-pbi={p.ref ?? p.id}>
 						<div class="text-sm text-text-base truncate" title={p.title}>
-							{p.title}
+							{subject(p.title)}
 						</div>
 						<div class="text-xs text-text-muted text-right">
 							{p.points === null ? "—" : `${fmt(p.points)} SP`}
 						</div>
 						<PrCounts prs={p.prs} />
-						<div class="flex flex-col gap-1">
-							<WeightBar weights={p.weights} colors={colors} />
-							{changed && (
-								<div class="flex items-center gap-2" data-start>
-									<span class="text-[0.65rem] text-text-muted shrink-0">開始</span>
-									<WeightBar weights={p.start ?? []} colors={colors} muted />
-								</div>
-							)}
-						</div>
+						{withWeights && (
+							<div class="flex flex-col gap-1">
+								<WeightBar weights={p.weights} colors={colors} names={names} />
+								{changed && (
+									<div class="flex items-center gap-2" data-start>
+										<span class="text-[0.65rem] text-text-muted shrink-0">開始</span>
+										<WeightBar weights={p.start ?? []} colors={colors} names={names} muted />
+									</div>
+								)}
+							</div>
+						)}
 					</div>
 				);
 			})}
@@ -287,9 +191,14 @@ function Weights({ pbis }: { pbis: SchoolFlow["pbis"] }) {
 }
 
 export function SchoolSprintView({ flow }: { flow: SchoolFlow }) {
+	const [filter] = useSchoolFilter();
+	const names = flow.names ?? {};
 	const rest = flow.now.remaining + flow.now.deferred;
+	const people = [...new Set(flow.pbis.flatMap((p) => p.people ?? []))].sort();
+	const pbis = flow.pbis.filter((p) => passes(filter, p));
 	return (
-		<section class="mt-8 p-5 bg-surface rounded-lg" aria-label={flow.sprint.title}>
+		<section class="mb-6 p-5 bg-surface rounded-lg" aria-label={flow.sprint.title}>
+			<SchoolFilterBar people={people} names={names} />
 			<div class="grid gap-8 lg:grid-cols-[3fr_2fr]">
 				<div class="min-w-0">
 					<div class="flex items-baseline gap-3 mb-3">
@@ -313,10 +222,10 @@ export function SchoolSprintView({ flow }: { flow: SchoolFlow }) {
 					<Velocity v={flow.velocity} current={flow.sprint.number} />
 				</div>
 			</div>
-			{flow.pbis.length > 0 && (
+			{pbis.length > 0 && (
 				<div class="mt-8">
-					<h2 class="m-0 mb-3 text-base font-semibold text-text-base">重み</h2>
-					<Weights pbis={flow.pbis} />
+					<h2 class="m-0 mb-3 text-base font-semibold text-text-base">PBI</h2>
+					<PbiRows pbis={pbis} names={names} />
 				</div>
 			)}
 		</section>

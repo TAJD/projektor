@@ -16,6 +16,7 @@ import { burndown } from "./flow";
 // biome-ignore lint/suspicious/noExplicitAny: response bodies are checked field by field
 type Json = any;
 let headers: Record<string, string>;
+let workspaceId = "";
 let n = 0;
 const rid = () => `flow-request-${Date.now()}-${++n}`;
 const today = jstDate(Date.now());
@@ -31,6 +32,7 @@ afterAll(() => {
 
 beforeEach(async () => {
 	const f = await seedFixture({ role: "admin" });
+	workspaceId = f.workspace.id;
 	await seedDefaultTaskTypes(env.DB, f.workspace.id);
 	await seedDefaultTaskStatuses(env.DB, f.workspace.id);
 	await seedDefaultCustomFields(env.DB, f.workspace.id);
@@ -170,6 +172,8 @@ describe("school calendar op", () => {
 		expect(flow.body.days.map((d: Json) => d.date)).toEqual(
 			[0, 2, 4, 6, 8].map((i) => addDays(start, i))
 		);
+		// The start (planning) day is day 0; the sprint's school days after it are 1..n.
+		expect(flow.body.days.map((d: Json) => d.day)).toEqual([0, 1, 2, 3, 4]);
 		// Days not reached yet are null, never 0.
 		expect(flow.body.days.every((d: Json) => d.remaining === null)).toBe(true);
 	});
@@ -540,5 +544,34 @@ describe("PR trail (pr op)", () => {
 			ops: [{ op: "pr", repo: "no-slash", number: 1, state: "open", refs: [] }],
 		});
 		expect(bad.status).toBe(400);
+	});
+});
+
+describe("screen data", () => {
+	it("names logins by the daily's call names and lists who is on each PBI", async () => {
+		await write({
+			requestId: rid(),
+			ops: [
+				{ op: "sprint", number: 2, start: addDays(today, 40), review: addDays(today, 47) },
+				{
+					op: "pbi",
+					ref: "g",
+					sprint: 2,
+					title: "架空の主題：副題",
+					genre: "アプリ",
+					assignees: ["Alpha"],
+				},
+				{ op: "task", ref: "g1", pbi: "g", title: "架空の作業", assignees: ["beta"] },
+			],
+		});
+		// A daily member added by GitHub login (no Laminar account), with made-up call names.
+		await env.DB.prepare(
+			"INSERT INTO school_daily_members (workspace_id, user_id, call_names, updated_at) VALUES (?, 'gh:beta', ?, 0)"
+		)
+			.bind(workspaceId, JSON.stringify(["べーた", "B"]))
+			.run();
+		const flow = await get("/bot/scrum/flow?sprint=2");
+		expect(flow.body.names).toEqual({ beta: "べーた" });
+		expect(flow.body.pbis[0]).toMatchObject({ genre: "アプリ", people: ["alpha", "beta"] });
 	});
 });

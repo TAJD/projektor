@@ -171,11 +171,11 @@ export function burndown(
 	return days.map((date, n) => {
 		const at = Math.min(jstStartUnix(addDays(date, 1)), nowSec);
 		if (jstStartUnix(date) > nowSec || at < firstAt)
-			return { date, day: n + 1, ...EMPTY, added: [], removed: [] };
+			return { date, day: n, ...EMPTY, added: [], removed: [] };
 		const { p, members } = point(replay(at), sprintId);
 		const out: FlowDay = {
 			date,
-			day: n + 1,
+			day: n,
 			...p,
 			added: prev ? [...members].filter((id) => !prev?.has(id)).map(label) : [],
 			removed: prev ? [...prev].filter((id) => !members.has(id)).map(label) : [],
@@ -262,7 +262,16 @@ export async function readFlow(ctx: ServiceCtx, raw: unknown, nowMs: number = Da
 	const snap = snapshotOf(data, {});
 	const days =
 		sprint.start && sprint.review
-			? schoolDaysIn(await knownDays(ctx, sprint.start, sprint.review), sprint.start, sprint.review)
+			? [
+					// Day 0 is the start (planning) day, which is also the last sprint's review day; the
+					// sprint's own school days are the ones after it, up to the review (6 in a school sprint).
+					sprint.start,
+					...schoolDaysIn(
+						await knownDays(ctx, sprint.start, sprint.review),
+						addDays(sprint.start, 1),
+						sprint.review
+					),
+				]
 			: [];
 	const labels = new Map(data.rows.map((r) => [r.id, r.ref ?? r.number]));
 	const events = await readEvents(ctx.db, ctx.workspaceId, Math.floor(nowMs / 1000));
@@ -343,6 +352,17 @@ export async function readFlow(ctx: ServiceCtx, raw: unknown, nowMs: number = Da
 			weights: p.weights ?? [],
 			start: startOf(p),
 			prs: prCounts(p.id),
+			genre: p.genre ?? null,
+			// Everyone on the PBI (its assignees, its Tasks', its weights) for the person filter.
+			people: [
+				...new Set(
+					[
+						...p.assignees,
+						...snap.tasks.filter((t) => t.pbi === (p.ref ?? p.id)).flatMap((t) => t.assignees),
+						...(p.weights ?? []).map((w) => w.login),
+					].map((l) => l.toLowerCase())
+				),
+			],
 		}));
 
 	return {
@@ -368,7 +388,37 @@ export async function readFlow(ctx: ServiceCtx, raw: unknown, nowMs: number = Da
 		},
 		baselineAt: base?.at ?? null,
 		pbis,
+		names: await namesOf(ctx),
 	};
+}
+
+/**
+ * What to call each GitHub login on screen: the first call name of the daily's member
+ * (joined through school_people, or a member added as gh:<login>). Read from D1 only;
+ * a login with no call name is shown as itself.
+ */
+export async function namesOf(ctx: ServiceCtx): Promise<Record<string, string>> {
+	const rows = await ctx.db
+		.prepare(
+			`SELECT p.login AS login, m.call_names AS names FROM school_people p
+			 JOIN school_daily_members m ON m.workspace_id = p.workspace_id AND m.user_id = p.user_id
+			 WHERE p.workspace_id = ?
+			 UNION ALL SELECT substr(m.user_id, 4), m.call_names FROM school_daily_members m
+			 WHERE m.workspace_id = ? AND m.user_id LIKE 'gh:%'`
+		)
+		.bind(ctx.workspaceId, ctx.workspaceId)
+		.all<{ login: string; names: string }>();
+	const out: Record<string, string> = {};
+	for (const r of rows.results) {
+		let first: unknown;
+		try {
+			first = (JSON.parse(r.names) as unknown[])[0];
+		} catch {
+			first = undefined;
+		}
+		if (typeof first === "string" && first.trim()) out[r.login.toLowerCase()] = first.trim();
+	}
+	return out;
 }
 
 export async function readBaseline(ctx: ServiceCtx, raw: unknown) {

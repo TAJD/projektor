@@ -73,7 +73,8 @@ describe("SchoolSprintView", () => {
 		expect(container.querySelector('[data-pbi="a"] [data-start]')).not.toBeNull();
 		expect(container.querySelector('[data-pbi="b"] [data-start]')).toBeNull();
 		expect(container.querySelector('[data-prs="3"]')?.textContent).toContain("PR 3");
-		expect(container.querySelectorAll("input, textarea, select, button")).toHaveLength(0);
+		expect(container.querySelector('[data-series="ideal"]')).not.toBeNull();
+		expect(container.querySelector("input, textarea, select")).toBeNull();
 		expect(container.querySelector('a[href^="/review?sprint="]')?.textContent).toBe("レビュー用");
 	});
 });
@@ -100,5 +101,25 @@ describe("SchoolSprintPanel", () => {
 		);
 		await waitFor(() => expect(container.querySelector("section")).not.toBeNull());
 		expect(String(fetch.mock.calls[0][0])).toContain("/api/school/scrum/flow?sprintId=s1");
+	});
+});
+
+describe("PBI rows", () => {
+	it("leave out the weights column when no PBI has weights, and follow the genre filter", () => {
+		history.replaceState(null, "", "/sprints?genre=%E3%82%A2%E3%83%97%E3%83%AA");
+		const flow: SchoolFlow = {
+			...FLOW,
+			pbis: [
+				{ ...FLOW.pbis[0], title: "架空の主題：副題", weights: [], start: null, genre: "アプリ" },
+				{ ...FLOW.pbis[1], weights: [], start: null, genre: "発信" },
+			],
+		};
+		const { container } = render(<SchoolSprintView flow={flow} />);
+		const rows = container.querySelectorAll("[data-pbi]");
+		expect(rows).toHaveLength(1);
+		expect(rows[0].textContent).toContain("架空の主題");
+		expect(rows[0].textContent).not.toContain("副題");
+		expect(container.querySelector('[data-weights="false"]')).not.toBeNull();
+		history.replaceState(null, "", "/");
 	});
 });

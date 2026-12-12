@@ -1,4 +1,5 @@
 import { ArrowRightIcon, PlusIcon } from "@heroicons/react/24/outline";
+import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useState } from "preact/hooks";
 import {
 	currentProject,
@@ -6,6 +7,8 @@ import {
 	projectReady,
 	projectError as storeProjectError,
 } from "../lib/project-context";
+import { visibleGoal } from "../school/scrum/filters";
+import SchoolSprintList from "../school/scrum/SchoolSprintList";
 import SchoolSprintPanel, { SCHOOL_PROJECT_KEY } from "../school/scrum/SchoolSprintPanel";
 import { apiFetch } from "../utils/api-client";
 import { dateInputToUnix, formatUnixDate } from "../utils/date-input";
@@ -543,6 +546,8 @@ interface SprintManagerContentProps {
 	createForm: ReturnType<typeof useSprintCreateForm>;
 	complete: ReturnType<typeof useSprintComplete>;
 	velocity: ReturnType<typeof useSprintVelocity>;
+	/** fork: the school sprint panel, shown first for project SCRUM. */
+	schoolTop?: ComponentChildren;
 }
 
 /** Global mode groups sprints under their project (projects-list order; a
@@ -575,7 +580,9 @@ function SprintManagerContent({
 	createForm,
 	complete,
 	velocity,
+	schoolTop,
 }: SprintManagerContentProps) {
+	const school = project?.key === SCHOOL_PROJECT_KEY;
 	const activeCount = activeCountOf(sprints);
 	const completedSprints = completedSprintsOf(sprints);
 	const showActiveNotice = shouldShowActiveNotice(activeCount, createForm.showCreate);
@@ -611,7 +618,9 @@ function SprintManagerContent({
 			)}
 
 			{/* Active sprint warning */}
-			{showActiveNotice && <ActiveSprintNotice sprints={sprints} isGlobal={isGlobal} />}
+			{schoolTop}
+
+			{showActiveNotice && !school && <ActiveSprintNotice sprints={sprints} isGlobal={isGlobal} />}
 
 			{/* Header row */}
 			<div class="flex justify-between items-center mb-4">
@@ -674,6 +683,20 @@ function SprintManagerContent({
 						/>
 					</section>
 				))
+			) : school ? (
+				<SchoolSprintList sprints={sprints}>
+					{(list) => (
+						<SprintList
+							sprints={list}
+							completeId={complete.completeId}
+							completing={complete.completing}
+							completeError={complete.completeError}
+							onStartComplete={complete.start}
+							onConfirmComplete={complete.confirm}
+							onCancelComplete={complete.cancel}
+						/>
+					)}
+				</SchoolSprintList>
 			) : (
 				<SprintList
 					sprints={sprints}
@@ -716,22 +739,22 @@ export default function SprintManager({ workspaceSlug }: Props) {
 		);
 
 	return (
-		<>
-			<SprintManagerContent
-				project={project}
-				projects={projects}
-				isGlobal={isGlobal}
-				sprints={sprints}
-				createForm={createForm}
-				complete={complete}
-				velocity={velocity}
-			/>
-			<SchoolSprintPanel
-				projectKey={isGlobal ? undefined : project?.key}
-				sprintId={(sprints.find((s) => s.status === "active") ?? sprints.at(-1))?.id}
-				workspaceSlug={workspaceSlug}
-			/>
-		</>
+		<SprintManagerContent
+			project={project}
+			projects={projects}
+			isGlobal={isGlobal}
+			sprints={sprints}
+			createForm={createForm}
+			complete={complete}
+			velocity={velocity}
+			schoolTop={
+				<SchoolSprintPanel
+					projectKey={isGlobal ? undefined : project?.key}
+					sprintId={(sprints.find((s) => s.status === "active") ?? sprints.at(-1))?.id}
+					workspaceSlug={workspaceSlug}
+				/>
+			}
+		/>
 	);
 }
 
@@ -1059,7 +1082,9 @@ function SprintRow({
 				<span class="font-semibold text-base text-text-base">{sprint.name}</span>
 				{statusBadge(sprint.status)}
 			</div>
-			{sprint.goal && <p class="text-sm text-text-muted italic mb-2">{sprint.goal}</p>}
+			{visibleGoal(sprint.goal) && (
+				<p class="text-sm text-text-muted italic mb-2">{visibleGoal(sprint.goal)}</p>
+			)}
 			<SprintDates startDate={sprint.startDate} endDate={sprint.endDate} />
 			<div class="flex gap-2 items-center flex-wrap">
 				<Button

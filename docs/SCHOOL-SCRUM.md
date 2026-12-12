@@ -43,6 +43,9 @@ ideaboost-whiteboard の `/bot/scrum` と同じ形の口。`POST /bot/scrum`（=
   - `points`：今のボードの `/bot/scrum/flow` と同じ形（開始から各暦日の終わりと今、`at` はミリ秒、`totalHours`・`remainingHours`・`deferredHours`・`openUnestimated` ほか）。照合用。
   - `now`：今の値。`velocity`：Sprint ごとの完了 PBI の SP（見送りは数えない、Projektor の速度と同じ数え方）と、終わった直近 3 Sprint の平均。`pbis`：重みの今と開始の値。
 - 学校日の暦は `days {days:[{date, school, event?}]}` op で入れる。デイリーと同じ表 `school_days`。
+- Sprint の日：開始日（計画の日。前の Sprint のレビューの日と同じ）を 0 日目とし、その次の学校日からレビューの日までを 1〜n 日目とする（学校の Sprint は 6 日）。0 日目の値が理想線の起点になる。
+- バーンダウンの図は使い回せる部品 `apps/web/src/school/scrum/Burndown.tsx`（`<Burndown days={flow.days} />`、範囲・済み・薄い理想線）。レビュー用まとめなど他の画面もこれを使う。
+- 画面の絞り込み（ジャンル・人）は `apps/web/src/school/scrum/filters.tsx`。URL の `?genre=`・`?who=` に持ち、Sprint の画面とプロジェクトの画面で続く。人の名前はデイリーのメンバーの呼び名（D1、flow の `names`）、無ければ login。
 
 ## 予定（plan）
 - `plan {ref, lane, title, date}`（節目）か `plan {ref, lane, title, start, end}`（帯）。同じ ref は上書き。`unplan {ref}` で消す。lane は スプリント・ハッカソン・アプリ・発信・その他。200 件まで。
