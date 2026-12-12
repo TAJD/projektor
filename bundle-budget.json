@@ -20,7 +20,7 @@
     "ConnectAgentGuide.js": 862,
     "ConnectorManager.js": 1665,
     "daily.css": 1928,
-    "DailyScrum.js": 6880,
+    "DailyScrum.js": 8125,
     "date-input.js": 322,
     "Dialog.js": 916,
     "drafts.js": 354,
@@ -181,6 +181,6 @@
     "xychartDiagram-ELKLHX3M.js": 11651
   },
   "api": {
-    "worker.js": 447634
+    "worker.js": 453355
   }
 }

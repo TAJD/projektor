@@ -167,3 +167,59 @@ describe("DailyScrum switched by voice", () => {
 		vi.doUnmock("./voice");
 	});
 });
+
+describe("DailyScrum with the AI", () => {
+	it("fills the speaker's fields from the AI's tidy of the turn, not the raw words", async () => {
+		const handlers: { onCommitted?: (t: string) => void } = {};
+		vi.doMock("./voice", () => ({
+			startVoice: (o: { onCommitted: (t: string) => void; onState: (s: string) => void }) => {
+				handlers.onCommitted = o.onCommitted;
+				o.onState("listening");
+				return { stop: () => {} };
+			},
+		}));
+		vi.resetModules();
+		const { default: Screen } = await import("./DailyScrum");
+		const bodies: Record<string, unknown>[] = [];
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async (url: string, init?: RequestInit) => {
+				const json = (v: unknown) =>
+					new Response(JSON.stringify(v), { headers: { "Content-Type": "application/json" } });
+				if (String(url).endsWith("/ai")) {
+					const b = JSON.parse(String(init?.body)) as Record<string, unknown>;
+					bodies.push(b);
+					if (b.mode === "tidy")
+						return json({
+							mode: "tidy",
+							result: { yesterday: "一覧を作った", today: "並び替えを仕上げる", blockers: "" },
+						});
+					return json({ mode: b.mode, result: { yesterday: "", today: "", blockers: "" } });
+				}
+				if (init?.method === "PUT")
+					return json({
+						yesterday: "",
+						today: "",
+						blockers: "",
+						absent: false,
+						rev: 1,
+						updatedAt: 0,
+					});
+				return json({ ...VIEW, entries: {}, features: { voice: true, ai: true } });
+			})
+		);
+		render(<Screen workspaceSlug="ws" />);
+		fireEvent.click(await screen.findByRole("button", { name: /始める/ }));
+		fireEvent.keyDown(window, { key: "ArrowDown" });
+		handlers.onCommitted?.("えーと昨日は一覧を作りました。今日は並び替えを仕上げます");
+		await waitFor(() => expect(screen.getByDisplayValue("一覧を作った")).toBeTruthy(), {
+			timeout: 5000,
+		});
+		expect(screen.getByDisplayValue("並び替えを仕上げる")).toBeTruthy();
+		expect(screen.queryByDisplayValue(/えーと/)).toBeNull();
+		const t = bodies.find((b) => b.mode === "tidy");
+		expect(t?.transcript).toBe("えーと昨日は一覧を作りました。今日は並び替えを仕上げます");
+		expect(bodies.some((b) => b.mode === "warm")).toBe(true);
+		vi.doUnmock("./voice");
+	}, 10_000);
+});

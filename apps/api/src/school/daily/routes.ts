@@ -13,17 +13,18 @@ import { serviceErrToResponse } from "../../http/error-adapter";
 import { authMiddleware } from "../../middleware/auth";
 import { workspaceMiddleware } from "../../middleware/workspace";
 import { ctxFromHono } from "../../services/types";
+import { type AiEnv, aiConfigured, runAi } from "./ai";
 import { getAvatar, getDaily, putAvatar, putDays, putEntry, putMember, putNote } from "./service";
 import { openVoice, voiceConfigured } from "./voice";
 
-type SchoolEnv = { ELEVENLABS_API_KEY?: string; GEMINI_API_KEY?: string; AI?: unknown };
+type SchoolEnv = AiEnv & { ELEVENLABS_API_KEY?: string };
 const schoolEnv = (c: Context<HonoEnv>) => c.env as unknown as SchoolEnv;
 
 /** What the screen may offer, from which secrets are set (display only; each route checks again). */
 export function dailyFeatures(env: SchoolEnv) {
 	return {
 		voice: voiceConfigured(env),
-		ai: !!env.AI || (typeof env.GEMINI_API_KEY === "string" && env.GEMINI_API_KEY.length >= 20),
+		ai: aiConfigured(env),
 	};
 }
 
@@ -99,6 +100,11 @@ schoolDailyRouter.put(
 			})
 		);
 	})
+);
+
+schoolDailyRouter.post(
+	"/ai",
+	handle(async (c) => c.json(await runAi(ctxFromHono(c), schoolEnv(c), await body(c))))
 );
 
 schoolDailyRouter.put(

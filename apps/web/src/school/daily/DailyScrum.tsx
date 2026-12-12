@@ -25,10 +25,15 @@ import {
 	TURN_GUIDE_MS,
 } from "./model";
 import { routeSegments } from "./phrases.js";
+import { activityText, addItems, createTidy } from "./tidy";
 import { startVoice, type VoiceState } from "./voice";
 
 const END = "end";
 type NotePhase = "general" | "teacher";
+type Fields = Record<Field, string>;
+const EMPTY: Fields = { yesterday: "", today: "", blockers: "" };
+/** The AI is used only on today's daily, by someone who can write. */
+const aiOn = (v: DailyView | null) => !!v?.features?.ai && v.canWrite && v.date === v.today;
 const VOICE_LABEL: Record<VoiceState, string> = {
 	connecting: "マイクをつないでいます",
 	listening: "聞き取り中",
@@ -83,6 +88,16 @@ export default function DailyScrum({ workspaceSlug }: Props) {
 	const lapStart = useRef<number | null>(null);
 	const saveTimer = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
 	const date = useMemo(readDate, []);
+	const [aiHints, setAiHints] = useState<Record<string, Fields>>({});
+	const draftsRef = useRef(drafts);
+	draftsRef.current = drafts;
+	const noteDraftsRef = useRef(noteDrafts);
+	noteDraftsRef.current = noteDrafts;
+	/** What a turn's fields held before its first tidy; the AI keeps it and adds what was said. */
+	const kept = useRef<Record<string, Fields>>({});
+	const tidy = useRef<ReturnType<typeof createTidy> | null>(null);
+	const asked = useRef(new Set<string>());
+	const noteTimer = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
 
 	const load = useCallback(async () => {
 		try {
@@ -123,10 +138,9 @@ export default function DailyScrum({ workspaceSlug }: Props) {
 
 	// A committed transcript lands in the current speaker's fields: "昨日は…" / "今日は…" / "困っているのは…"
 	// pick the field, and text without a lead-in goes on in the field last used.
-	const route = useCallback((text: string) => {
-		const key = phaseRef.current;
+	const placeRaw = useCallback((key: string, text: string) => {
 		const v = viewRef.current;
-		if (!text || !key || !v?.canWrite || key === END) return;
+		if (!text || !v?.canWrite || key === END) return;
 		if (key === GENERAL || key === TEACHER) {
 			const k = key as NotePhase;
 			setNoteDrafts((d) => {
@@ -150,6 +164,79 @@ export default function DailyScrum({ workspaceSlug }: Props) {
 			return { ...d, [key]: next };
 		});
 	}, []);
+	const fieldsOf = (key: string): Fields => {
+		const e = viewRef.current?.entries[key];
+		const d = draftsRef.current[key];
+		return {
+			yesterday: d?.yesterday ?? e?.yesterday ?? "",
+			today: d?.today ?? e?.today ?? "",
+			blockers: d?.blockers ?? e?.blockers ?? "",
+		};
+	};
+	const route = useCallback(
+		(text: string) => {
+			const key = phaseRef.current;
+			const v = viewRef.current;
+			if (!text || !key || !v?.canWrite || key === END) return;
+			if (aiOn(v) && tidy.current && !tidy.current.failed) {
+				if (key !== GENERAL && key !== TEACHER && !(key in kept.current))
+					kept.current[key] = fieldsOf(key);
+				tidy.current.add(key, text);
+				return;
+			}
+			placeRaw(key, text);
+		},
+		[placeRaw]
+	);
+	const ai = useCallback(
+		<T,>(body: Record<string, unknown>) =>
+			apiFetch<{ result: T }>("/api/school/daily/ai", { workspaceSlug, method: "POST", body }),
+		[workspaceSlug]
+	);
+	const terms = (v: DailyView) => v.members.flatMap((m) => m.callNames).join("\n");
+
+	// The AI's side of the daily: tidy each turn from what was said, draft before each speaker, warm up once.
+	const aiReady = aiOn(view);
+	useEffect(() => {
+		if (!aiReady) return;
+		tidy.current = createTidy({
+			run: async (key, transcript) => {
+				const v = viewRef.current;
+				if (!v) return;
+				if (key === GENERAL || key === TEACHER) {
+					const k = key as NotePhase;
+					const current = noteDraftsRef.current[k] ?? v.notes[k].body;
+					const r = await ai<{ items: string[] }>({
+						mode: "memo",
+						phase: k,
+						transcript,
+						current,
+						terms: terms(v),
+					});
+					setNoteDrafts((d) => ({ ...d, [k]: addItems(d[k] ?? v.notes[k].body, r.result.items) }));
+					return;
+				}
+				const r = await ai<Fields>({
+					mode: "tidy",
+					name: v.members.find((m) => m.userId === key)?.name ?? "",
+					plan: v.previous[key]?.today ?? "",
+					activity: activityText(v.trace[key], v.tasks[key]),
+					terms: terms(v),
+					transcript,
+					...(kept.current[key] ?? EMPTY),
+				});
+				// Someone typing in this turn's fields wins; the next tidy catches up.
+				const el = document.activeElement as HTMLElement | null;
+				if (el?.tagName === "TEXTAREA" && el.closest(`[data-turn="${CSS.escape(key)}"]`)) return;
+				setDrafts((d) => ({ ...d, [key]: { ...d[key], ...r.result } }));
+			},
+			fail: (key, lines) => {
+				for (const line of lines) placeRaw(key, line);
+			},
+		});
+		void ai({ mode: "warm" }).catch(() => {});
+		return () => tidy.current?.stop();
+	}, [aiReady, ai, placeRaw]);
 
 	const startListening = useCallback(() => {
 		const v = viewRef.current;
@@ -206,6 +293,7 @@ export default function DailyScrum({ workspaceSlug }: Props) {
 			if (cur === null) return;
 			const next = stepPhase(keys, cur, delta, absent);
 			if (next === cur) return;
+			tidy.current?.finish(cur);
 			closeLap(cur);
 			phaseRef.current = next;
 			lastSwitch.current = Date.now();
@@ -225,6 +313,7 @@ export default function DailyScrum({ workspaceSlug }: Props) {
 		(key: string) => {
 			const cur = phaseRef.current;
 			if (cur === null || key === cur) return;
+			tidy.current?.finish(cur);
 			closeLap(cur);
 			phaseRef.current = key;
 			lastSwitch.current = Date.now();
@@ -329,6 +418,31 @@ export default function DailyScrum({ workspaceSlug }: Props) {
 			saveTimer.current[userId] = setTimeout(() => void save(userId), 800);
 		}
 	}, [drafts, save]);
+	useEffect(() => {
+		// Notes filled from speech save the same way.
+		for (const key of Object.keys(noteDrafts)) {
+			clearTimeout(noteTimer.current[key]);
+			noteTimer.current[key] = setTimeout(() => void saveNote(key as NotePhase), 800);
+		}
+	}, [noteDrafts, saveNote]);
+	useEffect(() => {
+		// A draft from the AI for the speaker whose fields are still empty, shown as the placeholders.
+		const v = viewRef.current;
+		if (!aiReady || !v || !phase || phase === END || phase === GENERAL || phase === TEACHER) return;
+		if (asked.current.has(phase)) return;
+		const e = v.entries[phase];
+		if (e && (e.yesterday || e.today || e.blockers || e.absent)) return;
+		asked.current.add(phase);
+		const key = phase;
+		void ai<Fields>({
+			mode: "suggest",
+			name: v.members.find((m) => m.userId === key)?.name ?? "",
+			plan: v.previous[key]?.today ?? "",
+			activity: activityText(v.trace[key], v.tasks[key]),
+		})
+			.then((r) => setAiHints((h) => ({ ...h, [key]: r.result })))
+			.catch(() => {});
+	}, [aiReady, phase, ai]);
 
 	if (error && !view) return <p class="sd-problem">{error}</p>;
 	if (!view) return <div class="sd-loading" aria-busy="true" />;
@@ -495,8 +609,15 @@ export default function DailyScrum({ workspaceSlug }: Props) {
 	}
 
 	const tasks = member ? (view.tasks[member.userId] ?? []) : [];
+	const aiHint = member ? aiHints[member.userId] : undefined;
 	const hint = member
-		? suggestion(view.trace[member.userId], view.tasks[member.userId], view.previous[member.userId])
+		? aiHint && (aiHint.yesterday || aiHint.today || aiHint.blockers)
+			? aiHint
+			: suggestion(
+					view.trace[member.userId],
+					view.tasks[member.userId],
+					view.previous[member.userId]
+				)
 		: null;
 	return (
 		<div class="sd-root sd-live">
@@ -519,7 +640,7 @@ export default function DailyScrum({ workspaceSlug }: Props) {
 									))}
 								</ul>
 							</div>
-							<div class="sd-fields">
+							<div class="sd-fields" data-turn={member.userId}>
 								{FIELDS.map(([f, label]) => (
 									<label class="sd-field" key={f} data-field={f}>
 										<span class="sd-field-label">{label}</span>
