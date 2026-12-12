@@ -1,4 +1,3 @@
-import { ChevronDownIcon } from "@heroicons/react/24/outline";
 import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { apiFetch } from "../utils/api-client";
 import { clearAllDrafts } from "../utils/drafts";
@@ -12,6 +11,7 @@ import {
 } from "../utils/prefs";
 import { PUBLIC_VIEWER_EMAIL } from "../utils/public-viewer";
 import { resolveWorkspaceSlug } from "../utils/workspace";
+import { ChevronDownIcon } from "./ui/icons";
 import { Popover } from "./ui/Popover";
 
 interface Props {

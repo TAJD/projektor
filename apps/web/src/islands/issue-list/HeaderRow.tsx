@@ -1,6 +1,6 @@
-import { PlusIcon } from "@heroicons/react/24/outline";
 import { getBacklogIssues, type Issue } from "../board-utils";
 import { Button } from "../ui/Button";
+import { PlusIcon } from "../ui/icons";
 import type { ViewMode } from "./types-view";
 import type { SearchResult } from "./useIssueSearch";
 

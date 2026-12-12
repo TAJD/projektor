@@ -1,6 +1,7 @@
 import type { Dispatch, StateUpdater } from "preact/hooks";
 import { useEffect, useState } from "preact/hooks";
 import { ApiOfflineError, apiFetch } from "../../utils/api-client";
+import { resolveWorkspaceSlug } from "../../utils/workspace";
 import type { Issue, TaskStatus } from "../board-utils";
 import { buildCreateIssuePayload, buildOptimisticIssue } from "../IssueList-helpers";
 import type { Member, SprintOption } from "../issue-detail-helpers";
@@ -42,11 +43,12 @@ export function useCreateIssueModal({
 	// assignee dropdown (GET /api/workspaces/:slug). No slug, no fetch; a failed
 	// fetch leaves the list empty and the field hidden, never an error.
 	useEffect(() => {
-		if (!workspaceSlug) return;
+		const slug = resolveWorkspaceSlug(workspaceSlug);
+		if (!slug) return;
 		(async () => {
 			try {
-				const data = await apiFetch<{ members: Member[] }>(`/api/workspaces/${workspaceSlug}`, {
-					workspaceSlug,
+				const data = await apiFetch<{ members: Member[] }>(`/api/workspaces/${slug}`, {
+					workspaceSlug: slug,
 				});
 				if (Array.isArray(data?.members)) setMembers(data.members);
 			} catch {
@@ -62,7 +64,7 @@ export function useCreateIssueModal({
 	useEffect(() => {
 		setCreateSprintId("");
 		setSprints([]);
-		if (!workspaceSlug || !createProjectId) return;
+		if (!createProjectId) return;
 		let cancelled = false;
 		(async () => {
 			try {

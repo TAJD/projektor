@@ -492,6 +492,25 @@ describe("SidebarPanel — multiple assignees", () => {
 		expect(changeAssignees).toHaveBeenCalledWith(["u1"]);
 	});
 
+	it("shows an assignee who is no longer a member and lets them be removed", () => {
+		const changeAssignees = vi.fn();
+		const issue: IssueData = {
+			...ISSUE,
+			assignee_id: "gone",
+			assignee_name: "Gone User",
+			assignees: [
+				{ id: "gone", name: "Gone User" },
+				{ id: "u1", name: "Ana" },
+			],
+		};
+		renderPanel(changeAssignees, issue);
+		const trigger = screen.getByRole("combobox", { name: "Change assignees" });
+		expect(trigger.textContent).toContain("Gone User +1");
+		fireEvent.click(trigger);
+		fireEvent.click(screen.getByRole("option", { name: "Gone User" }));
+		expect(changeAssignees).toHaveBeenCalledWith(["u1"]);
+	});
+
 	it("selecting a third member appends it to the set", () => {
 		const changeAssignees = vi.fn();
 		renderPanel(changeAssignees);

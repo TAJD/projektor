@@ -255,6 +255,15 @@ describe("FeedbackInbox — global mode (no projectId prop, no URL hint)", () =>
 		expect(calledUrls.some((u) => u.endsWith("/api/feedback-sources"))).toBe(true);
 	});
 
+	it("links each card to its source with the source's project as ?projectId=", async () => {
+		stubGlobalFetch();
+		render(<FeedbackInbox workspaceSlug="my-ws" />);
+		const a = (await screen.findByText("Onboarding survey")).closest("a");
+		const b = screen.getByText("Old widget").closest("a");
+		expect(a?.getAttribute("href")).toBe(`/feedback/${WORKSPACE_SOURCE_A.id}?projectId=p1`);
+		expect(b?.getAttribute("href")).toBe(`/feedback/${WORKSPACE_SOURCE_B.id}?projectId=p2`);
+	});
+
 	it("gives two projects that share a name their own sections", async () => {
 		stubGlobalFetch(
 			[

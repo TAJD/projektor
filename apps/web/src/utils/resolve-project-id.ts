@@ -18,8 +18,9 @@ export function readUrlProjectId(): string | null {
 	return params.get("projectId") || params.get("id");
 }
 
-export function persistProjectId(id: string): void {
+export function persistProjectId(id: string, updateUrl = true): void {
 	localStorage.setItem(STORAGE_KEY, id);
+	if (!updateUrl) return;
 	const params = new URLSearchParams(window.location.search);
 	if (params.get("projectId") !== id) {
 		params.set("projectId", id);
@@ -37,12 +38,13 @@ export async function fetchProjects<T extends ProjectIdCandidate>(
 export function matchProjectId<T extends ProjectIdCandidate>(
 	projects: readonly T[],
 	urlHint: string | null,
-	matches: (project: T, hint: string) => boolean = (p, hint) => p.id === hint
+	matches: (project: T, hint: string) => boolean = (p, hint) => p.id === hint,
+	updateUrl = true
 ): { project: T | null; error: string | null } {
 	if (urlHint) {
 		const matched = projects.find((p) => matches(p, urlHint)) ?? null;
 		if (matched) {
-			persistProjectId(matched.id);
+			persistProjectId(matched.id, updateUrl);
 			return { project: matched, error: null };
 		}
 		return { project: null, error: "Project not found" };
@@ -51,7 +53,7 @@ export function matchProjectId<T extends ProjectIdCandidate>(
 	const stored = localStorage.getItem(STORAGE_KEY);
 	const resolved =
 		(stored && (projects.find((p) => p.id === stored) ?? null)) || projects[0] || null;
-	if (resolved) persistProjectId(resolved.id);
+	if (resolved) persistProjectId(resolved.id, updateUrl);
 	return { project: resolved, error: null };
 }
 

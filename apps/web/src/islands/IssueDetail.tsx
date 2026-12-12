@@ -1,11 +1,12 @@
-import { ArrowLeftIcon, ExclamationTriangleIcon } from "@heroicons/react/24/outline";
-import { useCallback, useEffect, useState } from "preact/hooks";
+import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { formatIssueRef } from "../lib/issue-ref";
 import { currentProject } from "../lib/project-context";
 import { ApiError, apiFetch } from "../utils/api-client";
 import { claimPrefetchedIssue } from "../utils/issue-prefetch";
 import { issueUrl } from "../utils/issue-url";
 import { fetchAllIssues } from "../utils/paginate";
+import { previousPage } from "../utils/previous-page";
+import { resolveWorkspaceSlug } from "../utils/workspace";
 import { issueAssignees } from "./board-utils";
 import {
 	AttachmentsSection,
@@ -30,6 +31,7 @@ import type {
 	TaskStatus,
 	TaskType,
 } from "./issue-detail-helpers";
+import { ArrowLeftIcon, ExclamationTriangleIcon } from "./ui/icons";
 
 interface Props {
 	issueId?: string;
@@ -144,7 +146,7 @@ function useBackHref() {
 
 	useEffect(() => {
 		try {
-			const ref = document.referrer;
+			const ref = previousPage() ?? document.referrer;
 			if (!ref) return;
 			const url = new URL(ref);
 			if (url.origin !== window.location.origin) return;
@@ -384,10 +386,11 @@ function useIssueCore({
 			}
 		})();
 		(async () => {
-			if (!workspaceSlug) return;
+			const slug = resolveWorkspaceSlug(workspaceSlug);
+			if (!slug) return;
 			try {
-				const data = await apiFetch<{ members: Member[] }>(`/api/workspaces/${workspaceSlug}`, {
-					workspaceSlug,
+				const data = await apiFetch<{ members: Member[] }>(`/api/workspaces/${slug}`, {
+					workspaceSlug: slug,
 				});
 				if (Array.isArray(data?.members)) setMembers(data.members);
 			} catch {
@@ -460,6 +463,10 @@ function useIssueMutations(
 	const [updatingStatus, setUpdatingStatus] = useState(false);
 	const [updatingPriority, setUpdatingPriority] = useState(false);
 	const [updatingAssignee, setUpdatingAssignee] = useState(false);
+	const assigneeSave = useRef<{ inFlight: boolean; pending: string[] | null }>({
+		inFlight: false,
+		pending: null,
+	});
 	const [updatingSprint, setUpdatingSprint] = useState(false);
 	const [updatingType, setUpdatingType] = useState(false);
 	const [typeChangeError, setTypeChangeError] = useState<string | null>(null);
@@ -567,18 +574,29 @@ function useIssueMutations(
 				: prev
 		);
 
-		setUpdatingAssignee(true);
-		try {
-			await apiFetch(`/api/issues/${issueId}`, {
-				workspaceSlug,
-				method: "PATCH",
-				body: { assigneeIds },
-			});
-		} catch {
-			await fetchIssue();
-		} finally {
-			setUpdatingAssignee(false);
+		const save = assigneeSave.current;
+		if (save.inFlight) {
+			save.pending = assigneeIds;
+			return;
 		}
+		save.inFlight = true;
+		setUpdatingAssignee(true);
+		let next: string[] | null = assigneeIds;
+		while (next) {
+			save.pending = null;
+			try {
+				await apiFetch(`/api/issues/${issueId}`, {
+					workspaceSlug,
+					method: "PATCH",
+					body: { assigneeIds: next },
+				});
+			} catch {
+				await fetchIssue();
+			}
+			next = save.pending;
+		}
+		save.inFlight = false;
+		setUpdatingAssignee(false);
 	}
 
 	async function changeSprint(sprintId: string) {

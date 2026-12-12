@@ -1,14 +1,9 @@
-import {
-	ArrowLeftIcon,
-	ArrowRightIcon,
-	ExclamationTriangleIcon,
-	LinkIcon,
-} from "@heroicons/react/24/outline";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { apiFetch } from "../utils/api-client";
 import { applyShareBrand, type WorkspaceBrandDto } from "../utils/brand";
 import { renderMd, renderMermaidDiagrams } from "../utils/markdown";
 import { Badge } from "./ui/Badge";
+import { ArrowLeftIcon, ArrowRightIcon, ExclamationTriangleIcon, LinkIcon } from "./ui/icons";
 
 interface SharedIssue {
 	title: string;

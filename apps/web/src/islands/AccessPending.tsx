@@ -1,4 +1,4 @@
-import { LockClosedIcon } from "@heroicons/react/24/outline";
+import { LockClosedIcon } from "./ui/icons";
 // PROJ-315: shared empty-state shown when a non-admin caller has no project
 // access yet. Rendered by ProjectList, IssueList, and WikiPage in place of their
 // normal empty list so the surface reads as "waiting on an admin", not "empty".

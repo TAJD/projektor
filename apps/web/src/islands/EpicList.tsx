@@ -1,4 +1,3 @@
-import { ArrowDownIcon, ArrowUpIcon, PlusIcon } from "@heroicons/react/24/outline";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import {
 	currentProject,
@@ -29,6 +28,7 @@ import { Card } from "./ui/Card";
 import { useModalFocus } from "./ui/Dialog";
 import { EmptyState } from "./ui/EmptyState";
 import { Input } from "./ui/Input";
+import { ArrowDownIcon, ArrowUpIcon, PlusIcon } from "./ui/icons";
 import Select from "./ui/Select";
 
 interface Props {

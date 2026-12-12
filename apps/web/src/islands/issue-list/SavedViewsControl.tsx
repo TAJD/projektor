@@ -1,4 +1,4 @@
-import { XMarkIcon } from "@heroicons/react/24/outline";
+import { XMarkIcon } from "../ui/icons";
 import Select, { type SelectOption } from "../ui/Select";
 import type { useSavedViews } from "./useSavedViews";
 

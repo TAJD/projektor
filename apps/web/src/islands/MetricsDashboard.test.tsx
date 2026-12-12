@@ -4,7 +4,7 @@
 // /api/projects/:id/flow-metrics via raw fetch + buildHeaders. loading starts as true.
 import { fireEvent, render, screen, within } from "@testing-library/preact";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { __resetProjectStoreForTests } from "../lib/project-context";
+import { __resetProjectStoreForTests, projectError } from "../lib/project-context";
 import MetricsDashboard from "./MetricsDashboard";
 
 const EMPTY_METRICS = {
@@ -251,6 +251,14 @@ describe("MetricsDashboard", () => {
 		);
 		// Code hotspots is per-project: hidden in global mode.
 		expect(screen.queryByText(/Code hotspots/i)).toBeNull();
+	});
+
+	it("ignores a stale shared project error in global mode", async () => {
+		projectError.value = "Project not found";
+		mockFetchMetrics(FULL_METRICS);
+		render(<MetricsDashboard />);
+		expect(await screen.findByText("Throughput")).toBeTruthy();
+		expect(screen.queryByText("Project not found")).toBeNull();
 	});
 
 	it("no URL param no longer falls back to the stored project id — global mode aggregates the workspace (PROJ-723 superseded by global views)", async () => {

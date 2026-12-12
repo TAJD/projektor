@@ -1,4 +1,3 @@
-import { ChevronRightIcon } from "@heroicons/react/24/outline";
 import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import type uPlot from "uplot";
@@ -24,6 +23,7 @@ import {
 	ThroughputChart,
 	tickIndices,
 } from "./metrics/flow-charts";
+import { ChevronRightIcon } from "./ui/icons";
 import Select, { type SelectOption } from "./ui/Select";
 
 interface Distribution {
@@ -184,7 +184,7 @@ function useFlowMetrics(workspaceSlug: string | undefined, range: RangeState) {
 	}, [workspaceSlug, isGlobal]);
 
 	const projectId = projectReady.value ? (currentProject.value?.id ?? null) : undefined;
-	const error = storeProjectError.value ?? fetchError;
+	const error = isGlobal ? fetchError : (storeProjectError.value ?? fetchError);
 
 	useEffect(() => {
 		if (isGlobal) {

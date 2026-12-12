@@ -1,4 +1,3 @@
-import { ArrowRightIcon, PlusIcon } from "@heroicons/react/24/outline";
 import { useCallback, useEffect, useState } from "preact/hooks";
 import {
 	currentProject,
@@ -14,6 +13,7 @@ import { fetchProjects, readUrlProjectId } from "../utils/resolve-project-id";
 import type { CustomFieldValue, ProjectLookup as Project } from "./board-utils";
 import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
+import { ArrowRightIcon, PlusIcon } from "./ui/icons";
 
 export interface Sprint {
 	id: string;
@@ -280,7 +280,7 @@ function useSprintData(workspaceSlug: string | undefined) {
 	}, [workspaceSlug, isGlobal]);
 
 	const projectId = projectReady.value ? (currentProject.value?.id ?? null) : undefined;
-	const error = storeProjectError.value ?? fetchError;
+	const error = isGlobal ? fetchError : (storeProjectError.value ?? fetchError);
 
 	const fetchSprints = useCallback(
 		async (pid: string) => {
@@ -358,14 +358,18 @@ function useSprintData(workspaceSlug: string | undefined) {
 	};
 }
 
-function useSprintVelocity(sprints: readonly Sprint[], workspaceSlug: string | undefined) {
+function useSprintVelocity(
+	sprints: readonly Sprint[],
+	workspaceSlug: string | undefined,
+	isGlobal: boolean
+) {
 	const [velocityData, setVelocityData] = useState<SprintVelocity[]>([]);
 	const [velocityLoading, setVelocityLoading] = useState(false);
 
 	// Fetch issues for completed sprints to build velocity chart
 	useEffect(() => {
 		const completed = sprints.filter((s) => s.status === "completed").slice(-6);
-		if (completed.length === 0) {
+		if (isGlobal || completed.length === 0) {
 			setVelocityData([]);
 			return;
 		}
@@ -390,7 +394,7 @@ function useSprintVelocity(sprints: readonly Sprint[], workspaceSlug: string | u
 		return () => {
 			cancelled = true;
 		};
-	}, [sprints, workspaceSlug]);
+	}, [sprints, workspaceSlug, isGlobal]);
 
 	return { velocityData, velocityLoading };
 }
@@ -578,7 +582,8 @@ function SprintManagerContent({
 	const activeCount = activeCountOf(sprints);
 	const completedSprints = completedSprintsOf(sprints);
 	const showActiveNotice = shouldShowActiveNotice(activeCount, createForm.showCreate);
-	const showVelocity = shouldShowVelocity(completedSprints.length, velocity.velocityLoading);
+	const showVelocity =
+		!isGlobal && shouldShowVelocity(completedSprints.length, velocity.velocityLoading);
 	// The "already active" warning is per project: in global mode it counts
 	// active sprints in the project the new sprint would belong to, not across
 	// the whole workspace.
@@ -696,7 +701,7 @@ function SprintManagerContent({
 export default function SprintManager({ workspaceSlug }: Props) {
 	const { isGlobal, projectId, project, projects, sprints, loading, error, refetch } =
 		useSprintData(workspaceSlug);
-	const velocity = useSprintVelocity(sprints, workspaceSlug);
+	const velocity = useSprintVelocity(sprints, workspaceSlug, isGlobal);
 	const createForm = useSprintCreateForm(projectId, workspaceSlug, refetch, projects, isGlobal);
 	const complete = useSprintComplete(sprints, workspaceSlug, refetch);
 

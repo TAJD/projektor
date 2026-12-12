@@ -4,23 +4,10 @@
 // and /api/sprints?projectId=... in parallel via raw fetch + buildHeaders.
 // loading starts as true so the loading state is immediately visible.
 // The pattern: set the URL, override the stub, await findBy*.
-import { createEvent, fireEvent, render, screen, waitFor } from "@testing-library/preact";
+import { fireEvent, render, screen, waitFor } from "@testing-library/preact";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { __resetProjectStoreForTests } from "../lib/project-context";
+import { __resetProjectStoreForTests, projectError } from "../lib/project-context";
 import SprintManager, { type Sprint } from "./SprintManager";
-
-// fireEvent.change is renamed to fireEvent.input by @testing-library/preact
-// once any preact/compat vnode has rendered — Heroicons components render
-// through compat, so the rename is active in this file — and a Preact-core
-// <select onChange> only listens for "change", so the renamed event never
-// reaches the handler. Going through the generic fireEvent with a
-// createEvent.change event bypasses the rename (same helper as IssueList.test.tsx).
-function fireSelectChange(select: HTMLSelectElement, value: string) {
-	const descriptor = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value");
-	if (!descriptor?.set) throw new Error("fireSelectChange: no value setter on HTMLSelectElement");
-	descriptor.set.call(select, value);
-	fireEvent(select, createEvent.change(select, { bubbles: true }));
-}
 
 const PROJECT = { id: "p1", name: "Projektor", key: "PROJ" };
 
@@ -157,6 +144,21 @@ describe("SprintManager", () => {
 		expect(screen.queryByText(/No sprints yet/i)).toBeNull();
 	});
 
+	it("ignores a stale shared project error in global mode", async () => {
+		projectError.value = "Project not found";
+		mockFetchSprints();
+		render(<SprintManager />);
+		expect(await screen.findByText("Sprint 1")).toBeTruthy();
+		expect(screen.queryByText("Project not found")).toBeNull();
+	});
+
+	it("does not render the velocity chart in global mode", async () => {
+		mockFetchSprints([{ ...SPRINT, id: "s9", name: "Done sprint", status: "completed" }]);
+		render(<SprintManager />);
+		expect(await screen.findByText("Done sprint")).toBeTruthy();
+		expect(screen.queryByRole("heading", { name: "Velocity" })).toBeNull();
+	});
+
 	it("groups sprints by project in global mode", async () => {
 		const otherProject = { id: "p2", name: "Other", key: "OTH" };
 		const otherSprint: Sprint = {
@@ -197,7 +199,7 @@ describe("SprintManager", () => {
 		fireEvent.click(screen.getByRole("button", { name: /New sprint/i }));
 		const picker = (await screen.findByLabelText(/Project/i)) as HTMLSelectElement;
 		expect(picker.value).toBe("p1");
-		fireSelectChange(picker, "p2");
+		fireEvent.change(picker, { target: { value: "p2" } });
 
 		fireEvent.input(screen.getByLabelText(/Name/i), { target: { value: "Sprint 9" } });
 		const form = screen.getByRole("button", { name: /Create sprint/i }).closest("form");

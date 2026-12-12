@@ -1,6 +1,6 @@
-import { InformationCircleIcon } from "@heroicons/react/24/outline";
 import { useCallback, useEffect, useId, useRef, useState } from "preact/hooks";
 import { METRIC_DEFINITIONS, type MetricId } from "./metric-definitions";
+import { InformationCircleIcon } from "./ui/icons";
 import { Popover } from "./ui/Popover";
 
 // PROJ-588: same clamped-portal approach as GlossaryHelp.tsx — an `anchored` popover

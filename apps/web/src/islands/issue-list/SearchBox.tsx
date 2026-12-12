@@ -1,5 +1,5 @@
-import { XMarkIcon } from "@heroicons/react/24/outline";
 import type { RefObject } from "preact";
+import { XMarkIcon } from "../ui/icons";
 
 export default function SearchBox({
 	searchQuery,

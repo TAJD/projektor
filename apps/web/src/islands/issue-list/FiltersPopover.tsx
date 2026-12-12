@@ -1,7 +1,7 @@
-import { XMarkIcon } from "@heroicons/react/24/outline";
 import type { Dispatch, StateUpdater } from "preact/hooks";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { categoryColor, type TaskStatus } from "../board-utils";
+import { XMarkIcon } from "../ui/icons";
 
 export type DateField = "" | "completed" | "updated";
 
