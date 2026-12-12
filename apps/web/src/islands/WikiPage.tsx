@@ -31,11 +31,10 @@ const WIKI_MOBILE_QUERY = "(max-width: 640px)";
 // the wiki reader switches whole sections of the layout on crossing the
 // breakpoint, not just a menu opened on demand.
 function useIsMobileViewport(): boolean {
-	const [isMobile, setIsMobile] = useState(
-		() => typeof window !== "undefined" && window.matchMedia?.(WIKI_MOBILE_QUERY).matches === true
-	);
+	const [isMobile, setIsMobile] = useState(false);
 	useEffect(() => {
 		const mq = window.matchMedia(WIKI_MOBILE_QUERY);
+		setIsMobile(mq.matches);
 		const onChange = (e: MediaQueryListEvent) => setIsMobile(e.matches);
 		mq.addEventListener("change", onChange);
 		return () => mq.removeEventListener("change", onChange);
