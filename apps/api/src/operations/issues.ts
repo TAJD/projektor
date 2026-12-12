@@ -146,7 +146,7 @@ const createIssueInput = CreateIssueSchema.extend({
 	statusId: d(CreateIssueSchema.shape.statusId, "UUID of the task status to assign"),
 	assigneeId: d(
 		CreateIssueSchema.shape.assigneeId,
-		"UUID of the user to assign (shorthand for a one-element assigneeIds)"
+		"UUID of the single user to assign (shorthand for a one-element assigneeIds); use assigneeIds to assign several"
 	),
 	assigneeIds: d(
 		CreateIssueSchema.shape.assigneeIds,
@@ -521,6 +521,14 @@ export const issueOperations = [
 		input: UpdateIssueSchema.safeExtend({
 			id: IssueIdOrRef,
 			statusId: d(UpdateIssueSchema.shape.statusId, "UUID of the task status (null to clear)"),
+			assigneeId: d(
+				UpdateIssueSchema.shape.assigneeId,
+				"UUID of the single user to assign; REPLACES all current assignees (null clears them). To add or remove one assignee among several, send the full assigneeIds list instead"
+			),
+			assigneeIds: d(
+				UpdateIssueSchema.shape.assigneeIds,
+				"Full set of assignee UUIDs, in display order (max 20; empty array clears); replaces the current set and governs over assigneeId. The activity entry records addedAssigneeIds and removedAssigneeIds"
+			),
 			parentId: d(
 				UpdateIssueSchema.shape.parentId,
 				"Set or clear the parent issue — UUID or ref like PROJ-42 (null to remove)"

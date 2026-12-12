@@ -6,7 +6,7 @@
 // duplicated in miniature here rather than imported, mirroring services/wiki-links.ts's
 // resolveSlugTargets precedent.
 import { drizzle, schema } from "@projektor/db";
-import { and, desc, eq, gt, inArray, isNull, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNull, or, type SQL, sql } from "drizzle-orm";
 import { wikiPagePath } from "../lib/urls";
 import {
 	ListWikiChangesInputSchema,
@@ -14,7 +14,12 @@ import {
 	MarkWikiNotificationsReadInputSchema,
 	WatchWikiPageInputSchema,
 } from "../schemas/wiki";
-import { assertProjectAccess, hasProjectAccess, usersWithProjectReadAccess } from "./access";
+import {
+	assertProjectAccess,
+	hasProjectAccess,
+	usersWithProjectReadAccess,
+	visibleProjectPredicate,
+} from "./access";
 import { NotFoundError, ValidationError } from "./errors";
 import { inChunks } from "./sql";
 import type { ServiceCtx } from "./types";
@@ -145,6 +150,8 @@ export async function unwatchWikiPage(ctx: ServiceCtx, idOrSlug: string) {
 
 export async function listWikiWatches(ctx: ServiceCtx) {
 	const orm = drizzle(ctx.db, { schema });
+	const visible = visibleProjectPredicate(ctx, schema.wikiPages.projectId);
+	const visibleCond = visible ? or(isNull(schema.wikiPages.projectId), visible) : undefined;
 	const rows = await orm
 		.select({
 			id: schema.wikiWatchers.id,
@@ -163,7 +170,8 @@ export async function listWikiWatches(ctx: ServiceCtx) {
 				// PROJ-496: a watch row on a page that's since been trashed lingers until
 				// purge (deleteWikiWatchersForPages now only runs at purge time) — filtered
 				// out here so the caller's watch list doesn't show a page they can't open.
-				isNull(schema.wikiPages.deletedAt)
+				isNull(schema.wikiPages.deletedAt),
+				visibleCond
 			)
 		)
 		.orderBy(desc(schema.wikiWatchers.createdAt));
@@ -405,6 +413,15 @@ export async function listWikiNotifications(ctx: ServiceCtx, input: unknown) {
 		eq(schema.wikiNotifications.userId, ctx.userId),
 	];
 	if (unreadOnly) conditions.push(isNull(schema.wikiNotifications.readAt));
+	const visible = visibleProjectPredicate(ctx, schema.wikiPages.projectId);
+	if (visible) {
+		const cond = or(
+			isNull(schema.wikiPages.projectId),
+			visible,
+			and(isNull(schema.wikiPages.id), eq(schema.wikiNotifications.action, "deleted"))
+		);
+		if (cond) conditions.push(cond);
+	}
 
 	const rows = await orm
 		.select({
@@ -419,6 +436,7 @@ export async function listWikiNotifications(ctx: ServiceCtx, input: unknown) {
 			readAt: schema.wikiNotifications.readAt,
 		})
 		.from(schema.wikiNotifications)
+		.leftJoin(schema.wikiPages, eq(schema.wikiPages.id, schema.wikiNotifications.pageId))
 		.where(and(...conditions))
 		.orderBy(desc(schema.wikiNotifications.createdAt))
 		.limit(limit)
