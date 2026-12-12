@@ -1,4 +1,3 @@
-import { CheckIcon } from "@heroicons/react/24/outline";
 import type { RefObject } from "preact";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import {
@@ -16,6 +15,7 @@ import { usePublicViewer } from "../utils/public-viewer";
 import ProjectFlowCharts from "./ProjectFlowCharts";
 import { Button } from "./ui/Button";
 import { useModalFocus } from "./ui/Dialog";
+import { CheckIcon } from "./ui/icons";
 
 interface Project {
 	id: string;

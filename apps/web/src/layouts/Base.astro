@@ -19,7 +19,11 @@ const ogUrl = Astro.url.toString();
 
 const path = Astro.url.pathname;
 const isActive = (href: string): boolean =>
-  href === '/' ? path === '/' : path === href || path.startsWith(`${href}/`);
+  href === '/'
+    ? path === '/'
+    : href === '/issues'
+      ? path === '/issues' || path === '/issues/'
+      : path === href || path.startsWith(`${href}/`);
 
 // PROJ-395: glossaryId flags nav items whose label is jargon a newcomer wouldn't
 // know (Groups, Tokens) — those get an inline GlossaryHelp toggletip.
@@ -353,6 +357,19 @@ const navItems: Array<{ href: string; label: string; icon: NavIcon; glossaryId?:
       import { applyBrand, applyCachedBrand } from '../utils/brand';
       document.addEventListener('astro:after-swap', applyCachedBrand);
       document.addEventListener('astro:page-load', () => applyBrand());
+    </script>
+    <script>
+      import { recordPreviousPage } from '../utils/previous-page';
+      document.addEventListener('astro:before-preparation', (event) => {
+        recordPreviousPage((event as Event & { from: URL }).from);
+      });
+      document.addEventListener('astro:page-load', () => {
+        const { pathname, search } = window.location;
+        if (pathname.replace(/\/+$/, '') !== '/issues' || !new URLSearchParams(search).has('project')) return;
+        const link = document.querySelector('.sidebar-link[href="/issues"]');
+        link?.removeAttribute('aria-current');
+        link?.classList.remove('active');
+      });
     </script>
     <!-- PROJ-428: hide the top bar on scroll-down, reveal on scroll-up, so it
          doesn't permanently eat vertical space on long pages. Suppressed while

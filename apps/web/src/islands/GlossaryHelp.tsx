@@ -1,6 +1,6 @@
-import { InformationCircleIcon } from "@heroicons/react/24/outline";
 import { useCallback, useEffect, useId, useRef, useState } from "preact/hooks";
 import { GLOSSARY_TERMS, type GlossaryTermId } from "./glossary-definitions";
+import { InformationCircleIcon } from "./ui/icons";
 import { Popover } from "./ui/Popover";
 
 // PROJ-395: a toggletip explaining SDLC/PM jargon (Sprint, Epic, Groups, Tokens) inline

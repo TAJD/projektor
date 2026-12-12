@@ -1,4 +1,3 @@
-import { ExclamationTriangleIcon, PlusIcon } from "@heroicons/react/24/outline";
 import { buildMcpAddCommandMultiline } from "@projektor/types";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { apiFetch } from "../utils/api-client";
@@ -7,6 +6,7 @@ import { resolveWorkspaceSlug } from "../utils/workspace";
 import { Button } from "./ui/Button";
 import { EmptyState } from "./ui/EmptyState";
 import { Input } from "./ui/Input";
+import { ExclamationTriangleIcon, PlusIcon } from "./ui/icons";
 import { Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRow } from "./ui/Table";
 
 interface ApiToken {

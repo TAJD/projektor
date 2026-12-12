@@ -1,4 +1,3 @@
-import { PlusIcon } from "@heroicons/react/24/outline";
 import { useCallback, useEffect, useState } from "preact/hooks";
 import {
 	currentProject,
@@ -15,6 +14,7 @@ import type { FeedbackSource, FeedbackVersionSummary } from "./FeedbackSourceSet
 import NewSourceModal from "./NewSourceModal";
 import { Button } from "./ui/Button";
 import { EmptyState } from "./ui/EmptyState";
+import { PlusIcon } from "./ui/icons";
 
 interface SourceSummary {
 	sourceId: string;
@@ -56,12 +56,23 @@ const CARD_CLASS =
 const H2 = "m-0 text-base font-bold text-text-base";
 const GRID = "grid gap-4 grid-cols-[repeat(auto-fill,minmax(240px,1fr))]";
 
-function SourceCard({ source, summary }: { source: FeedbackSource; summary?: SourceSummary }) {
+function SourceCard({
+	source,
+	summary,
+	projectId,
+}: {
+	source: FeedbackSource;
+	summary?: SourceSummary;
+	projectId?: string;
+}) {
 	const total = summary?.totalCount ?? 0;
 	const fresh = summary?.newCount ?? 0;
 	const lastSeenAt = summary?.versions.reduce((max, v) => Math.max(max, v.lastSeenAt), 0) ?? 0;
 	return (
-		<a href={`/feedback/${source.id}`} class={`${CARD_CLASS} ${statusClass(source)}`}>
+		<a
+			href={`/feedback/${source.id}${projectId ? `?projectId=${projectId}` : ""}`}
+			class={`${CARD_CLASS} ${statusClass(source)}`}
+		>
 			<div class="flex items-center justify-between gap-2">
 				<span class="font-bold text-text-base">{source.name}</span>
 				<span class="text-[0.7rem] font-medium px-1.5 py-0.5 rounded bg-bg border border-border text-text-muted">
@@ -287,7 +298,12 @@ export default function FeedbackInbox({ workspaceSlug, projectId: projectIdProp 
 							</h2>
 							<div class={GRID}>
 								{groupSources.map((s) => (
-									<SourceCard key={s.id} source={s} summary={summaryBySource.get(s.id)} />
+									<SourceCard
+										key={s.id}
+										source={s}
+										summary={summaryBySource.get(s.id)}
+										projectId={groupProjectId}
+									/>
 								))}
 							</div>
 						</section>

@@ -1,6 +1,6 @@
-import { CheckIcon, ChevronDownIcon, XMarkIcon } from "@heroicons/react/24/outline";
 import type { JSX, Ref } from "preact";
 import { useCallback, useEffect, useId, useRef, useState } from "preact/hooks";
+import { CheckIcon, ChevronDownIcon, XMarkIcon } from "./icons";
 import { Portal } from "./Popover";
 
 export interface SelectOption {

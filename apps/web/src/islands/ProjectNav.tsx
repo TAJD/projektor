@@ -1,4 +1,3 @@
-import { ChevronDownIcon } from "@heroicons/react/24/outline";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import {
 	currentProject,
@@ -7,6 +6,7 @@ import {
 	projectError,
 } from "../lib/project-context";
 import { projectBadgeStyle } from "../utils/project-color";
+import { ChevronDownIcon } from "./ui/icons";
 
 interface Props {
 	workspaceSlug?: string;
@@ -173,7 +173,7 @@ export default function ProjectNav({ workspaceSlug, pageLabel }: Props) {
 			return;
 		}
 		let cancelled = false;
-		ensureProjectResolved(workspaceSlug, hint || null, matchesHint).then(() => {
+		ensureProjectResolved(workspaceSlug, hint || null, matchesHint, !isIssueDetail).then(() => {
 			if (!cancelled && pageLabel && currentProject.value) {
 				document.title = `${pageLabel} — ${currentProject.value.name}`;
 			}

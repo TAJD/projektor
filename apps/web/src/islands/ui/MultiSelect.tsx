@@ -1,6 +1,6 @@
-import { CheckIcon, ChevronDownIcon } from "@heroicons/react/24/outline";
 import type { Ref } from "preact";
 import { useCallback, useEffect, useId, useRef, useState } from "preact/hooks";
+import { CheckIcon, ChevronDownIcon } from "./icons";
 import { Portal } from "./Popover";
 import {
 	computeMenuPosition,
@@ -11,6 +11,7 @@ import {
 } from "./Select";
 
 const OPEN_TRIGGER_KEYS = new Set(["ArrowDown", "Enter", " "]);
+const TAP_SLOP_PX = 8;
 
 interface Props {
 	/** Selected values, in display order. */
@@ -49,6 +50,8 @@ export default function MultiSelect({
 	const rootRef = useRef<HTMLDivElement>(null);
 	const buttonRef = useRef<HTMLButtonElement>(null);
 	const baseId = useId();
+	const pointerStart = useRef<{ x: number; y: number } | null>(null);
+	const dragged = useRef(false);
 
 	// Selected options in the caller's order (for assignees: the position order
 	// the API returns), not the options list's order.
@@ -171,6 +174,19 @@ export default function MultiSelect({
 					const menu = (
 						<ul
 							ref={menuRef as Ref<HTMLUListElement>}
+							onPointerDown={(e: PointerEvent) => {
+								pointerStart.current = { x: e.clientX, y: e.clientY };
+								dragged.current = false;
+							}}
+							onPointerMove={(e: PointerEvent) => {
+								const s = pointerStart.current;
+								if (s && Math.hypot(e.clientX - s.x, e.clientY - s.y) > TAP_SLOP_PX) {
+									dragged.current = true;
+								}
+							}}
+							onScroll={() => {
+								if (pointerStart.current) dragged.current = true;
+							}}
 							id={`${baseId}-menu`}
 							class="select-menu"
 							role="listbox"
@@ -199,7 +215,13 @@ export default function MultiSelect({
 										data-selected={selected || undefined}
 										class={i === highlight ? "select-option highlighted" : "select-option"}
 										onMouseEnter={() => setHighlight(i)}
-										onClick={() => toggle(i)}
+										onClick={() => {
+											if (dragged.current) {
+												dragged.current = false;
+												return;
+											}
+											toggle(i);
+										}}
 									>
 										<span class="select-option-check" aria-hidden="true">
 											{selected ? <CheckIcon className="h-4 w-4" /> : null}

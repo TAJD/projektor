@@ -1,15 +1,3 @@
-import {
-	ArrowUpIcon,
-	BookOpenIcon,
-	CheckIcon,
-	CubeIcon,
-	DocumentDuplicateIcon,
-	DocumentIcon,
-	LinkIcon,
-	PencilIcon,
-	PlusIcon,
-	XMarkIcon,
-} from "@heroicons/react/24/outline";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { formatIssueRef, isValidIssueRef, normalizeIssueRef } from "../lib/issue-ref";
 import { parseStoryPoints } from "../lib/story-points";
@@ -41,6 +29,18 @@ import {
 import MarkdownEditor from "./LazyMarkdownEditor";
 import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
+import {
+	ArrowUpIcon,
+	BookOpenIcon,
+	CheckIcon,
+	CubeIcon,
+	DocumentDuplicateIcon,
+	DocumentIcon,
+	LinkIcon,
+	PencilIcon,
+	PlusIcon,
+	XMarkIcon,
+} from "./ui/icons";
 import MultiSelect from "./ui/MultiSelect";
 import Select from "./ui/Select";
 
@@ -2040,7 +2040,6 @@ export function SidebarPanel({
 	sprints,
 	updatingStatus,
 	updatingPriority,
-	updatingAssignee,
 	updatingSprint,
 	updatingType,
 	typeChangeError,
@@ -2119,10 +2118,14 @@ export function SidebarPanel({
 						<MultiSelect
 							ariaLabel="Change assignees"
 							values={issueAssignees(issue).map((a) => a.id)}
-							disabled={updatingAssignee}
 							compact
 							onChange={changeAssignees}
-							options={members.map((m) => ({ value: m.id, label: m.name ?? m.email }))}
+							options={[
+								...members.map((m) => ({ value: m.id, label: m.name ?? m.email })),
+								...issueAssignees(issue)
+									.filter((a) => !members.some((m) => m.id === a.id))
+									.map((a) => ({ value: a.id, label: a.name ?? a.id })),
+							]}
 						/>
 					) : (
 						<span class="text-sm text-text-base" title={assigneeNames(issueAssignees(issue))}>

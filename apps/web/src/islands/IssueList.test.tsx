@@ -1,4 +1,4 @@
-import { cleanup, createEvent, fireEvent, render, screen, waitFor } from "@testing-library/preact";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/preact";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Issue, TaskStatus } from "./board-utils";
 import IssueList from "./IssueList";
@@ -839,22 +839,8 @@ function lastIssuesUrl(mock: ReturnType<typeof vi.fn>): string {
 	return urls[urls.length - 1] ?? "";
 }
 
-/**
- * Dispatches a genuine "change" event on a native <select>.
- *
- * fireEvent.change is renamed to fireEvent.input by @testing-library/preact
- * once any preact/compat vnode has rendered — Heroicons components render
- * through compat, so the rename is active in this file — and a Preact-core
- * <select onChange> only listens for "change", so the renamed event never
- * reaches the handler. Going through the generic fireEvent with a
- * createEvent.change event bypasses the rename; the eventWrapper still wraps
- * it in act(), so the re-render is flushed synchronously.
- */
-function fireSelectChange(select: HTMLSelectElement, value: string) {
-	const descriptor = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value");
-	if (!descriptor?.set) throw new Error("fireSelectChange: no value setter on HTMLSelectElement");
-	descriptor.set.call(select, value);
-	fireEvent(select, createEvent.change(select, { bubbles: true }));
+function fireSelectChange(select: HTMLElement, value: string) {
+	fireEvent.change(select, { target: { value } });
 }
 
 /** Renders IssueList, opens the filters popover, and sets a "Completed" From-date filter. */

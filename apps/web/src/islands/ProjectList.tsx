@@ -1,4 +1,3 @@
-import { PlusIcon } from "@heroicons/react/24/outline";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { useAccessGate } from "../utils/access-gate";
 import { apiFetch } from "../utils/api-client";
@@ -10,6 +9,7 @@ import { Card } from "./ui/Card";
 import { EmptyState } from "./ui/EmptyState";
 import { Field } from "./ui/Field";
 import { Input } from "./ui/Input";
+import { PlusIcon } from "./ui/icons";
 import { Switch } from "./ui/Switch";
 
 interface Project {

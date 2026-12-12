@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/preact";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { __resetProjectStoreForTests, currentProject } from "../lib/project-context";
+import { recordPreviousPage } from "../utils/previous-page";
 import IssueDetail from "./IssueDetail";
 
 // PROJ-344: on mobile the two-column body collapses to a column (items-start),
@@ -1225,7 +1226,78 @@ describe("IssueDetail — changeAssignees with a departed assignee", () => {
 			expect(JSON.parse(String(patch?.[1].body))).toEqual({ assigneeIds: ["gone", "carol"] });
 		});
 		expect(screen.getByRole("combobox", { name: "Change assignees" }).textContent).toContain(
-			"Carol"
+			"Gone User +1"
 		);
+	});
+});
+
+describe("IssueDetail — back link from the in-app previous page", () => {
+	afterEach(() => {
+		delete (window as { __projektorPreviousPage?: string }).__projektorPreviousPage;
+	});
+
+	it("uses the recorded previous page when document.referrer is empty", async () => {
+		recordPreviousPage(`${window.location.origin}/issues`);
+		setupFetch({ ...PLAIN_ISSUE_DATA, project_key: "VODAFONE", project_name: "Vodafone" });
+		render(<IssueDetail issueId="plain-1" />);
+		await screen.findByText("Plain Task");
+		await waitFor(() =>
+			expect(screen.getByRole("link", { name: "Issues" }).getAttribute("href")).toBe("/issues")
+		);
+	});
+});
+
+describe("IssueDetail — serialized assignee saves", () => {
+	it("never has two PATCHes in flight and the final PATCH carries the final set", async () => {
+		const issue = { ...PLAIN_ISSUE_DATA, assignee_id: null, assignee_name: null, assignees: [] };
+		const releases: Array<() => void> = [];
+		let inFlight = 0;
+		let maxInFlight = 0;
+		const bodies: unknown[] = [];
+		const respond = (body: unknown) =>
+			Promise.resolve({ ok: true, json: () => Promise.resolve(body) });
+		const fetchMock = vi.fn().mockImplementation((url: string, opts?: RequestInit) => {
+			const u = String(url);
+			if (opts?.method === "PATCH") {
+				bodies.push(JSON.parse(String(opts.body)));
+				inFlight++;
+				maxInFlight = Math.max(maxInFlight, inFlight);
+				return new Promise((resolve) => {
+					releases.push(() => {
+						inFlight--;
+						resolve({ ok: true, json: () => Promise.resolve({}) });
+					});
+				});
+			}
+			if (u.includes("/api/workspaces/")) {
+				return respond({
+					members: [
+						{ id: "carol", name: "Carol", email: "carol@example.com" },
+						{ id: "dave", name: "Dave", email: "dave@example.com" },
+						{ id: "erin", name: "Erin", email: "erin@example.com" },
+					],
+				});
+			}
+			if (u.includes("/api/sprints")) return respond({ items: [] });
+			if (u.includes("/comments") || u.includes("/links")) return respond([]);
+			if (u.includes("task-statuses") || u.includes("task-types")) return respond([]);
+			if (u.includes("?parentId=")) return respond({ items: [] });
+			return respond(issue);
+		});
+		vi.stubGlobal("fetch", fetchMock);
+		render(<IssueDetail issueId="plain-1" workspaceSlug="my-ws" />);
+		await screen.findByText("Plain Task");
+
+		fireEvent.click(await screen.findByRole("combobox", { name: "Change assignees" }));
+		fireEvent.click(await screen.findByRole("option", { name: "Carol" }));
+		fireEvent.click(await screen.findByRole("option", { name: "Dave" }));
+		fireEvent.click(await screen.findByRole("option", { name: "Erin" }));
+		expect(bodies).toEqual([{ assigneeIds: ["carol"] }]);
+
+		releases[0]();
+		await waitFor(() => expect(bodies.length).toBe(2));
+		expect(bodies[1]).toEqual({ assigneeIds: ["carol", "dave", "erin"] });
+		releases[1]();
+		expect(maxInFlight).toBe(1);
 	});
 });

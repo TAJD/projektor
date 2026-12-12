@@ -189,6 +189,14 @@ describe("ProjectNav", () => {
 		}
 	});
 
+	it("does not rewrite the URL when resolving the project on an issue detail path", async () => {
+		window.history.pushState({}, "", "/projects/PROJ/issues/7/some-title");
+		mockFetchProject(PROJECT);
+		render(<ProjectNav />);
+		expect(await screen.findByText("Projektor")).toBeTruthy();
+		expect(window.location.search).toBe("");
+	});
+
 	it("renders nothing — no sticky project, no error — on /issues/view?id=… with no project key yet", () => {
 		// The /issues/view?id=<issue-uuid> entry carries no project key in
 		// the URL (?id= is the issue id, not a project id). The header

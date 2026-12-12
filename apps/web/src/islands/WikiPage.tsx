@@ -1,4 +1,3 @@
-import { Bars3Icon, ChevronRightIcon, PlusIcon, XMarkIcon } from "@heroicons/react/24/outline";
 import { Fragment, type RefObject } from "preact";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
 import { currentProject, ensureProjectResolved, projectReady } from "../lib/project-context";
@@ -21,6 +20,7 @@ import type { ProjectLookup as ProjectOption } from "./board-utils";
 import MarkdownEditor from "./LazyMarkdownEditor";
 import { Button } from "./ui/Button";
 import { EmptyState } from "./ui/EmptyState";
+import { Bars3Icon, ChevronRightIcon, PlusIcon, XMarkIcon } from "./ui/icons";
 import { Popover } from "./ui/Popover";
 import Select, { type SelectOption } from "./ui/Select";
 

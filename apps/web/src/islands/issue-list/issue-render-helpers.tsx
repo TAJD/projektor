@@ -1,8 +1,8 @@
-import { ArrowDownIcon, ArrowUpIcon } from "@heroicons/react/24/outline";
 import { formatIssueRef } from "../../lib/issue-ref";
 import { statusDisplayName } from "../../lib/status";
 import { PRIORITY_OPTIONS } from "../../utils/issue-utils";
 import { categoryColor, type Issue, type SortKey, type TaskStatus } from "../board-utils";
+import { ArrowDownIcon, ArrowUpIcon } from "../ui/icons";
 import Select from "../ui/Select";
 
 export function getStoryPoints(issue: Issue): string | null {

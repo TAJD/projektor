@@ -138,4 +138,18 @@ describe("MultiSelect", () => {
 			(screen.getByRole("combobox", { name: "Assignees" }) as HTMLButtonElement).disabled
 		).toBe(true);
 	});
+
+	it("a drag across options never toggles; a plain tap does", () => {
+		const onChange = vi.fn();
+		render(<MultiSelect values={[]} options={OPTIONS} onChange={onChange} ariaLabel="Assignees" />);
+		openMenu();
+		const list = screen.getByRole("listbox");
+		fireEvent.pointerDown(list, { clientX: 10, clientY: 300 });
+		fireEvent.pointerMove(list, { clientX: 10, clientY: 200 });
+		fireEvent.click(screen.getByRole("option", { name: /Cid/ }));
+		expect(onChange).not.toHaveBeenCalled();
+		fireEvent.pointerDown(list, { clientX: 10, clientY: 300 });
+		fireEvent.click(screen.getByRole("option", { name: /Cid/ }));
+		expect(onChange).toHaveBeenCalledWith(["c"]);
+	});
 });

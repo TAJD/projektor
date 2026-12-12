@@ -36,7 +36,8 @@ function loadProjects(workspaceSlug: string | undefined): Promise<ProjectSummary
 export async function ensureProjectResolved(
 	workspaceSlug: string | undefined,
 	urlHint: string | null = readUrlProjectId(),
-	matches?: (project: ProjectSummary, hint: string) => boolean
+	matches?: (project: ProjectSummary, hint: string) => boolean,
+	updateUrl = true
 ): Promise<void> {
 	if (!urlHint && currentProject.value) {
 		projectReady.value = true;
@@ -46,7 +47,7 @@ export async function ensureProjectResolved(
 	try {
 		const projects = await loadProjects(workspaceSlug);
 		projectsList.value = projects;
-		const { project, error } = matchProjectId(projects, urlHint, matches);
+		const { project, error } = matchProjectId(projects, urlHint, matches, updateUrl);
 		currentProject.value = project;
 		projectError.value = error;
 	} catch {

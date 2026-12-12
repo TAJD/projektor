@@ -1,9 +1,9 @@
-import { ArrowDownIcon, ArrowUpIcon } from "@heroicons/react/24/outline";
 import type { RefObject } from "preact";
 import type { Dispatch, StateUpdater } from "preact/hooks";
 import { useState } from "preact/hooks";
 import type { Issue, SortKey, TaskStatus } from "../board-utils";
 import { Button } from "../ui/Button";
+import { ArrowDownIcon, ArrowUpIcon } from "../ui/icons";
 import Select from "../ui/Select";
 import { Switch } from "../ui/Switch";
 import type { DateField } from "./FiltersPopover";

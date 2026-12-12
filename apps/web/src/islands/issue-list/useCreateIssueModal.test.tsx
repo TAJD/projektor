@@ -136,3 +136,50 @@ describe("useCreateIssueModal — assignees at creation", () => {
 		expect(screen.queryByRole("combobox", { name: "Select assignee" })).toBeNull();
 	});
 });
+
+describe("useCreateIssueModal — no workspaceSlug prop", () => {
+	function Bare() {
+		const [, setIssues] = useState<Issue[]>([]);
+		const modal = useCreateIssueModal({
+			filterProject: "",
+			projects: PROJECTS,
+			statuses: [],
+			taskTypes: [],
+			setIssues,
+		});
+		useEffect(() => {
+			modal.openCreateModal();
+		}, []);
+		return <CreateIssueModal {...modal} projects={PROJECTS} taskTypes={[]} statuses={[]} />;
+	}
+
+	it("still loads the project's sprints", async () => {
+		const fetchMock = vi.fn().mockResolvedValue({
+			ok: true,
+			status: 200,
+			json: async () => ({ items: [] }),
+		});
+		vi.stubGlobal("fetch", fetchMock);
+		render(<Bare />);
+		await vi.waitFor(() => {
+			expect(
+				fetchMock.mock.calls.some(([u]) => String(u).startsWith("/api/sprints?projectId=p1"))
+			).toBe(true);
+		});
+	});
+
+	it("fetches members using the hostname-derived workspace slug", async () => {
+		vi.stubGlobal("location", { ...window.location, hostname: "acme.example.com" });
+		const fetchMock = vi.fn().mockResolvedValue({
+			ok: true,
+			status: 200,
+			json: async () => ({ members: MEMBERS, items: [] }),
+		});
+		vi.stubGlobal("fetch", fetchMock);
+		render(<Bare />);
+		await vi.waitFor(() => {
+			expect(fetchMock.mock.calls.some(([u]) => String(u) === "/api/workspaces/acme")).toBe(true);
+		});
+		vi.unstubAllGlobals();
+	});
+});
