@@ -95,6 +95,17 @@ describe("ProjectNav", () => {
 		expect(screen.getByRole("link", { name: "Wiki" }).getAttribute("aria-current")).toBeNull();
 	});
 
+	it("keeps the Feedback tab active on a source's page", async () => {
+		window.history.pushState({}, "", "/feedback/view?sourceId=s1");
+		mockFetchProject(PROJECT);
+		render(<ProjectNav />);
+		await screen.findByText("Projektor");
+		expect(screen.getByRole("link", { name: "Feedback" }).getAttribute("aria-current")).toBe(
+			"page"
+		);
+		expect(screen.getByRole("link", { name: "Issues" }).getAttribute("aria-current")).toBeNull();
+	});
+
 	it("sets the document title to '<pageLabel> — <project name>' once resolved", async () => {
 		window.history.pushState({}, "", "/epics?id=p1");
 		mockFetchProject(PROJECT);

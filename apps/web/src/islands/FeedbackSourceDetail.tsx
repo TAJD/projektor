@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { safeDecodeURIComponent } from "../lib/urls";
 import { apiFetch } from "../utils/api-client";
+import { useIsWorkspaceAdmin } from "../utils/workspace-role";
 import FeedbackList from "./FeedbackList";
 import FeedbackSourceSettings, { type FeedbackSource } from "./FeedbackSourceSettings";
 import FeedbackSummary from "./FeedbackSummary";
@@ -29,7 +30,7 @@ const tabBtnClass = (active: boolean) =>
 
 function statusLabel(s: FeedbackSource): string {
 	if (s.revokedAt !== null) return "Revoked";
-	return s.isActive ? "Active" : "Inactive";
+	return s.isActive ? "Active" : "Paused";
 }
 
 function FeedbackSourceHeader({
@@ -111,11 +112,13 @@ function FeedbackTabPanels({
 }
 
 function FeedbackTabBar({
+	tabs,
 	tab,
 	tabRefs,
 	onTabKeyDown,
 	onTabClick,
 }: {
+	tabs: TabId[];
 	tab: TabId;
 	tabRefs: { current: Partial<Record<TabId, HTMLButtonElement | null>> };
 	onTabKeyDown: (e: KeyboardEvent) => void;
@@ -123,7 +126,7 @@ function FeedbackTabBar({
 }) {
 	return (
 		<div role="tablist" aria-label="Feedback source" class={TAB_LIST} onKeyDown={onTabKeyDown}>
-			{TABS.map((id) => (
+			{tabs.map((id) => (
 				<button
 					key={id}
 					ref={(el) => {
@@ -197,38 +200,46 @@ export default function FeedbackSourceDetail({
 	const [tab, setTab] = useState<TabId>("items");
 	const tabRefs = useRef<Partial<Record<TabId, HTMLButtonElement | null>>>({});
 
-	const fetchSources = useCallback(async () => {
-		if (!projectId) return;
-		setLoading(true);
-		setFetchError(null);
-		try {
-			const data = await apiFetch<FeedbackSource[]>(`/api/projects/${projectId}/feedback-sources`, {
-				workspaceSlug,
-			});
-			setSources(Array.isArray(data) ? data : []);
-		} catch (e) {
-			setFetchError(String(e));
-		} finally {
-			setLoading(false);
-		}
-	}, [projectId, workspaceSlug]);
+	const fetchSources = useCallback(
+		async (opts?: Readonly<{ background?: boolean }>) => {
+			if (!projectId) return;
+			if (!opts?.background) setLoading(true);
+			setFetchError(null);
+			try {
+				const data = await apiFetch<FeedbackSource[]>(
+					`/api/projects/${projectId}/feedback-sources`,
+					{ workspaceSlug }
+				);
+				setSources(Array.isArray(data) ? data : []);
+			} catch (e) {
+				setFetchError(String(e));
+			} finally {
+				if (!opts?.background) setLoading(false);
+			}
+		},
+		[projectId, workspaceSlug]
+	);
 
 	useEffect(() => {
 		if (!projectId) return;
 		fetchSources();
 	}, [projectId, fetchSources]);
 
+	const isAdmin = useIsWorkspaceAdmin(workspaceSlug);
+	const tabs = isAdmin ? TABS : TABS.filter((t) => t !== "settings");
+	const activeTab = tabs.includes(tab) ? tab : "items";
+
 	function focusTab(id: TabId) {
 		tabRefs.current[id]?.focus();
 	}
 
 	function onTabKeyDown(e: KeyboardEvent) {
-		const idx = TABS.indexOf(tab);
+		const idx = tabs.indexOf(activeTab);
 		let nextId: TabId | null = null;
-		if (e.key === "ArrowRight") nextId = TABS[(idx + 1) % TABS.length];
-		else if (e.key === "ArrowLeft") nextId = TABS[(idx - 1 + TABS.length) % TABS.length];
-		else if (e.key === "Home") nextId = TABS[0];
-		else if (e.key === "End") nextId = TABS[TABS.length - 1];
+		if (e.key === "ArrowRight") nextId = tabs[(idx + 1) % tabs.length];
+		else if (e.key === "ArrowLeft") nextId = tabs[(idx - 1 + tabs.length) % tabs.length];
+		else if (e.key === "Home") nextId = tabs[0];
+		else if (e.key === "End") nextId = tabs[tabs.length - 1];
 		if (!nextId) return;
 		e.preventDefault();
 		setTab(nextId);
@@ -257,14 +268,20 @@ export default function FeedbackSourceDetail({
 		<div>
 			<FeedbackSourceHeader source={source} sources={sources} projectId={projectId} />
 
-			<FeedbackTabBar tab={tab} tabRefs={tabRefs} onTabKeyDown={onTabKeyDown} onTabClick={setTab} />
+			<FeedbackTabBar
+				tabs={tabs}
+				tab={activeTab}
+				tabRefs={tabRefs}
+				onTabKeyDown={onTabKeyDown}
+				onTabClick={setTab}
+			/>
 
 			<FeedbackTabPanels
-				tab={tab}
+				tab={activeTab}
 				workspaceSlug={workspaceSlug}
 				projectId={projectId}
 				source={source}
-				onSettingsChanged={fetchSources}
+				onSettingsChanged={() => fetchSources({ background: true })}
 			/>
 		</div>
 	);

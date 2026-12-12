@@ -233,3 +233,55 @@ describe("FeedbackList structured context", () => {
 		expect(table().queryByRole("button", { name: /Context/i })).toBeNull();
 	});
 });
+
+describe("FeedbackList row details", () => {
+	it("links a converted row to its issue by ref", async () => {
+		stubFetch([
+			{ ...ROW, status: "actioned", linkedIssueId: "issue-9", linkedIssueRef: "DEMO-12" },
+		]);
+		render(<FeedbackList workspaceSlug="my-ws" projectId="p1" sourceId="s1" />);
+		await screen.findAllByText("Great onboarding");
+		const link = table().getByRole("link", { name: "Issue DEMO-12" });
+		expect(link.getAttribute("href")).toBe("/issues/view?id=issue-9");
+		expect(table().queryByRole("button", { name: /Convert to issue/i })).toBeNull();
+		expect(table().getByText("Actioned")).toBeTruthy();
+	});
+
+	it("shows submitter and app version, and a five-star rating out of five", async () => {
+		stubFetch([{ ...ROW, rating: 4, appVersion: "1.2.0" }]);
+		render(<FeedbackList workspaceSlug="my-ws" projectId="p1" sourceId="s1" />);
+		await screen.findAllByText("Great onboarding");
+		expect(table().getByText("a@b.com · v1.2.0")).toBeTruthy();
+		expect(table().getByRole("img", { name: "4 out of 5 stars" }).textContent).toBe("★★★★☆");
+	});
+
+	it("shows the source name on inbox rows", async () => {
+		stubFetch([ROW]);
+		render(<FeedbackList workspaceSlug="my-ws" projectId="p1" />);
+		await screen.findAllByText("Great onboarding");
+		expect(table().getByText("a@b.com · Onboarding survey")).toBeTruthy();
+	});
+
+	it("says everything is triaged when the New filter is empty", async () => {
+		stubFetch([]);
+		render(<FeedbackList workspaceSlug="my-ws" projectId="p1" defaultStatus="new" />);
+		expect(await screen.findByText("No new feedback")).toBeTruthy();
+	});
+
+	it("says no feedback yet when nothing has been submitted", async () => {
+		stubFetch([]);
+		render(<FeedbackList workspaceSlug="my-ws" projectId="p1" sourceId="s1" />);
+		expect(await screen.findByText("No feedback yet")).toBeTruthy();
+	});
+
+	it("calls onChanged after a triage action", async () => {
+		stubFetch([ROW]);
+		const onChanged = vi.fn();
+		render(
+			<FeedbackList workspaceSlug="my-ws" projectId="p1" sourceId="s1" onChanged={onChanged} />
+		);
+		await screen.findAllByText("Great onboarding");
+		fireEvent.click(table().getByRole("button", { name: /Mark reviewed/i }));
+		await waitFor(() => expect(onChanged).toHaveBeenCalled());
+	});
+});

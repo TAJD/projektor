@@ -225,6 +225,7 @@ describe("CommentsSection — link cards (PROJ-1037)", () => {
 		expect(document.querySelector('.cm-content[aria-label="Add a comment"]')).toBeNull();
 		fireEvent.click(screen.getByRole("button", { name: "Add a comment…" }));
 		expect(await screen.findByLabelText("Add a comment")).toBeTruthy();
+		await import("./MarkdownEditor");
 		await waitFor(() =>
 			expect(document.querySelector('.cm-content[aria-label="Add a comment"]')).not.toBeNull()
 		);
