@@ -1,0 +1,10 @@
+---
+// fork: the school daily scrum (apps/web/src/school/daily).
+import Base from '../layouts/Base.astro';
+import DailyScrum from '../school/daily/DailyScrum';
+
+const workspaceSlug = import.meta.env.PUBLIC_WORKSPACE_SLUG as string | undefined;
+---
+<Base title="Daily — Laminar">
+  <DailyScrum client:load workspaceSlug={workspaceSlug} />
+</Base>

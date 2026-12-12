@@ -1,0 +1,448 @@
+// The school daily scrum screen (fork-only). One big start button runs the clock (and,
+// from the voice module, the microphone); the turns go general → each member → teacher;
+// each member's yesterday / today / blockers sit side by side so all three fit at 100%
+// on a PC. Keys: ↑ ← K PageUp back, ↓ → J PageDown on.
+import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { ApiError, apiFetch } from "../../utils/api-client";
+import "./daily.css";
+import {
+	clock,
+	DAILY_LIMIT_MS,
+	type DailyEntry,
+	type DailyMember,
+	type DailyView,
+	dayLabel,
+	FIELDS,
+	type Field,
+	GENERAL,
+	keyStep,
+	phaseKeys,
+	statusWord,
+	stepPhase,
+	suggestion,
+	TEACHER,
+	TURN_GUIDE_MS,
+} from "./model";
+
+const END = "end";
+type NotePhase = "general" | "teacher";
+/** Events other modules (voice, captions, the classroom mic) use to drive the screen. */
+export const CAPTION_EVENT = "school-daily:caption";
+export const STEP_EVENT = "school-daily:step";
+export const START_EVENT = "school-daily:start";
+
+interface Props {
+	workspaceSlug?: string;
+}
+
+function Avatar({ member, size }: { member: DailyMember | undefined; size: "sm" | "md" | "lg" }) {
+	if (!member) return null;
+	if (member.avatar)
+		return <img class={`sd-avatar sd-avatar-${size}`} src={member.avatar} alt="" />;
+	return (
+		<span class={`sd-avatar sd-avatar-${size} sd-avatar-initial`} aria-hidden="true">
+			{[...member.name][0] ?? "?"}
+		</span>
+	);
+}
+
+function readDate(): string | undefined {
+	if (typeof window === "undefined") return undefined;
+	const d = new URLSearchParams(window.location.search).get("date");
+	return d && /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : undefined;
+}
+
+export default function DailyScrum({ workspaceSlug }: Props) {
+	const [view, setView] = useState<DailyView | null>(null);
+	const [error, setError] = useState<string | null>(null);
+	const [phase, setPhase] = useState<string | null>(null);
+	const [startedAt, setStartedAt] = useState<number | null>(null);
+	const [now, setNow] = useState(Date.now());
+	const [laps, setLaps] = useState<Record<string, number>>({});
+	const [caption, setCaption] = useState("");
+	const [drafts, setDrafts] = useState<Record<string, Partial<Record<Field, string>>>>({});
+	const lapStart = useRef<number | null>(null);
+	const saveTimer = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+	const date = useMemo(readDate, []);
+
+	const load = useCallback(async () => {
+		try {
+			const q = date ? `?date=${date}` : "";
+			setView(await apiFetch<DailyView>(`/api/school/daily${q}`, { workspaceSlug }));
+			setError(null);
+		} catch (e) {
+			setError(e instanceof Error ? e.message : String(e));
+		}
+	}, [date, workspaceSlug]);
+	useEffect(() => {
+		void load();
+	}, [load]);
+
+	const members = view?.members ?? [];
+	const keys = useMemo(() => [...phaseKeys(members), END], [members]);
+	const absent = useMemo(
+		() => new Set(members.filter((m) => view?.entries[m.userId]?.absent).map((m) => m.userId)),
+		[members, view]
+	);
+	const member = members.find((m) => m.userId === phase);
+
+	// Clock: tick once a second while running, and close the current lap on every move.
+	useEffect(() => {
+		if (startedAt === null || phase === END) return;
+		const t = setInterval(() => setNow(Date.now()), 1000);
+		return () => clearInterval(t);
+	}, [startedAt, phase]);
+	const closeLap = useCallback((key: string | null) => {
+		if (key === null || lapStart.current === null) return;
+		const spent = Date.now() - lapStart.current;
+		setLaps((l) => ({ ...l, [key]: (l[key] ?? 0) + spent }));
+		lapStart.current = Date.now();
+	}, []);
+
+	const start = useCallback(() => {
+		const t = Date.now();
+		setStartedAt(t);
+		setNow(t);
+		lapStart.current = t;
+		setPhase(GENERAL);
+		window.dispatchEvent(new CustomEvent("school-daily:started"));
+	}, []);
+
+	const go = useCallback(
+		(delta: 1 | -1) => {
+			if (phase === null) return;
+			const next = stepPhase(keys, phase, delta, absent);
+			if (next === phase) return;
+			closeLap(phase);
+			setCaption("");
+			setPhase(next);
+			if (next === END) {
+				setNow(Date.now());
+				window.dispatchEvent(new CustomEvent("school-daily:ended"));
+			}
+		},
+		[phase, keys, absent, closeLap]
+	);
+	const jump = useCallback(
+		(key: string) => {
+			if (phase === null || key === phase) return;
+			closeLap(phase);
+			setCaption("");
+			setPhase(key);
+		},
+		[phase, closeLap]
+	);
+
+	useEffect(() => {
+		const onKey = (e: KeyboardEvent) => {
+			if (e.altKey || e.ctrlKey || e.metaKey) return;
+			const el = e.target as HTMLElement | null;
+			const inText =
+				!!el && (el.tagName === "TEXTAREA" || el.tagName === "INPUT" || el.isContentEditable);
+			const d = keyStep(e.key, inText);
+			if (d === null || phase === null) return;
+			e.preventDefault();
+			go(d);
+		};
+		const onCaption = (e: Event) => setCaption(String((e as CustomEvent).detail ?? ""));
+		const onStep = (e: Event) => {
+			const d = (e as CustomEvent).detail as { delta?: 1 | -1; to?: string };
+			if (d?.to) jump(d.to);
+			else if (d?.delta) go(d.delta);
+		};
+		window.addEventListener("keydown", onKey);
+		window.addEventListener(CAPTION_EVENT, onCaption);
+		window.addEventListener(STEP_EVENT, onStep);
+		window.addEventListener(START_EVENT, start);
+		return () => {
+			window.removeEventListener("keydown", onKey);
+			window.removeEventListener(CAPTION_EVENT, onCaption);
+			window.removeEventListener(STEP_EVENT, onStep);
+			window.removeEventListener(START_EVENT, start);
+		};
+	}, [phase, go, jump, start]);
+
+	const save = useCallback(
+		async (userId: string) => {
+			if (!view) return;
+			const fields = drafts[userId];
+			if (!fields) return;
+			const entry = view.entries[userId];
+			try {
+				const saved = await apiFetch<DailyEntry>(
+					`/api/school/daily/entries/${view.date}/${userId}`,
+					{
+						workspaceSlug,
+						method: "PUT",
+						body: { rev: entry?.rev ?? 0, fields },
+					}
+				);
+				setView((v) => (v ? { ...v, entries: { ...v.entries, [userId]: saved } } : v));
+				setDrafts((d) => {
+					const { [userId]: _, ...rest } = d;
+					return rest;
+				});
+			} catch (e) {
+				// Another screen saved first: take theirs, keep our draft on top, and try again on the next edit.
+				if (e instanceof ApiError && e.status === 409) await load();
+				else setError(e instanceof Error ? e.message : String(e));
+			}
+		},
+		[view, drafts, workspaceSlug, load]
+	);
+	const [noteDrafts, setNoteDrafts] = useState<Partial<Record<NotePhase, string>>>({});
+	const saveNote = useCallback(
+		async (key: NotePhase) => {
+			const body = noteDrafts[key];
+			if (!view || body === undefined) return;
+			try {
+				const saved = await apiFetch<{ body: string; rev: number }>(
+					`/api/school/daily/notes/${view.date}/${key}`,
+					{ workspaceSlug, method: "PUT", body: { rev: view.notes[key].rev, body } }
+				);
+				setView((v) => (v ? { ...v, notes: { ...v.notes, [key]: saved } } : v));
+				setNoteDrafts((d) => {
+					const { [key]: _, ...rest } = d;
+					return rest;
+				});
+			} catch (e) {
+				if (e instanceof ApiError && e.status === 409) await load();
+				else setError(e instanceof Error ? e.message : String(e));
+			}
+		},
+		[view, noteDrafts, workspaceSlug, load]
+	);
+	const editNote = (key: NotePhase, value: string) =>
+		setNoteDrafts((d) => ({ ...d, [key]: value }));
+	const edit = (userId: string, field: Field, value: string) => {
+		setDrafts((d) => ({ ...d, [userId]: { ...d[userId], [field]: value } }));
+		clearTimeout(saveTimer.current[userId]);
+		saveTimer.current[userId] = setTimeout(() => void save(userId), 800);
+	};
+	useEffect(() => {
+		// Save pending drafts once the debounce settles (the timer above closes over an older `save`).
+		for (const userId of Object.keys(drafts)) {
+			clearTimeout(saveTimer.current[userId]);
+			saveTimer.current[userId] = setTimeout(() => void save(userId), 800);
+		}
+	}, [drafts, save]);
+
+	if (error && !view) return <p class="sd-problem">{error}</p>;
+	if (!view) return <div class="sd-loading" aria-busy="true" />;
+
+	const total = startedAt === null ? 0 : now - startedAt;
+	const lapNow = (key: string) =>
+		(laps[key] ?? 0) +
+		(key === phase && lapStart.current !== null && phase !== END ? now - lapStart.current : 0);
+	const fieldValue = (userId: string, field: Field) =>
+		drafts[userId]?.[field] ?? view.entries[userId]?.[field] ?? "";
+
+	const head = (
+		<header class="sd-head">
+			<div class="sd-sprint">
+				{view.sprint ? (
+					<>
+						<span class="sd-sprint-name">{view.sprint.name}</span>
+						{view.sprint.day !== null && (
+							<span class="sd-sprint-day">
+								<b>{view.sprint.day}</b>日目<span class="sd-muted"> / {view.sprint.total}</span>
+							</span>
+						)}
+					</>
+				) : null}
+				<span class="sd-date">{dayLabel(view.date)}</span>
+				{view.event && <span class="sd-event">{view.event}</span>}
+			</div>
+			{startedAt !== null && (
+				<div class="sd-clock" role="timer">
+					<b class={total > DAILY_LIMIT_MS ? "sd-over" : undefined}>{clock(total)}</b>
+					<span class="sd-muted"> / 15:00</span>
+				</div>
+			)}
+		</header>
+	);
+
+	if (phase === null) {
+		return (
+			<div class="sd-root">
+				{head}
+				<section class="sd-ready">
+					<button type="button" class="sd-start" onClick={start} aria-keyshortcuts="Enter">
+						<span class="sd-start-icon" aria-hidden="true" />
+						始める
+					</button>
+					<ol class="sd-lineup" aria-label="発表の順">
+						{members.map((m) => (
+							<li key={m.userId} class={absent.has(m.userId) ? "sd-absent" : undefined}>
+								<Avatar member={m} size="md" />
+								<span>{m.name}</span>
+							</li>
+						))}
+					</ol>
+				</section>
+			</div>
+		);
+	}
+
+	const rail = (
+		<nav class="sd-rail" aria-label="発表の順">
+			<ol>
+				{keys
+					.filter((k) => k !== END)
+					.map((k) => {
+						const m = members.find((x) => x.userId === k);
+						const label =
+							k === GENERAL ? "全体の連絡" : k === TEACHER ? "先生の講評" : (m?.name ?? "");
+						const spent = lapNow(k);
+						return (
+							<li key={k}>
+								<button
+									type="button"
+									class="sd-turn"
+									aria-current={k === phase ? "step" : undefined}
+									data-absent={absent.has(k) || undefined}
+									onClick={() => jump(k)}
+								>
+									{m ? (
+										<Avatar member={m} size="sm" />
+									) : (
+										<span class="sd-turn-dot" aria-hidden="true" />
+									)}
+									<span class="sd-turn-name">{label}</span>
+									{spent > 0 && (
+										<span class={`sd-turn-time${spent > TURN_GUIDE_MS && m ? " sd-over" : ""}`}>
+											{clock(spent)}
+										</span>
+									)}
+								</button>
+							</li>
+						);
+					})}
+			</ol>
+			<div class="sd-rail-foot">
+				<button
+					type="button"
+					class="btn btn-outline"
+					onClick={() => go(-1)}
+					aria-keyshortcuts="ArrowUp ArrowLeft K PageUp"
+				>
+					前へ <kbd>↑</kbd>
+				</button>
+				<button
+					type="button"
+					class="btn btn-primary"
+					onClick={() => go(1)}
+					aria-keyshortcuts="ArrowDown ArrowRight J PageDown"
+				>
+					次へ <kbd>↓</kbd>
+				</button>
+			</div>
+		</nav>
+	);
+
+	if (phase === END) {
+		return (
+			<div class="sd-root">
+				{head}
+				<section class="sd-summary">
+					<table class="sd-table">
+						<thead>
+							<tr>
+								<th scope="col" />
+								{FIELDS.map(([, label]) => (
+									<th scope="col" key={label}>
+										{label}
+									</th>
+								))}
+								<th scope="col" class="sd-num" />
+							</tr>
+						</thead>
+						<tbody>
+							{members.map((m) => (
+								<tr key={m.userId}>
+									<th scope="row">
+										<Avatar member={m} size="sm" />
+										<span>{m.name}</span>
+									</th>
+									{absent.has(m.userId) ? (
+										<td colSpan={3} class="sd-muted">
+											欠席
+										</td>
+									) : (
+										FIELDS.map(([f]) => <td key={f}>{fieldValue(m.userId, f)}</td>)
+									)}
+									<td class="sd-num">{laps[m.userId] ? clock(laps[m.userId]) : ""}</td>
+								</tr>
+							))}
+						</tbody>
+					</table>
+					{view.notes.teacher.body && <p class="sd-note">{view.notes.teacher.body}</p>}
+				</section>
+			</div>
+		);
+	}
+
+	const tasks = member ? (view.tasks[member.userId] ?? []) : [];
+	const hint = member
+		? suggestion(view.trace[member.userId], view.tasks[member.userId], view.previous[member.userId])
+		: null;
+	return (
+		<div class="sd-root sd-live">
+			{head}
+			<div class="sd-body">
+				{rail}
+				<section class="sd-stage" aria-live="polite">
+					{member ? (
+						<>
+							<div class="sd-speaker">
+								<Avatar member={member} size="lg" />
+								<h2>{member.name}</h2>
+								<ul class="sd-tasks">
+									{tasks.map((t) => (
+										<li key={t.id} data-status={t.status}>
+											<span class="sd-ref">{t.ref}</span>
+											<span>{t.title}</span>
+											<span class="sd-status">{statusWord(t.status)}</span>
+										</li>
+									))}
+								</ul>
+							</div>
+							<div class="sd-fields">
+								{FIELDS.map(([f, label]) => (
+									<label class="sd-field" key={f} data-field={f}>
+										<span class="sd-field-label">{label}</span>
+										<textarea
+											value={fieldValue(member.userId, f)}
+											placeholder={hint?.[f] ?? ""}
+											readOnly={!view.canWrite}
+											onInput={(e) =>
+												edit(member.userId, f, (e.target as HTMLTextAreaElement).value)
+											}
+											onBlur={() => void save(member.userId)}
+										/>
+									</label>
+								))}
+							</div>
+						</>
+					) : (
+						<div class="sd-phase-note">
+							<h2>{phase === GENERAL ? "全体の連絡" : "先生の講評"}</h2>
+							<textarea
+								aria-label={phase === GENERAL ? "全体の連絡" : "先生の講評"}
+								value={noteDrafts[phase as NotePhase] ?? view.notes[phase as NotePhase].body}
+								readOnly={!view.canWrite}
+								onInput={(e) =>
+									editNote(phase as NotePhase, (e.target as HTMLTextAreaElement).value)
+								}
+								onBlur={() => void saveNote(phase as NotePhase)}
+							/>
+						</div>
+					)}
+					<p class="sd-caption" hidden={!caption}>
+						{caption}
+					</p>
+				</section>
+			</div>
+		</div>
+	);
+}

@@ -1,0 +1,90 @@
+// The daily screen with a stubbed /api/school/daily (made-up people only).
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/preact";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import DailyScrum, { CAPTION_EVENT } from "./DailyScrum";
+import type { DailyView } from "./model";
+
+const member = (userId: string, name: string) => ({
+	userId,
+	name,
+	callNames: [name],
+	avatar: null,
+});
+const VIEW: DailyView = {
+	date: "2026-12-11",
+	today: "2026-12-11",
+	schoolDay: true,
+	event: null,
+	previousDate: "2026-12-10",
+	project: { id: "p", key: "X", name: "演習" },
+	sprint: { id: "s", name: "Sprint 3", goal: null, day: 4, total: 9 },
+	members: [member("a", "アオイ"), member("b", "ハルト"), member("c", "ミナ")],
+	entries: {
+		a: {
+			yesterday: "一覧を作った",
+			today: "並び替え",
+			blockers: "",
+			absent: false,
+			rev: 1,
+			updatedAt: 0,
+		},
+		b: { yesterday: "", today: "", blockers: "", absent: true, rev: 1, updatedAt: 0 },
+	},
+	previous: {},
+	notes: { general: { body: "", rev: 0 }, teacher: { body: "", rev: 0 } },
+	tasks: {},
+	trace: {},
+	canWrite: true,
+};
+
+beforeEach(() => {
+	vi.stubGlobal(
+		"fetch",
+		vi.fn(
+			async () =>
+				new Response(JSON.stringify(VIEW), { headers: { "Content-Type": "application/json" } })
+		)
+	);
+});
+afterEach(() => {
+	cleanup();
+	vi.unstubAllGlobals();
+});
+
+const speaker = () => document.querySelector(".sd-speaker h2, .sd-phase-note h2")?.textContent;
+
+describe("DailyScrum", () => {
+	it("shows the sprint and its school day, then starts on one button", async () => {
+		render(<DailyScrum workspaceSlug="ws" />);
+		await screen.findByText("Sprint 3");
+		expect(document.querySelector(".sd-sprint-day")?.textContent).toContain("4日目");
+		fireEvent.click(screen.getByRole("button", { name: /始める/ }));
+		expect(speaker()).toBe("全体の連絡");
+		expect(screen.getByRole("timer")).toBeTruthy();
+	});
+
+	it("moves with the keys, skips the absent member, and shows all three fields", async () => {
+		render(<DailyScrum workspaceSlug="ws" />);
+		fireEvent.click(await screen.findByRole("button", { name: /始める/ }));
+		fireEvent.keyDown(window, { key: "ArrowDown" });
+		expect(speaker()).toBe("アオイ");
+		expect(screen.getByDisplayValue("一覧を作った")).toBeTruthy();
+		expect(screen.getAllByRole("textbox")).toHaveLength(3);
+		fireEvent.keyDown(window, { key: "j" });
+		expect(speaker()).toBe("ミナ");
+		fireEvent.keyDown(window, { key: "PageUp" });
+		expect(speaker()).toBe("アオイ");
+		fireEvent.keyDown(window, { key: "K" });
+		expect(speaker()).toBe("全体の連絡");
+	});
+
+	it("shows captions sent by the voice module and the summary at the end", async () => {
+		render(<DailyScrum workspaceSlug="ws" />);
+		fireEvent.click(await screen.findByRole("button", { name: /始める/ }));
+		window.dispatchEvent(new CustomEvent(CAPTION_EVENT, { detail: "作り物の字幕" }));
+		await waitFor(() => expect(screen.getByText("作り物の字幕")).toBeTruthy());
+		for (let i = 0; i < 4; i++) fireEvent.keyDown(window, { key: "PageDown" });
+		expect(screen.getByRole("table")).toBeTruthy();
+		expect(screen.getByText("欠席")).toBeTruthy();
+	});
+});

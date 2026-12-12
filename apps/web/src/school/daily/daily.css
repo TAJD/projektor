@@ -1,0 +1,457 @@
+/* The school daily scrum screen (fork-only). Projektor tokens only; panels are told
+   apart by surface colour, not by extra borders. Sized so the three fields of one
+   member fit at 100% zoom on a 1366×768 or larger PC screen. */
+
+.sd-root {
+	display: flex;
+	flex-direction: column;
+	height: calc(100vh - var(--topbar-height));
+	min-height: 32rem;
+	padding: 1.25rem 2rem 1.5rem;
+	gap: 1rem;
+	color: var(--text);
+	box-sizing: border-box;
+}
+
+.sd-head {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 1rem;
+	flex: none;
+}
+.sd-sprint {
+	display: flex;
+	align-items: baseline;
+	gap: 0.875rem;
+	flex-wrap: wrap;
+}
+.sd-sprint-name {
+	font-size: 1.375rem;
+	font-weight: 700;
+	color: var(--text-strong);
+	letter-spacing: -0.01em;
+}
+.sd-sprint-day {
+	font-size: 1.125rem;
+	color: var(--text);
+}
+.sd-sprint-day b {
+	font-size: 1.5rem;
+	font-weight: 700;
+	color: var(--accent);
+	font-variant-numeric: tabular-nums;
+	margin-right: 0.125rem;
+}
+.sd-date {
+	color: var(--text-muted);
+	font-size: 1rem;
+}
+.sd-event {
+	font-size: 0.8125rem;
+	padding: 0.125rem 0.5rem;
+	border-radius: var(--radius-full);
+	background: var(--sprint-notice-bg);
+}
+.sd-muted {
+	color: var(--text-muted);
+}
+.sd-clock {
+	font-family: var(--font-family-mono);
+	font-size: 1.25rem;
+	font-variant-numeric: tabular-nums;
+}
+.sd-clock b {
+	font-weight: 600;
+}
+.sd-over {
+	color: var(--priority-high-text);
+}
+
+/* Before the daily: one big start button over the speaking order. */
+.sd-ready {
+	flex: 1;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 2.5rem;
+}
+.sd-start {
+	display: inline-flex;
+	align-items: center;
+	gap: 1rem;
+	padding: 1.5rem 3.5rem;
+	font: inherit;
+	font-size: 1.75rem;
+	font-weight: 700;
+	color: var(--on-accent);
+	background: var(--accent);
+	border: 0;
+	border-radius: var(--radius-full);
+	box-shadow: var(--elevation-sm);
+	cursor: pointer;
+	transition:
+		transform 120ms ease,
+		box-shadow 120ms ease;
+}
+.sd-start:hover {
+	transform: translateY(-1px);
+}
+.sd-start:focus-visible {
+	outline: 3px solid color-mix(in oklab, var(--accent) 45%, transparent);
+	outline-offset: 4px;
+}
+.sd-start-icon {
+	width: 0;
+	height: 0;
+	border-left: 1.1rem solid currentColor;
+	border-top: 0.7rem solid transparent;
+	border-bottom: 0.7rem solid transparent;
+}
+.sd-lineup {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: center;
+	gap: 1.5rem;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+.sd-lineup li {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 0.5rem;
+	font-size: 0.9375rem;
+}
+.sd-lineup .sd-absent {
+	opacity: 0.45;
+}
+
+.sd-avatar {
+	flex: none;
+	border-radius: var(--radius-round);
+	object-fit: cover;
+	background: var(--surface);
+}
+.sd-avatar-sm {
+	width: 1.75rem;
+	height: 1.75rem;
+	font-size: 0.8125rem;
+}
+.sd-avatar-md {
+	width: 3.5rem;
+	height: 3.5rem;
+	font-size: 1.375rem;
+}
+.sd-avatar-lg {
+	width: 3.25rem;
+	height: 3.25rem;
+	font-size: 1.375rem;
+}
+.sd-avatar-initial {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	font-weight: 600;
+	color: var(--priority-medium-text);
+	background: var(--priority-medium-bg);
+}
+
+/* During the daily: the speaking order on the left, the speaker on the right. */
+.sd-body {
+	flex: 1;
+	min-height: 0;
+	display: grid;
+	grid-template-columns: 14.5rem 1fr;
+	gap: 1.5rem;
+}
+.sd-rail {
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
+}
+.sd-rail ol {
+	flex: 1;
+	overflow-y: auto;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+	display: flex;
+	flex-direction: column;
+	gap: 0.125rem;
+}
+.sd-turn {
+	display: flex;
+	align-items: center;
+	gap: 0.625rem;
+	width: 100%;
+	padding: 0.4375rem 0.625rem;
+	font: inherit;
+	font-size: 0.9375rem;
+	text-align: left;
+	color: var(--text);
+	background: transparent;
+	border: 0;
+	border-radius: var(--radius-md);
+	cursor: pointer;
+}
+.sd-turn:hover {
+	background: var(--surface);
+}
+.sd-turn[aria-current="step"] {
+	background: var(--priority-medium-bg);
+	color: var(--text-strong);
+	font-weight: 600;
+}
+.sd-turn[data-absent] {
+	opacity: 0.45;
+}
+.sd-turn-dot {
+	width: 1.75rem;
+	height: 1.75rem;
+	flex: none;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+}
+.sd-turn-dot::before {
+	content: "";
+	width: 0.375rem;
+	height: 0.375rem;
+	border-radius: var(--radius-round);
+	background: var(--text-muted);
+}
+.sd-turn-name {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.sd-turn-time {
+	font-family: var(--font-family-mono);
+	font-size: 0.8125rem;
+	font-variant-numeric: tabular-nums;
+	color: var(--text-muted);
+}
+.sd-rail-foot {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 0.5rem;
+	padding-top: 0.75rem;
+}
+.sd-rail-foot kbd {
+	font-family: var(--font-family-mono);
+	font-size: 0.75rem;
+	opacity: 0.75;
+}
+
+.sd-stage {
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
+	gap: 1rem;
+}
+.sd-speaker {
+	display: flex;
+	align-items: center;
+	gap: 0.875rem;
+	flex-wrap: wrap;
+	flex: none;
+}
+.sd-speaker h2,
+.sd-phase-note h2 {
+	margin: 0;
+	font-size: 1.625rem;
+	font-weight: 700;
+	color: var(--text-strong);
+}
+.sd-tasks {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.375rem 0.5rem;
+	margin: 0 0 0 0.75rem;
+	padding: 0;
+	list-style: none;
+	font-size: 0.8125rem;
+}
+.sd-tasks li {
+	display: inline-flex;
+	gap: 0.375rem;
+	align-items: baseline;
+	padding: 0.25rem 0.625rem;
+	border-radius: var(--radius-full);
+	background: var(--surface);
+}
+.sd-ref {
+	font-family: var(--font-family-mono);
+	color: var(--text-muted);
+}
+.sd-status {
+	color: var(--text-muted);
+}
+.sd-tasks li[data-status="in_progress"] .sd-status {
+	color: var(--status-in-progress);
+	font-weight: 600;
+}
+.sd-tasks li[data-status="done"] .sd-status {
+	color: var(--status-done);
+}
+
+.sd-fields {
+	flex: 1;
+	min-height: 0;
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	gap: 1rem;
+}
+.sd-field {
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
+	padding: 0.875rem 1rem 1rem;
+	border-radius: var(--radius-sheet);
+	background: var(--surface);
+}
+.sd-field[data-field="blockers"] {
+	background: color-mix(in oklab, var(--priority-high-bg) 55%, var(--surface));
+}
+.sd-field-label {
+	font-size: 0.875rem;
+	font-weight: 600;
+	color: var(--text-muted);
+	margin-bottom: 0.5rem;
+}
+.sd-field textarea {
+	flex: 1;
+	min-height: 6rem;
+	width: 100%;
+	resize: none;
+	padding: 0;
+	font: inherit;
+	font-size: 1.1875rem;
+	line-height: 1.6;
+	color: var(--text-strong);
+	background: transparent;
+	border: 0;
+	outline: none;
+}
+.sd-field:focus-within {
+	box-shadow: 0 0 0 2px color-mix(in oklab, var(--accent) 55%, transparent);
+}
+.sd-field textarea::placeholder {
+	color: var(--text-muted);
+	opacity: 0.85;
+	font-style: italic;
+}
+
+.sd-phase-note {
+	flex: 1;
+	display: flex;
+	flex-direction: column;
+	gap: 1rem;
+	min-height: 0;
+}
+.sd-phase-note textarea {
+	flex: 1;
+	resize: none;
+	padding: 1rem;
+	font: inherit;
+	font-size: 1.1875rem;
+	line-height: 1.6;
+	color: var(--text-strong);
+	background: var(--surface);
+	border: 0;
+	border-radius: var(--radius-sheet);
+	outline: none;
+}
+
+/* Captions: what the microphone hears, two lines at most, newest at the end. */
+.sd-caption {
+	flex: none;
+	margin: 0;
+	padding: 0.75rem 1.125rem;
+	min-height: 3.25rem;
+	max-height: 4.75rem;
+	overflow: hidden;
+	display: flex;
+	align-items: flex-end;
+	font-size: 1.125rem;
+	line-height: 1.55;
+	color: var(--text);
+	background: color-mix(in oklab, var(--text) 6%, var(--bg));
+	border-radius: var(--radius-lg);
+}
+.sd-caption[hidden] {
+	display: none;
+}
+
+/* After the daily: everyone's three fields in one table. */
+.sd-summary {
+	flex: 1;
+	min-height: 0;
+	overflow: auto;
+}
+.sd-table {
+	width: 100%;
+	border-collapse: collapse;
+	font-size: 0.9375rem;
+}
+.sd-table th,
+.sd-table td {
+	padding: 0.625rem 0.75rem;
+	vertical-align: top;
+	text-align: left;
+	white-space: pre-line;
+}
+.sd-table thead th {
+	font-size: 0.8125rem;
+	font-weight: 600;
+	color: var(--text-muted);
+}
+.sd-table tbody tr:nth-child(odd) {
+	background: var(--surface);
+}
+.sd-table tbody th {
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+	font-weight: 600;
+	white-space: nowrap;
+}
+.sd-num {
+	text-align: right;
+	font-family: var(--font-family-mono);
+	font-variant-numeric: tabular-nums;
+	color: var(--text-muted);
+}
+.sd-note {
+	margin: 1rem 0 0;
+	padding: 0.875rem 1rem;
+	border-radius: var(--radius-lg);
+	background: var(--surface);
+	white-space: pre-line;
+}
+
+.sd-problem {
+	padding: 2rem;
+	color: var(--danger-text);
+}
+.sd-loading {
+	height: calc(100vh - var(--topbar-height));
+}
+
+@media (max-width: 900px) {
+	.sd-root {
+		height: auto;
+		padding: 1rem;
+	}
+	.sd-body {
+		grid-template-columns: 1fr;
+	}
+	.sd-fields {
+		grid-template-columns: 1fr;
+	}
+}
