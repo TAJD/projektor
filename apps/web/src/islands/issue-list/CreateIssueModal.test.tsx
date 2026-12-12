@@ -9,6 +9,19 @@ import type { Issue, TaskStatus } from "../board-utils";
 import CreateIssueModal, { defaultStatusLabel } from "./CreateIssueModal";
 import { useCreateIssueModal } from "./useCreateIssueModal";
 
+vi.mock("../LazyMarkdownEditor", async () => {
+	const { h } = await import("preact");
+	return {
+		default: (props: { value: string; onChange: (v: string) => void; ariaLabel?: string }) =>
+			h("textarea", {
+				"data-markdown-editor": "",
+				"aria-label": props.ariaLabel ?? "Markdown editor",
+				value: props.value,
+				onInput: (e: Event) => props.onChange((e.target as HTMLTextAreaElement).value),
+			}),
+	};
+});
+
 const PROJECTS = [{ id: "p1", key: "PROJ", name: "Projektor", description: null, color: null }];
 
 function Harness() {

@@ -12,6 +12,32 @@ import { __resetProjectStoreForTests } from "../lib/project-context";
 import * as markdownUtils from "../utils/markdown";
 import WikiPage, { assignHeadingIds, type ServerDraft, type WikiPageData } from "./WikiPage";
 
+vi.mock("./LazyMarkdownEditor", async () => {
+	const { h } = await import("preact");
+	return {
+		default: (props: {
+			value: string;
+			onChange: (v: string) => void;
+			ariaLabel?: string;
+			onImageFile?: (file: File) => Promise<string | null>;
+		}) =>
+			h("textarea", {
+				"data-markdown-editor": "",
+				"aria-label": props.ariaLabel ?? "Markdown editor",
+				value: props.value,
+				onInput: (e: Event) => props.onChange((e.target as HTMLTextAreaElement).value),
+				onPaste: (e: ClipboardEvent) => {
+					const file = e.clipboardData?.files?.[0];
+					if (file && props.onImageFile) {
+						void props.onImageFile(file).then((url) => {
+							if (url) props.onChange(`${props.value}![${file.name}](${url})`);
+						});
+					}
+				},
+			}),
+	};
+});
+
 // PROJ-860/PROJ-803: real marked/DOMPurify rendering (so headings, mermaid placeholders
 // etc. still show up in the DOM) wrapped in spies — `renderMdWithWikilinks`'s call count
 // is how PROJ-860's "typing in sidebar search causes 0 markdown parses" is asserted, and
@@ -970,7 +996,12 @@ describe("optimistic locking (PROJ-507)", () => {
 			expect(Object.keys(JSON.parse(putCall?.[1].body))).not.toContain("baseRevisionId");
 		});
 		// Let the post-save refetches settle so they don't render after teardown.
-		await screen.findByRole("button", { name: "Edit" });
+		await waitFor(() => {
+			const pageGets = fetchMock.mock.calls.filter(
+				([u, init]) => String(u) === "/api/wiki/my-page" && (init?.method ?? "GET") === "GET"
+			);
+			expect(pageGets.length).toBeGreaterThan(1);
+		});
 	});
 
 	// A move refetches the page; the revision list must survive that, or the next save
@@ -1715,11 +1746,7 @@ describe("WikiPage — inline images & attachment badges (PROJ-494)", () => {
 		await screen.findByText("My Page");
 
 		fireEvent.click(screen.getByRole("button", { name: "Edit" }));
-		const content = await waitFor(() => {
-			const el = document.querySelector(".cm-content");
-			if (!el) throw new Error("cm-content not found");
-			return el as HTMLElement;
-		});
+		const content = await screen.findByLabelText("Markdown editor");
 
 		const file = new File(["fake"], "pasted.png", { type: "image/png" });
 		const clipboardData = {
@@ -1733,6 +1760,7 @@ describe("WikiPage — inline images & attachment badges (PROJ-494)", () => {
 		const form = uploadSpy.mock.calls[0][0] as FormData;
 		expect(form.get("entityType")).toBe("wiki_page");
 		expect(form.get("entityId")).toBe(PAGE.id);
+		await waitFor(() => expect((content as HTMLTextAreaElement).value).toContain("![pasted.png]("));
 	});
 });
 
