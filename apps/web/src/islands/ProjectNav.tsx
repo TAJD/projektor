@@ -102,6 +102,7 @@ function measureContentWidth(el: HTMLElement): number {
 
 export default function ProjectNav({ workspaceSlug, pageLabel }: Props) {
 	const [activePath, setActivePath] = useState("");
+	const [search, setSearch] = useState<string | null>(null);
 	const [tabWidths, setTabWidths] = useState<number[] | null>(null);
 	const [containerWidth, setContainerWidth] = useState(0);
 	const [moreOpen, setMoreOpen] = useState(false);
@@ -113,10 +114,10 @@ export default function ProjectNav({ workspaceSlug, pageLabel }: Props) {
 
 	useEffect(() => {
 		setActivePath(window.location.pathname);
+		setSearch(window.location.search);
 	}, []);
 
-	const pathname =
-		typeof window === "undefined" ? "" : window.location.pathname.replace(/\/+$/, "") || "/";
+	const pathname = search === null ? "" : activePath.replace(/\/+$/, "") || "/";
 
 	// The issue detail pretty path carries the issue's own project key.
 	// Resolving from it means the header shows that project, never the
@@ -125,17 +126,17 @@ export default function ProjectNav({ workspaceSlug, pageLabel }: Props) {
 	// Worker's fallback, where the key arrives once the issue loads and
 	// canonicalises the address bar; until then there is no hint at all.
 	const issuePathKey =
-		typeof window === "undefined"
+		search === null
 			? null
-			: (window.location.pathname.match(/^\/projects\/([^/]+)\/issues\/\d+(?:\/|$)/)?.[1] ?? null);
+			: (activePath.match(/^\/projects\/([^/]+)\/issues\/\d+(?:\/|$)/)?.[1] ?? null);
 	const isIssueDetail = !!issuePathKey || pathname === "/issues/view";
 
 	const hint =
-		typeof window === "undefined"
+		search === null
 			? null
 			: (() => {
-					const params = new URLSearchParams(window.location.search);
-					const slugMatch = window.location.pathname.match(/^\/projects\/view\/([^/]+)\/?$/);
+					const params = new URLSearchParams(search);
+					const slugMatch = activePath.match(/^\/projects\/view\/([^/]+)\/?$/);
 					// Path-derived hints first: the path is the page's identity.
 					// On the issue detail route ?id= is the *issue* id, not a
 					// project id, so it must never be read as a project hint
@@ -158,6 +159,7 @@ export default function ProjectNav({ workspaceSlug, pageLabel }: Props) {
 	const matchesHint = (p: ProjectSummary, h: string) => p.id === h || p.key === h || p.slug === h;
 
 	useEffect(() => {
+		if (search === null) return;
 		if (isAllProjects) {
 			// Nothing to resolve — and deliberately no fetch: the header and
 			// tabs are the global ones.
@@ -181,7 +183,7 @@ export default function ProjectNav({ workspaceSlug, pageLabel }: Props) {
 		return () => {
 			cancelled = true;
 		};
-	}, [workspaceSlug, hint, pageLabel, isAllProjects, isIssueDetail]);
+	}, [workspaceSlug, hint, pageLabel, isAllProjects, isIssueDetail, search]);
 
 	const project = currentProject.value;
 	const error = projectError.value;
