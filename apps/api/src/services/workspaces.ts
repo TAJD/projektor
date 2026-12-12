@@ -11,6 +11,7 @@ import {
 	UpdateWorkspaceBrandSchema,
 	UpdateWorkspaceSchema,
 } from "../schemas/workspaces";
+import { seedSchoolDefaults } from "../school/seed";
 import { seedDefaultCustomFields } from "./custom-fields";
 import {
 	ConflictError,
@@ -73,6 +74,7 @@ export async function createWorkspace(db: D1Database, userId: string, input: unk
 	await seedDefaultTaskTypes(db, id);
 	await seedDefaultTaskStatuses(db, id);
 	await seedDefaultCustomFields(db, id);
+	await seedSchoolDefaults(db, id);
 	await seedDefaultWikiTemplates(db, id, userId);
 
 	return { id, name, slug };

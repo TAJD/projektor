@@ -56,6 +56,7 @@ import { toolUsageRouter } from "./routes/tool-usage";
 import { wikiRouter } from "./routes/wiki";
 import { workflowRouter } from "./routes/workflow";
 import { workspaceRootRouter, workspacesRouter } from "./routes/workspaces";
+import { seedSchoolDefaults } from "./school/seed";
 import { seedDefaultCustomFields } from "./services/custom-fields";
 import { ServiceError } from "./services/errors";
 import { listProjectsAcrossWorkspaces } from "./services/projects";
@@ -203,6 +204,8 @@ app.get("/bootstrap", async (c) => {
 	await seedDefaultTaskStatuses(c.env.DB, ws!.id);
 	// biome-ignore lint/style/noNonNullAssertion: ws was just upserted above; SELECT after guarantees it exists
 	await seedDefaultCustomFields(c.env.DB, ws!.id);
+	// biome-ignore lint/style/noNonNullAssertion: ws was just upserted above
+	await seedSchoolDefaults(c.env.DB, ws!.id);
 
 	// Generate token
 	const tokenBytes = crypto.getRandomValues(new Uint8Array(32));
