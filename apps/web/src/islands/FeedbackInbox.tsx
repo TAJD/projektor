@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "preact/hooks";
+import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import {
 	currentProject,
 	ensureProjectResolved,
@@ -186,10 +186,13 @@ function useSources(projectId: string, isGlobal: boolean, workspaceSlug?: string
 	const [summaries, setSummaries] = useState<SourceSummary[]>([]);
 	const [loading, setLoading] = useState(true);
 	const [error, setError] = useState<string | null>(null);
+	const requestRef = useRef(0);
 
 	const fetchAll = useCallback(
 		async (opts?: Readonly<{ background?: boolean }>) => {
 			if (!isGlobal && !projectId) return;
+			const ticket = ++requestRef.current;
+			const current = () => ticket === requestRef.current;
 			if (!opts?.background) setLoading(true);
 			setError(null);
 			try {
@@ -198,6 +201,7 @@ function useSources(projectId: string, isGlobal: boolean, workspaceSlug?: string
 						apiFetch<WorkspaceSource[]>("/api/feedback-sources", { workspaceSlug }),
 						fetchProjects<{ id: string; name: string }>(workspaceSlug),
 					]);
+					if (!current()) return;
 					const list = Array.isArray(rows) ? rows : [];
 					setWorkspaceSources(list);
 					setProjects(allProjects);
@@ -212,12 +216,13 @@ function useSources(projectId: string, isGlobal: boolean, workspaceSlug?: string
 						workspaceSlug,
 					}),
 				]);
+				if (!current()) return;
 				setSources(Array.isArray(sourcesData) ? sourcesData : []);
 				setSummaries(Array.isArray(summaryData) ? summaryData : []);
 			} catch (e) {
-				setError(String(e));
+				if (current()) setError(String(e));
 			} finally {
-				if (!opts?.background) setLoading(false);
+				if (current()) setLoading(false);
 			}
 		},
 		[isGlobal, projectId, workspaceSlug]

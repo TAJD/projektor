@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/preact";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/preact";
 import { describe, expect, it, vi } from "vitest";
 import FeedbackInbox from "./FeedbackInbox";
 
@@ -92,7 +92,47 @@ function sourcesSection() {
 	return within(screen.getByRole("heading", { name: "Sources" }).parentElement as HTMLElement);
 }
 
+function deferred<T>() {
+	let resolve!: (value: T) => void;
+	const promise = new Promise<T>((r) => {
+		resolve = r;
+	});
+	return { promise, resolve };
+}
+
 describe("FeedbackInbox", () => {
+	it("ignores a slower sources response for a previous project that resolves after the newer one", async () => {
+		const slowAlpha = deferred<unknown>();
+		const respond = (data: unknown) => ({ ok: true, json: () => Promise.resolve(data) });
+		const fetchMock = vi.fn().mockImplementation((url: string) => {
+			const u = String(url);
+			if (u.includes("/api/projects/p1/feedback-sources")) {
+				return slowAlpha.promise.then(respond);
+			}
+			if (u.includes("/api/projects/p2/feedback-sources")) {
+				return Promise.resolve(respond([{ ...ACTIVE_SOURCE, id: "s9", name: "Beta source" }]));
+			}
+			if (/\/api\/workspaces\/[^/]+$/.test(u)) return Promise.resolve(respond({}));
+			if (u.includes("/feedback/summary")) return Promise.resolve(respond([]));
+			return Promise.resolve(respond([]));
+		});
+		vi.stubGlobal("fetch", fetchMock);
+		const { rerender } = render(<FeedbackInbox workspaceSlug="my-ws" projectId="p1" />);
+		await waitFor(() =>
+			expect(fetchMock.mock.calls.some((c) => String(c[0]).includes("/p1/feedback-sources"))).toBe(
+				true
+			)
+		);
+		rerender(<FeedbackInbox workspaceSlug="my-ws" projectId="p2" />);
+		expect((await screen.findAllByText("Beta source")).length).toBeGreaterThan(0);
+		await act(async () => {
+			slowAlpha.resolve([{ ...ACTIVE_SOURCE, id: "s8", name: "Alpha source" }]);
+			for (let i = 0; i < 10; i++) await Promise.resolve();
+		});
+		expect(screen.queryByText("Alpha source")).toBeNull();
+		expect(screen.getAllByText("Beta source").length).toBeGreaterThan(0);
+	});
+
 	it("opens on the project-wide inbox, filtered to new items", async () => {
 		const fetchMock = stubFetch();
 		render(<FeedbackInbox workspaceSlug="my-ws" projectId="p1" />);

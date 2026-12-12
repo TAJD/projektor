@@ -17,30 +17,39 @@ export function useIssueSearch(workspaceSlug: string | undefined) {
 	const [searchQuery, setSearchQuery] = useState("");
 	const [searchResults, setSearchResults] = useState<SearchResult[] | null>(null);
 	const [searchLoading, setSearchLoading] = useState(false);
+	const [searchError, setSearchError] = useState<string | null>(null);
 	const searchInputRef = useRef<HTMLInputElement>(null);
 
 	useEffect(() => {
 		const q = searchQuery.trim();
+		setSearchError(null);
 		if (!q) {
 			setSearchResults(null);
 			setSearchLoading(false);
 			return;
 		}
 		setSearchLoading(true);
+		let cancelled = false;
 		const timer = setTimeout(async () => {
 			try {
 				const params = new URLSearchParams({ q });
 				const data = await apiFetch<SearchResult[]>(`/api/issues/search?${params}`, {
 					workspaceSlug,
 				});
+				if (cancelled) return;
 				setSearchResults(Array.isArray(data) ? data : []);
-			} catch {
-				setSearchResults([]);
+			} catch (e) {
+				if (cancelled) return;
+				setSearchResults(null);
+				setSearchError(e instanceof Error ? e.message : String(e));
 			} finally {
-				setSearchLoading(false);
+				if (!cancelled) setSearchLoading(false);
 			}
 		}, 300);
-		return () => clearTimeout(timer);
+		return () => {
+			cancelled = true;
+			clearTimeout(timer);
+		};
 	}, [searchQuery, workspaceSlug]);
 
 	const isSearchActive = searchQuery.trim().length > 0;
@@ -50,6 +59,7 @@ export function useIssueSearch(workspaceSlug: string | undefined) {
 		setSearchQuery,
 		searchResults,
 		searchLoading,
+		searchError,
 		searchInputRef,
 		isSearchActive,
 	};

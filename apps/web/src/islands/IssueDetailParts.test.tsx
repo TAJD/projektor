@@ -547,3 +547,76 @@ describe("SidebarPanel — multiple assignees", () => {
 		expect(screen.queryByRole("combobox", { name: "Change assignees" })).toBeNull();
 	});
 });
+
+describe("SidebarPanel — story points", () => {
+	function renderPanel() {
+		return render(
+			<SidebarPanel
+				issue={ISSUE}
+				issueId={ISSUE.id}
+				workspaceSlug="ws"
+				statuses={[]}
+				taskTypes={[]}
+				members={[]}
+				sprints={[]}
+				updatingStatus={false}
+				updatingPriority={false}
+				updatingAssignee={false}
+				updatingSprint={false}
+				updatingType={false}
+				typeChangeError={null}
+				changeStatus={() => {}}
+				changePriority={() => {}}
+				changeAssignees={() => {}}
+				changeSprint={() => {}}
+				changeType={() => {}}
+				fetchIssue={async () => {}}
+			/>
+		);
+	}
+
+	function stubPatch(ok: boolean) {
+		const fetchMock = vi
+			.fn()
+			.mockImplementation(() =>
+				Promise.resolve(
+					ok
+						? { ok: true, status: 200, json: () => Promise.resolve({}) }
+						: { ok: false, status: 500, json: () => Promise.resolve({ error: "boom" }) }
+				)
+			);
+		vi.stubGlobal("fetch", fetchMock);
+		return fetchMock;
+	}
+
+	function patchCalls(fetchMock: ReturnType<typeof vi.fn>) {
+		return fetchMock.mock.calls.filter(
+			(c) => (c[1] as RequestInit | undefined)?.method === "PATCH"
+		);
+	}
+
+	it("keeps the editor open and shows an alert when saving fails", async () => {
+		const fetchMock = stubPatch(false);
+		renderPanel();
+		fireEvent.click(screen.getByRole("button", { name: "Set story points" }));
+		const input = screen.getByRole("textbox", { name: "Story points" });
+		fireEvent.input(input, { target: { value: "5" } });
+		fireEvent.keyDown(input, { key: "Enter" });
+		const alert = await screen.findByRole("alert");
+		expect(alert.textContent).toMatch(/Couldn't save/);
+		expect(screen.getByRole("textbox", { name: "Story points" })).toBeTruthy();
+		expect(patchCalls(fetchMock)).toHaveLength(1);
+	});
+
+	it("sends one PATCH when Enter is followed by blur", async () => {
+		const fetchMock = stubPatch(true);
+		renderPanel();
+		fireEvent.click(screen.getByRole("button", { name: "Set story points" }));
+		const input = screen.getByRole("textbox", { name: "Story points" });
+		fireEvent.input(input, { target: { value: "5" } });
+		fireEvent.keyDown(input, { key: "Enter" });
+		fireEvent.blur(input);
+		await waitFor(() => expect(screen.queryByRole("textbox", { name: "Story points" })).toBeNull());
+		expect(patchCalls(fetchMock)).toHaveLength(1);
+	});
+});

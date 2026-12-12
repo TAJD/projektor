@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/preact";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/preact";
 import { describe, expect, it, vi } from "vitest";
 import { MOBILE_WIDTH, setViewportWidth } from "../test/viewport";
 import FeedbackList from "./FeedbackList";
@@ -64,11 +64,45 @@ function stubFetch(rows: readonly unknown[] = [ROW, ROW_2], bulkConvertStatus = 
 	return fetchMock;
 }
 
+function deferred<T>() {
+	let resolve!: (value: T) => void;
+	const promise = new Promise<T>((r) => {
+		resolve = r;
+	});
+	return { promise, resolve };
+}
+
 function table() {
 	return within(screen.getByRole("table"));
 }
 
 describe("FeedbackList", () => {
+	it("ignores a slower response for a previous filter that resolves after the newer one", async () => {
+		const first = deferred<unknown>();
+		const second = deferred<unknown>();
+		const pending = [first, second];
+		vi.stubGlobal(
+			"fetch",
+			vi.fn().mockImplementation(() => {
+				const next = pending.shift() as ReturnType<typeof deferred<unknown>>;
+				return next.promise.then((rows) => ({ ok: true, json: () => Promise.resolve(rows) }));
+			})
+		);
+		render(<FeedbackList workspaceSlug="my-ws" projectId="p1" sourceId="s1" />);
+		await waitFor(() => expect(pending).toHaveLength(1));
+		fireEvent.click(screen.getByRole("combobox", { name: "Status" }));
+		fireEvent.click(screen.getByRole("option", { name: "Reviewed" }));
+		await waitFor(() => expect(pending).toHaveLength(0));
+		second.resolve([ROW_2]);
+		expect((await screen.findAllByText("Confusing step")).length).toBeGreaterThan(0);
+		await act(async () => {
+			first.resolve([ROW]);
+			for (let i = 0; i < 10; i++) await Promise.resolve();
+		});
+		expect(screen.queryByText("Great onboarding")).toBeNull();
+		expect(screen.getAllByText("Confusing step").length).toBeGreaterThan(0);
+	});
+
 	it("renders feedback rows with body, scoped to the given source", async () => {
 		const fetchMock = stubFetch([ROW]);
 		render(<FeedbackList workspaceSlug="my-ws" projectId="p1" sourceId="s1" />);

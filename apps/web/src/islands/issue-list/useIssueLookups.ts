@@ -20,12 +20,11 @@ function useSprintLookups(
 
 	// Fetch project's sprints when project filter is active, or when a sprintId is set
 	// (so the sprint selector appears even when navigating directly to a ?sprintId= URL).
+	const fallbackProjectId = !filterProject && sprintDetail ? sprintDetail.projectId : null;
 	useEffect(() => {
-		const fallbackProjectId = !filterProject && sprintDetail ? sprintDetail.projectId : null;
-		if (!filterProject && !fallbackProjectId) {
-			setSprints([]);
-			return;
-		}
+		setSprints([]);
+		if (!filterProject && !fallbackProjectId) return;
+		let cancelled = false;
 		(async () => {
 			try {
 				let projectId: string;
@@ -43,29 +42,34 @@ function useSprintLookups(
 					`/api/sprints?projectId=${encodeURIComponent(projectId)}`,
 					{ workspaceSlug }
 				);
-				setSprints(Array.isArray(data?.items) ? data.items : []);
+				if (!cancelled) setSprints(Array.isArray(data?.items) ? data.items : []);
 			} catch {
 				// non-fatal
 			}
 		})();
-	}, [filterProject, sprintDetail, workspaceSlug]);
+		return () => {
+			cancelled = true;
+		};
+	}, [filterProject, fallbackProjectId, workspaceSlug]);
 
 	// Fetch sprint details when a sprintId filter is active, for the sprint banner.
 	useEffect(() => {
-		if (!filterSprintId) {
-			setSprintDetail(null);
-			return;
-		}
+		setSprintDetail(null);
+		if (!filterSprintId) return;
+		let cancelled = false;
 		(async () => {
 			try {
 				const data = await apiFetch<SprintDetail>(`/api/sprints/${filterSprintId}`, {
 					workspaceSlug,
 				});
-				setSprintDetail(data);
+				if (!cancelled) setSprintDetail(data);
 			} catch {
 				// non-fatal
 			}
 		})();
+		return () => {
+			cancelled = true;
+		};
 	}, [filterSprintId, workspaceSlug]);
 
 	return { sprints, setSprints, sprintDetail, setSprintDetail };

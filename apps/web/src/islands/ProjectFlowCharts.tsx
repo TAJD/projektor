@@ -50,6 +50,7 @@ function useProjectFlowCharts(workspaceSlug: string | undefined, projectId: stri
 			setLoading(false);
 			return;
 		}
+		let cancelled = false;
 		setLoading(true);
 		setError(null);
 		const { since, until } = defaultSinceUntil();
@@ -61,9 +62,18 @@ function useProjectFlowCharts(workspaceSlug: string | undefined, projectId: stri
 		apiFetch<FlowMetrics>(`/api/projects/${encodeURIComponent(projectId)}/flow-metrics?${query}`, {
 			workspaceSlug,
 		})
-			.then((data) => setMetrics(data))
-			.catch((e) => setError(String(e)))
-			.finally(() => setLoading(false));
+			.then((data) => {
+				if (!cancelled) setMetrics(data);
+			})
+			.catch((e) => {
+				if (!cancelled) setError(String(e));
+			})
+			.finally(() => {
+				if (!cancelled) setLoading(false);
+			});
+		return () => {
+			cancelled = true;
+		};
 	}, [projectId, workspaceSlug]);
 
 	return { metrics, loading, error };

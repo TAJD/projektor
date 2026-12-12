@@ -144,6 +144,29 @@ describe("SprintManager", () => {
 		expect(screen.queryByText(/No sprints yet/i)).toBeNull();
 	});
 
+	it("surfaces a failing scoped sprint list as an error, not the empty state", async () => {
+		history.replaceState(null, "", "?projectId=p1");
+		vi.stubGlobal(
+			"fetch",
+			vi.fn().mockImplementation((url: string) => {
+				const u = String(url);
+				if (u.includes("/api/sprints")) {
+					return Promise.resolve({ ok: false, status: 500, json: () => Promise.resolve({}) });
+				}
+				if (u.endsWith("/api/projects")) {
+					return Promise.resolve({ ok: true, json: () => Promise.resolve([PROJECT]) });
+				}
+				if (u.includes("/api/projects/")) {
+					return Promise.resolve({ ok: true, json: () => Promise.resolve(PROJECT) });
+				}
+				return Promise.resolve({ ok: true, json: () => Promise.resolve({}) });
+			})
+		);
+		render(<SprintManager />);
+		expect(await screen.findByRole("alert")).toBeTruthy();
+		expect(screen.queryByText(/No sprints yet/i)).toBeNull();
+	});
+
 	it("ignores a stale shared project error in global mode", async () => {
 		projectError.value = "Project not found";
 		mockFetchSprints();

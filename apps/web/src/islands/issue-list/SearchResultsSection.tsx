@@ -90,16 +90,25 @@ function SearchResultsMobileCards({ results }: { results: SearchResult[] }) {
 export default function SearchResultsSection({
 	searchLoading,
 	searchResults,
+	searchError,
 	searchQuery,
 }: {
 	searchLoading: boolean;
 	searchResults: SearchResult[] | null;
+	searchError?: string | null;
 	searchQuery: string;
 }) {
 	if (searchLoading) {
 		return (
 			<p aria-live="polite" class="text-text-muted">
 				Searching…
+			</p>
+		);
+	}
+	if (searchError) {
+		return (
+			<p role="alert" class="text-danger-text">
+				Search failed. Try again.
 			</p>
 		);
 	}

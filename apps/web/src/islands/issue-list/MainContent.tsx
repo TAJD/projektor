@@ -11,6 +11,7 @@ interface MainContentProps {
 	isSearchActive: boolean;
 	searchLoading: boolean;
 	searchResults: SearchResult[] | null;
+	searchError: string | null;
 	searchQuery: string;
 	view: ViewMode;
 	issues: Issue[];
@@ -36,6 +37,7 @@ export default function MainContent({
 	isSearchActive,
 	searchLoading,
 	searchResults,
+	searchError,
 	searchQuery,
 	view,
 	issues,
@@ -59,6 +61,7 @@ export default function MainContent({
 			<SearchResultsSection
 				searchLoading={searchLoading}
 				searchResults={searchResults}
+				searchError={searchError}
 				searchQuery={searchQuery}
 			/>
 		);

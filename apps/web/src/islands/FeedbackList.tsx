@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "preact/hooks";
+import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { apiFetch } from "../utils/api-client";
 import { Button } from "./ui/Button";
 import { EmptyState } from "./ui/EmptyState";
@@ -324,9 +324,11 @@ function useFeedbackRows(
 	const [rows, setRows] = useState<Feedback[]>([]);
 	const [loading, setLoading] = useState(true);
 	const [error, setError] = useState<string | null>(null);
+	const requestRef = useRef(0);
 
 	const fetchRows = useCallback(async () => {
 		if (!projectId) return;
+		const ticket = ++requestRef.current;
 		setLoading(true);
 		setError(null);
 		try {
@@ -338,11 +340,11 @@ function useFeedbackRows(
 				`/api/projects/${projectId}/feedback${qs ? `?${qs}` : ""}`,
 				{ workspaceSlug }
 			);
-			setRows(Array.isArray(data) ? data : []);
+			if (ticket === requestRef.current) setRows(Array.isArray(data) ? data : []);
 		} catch (e) {
-			setError(String(e));
+			if (ticket === requestRef.current) setError(String(e));
 		} finally {
-			setLoading(false);
+			if (ticket === requestRef.current) setLoading(false);
 		}
 	}, [projectId, sourceId, status, workspaceSlug]);
 

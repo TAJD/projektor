@@ -46,4 +46,18 @@ describe("SearchResultsSection — mobile viewport", () => {
 
 		expect(screen.getByText("No results for «fix»")).toBeTruthy();
 	});
+
+	it("shows a failed search as an error, not as no results", () => {
+		render(
+			<SearchResultsSection
+				searchLoading={false}
+				searchResults={null}
+				searchError="HTTP 500"
+				searchQuery="fix"
+			/>
+		);
+
+		expect(screen.getByRole("alert").textContent).toBe("Search failed. Try again.");
+		expect(screen.queryByText(/No results/)).toBeNull();
+	});
 });

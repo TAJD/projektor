@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/preact";
+import { act, render, screen, waitFor } from "@testing-library/preact";
 import { describe, expect, it, vi } from "vitest";
 import FeedbackSummary from "./FeedbackSummary";
 
@@ -51,7 +51,42 @@ function stubFetch(data: unknown = SUMMARY) {
 	return fetchMock;
 }
 
+function deferred<T>() {
+	let resolve!: (value: T) => void;
+	const promise = new Promise<T>((r) => {
+		resolve = r;
+	});
+	return { promise, resolve };
+}
+
 describe("FeedbackSummary", () => {
+	it("ignores a slower response for a previous project that resolves after the newer one", async () => {
+		const first = deferred<unknown>();
+		const second = deferred<unknown>();
+		const pending = [first, second];
+		vi.stubGlobal(
+			"fetch",
+			vi.fn().mockImplementation(() => {
+				const next = pending.shift() as ReturnType<typeof deferred<unknown>>;
+				return next.promise.then((data) => ({ ok: true, json: () => Promise.resolve(data) }));
+			})
+		);
+		const { rerender } = render(
+			<FeedbackSummary workspaceSlug="my-ws" projectId="p1" sourceId="s1" />
+		);
+		await waitFor(() => expect(pending).toHaveLength(1));
+		rerender(<FeedbackSummary workspaceSlug="my-ws" projectId="p2" sourceId="s1" />);
+		await waitFor(() => expect(pending).toHaveLength(0));
+		second.resolve([{ ...SUMMARY[0], totalCount: 7 }]);
+		expect(await screen.findByText(/7 total/i)).toBeTruthy();
+		await act(async () => {
+			first.resolve(SUMMARY);
+			for (let i = 0; i < 10; i++) await Promise.resolve();
+		});
+		expect(screen.queryByText(/3 total/i)).toBeNull();
+		expect(screen.getByText(/7 total/i)).toBeTruthy();
+	});
+
 	it("renders only the requested source's total count, ignoring other sources", async () => {
 		stubFetch();
 		render(<FeedbackSummary workspaceSlug="my-ws" projectId="p1" sourceId="s1" />);

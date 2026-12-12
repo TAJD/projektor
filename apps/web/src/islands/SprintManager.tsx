@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "preact/hooks";
+import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import {
 	currentProject,
 	ensureProjectResolved,
@@ -282,8 +282,11 @@ function useSprintData(workspaceSlug: string | undefined) {
 	const projectId = projectReady.value ? (currentProject.value?.id ?? null) : undefined;
 	const error = isGlobal ? fetchError : (storeProjectError.value ?? fetchError);
 
+	const requestRef = useRef(0);
+
 	const fetchSprints = useCallback(
 		async (pid: string) => {
+			const ticket = ++requestRef.current;
 			setLoading(true);
 			setFetchError(null);
 			try {
@@ -291,23 +294,22 @@ function useSprintData(workspaceSlug: string | undefined) {
 					apiFetch<Project>(`/api/projects/${pid}`, { workspaceSlug }),
 					apiFetch<{ items: Sprint[] }>(`/api/sprints?projectId=${encodeURIComponent(pid)}`, {
 						workspaceSlug,
-					}).catch(() => null),
+					}),
 				]);
+				if (ticket !== requestRef.current) return;
 				setProject(proj);
-
-				if (sprintData) {
-					setSprints(Array.isArray(sprintData?.items) ? sprintData.items : []);
-				}
+				setSprints(Array.isArray(sprintData?.items) ? sprintData.items : []);
 			} catch (e) {
-				setFetchError(String(e));
+				if (ticket === requestRef.current) setFetchError(String(e));
 			} finally {
-				setLoading(false);
+				if (ticket === requestRef.current) setLoading(false);
 			}
 		},
 		[workspaceSlug]
 	);
 
 	const fetchAllSprints = useCallback(async () => {
+		const ticket = ++requestRef.current;
 		setLoading(true);
 		setFetchError(null);
 		try {
@@ -315,13 +317,14 @@ function useSprintData(workspaceSlug: string | undefined) {
 				fetchProjects<Project>(workspaceSlug),
 				apiFetch<{ items: Sprint[] }>("/api/sprints", { workspaceSlug }),
 			]);
+			if (ticket !== requestRef.current) return;
 			setProjects(allProjects);
 			setProject(null);
 			setSprints(Array.isArray(sprintData?.items) ? sprintData.items : []);
 		} catch (e) {
-			setFetchError(String(e));
+			if (ticket === requestRef.current) setFetchError(String(e));
 		} finally {
-			setLoading(false);
+			if (ticket === requestRef.current) setLoading(false);
 		}
 	}, [workspaceSlug]);
 

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "preact/hooks";
+import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { apiFetch } from "../utils/api-client";
 import type { FeedbackVersionSummary } from "./FeedbackSourceSettings";
 
@@ -27,21 +27,24 @@ export default function FeedbackSummary({ workspaceSlug, projectId, sourceId }: 
 	const [summary, setSummary] = useState<SourceSummary | null>(null);
 	const [loading, setLoading] = useState(true);
 	const [error, setError] = useState<string | null>(null);
+	const requestRef = useRef(0);
 
 	const fetchSummary = useCallback(async () => {
 		if (!projectId) return;
+		const ticket = ++requestRef.current;
 		setLoading(true);
 		setError(null);
 		try {
 			const data = await apiFetch<SourceSummary[]>(`/api/projects/${projectId}/feedback/summary`, {
 				workspaceSlug,
 			});
+			if (ticket !== requestRef.current) return;
 			const list = Array.isArray(data) ? data : [];
 			setSummary(list.find((s) => s.sourceId === sourceId) ?? null);
 		} catch (e) {
-			setError(String(e));
+			if (ticket === requestRef.current) setError(String(e));
 		} finally {
-			setLoading(false);
+			if (ticket === requestRef.current) setLoading(false);
 		}
 	}, [projectId, sourceId, workspaceSlug]);
 
