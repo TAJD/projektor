@@ -52,10 +52,11 @@
 
 上流に無いファイル（足しただけ）: `apps/api/src/school/**`、`apps/web/src/school/**`、`apps/web/src/pages/daily.astro`、`apps/web/src/pages/review.astro`、`packages/db/migrations/0085_school_daily.sql`、`deploy/laminar/**`、この文書。
 
-## これから載せるもの（器と置き場所だけ決めてある）
+デイリーを今のボードから切り替える手順（教室のマイク・管理簿の中継）は [SCHOOL-DAILY.md](SCHOOL-DAILY.md)。
 
-- 管理簿コピー（daily-sheet）: デイリーの記入（`school_daily_entries`）から作る。氏名と管理簿の行の順は `apps/api/src/school/daily/` に表 `school_sheet_members`（workspace_id, user_id, sheet_name, sheet_row）を足して持つ。画面は `apps/web/src/school/daily/` のデイリーの終わりの画面にボタンを 1 つ置く。
-- レビュー用まとめ: 載せた（`apps/web/src/school/review/`、画面は `/review?sprint=<番号>`、Sprint の画面の学校の欄の「レビュー用」から開く）。新しい API は無く、`/api/school/scrum` と `/api/school/scrum/flow` を読むだけ。
+## 学校の画面の置き場所
+
+- レビュー用まとめ: `apps/web/src/school/review/`（画面は `/review?sprint=<番号>`、Sprint の画面の学校の欄の「レビュー用」から開く）。新しい API は無く、`/api/school/scrum` と `/api/school/scrum/flow` を読むだけ。
 
 ## Wiki の直し（上流のファイルを書き換えた所）
 
