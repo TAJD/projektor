@@ -352,6 +352,7 @@ export async function readFlow(ctx: ServiceCtx, raw: unknown, nowMs: number = Da
 			weights: p.weights ?? [],
 			start: startOf(p),
 			prs: prCounts(p.id),
+			tasks: snap.tasks.filter((t) => t.pbi === (p.ref ?? p.id)).length,
 			genre: p.genre ?? null,
 			// Everyone on the PBI (its assignees, its Tasks', its weights) for the person filter.
 			people: [
@@ -388,8 +389,41 @@ export async function readFlow(ctx: ServiceCtx, raw: unknown, nowMs: number = Da
 		},
 		baselineAt: base?.at ?? null,
 		pbis,
+		loose: await loosePrs(ctx, sprint.start, sprint.review),
 		names: await namesOf(ctx),
 	};
+}
+
+/**
+ * PRs linked to nothing (neither by the bot nor by the cron's guess), by author: work that is
+ * not on any PBI. Only the ones open now or opened / closed during the sprint.
+ */
+export async function loosePrs(ctx: ServiceCtx, start: string | null, review: string | null) {
+	const rows = await ctx.db
+		.prepare(
+			`SELECT p.repo, p.number, p.state, p.title, m.author FROM school_prs p
+			 JOIN school_pr_meta m ON m.workspace_id = p.workspace_id AND m.repo = p.repo AND m.number = p.number
+			 WHERE p.workspace_id = ? AND m.author IS NOT NULL
+			   AND NOT EXISTS (SELECT 1 FROM school_pr_links l WHERE l.workspace_id = p.workspace_id AND l.repo = p.repo AND l.number = p.number)
+			   AND (m.by_bot = 1 OR NOT EXISTS (SELECT 1 FROM school_pr_guesses g WHERE g.workspace_id = p.workspace_id AND g.repo = p.repo AND g.number = p.number))
+			   AND (p.state = 'open' OR (? IS NOT NULL AND (m.opened_at BETWEEN ? AND ? OR m.closed_at BETWEEN ? AND ?)))
+			 ORDER BY m.author, p.repo, p.number`
+		)
+		.bind(ctx.workspaceId, start, start, review, start, review)
+		.all<{
+			repo: string;
+			number: number;
+			state: "open" | "merged" | "closed";
+			title: string | null;
+			author: string;
+		}>();
+	return rows.results.map((r) => ({
+		login: r.author,
+		repo: r.repo,
+		number: r.number,
+		state: r.state,
+		title: r.title ?? "",
+	}));
 }
 
 /**

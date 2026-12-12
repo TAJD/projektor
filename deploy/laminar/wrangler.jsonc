@@ -23,7 +23,8 @@
 		"binding": "ASSETS",
 		"run_worker_first": true
 	},
-	"triggers": { "crons": ["0 3 * * *"] },
+	// 17 * * * *: the school PR trail (apps/api/src/school/scrum/pr-sync.ts), once an hour.
+	"triggers": { "crons": ["0 3 * * *", "17 * * * *"] },
 	"d1_databases": [
 		{
 			"binding": "DB",

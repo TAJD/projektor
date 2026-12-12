@@ -72,6 +72,7 @@ export function SchoolOverviewView({ data, today }: { data: SchoolData; today: s
 					sprint={data.flow.sprint.number}
 					filter={filter}
 					names={names}
+					loose={data.flow.loose}
 				/>
 			)}
 		</section>

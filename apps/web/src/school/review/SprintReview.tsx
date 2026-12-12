@@ -8,6 +8,7 @@ import { useEffect, useMemo, useState } from "preact/hooks";
 import { apiFetch } from "../../utils/api-client";
 import { Burndown } from "../scrum/Burndown";
 import { type SchoolFlow, Velocity } from "../scrum/SchoolSprintPanel";
+import { Trail } from "../scrum/trail";
 import { copyReview, REFLECTION } from "./copy";
 import { demoGoals, plainChecks } from "./goals";
 import {
@@ -117,14 +118,23 @@ function Face({ person, login }: { person: Person | undefined; login: string }) 
 	);
 }
 
-function Rows({ rows, people }: { rows: ReviewRow[]; people: Map<string, Person> }) {
+function Rows({
+	rows,
+	people,
+	trail,
+}: {
+	rows: ReviewRow[];
+	people: Map<string, Person>;
+	/** The PBI's PRs (its own and its Tasks') from the flow, by PBI number. */
+	trail: Map<number, SchoolFlow["pbis"][number]>;
+}) {
 	return (
 		<ul class="m-0 p-0 list-none">
 			{rows.map((r) => (
 				<li
 					key={r.item.id}
 					data-pbi={r.item.ref ?? r.item.id}
-					class="grid grid-cols-[5rem_1fr_auto_auto_3.5rem] items-center gap-3 py-2"
+					class="grid grid-cols-[5rem_1fr_auto_auto_6rem_3.5rem] items-center gap-3 py-2"
 				>
 					<span class="text-sm text-text-muted truncate">{r.item.ref ?? `#${r.item.id}`}</span>
 					<span class="min-w-0">
@@ -144,6 +154,7 @@ function Rows({ rows, people }: { rows: ReviewRow[]; people: Map<string, Person>
 							</span>
 						))}
 					</span>
+					<Trail prs={trail.get(r.item.id)?.prs} tasks={r.tasks} />
 					<span class="text-right tabular-nums text-text-base">
 						{typeof r.item.points === "number" ? `${fmt(r.item.points)} SP` : "—"}
 					</span>
@@ -195,6 +206,7 @@ export function SprintReviewView({
 		setCopied(ok ? "コピーしました" : "コピーできませんでした");
 	};
 	const withGoals = rows.filter((r) => r.group !== "dropped" && goals.get(pbiKey(r.item))?.length);
+	const trail = useMemo(() => new Map(flow.pbis.map((p) => [p.id, p])), [flow.pbis]);
 	return (
 		<div class="max-w-6xl mx-auto px-6 py-8">
 			<header class="flex items-baseline gap-3 flex-wrap">
@@ -303,7 +315,7 @@ export function SprintReviewView({
 								{in_.length}件 ・ {fmt(sp)} SP
 							</span>
 						</h2>
-						<Rows rows={in_} people={people} />
+						<Rows rows={in_} people={people} trail={trail} />
 					</section>
 				);
 			})}

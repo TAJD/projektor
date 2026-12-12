@@ -73,6 +73,12 @@ const TABLES = [
 	// GitHub PRs (opened / merged / closed) and the PBIs and Tasks they are for, sent by the bot.
 	`CREATE TABLE IF NOT EXISTS school_prs (workspace_id TEXT NOT NULL, repo TEXT NOT NULL, number INTEGER NOT NULL, state TEXT NOT NULL, title TEXT, updated_at INTEGER NOT NULL, PRIMARY KEY (workspace_id, repo, number))`,
 	`CREATE TABLE IF NOT EXISTS school_pr_links (workspace_id TEXT NOT NULL, repo TEXT NOT NULL, number INTEGER NOT NULL, issue_id TEXT NOT NULL, PRIMARY KEY (workspace_id, repo, number, issue_id))`,
+	// The PR trail read from GitHub by the cron (pr-sync.ts): which repositories, and per PR its
+	// author, branch, dates and the issue numbers it mentions. by_bot: the bot set its links
+	// with the pr op, so no guess replaces them. Guesses are decided again on every run.
+	`CREATE TABLE IF NOT EXISTS school_pr_repos (workspace_id TEXT NOT NULL, repo TEXT NOT NULL, etag TEXT, checked_at INTEGER, status TEXT, PRIMARY KEY (workspace_id, repo))`,
+	`CREATE TABLE IF NOT EXISTS school_pr_meta (workspace_id TEXT NOT NULL, repo TEXT NOT NULL, number INTEGER NOT NULL, author TEXT, branch TEXT, opened_at TEXT, closed_at TEXT, refs TEXT, by_bot INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (workspace_id, repo, number))`,
+	`CREATE TABLE IF NOT EXISTS school_pr_guesses (workspace_id TEXT NOT NULL, repo TEXT NOT NULL, number INTEGER NOT NULL, issue_id TEXT NOT NULL, reason TEXT NOT NULL, PRIMARY KEY (workspace_id, repo, number, issue_id))`,
 	`CREATE TABLE IF NOT EXISTS school_baselines (workspace_id TEXT NOT NULL, sprint INTEGER NOT NULL, at INTEGER NOT NULL, actor TEXT NOT NULL, snapshot TEXT NOT NULL, PRIMARY KEY (workspace_id, sprint))`,
 ];
 const ready = new WeakSet<D1Database>();
@@ -352,11 +358,17 @@ export async function load(
 	for (const r of (
 		await ctx.db
 			.prepare(
+				// The bot's links, and the cron's guesses for PRs the bot has not linked (pr-sync.ts).
 				`SELECT l.issue_id, p.repo, p.number, p.state FROM school_pr_links l
 				 JOIN school_prs p ON p.workspace_id = l.workspace_id AND p.repo = l.repo AND p.number = l.number
-				 WHERE l.workspace_id = ? ORDER BY p.repo, p.number`
+				 WHERE l.workspace_id = ?
+				 UNION SELECT g.issue_id, p.repo, p.number, p.state FROM school_pr_guesses g
+				 JOIN school_prs p ON p.workspace_id = g.workspace_id AND p.repo = g.repo AND p.number = g.number
+				 LEFT JOIN school_pr_meta m ON m.workspace_id = g.workspace_id AND m.repo = g.repo AND m.number = g.number
+				 WHERE g.workspace_id = ? AND COALESCE(m.by_bot, 0) = 0
+				 ORDER BY 2, 3`
 			)
-			.bind(ctx.workspaceId)
+			.bind(ctx.workspaceId, ctx.workspaceId)
 			.all<{ issue_id: string } & PrRef>()
 	).results)
 		prs.set(r.issue_id, [
@@ -1330,6 +1342,13 @@ async function execute(
 					.bind(ctx.workspaceId, repo, number, state, title, now()),
 				ctx.db
 					.prepare("DELETE FROM school_pr_links WHERE workspace_id = ? AND repo = ? AND number = ?")
+					.bind(ctx.workspaceId, repo, number),
+				// The bot's word wins over the cron's guess, even when it links the PR to nothing.
+				ctx.db
+					.prepare(
+						`INSERT INTO school_pr_meta (workspace_id, repo, number, by_bot) VALUES (?, ?, ?, 1)
+						 ON CONFLICT(workspace_id, repo, number) DO UPDATE SET by_bot = 1`
+					)
 					.bind(ctx.workspaceId, repo, number),
 				...[...new Set(a.keys.flatMap((k) => plan.items.get(k)?.issueId ?? []))].map((id) =>
 					ctx.db

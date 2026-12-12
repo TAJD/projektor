@@ -10,6 +10,7 @@ import { Burndown, type FlowDay } from "./Burndown";
 export { Burndown, type FlowDay };
 
 import { nameOf, passes, SchoolFilterBar, subject, useSchoolFilter } from "./filters";
+import { type PrCount, Trail } from "./trail";
 
 export const SCHOOL_PROJECT_KEY = "SCRUM";
 
@@ -32,9 +33,19 @@ export interface SchoolFlow {
 		points: number | null;
 		weights: Weight[];
 		start: Weight[] | null;
-		prs?: { open: number; merged: number; closed: number };
+		prs?: PrCount;
+		/** How many Tasks the PBI has (0 with no PR: no trail). */
+		tasks?: number;
 		genre?: string | null;
 		people?: string[];
+	}[];
+	/** PRs linked to no PBI or Task, by author (open, or opened / closed during the sprint). */
+	loose?: {
+		login: string;
+		repo: string;
+		number: number;
+		state: "open" | "merged" | "closed";
+		title: string;
 	}[];
 	/** login → what the daily calls them (D1). */
 	names?: Record<string, string>;
@@ -113,33 +124,6 @@ function WeightBar({
 	);
 }
 
-export const PR_STATES = [
-	{ key: "merged", label: "マージ済み", color: "var(--color-status-done)" },
-	{ key: "open", label: "オープン", color: "var(--color-accent)" },
-	{ key: "closed", label: "クローズ", color: "var(--color-text-muted)" },
-] as const;
-
-/** The PR count and states of a PBI (its own PRs and its Tasks'). */
-function PrCounts({ prs }: { prs?: { open: number; merged: number; closed: number } }) {
-	const total = prs ? prs.open + prs.merged + prs.closed : 0;
-	if (!prs || total === 0) return <div class="text-xs text-text-muted">—</div>;
-	return (
-		<div class="flex items-center gap-2 text-xs text-text-muted" data-prs={total}>
-			<span>PR {total}</span>
-			{PR_STATES.filter((s) => prs[s.key] > 0).map((s) => (
-				<span
-					key={s.key}
-					class="inline-flex items-center gap-[2px]"
-					title={`${s.label} ${prs[s.key]}`}
-				>
-					<span class="inline-block w-2 h-2 rounded-full" style={{ background: s.color }} />
-					{prs[s.key]}
-				</span>
-			))}
-		</div>
-	);
-}
-
 /**
  * The sprint's PBIs, one line each (the subject only): SP, PR count and state, and the
  * weights column only when some PBI has weights (an all-empty column says nothing).
@@ -171,7 +155,7 @@ function PbiRows({ pbis, names }: { pbis: SchoolFlow["pbis"]; names: Record<stri
 						<div class="text-xs text-text-muted text-right">
 							{p.points === null ? "—" : `${fmt(p.points)} SP`}
 						</div>
-						<PrCounts prs={p.prs} />
+						<Trail prs={p.prs} tasks={p.tasks} />
 						{withWeights && (
 							<div class="flex flex-col gap-1">
 								<WeightBar weights={p.weights} colors={colors} names={names} />

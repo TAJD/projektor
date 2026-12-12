@@ -6,8 +6,13 @@
 // - Every request reaches the Worker (run_worker_first: true) so the redirect also covers the
 //   static pages; files that exist are still served from ASSETS, and the rest fall through to
 //   the app (its SPA fallback).
+// - The hourly cron (wrangler.jsonc) reads the school's PRs from GitHub (pr-sync.ts); the daily
+//   one is the upstream app's.
 import type { Env } from "@projektor/types";
 import api from "../../apps/api/src/index";
+import { syncSchoolPrs } from "../../apps/api/src/school/scrum/pr-sync";
+
+export const SCHOOL_PR_CRON = "17 * * * *";
 
 export { RateLimiter, WorkspaceHub } from "../../apps/api/src/index";
 export { SchoolAiBudget, SchoolDailyLive } from "../../apps/api/src/school/daily/objects";
@@ -29,5 +34,14 @@ export default {
 		}
 		return api.fetch(request, env, ctx);
 	},
-	scheduled: api.scheduled,
+	async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext) {
+		if (controller.cron !== SCHOOL_PR_CRON) return api.scheduled(controller, env, ctx);
+		ctx.waitUntil(
+			syncSchoolPrs(env.DB).then(
+				// Counts and repository names only: no titles, no logins.
+				(r) => console.log("school pr trail", JSON.stringify(r.map(({ workspaceId: _, ...x }) => x))),
+				(e) => console.error("school pr trail failed", e instanceof Error ? e.message : String(e))
+			)
+		);
+	},
 } satisfies ExportedHandler<Env & { CANONICAL_HOST?: string }>;
