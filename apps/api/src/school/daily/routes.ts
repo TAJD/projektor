@@ -14,10 +14,12 @@ import { authMiddleware } from "../../middleware/auth";
 import { workspaceMiddleware } from "../../middleware/workspace";
 import { ctxFromHono } from "../../services/types";
 import { type AiEnv, aiConfigured, runAi } from "./ai";
+import { type DeviceEnv, MIC_USER, micFromRequest } from "./device";
+import { type LiveEnv, micVoiceToken, notifyLive, openLive, sameOrigin } from "./live";
 import { getAvatar, getDaily, putAvatar, putDays, putEntry, putMember, putNote } from "./service";
 import { openVoice, voiceConfigured } from "./voice";
 
-type SchoolEnv = AiEnv & { ELEVENLABS_API_KEY?: string };
+type SchoolEnv = AiEnv & LiveEnv & DeviceEnv & { ELEVENLABS_API_KEY?: string };
 const schoolEnv = (c: Context<HonoEnv>) => c.env as unknown as SchoolEnv;
 
 /** What the screen may offer, from which secrets are set (display only; each route checks again). */
@@ -72,6 +74,7 @@ const queryWorkspace = async (c: Context<HonoEnv>, next: Next) => {
 schoolDailyRouter.use("/avatars/*", queryWorkspace);
 // A WebSocket can't send X-Workspace-Slug either.
 schoolDailyRouter.use("/voice", queryWorkspace);
+schoolDailyRouter.use("/live", queryWorkspace);
 schoolDailyRouter.use("*", authMiddleware, workspaceMiddleware);
 
 schoolDailyRouter.get(
@@ -91,14 +94,17 @@ schoolDailyRouter.put(
 	"/entries/:date/:userId",
 	handle(async (c) => {
 		const b = await body(c);
-		return c.json(
-			await putEntry(ctxFromHono(c), {
-				date: c.req.param("date") ?? "",
-				userId: memberId(c),
-				rev: b.rev,
-				fields: b.fields,
-			})
+		const ctx = ctxFromHono(c);
+		const saved = await putEntry(ctx, {
+			date: c.req.param("date") ?? "",
+			userId: memberId(c),
+			rev: b.rev,
+			fields: b.fields,
+		});
+		c.executionCtx.waitUntil(
+			notifyLive(schoolEnv(c), ctx.workspaceId, c.req.param("date") ?? "", { t: "saved" })
 		);
+		return c.json(saved);
 	})
 );
 
@@ -111,14 +117,17 @@ schoolDailyRouter.put(
 	"/notes/:date/:phase",
 	handle(async (c) => {
 		const b = await body(c);
-		return c.json(
-			await putNote(ctxFromHono(c), {
-				date: c.req.param("date") ?? "",
-				phase: c.req.param("phase") ?? "",
-				rev: b.rev,
-				body: b.body,
-			})
+		const ctx = ctxFromHono(c);
+		const saved = await putNote(ctx, {
+			date: c.req.param("date") ?? "",
+			phase: c.req.param("phase") ?? "",
+			rev: b.rev,
+			body: b.body,
+		});
+		c.executionCtx.waitUntil(
+			notifyLive(schoolEnv(c), ctx.workspaceId, c.req.param("date") ?? "", { t: "saved" })
 		);
+		return c.json(saved);
 	})
 );
 
@@ -161,9 +170,53 @@ schoolDailyRouter.get(
 );
 
 /** Mount the daily on the app. Call once, after the upstream routes. */
+// The live room: the screen running the daily, the other open screens of the same date.
+schoolDailyRouter.get(
+	"/live",
+	handle(async (c) => {
+		if (!sameOrigin(c.req.raw)) return c.json({ error: "forbidden" }, 403);
+		const ctx = ctxFromHono(c);
+		return openLive(schoolEnv(c), ctx.workspaceId, `member:${c.get("user").id}`, c.req.raw);
+	})
+);
+
+/**
+ * The classroom mic's addresses, the same paths as on the current board, so the agent switches to Laminar
+ * by its origin alone: GET /api/daily/live (the room) and POST /api/daily/voice-token. Only the mic's
+ * service token gets in; it joins the default workspace's room and can read no record.
+ */
+export const micRouter = new HonoApp<HonoEnv>();
+async function defaultWorkspaceId(c: Context<HonoEnv>): Promise<string | null> {
+	const slug =
+		(c.env as unknown as { DEFAULT_WORKSPACE_SLUG?: string }).DEFAULT_WORKSPACE_SLUG || "projektor";
+	const row = await c.env.DB.prepare("SELECT id FROM workspaces WHERE slug = ?")
+		.bind(slug)
+		.first<{ id: string }>();
+	return row?.id ?? null;
+}
+micRouter.all("/api/daily/:what", async (c) => {
+	const env = schoolEnv(c);
+	if ((await micFromRequest(c.req.raw, env)) !== MIC_USER)
+		return c.json({ error: "not_found" }, 404);
+	const workspaceId = await defaultWorkspaceId(c);
+	if (!workspaceId) return c.json({ error: "not_found" }, 404);
+	const what = c.req.param("what");
+	if (what === "live" && c.req.method === "GET")
+		return openLive(env, workspaceId, MIC_USER, c.req.raw);
+	if (what === "voice-token" && c.req.method === "POST")
+		return micVoiceToken(
+			{ kv: c.env.KV, workspaceId, role: "member" } as unknown as Parameters<
+				typeof micVoiceToken
+			>[0],
+			env
+		);
+	return c.json({ error: "not_found" }, 404);
+});
+
 export function mountSchoolDaily(app: Hono<HonoEnv>) {
 	const forward = (c: Context<HonoEnv>) =>
 		schoolDailyRouter.fetch(c.req.raw, c.env, c.executionCtx);
 	app.all(BASE, forward);
 	app.all(`${BASE}/*`, forward);
+	app.all("/api/daily/:what", (c) => micRouter.fetch(c.req.raw, c.env, c.executionCtx));
 }

@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks"
 import { ApiError, apiFetch } from "../../utils/api-client";
 import "./daily.css";
 import { cueAction } from "./cues";
+import { BEAT_MS, connectLive, type LiveMessage, tabId } from "./live";
 import {
 	clock,
 	DAILY_LIMIT_MS,
@@ -98,6 +99,20 @@ export default function DailyScrum({ workspaceSlug }: Props) {
 	const tidy = useRef<ReturnType<typeof createTidy> | null>(null);
 	const asked = useRef(new Set<string>());
 	const noteTimer = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+	// The live room: who runs today's daily, the classroom mic, and the words it hears for us.
+	const live = useRef<ReturnType<typeof connectLive> | null>(null);
+	const tab = useRef(tabId());
+	const you = useRef<string | null>(null);
+	const liveHost = useRef<{ id: string; phase: string | null } | null>(null);
+	const amHost = useRef(false);
+	const session = useRef<string | null>(null);
+	const [mic, setMic] = useState<{ state: string; session?: string } | null>(null);
+	const micRef = useRef(mic);
+	const takeMic = (v: unknown) => {
+		micRef.current = (v as typeof mic) ?? null;
+		setMic(micRef.current);
+	};
+	const captionLines = useRef<string[]>([]);
 
 	const load = useCallback(async () => {
 		try {
@@ -194,6 +209,7 @@ export default function DailyScrum({ workspaceSlug }: Props) {
 		[workspaceSlug]
 	);
 	const terms = (v: DailyView) => v.members.flatMap((m) => m.callNames).join("\n");
+	const terms30 = () => (viewRef.current?.members ?? []).flatMap((m) => m.callNames).slice(0, 30);
 
 	// The AI's side of the daily: tidy each turn from what was said, draft before each speaker, warm up once.
 	const aiReady = aiOn(view);
@@ -238,39 +254,55 @@ export default function DailyScrum({ workspaceSlug }: Props) {
 		return () => tidy.current?.stop();
 	}, [aiReady, ai, placeRaw]);
 
+	/** Send what is heard to the other screens (the screen running the daily only). */
+	const relayCaption = (partial: string) => {
+		if (!amHost.current || !phaseRef.current || phaseRef.current === END) return;
+		live.current?.send({
+			t: "caption",
+			phase: phaseRef.current,
+			lines: captionLines.current.slice(-3),
+			partial,
+		});
+	};
+	const hearPartial = useCallback((t: string) => {
+		setCaption(t || heard.current);
+		relayCaption(t);
+		// A strong cue ("ハルトです", "アオイさんお願いします") switches before the text is committed.
+		const v = viewRef.current;
+		const a = v && cueAction(t, false, v.members, phaseRef.current, lastSwitch.current, Date.now());
+		if (a?.to) switchTo.current(a.to);
+	}, []);
+	const hearCommitted = useCallback(
+		(t: string) => {
+			const v = viewRef.current;
+			const a =
+				v && cueAction(t, true, v.members, phaseRef.current, lastSwitch.current, Date.now());
+			const shown = a ? a.rest : t;
+			if (!a) route(t);
+			else {
+				route(a.before);
+				if (a.to) switchTo.current(a.to);
+				route(a.rest);
+			}
+			heard.current = shown;
+			setCaption(shown);
+			if (shown) captionLines.current = [...captionLines.current, shown].slice(-3);
+			relayCaption("");
+		},
+		[route]
+	);
+
 	const startListening = useCallback(() => {
 		const v = viewRef.current;
 		if (!v?.features?.voice || !v.canWrite || voice.current) return;
 		voice.current = startVoice({
 			workspaceSlug,
 			keyterms: v.members.flatMap((m) => m.callNames).slice(0, 30),
-			onPartial: (t) => {
-				setCaption(t || heard.current);
-				// A strong cue ("ハルトです", "アオイさんお願いします") switches before the text is committed.
-				const v = viewRef.current;
-				const a =
-					v && cueAction(t, false, v.members, phaseRef.current, lastSwitch.current, Date.now());
-				if (a?.to) switchTo.current(a.to);
-			},
-			onCommitted: (t) => {
-				const v = viewRef.current;
-				const a =
-					v && cueAction(t, true, v.members, phaseRef.current, lastSwitch.current, Date.now());
-				if (!a) {
-					heard.current = t;
-					setCaption(t);
-					route(t);
-					return;
-				}
-				route(a.before);
-				if (a.to) switchTo.current(a.to);
-				heard.current = a.rest;
-				setCaption(a.rest);
-				route(a.rest);
-			},
+			onPartial: hearPartial,
+			onCommitted: hearCommitted,
 			onState: setVoiceState,
 		});
-	}, [workspaceSlug, route]);
+	}, [workspaceSlug, hearPartial, hearCommitted]);
 	const stopListening = useCallback(() => {
 		voice.current?.stop();
 		voice.current = null;
@@ -278,7 +310,30 @@ export default function DailyScrum({ workspaceSlug }: Props) {
 	useEffect(() => stopListening, [stopListening]);
 
 	const start = useCallback(() => {
-		startListening();
+		const v = viewRef.current;
+		const other = liveHost.current && liveHost.current.id !== you.current ? liveHost.current : null;
+		if (other) {
+			// Another screen runs today's daily: this one follows its turn and captions.
+			const t = Date.now();
+			setStartedAt(t);
+			setNow(t);
+			lapStart.current = t;
+			setPhase(other.phase ?? GENERAL);
+			return;
+		}
+		// The classroom mic, when it is in the room, listens instead of this screen's microphone.
+		const m = micRef.current;
+		if (m && m.state !== "error" && v?.canWrite && live.current) {
+			session.current = tabId();
+			setVoiceState("connecting");
+		} else startListening();
+		amHost.current = !!live.current;
+		live.current?.send({
+			t: "claim",
+			phase: GENERAL,
+			tab: tab.current,
+			...(session.current ? { listen: session.current, terms: terms30() } : {}),
+		});
 		const t = Date.now();
 		setStartedAt(t);
 		setNow(t);
@@ -301,7 +356,11 @@ export default function DailyScrum({ workspaceSlug }: Props) {
 			heard.current = "";
 			routedField.current = null;
 			setPhase(next);
+			if (amHost.current)
+				live.current?.send({ t: next === END ? "release" : "phase", phase: next });
 			if (next === END) {
+				amHost.current = false;
+				session.current = null;
 				stopListening();
 				setNow(Date.now());
 				window.dispatchEvent(new CustomEvent("school-daily:ended"));
@@ -321,10 +380,98 @@ export default function DailyScrum({ workspaceSlug }: Props) {
 			heard.current = "";
 			routedField.current = null;
 			setPhase(key);
+			if (amHost.current) live.current?.send({ t: "phase", phase: key });
 		},
 		[closeLap]
 	);
 	switchTo.current = (to: string) => (to === "next" ? go(1) : jump(to));
+
+	// Today's live room: follow the screen that runs the daily, hear through the classroom mic, and
+	// pick up what other screens saved.
+	const liveDate = view && view.date === view.today ? view.date : null;
+	useEffect(() => {
+		if (!liveDate) return;
+		const onMessage = (m: LiveMessage) => {
+			switch (m.t) {
+				case "hello":
+				case "host": {
+					if (m.t === "hello") you.current = String(m.you ?? "");
+					const h = m.host as { id: string; phase: string | null } | null | undefined;
+					liveHost.current = h ?? null;
+					if ("mic" in m) takeMic(m.mic);
+					// Following another screen: take its turn as it moves.
+					if (h && h.id !== you.current && !amHost.current && phaseRef.current !== null && h.phase)
+						setPhase(h.phase);
+					if (m.t === "hello" && amHost.current && phaseRef.current && phaseRef.current !== END)
+						// Back after a reconnect: take the seat again with the same tab (and the same mic session).
+						live.current?.send({
+							t: "claim",
+							phase: phaseRef.current,
+							tab: tab.current,
+							...(session.current ? { listen: session.current, terms: terms30() } : {}),
+						});
+					return;
+				}
+				case "denied":
+					amHost.current = false;
+					liveHost.current = (m.host as typeof liveHost.current) ?? null;
+					return;
+				case "mic":
+					takeMic(m.mic);
+					return;
+				case "phase":
+					if (!amHost.current && phaseRef.current !== null) {
+						phaseRef.current = String(m.phase);
+						setPhase(String(m.phase));
+					}
+					return;
+				case "caption":
+					if (!amHost.current && phaseRef.current !== null) {
+						const lines = Array.isArray(m.lines) ? (m.lines as string[]) : [];
+						setCaption(String(m.partial || lines[lines.length - 1] || ""));
+					}
+					return;
+				case "heard":
+					if (!amHost.current || m.session !== session.current) return;
+					if (m.kind === "commit") hearCommitted(String(m.text ?? ""));
+					else hearPartial(String(m.text ?? ""));
+					return;
+				case "saved":
+					if (!amHost.current) void load();
+					return;
+			}
+		};
+		const conn = connectLive({ workspaceSlug, date: liveDate, onMessage });
+		live.current = conn;
+		const beat = setInterval(() => {
+			if (amHost.current) conn.send({ t: "beat" });
+		}, BEAT_MS);
+		return () => {
+			clearInterval(beat);
+			if (amHost.current) conn.send({ t: "release" });
+			conn.close();
+			live.current = null;
+		};
+	}, [liveDate, workspaceSlug]);
+	// The classroom mic's state is this screen's mic dot while it listens for us; if it fails, this
+	// screen's own microphone takes over.
+	useEffect(() => {
+		if (!session.current || !amHost.current) return;
+		const ours = mic?.session === session.current;
+		if (!mic || mic.state === "error") {
+			session.current = null;
+			live.current?.send({ t: "claim", phase: phaseRef.current ?? GENERAL, tab: tab.current });
+			startListening();
+			return;
+		}
+		setVoiceState(
+			ours && mic.state === "listening"
+				? "listening"
+				: ours && mic.state === "reconnecting"
+					? "reconnecting"
+					: "connecting"
+		);
+	}, [mic, startListening]);
 
 	useEffect(() => {
 		const onKey = (e: KeyboardEvent) => {

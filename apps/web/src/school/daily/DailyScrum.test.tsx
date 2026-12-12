@@ -37,7 +37,33 @@ const VIEW: DailyView = {
 	canWrite: true,
 };
 
+/** A stand-in for the live room's socket: records what the screen sends and lets the test speak for the room. */
+class FakeSocket {
+	static all: FakeSocket[] = [];
+	readyState = 0;
+	sent: { t: string; [k: string]: unknown }[] = [];
+	onopen: (() => void) | null = null;
+	onmessage: ((e: { data: string }) => void) | null = null;
+	onclose: (() => void) | null = null;
+	constructor(public url: string) {
+		FakeSocket.all.push(this);
+	}
+	send(raw: string) {
+		this.sent.push(JSON.parse(raw));
+	}
+	close() {
+		this.readyState = 3;
+	}
+	room(m: Record<string, unknown>) {
+		this.readyState = 1;
+		this.onmessage?.({ data: JSON.stringify(m) });
+	}
+}
+const socket = () => FakeSocket.all[FakeSocket.all.length - 1];
+
 beforeEach(() => {
+	FakeSocket.all = [];
+	vi.stubGlobal("WebSocket", FakeSocket);
 	vi.stubGlobal(
 		"fetch",
 		vi.fn(
@@ -222,4 +248,63 @@ describe("DailyScrum with the AI", () => {
 		expect(bodies.some((b) => b.mode === "warm")).toBe(true);
 		vi.doUnmock("./voice");
 	}, 10_000);
+});
+
+describe("DailyScrum in the live room", () => {
+	it("follows the screen that runs the daily: its turn and its captions", async () => {
+		render(<DailyScrum workspaceSlug="ws" />);
+		await screen.findByText("Sprint 3");
+		await waitFor(() => expect(socket()).toBeTruthy());
+		expect(socket().url).toContain("/api/school/daily/live?date=2026-12-11");
+		socket().room({ t: "hello", you: "me", host: { id: "other", phase: "a" }, mic: null });
+		fireEvent.click(screen.getByRole("button", { name: /始める/ }));
+		expect(speaker()).toBe("アオイ");
+		expect(socket().sent.some((m) => m.t === "claim")).toBe(false);
+		socket().room({ t: "phase", phase: "c" });
+		await waitFor(() => expect(speaker()).toBe("ミナ"));
+		socket().room({ t: "caption", phase: "c", lines: ["作り物の字幕"], partial: "" });
+		await waitFor(() => expect(screen.getByText("作り物の字幕")).toBeTruthy());
+	});
+
+	it("runs the daily on the classroom mic when it is in the room", async () => {
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(
+				async () =>
+					new Response(JSON.stringify({ ...VIEW, entries: {} }), {
+						headers: { "Content-Type": "application/json" },
+					})
+			)
+		);
+		render(<DailyScrum workspaceSlug="ws" />);
+		await screen.findByText("Sprint 3");
+		await waitFor(() => expect(socket()).toBeTruthy());
+		socket().room({ t: "hello", you: "me", host: null, mic: { state: "idle" } });
+		fireEvent.click(screen.getByRole("button", { name: /始める/ }));
+		const claim = socket().sent.find((m) => m.t === "claim");
+		expect(claim?.listen).toBeTruthy();
+		expect(claim?.terms).toEqual(["アオイ", "ハルト", "ミナ"]);
+		socket().room({ t: "mic", mic: { state: "listening", session: claim?.listen } });
+		await waitFor(() => expect(screen.getByRole("status", { name: "聞き取り中" })).toBeTruthy());
+		fireEvent.keyDown(window, { key: "ArrowDown" });
+		expect(socket().sent.at(-1)).toEqual({ t: "phase", phase: "a" });
+		socket().room({
+			t: "heard",
+			kind: "partial",
+			text: "昨日やったことは",
+			session: claim?.listen,
+		});
+		socket().room({
+			t: "heard",
+			kind: "commit",
+			text: "昨日やったことは一覧を作りました",
+			session: claim?.listen,
+		});
+		await waitFor(() => expect(screen.getByDisplayValue("一覧を作りました")).toBeTruthy());
+		expect(socket().sent.some((m) => m.t === "caption" && m.phase === "a")).toBe(true);
+		// Words for another session are not ours.
+		socket().room({ t: "heard", kind: "commit", text: "今日やることは別の回", session: "other" });
+		for (let i = 0; i < 4; i++) fireEvent.keyDown(window, { key: "PageDown" });
+		expect(socket().sent.at(-1)).toEqual({ t: "release", phase: "end" });
+	});
 });
