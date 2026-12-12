@@ -100,7 +100,9 @@ describe("ProjectNav", () => {
 		mockFetchProject(PROJECT);
 		render(<ProjectNav />);
 		await screen.findByText("Projektor");
-		expect(screen.getByRole("link", { name: "Feedback" }).getAttribute("aria-current")).toBe("page");
+		expect(screen.getByRole("link", { name: "Feedback" }).getAttribute("aria-current")).toBe(
+			"page"
+		);
 		expect(screen.getByRole("link", { name: "Issues" }).getAttribute("aria-current")).toBeNull();
 	});
 
