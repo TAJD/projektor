@@ -122,3 +122,78 @@ describe("wiki watch notifications respect current access (PROJ-821)", () => {
 		expect(await notificationCount()).toBe(1);
 	});
 });
+
+describe("wiki watch and notification lists re-check project visibility (PROJ-1129)", () => {
+	async function setup() {
+		const fixture = await seedFixture({ role: "admin" });
+		const workspaceId = fixture.workspace.id;
+		const slug = fixture.workspace.slug;
+		const watcher = await seedUser(`w-${crypto.randomUUID().slice(0, 8)}@example.com`);
+		await seedMember(workspaceId, watcher.id, "member");
+		const watcherToken = await seedToken(workspaceId, watcher.id);
+		const project = await seedProject(workspaceId);
+		const { groupId } = await seedGroupGrant(workspaceId, watcher.id, project.id, "viewer");
+		const adminCtx: ServiceCtx = {
+			db: env.DB,
+			kv: env.KV,
+			r2: env.R2,
+			workspaceId,
+			userId: fixture.user.id,
+			role: "admin",
+		};
+		const page = await createWikiPage(adminCtx, {
+			title: "Hidden Later",
+			content: "v1",
+			projectId: project.id,
+		});
+		const watchRes = await SELF.fetch(`http://localhost/api/wiki/${page.id}/watch`, {
+			method: "POST",
+			headers: authHeaders(watcherToken, slug),
+			body: JSON.stringify({}),
+		});
+		expect(watchRes.status).toBeLessThan(300);
+		await updateWikiPage(adminCtx, page.id, { content: "v2" });
+		return { fixture, slug, watcherToken, project, groupId, pageId: page.id };
+	}
+
+	async function listIds(token: string, slug: string) {
+		const w = await SELF.fetch("http://localhost/api/wiki/watches", {
+			headers: authHeaders(token, slug),
+		});
+		const n = await SELF.fetch("http://localhost/api/wiki/notifications", {
+			headers: authHeaders(token, slug),
+		});
+		expect(w.status).toBe(200);
+		expect(n.status).toBe(200);
+		const watches = (await w.json()) as Array<{ pageId: string }>;
+		const notes = (await n.json()) as Array<{ pageId: string }>;
+		return { watches: watches.map((r) => r.pageId), notes: notes.map((r) => r.pageId) };
+	}
+
+	it("hides the page from watches and notifications once the grant is removed", async () => {
+		const { slug, watcherToken, groupId, project, pageId } = await setup();
+		const before = await listIds(watcherToken, slug);
+		expect(before.watches).toEqual([pageId]);
+		expect(before.notes).toEqual([pageId]);
+
+		await env.DB.prepare("DELETE FROM group_project_grants WHERE group_id = ? AND project_id = ?")
+			.bind(groupId, project.id)
+			.run();
+
+		const after = await listIds(watcherToken, slug);
+		expect(after.watches).toEqual([]);
+		expect(after.notes).toEqual([]);
+	});
+
+	it("still shows an admin their own watch on a project page", async () => {
+		const { fixture, slug, pageId } = await setup();
+		const res = await SELF.fetch(`http://localhost/api/wiki/${pageId}/watch`, {
+			method: "POST",
+			headers: authHeaders(fixture.token, slug),
+			body: JSON.stringify({}),
+		});
+		expect(res.status).toBeLessThan(300);
+		const { watches } = await listIds(fixture.token, slug);
+		expect(watches).toEqual([pageId]);
+	});
+});
