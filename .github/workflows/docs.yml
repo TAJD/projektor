@@ -25,6 +25,8 @@ concurrency:
 jobs:
   build:
     name: Build site
+    # Laminar (fork): upstream's release/docs pipeline; never runs in the fork (docs/FORK.md).
+    if: github.repository == 'TAJD/projektor'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

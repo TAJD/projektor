@@ -16,6 +16,8 @@ on:
 jobs:
   prepare:
     name: Bump version and open PR
+    # Laminar (fork): upstream's release/docs pipeline; never runs in the fork (docs/FORK.md).
+    if: github.repository == 'TAJD/projektor'
     runs-on: ubuntu-latest
     steps:
       # A PR opened with the default GITHUB_TOKEN doesn't trigger ci.yml's

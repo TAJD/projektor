@@ -11,7 +11,8 @@ on:
 jobs:
   tag:
     name: Create and push release tag
-    if: github.event.pull_request.merged == true && contains(github.event.pull_request.labels.*.name, 'release')
+    # Laminar (fork): upstream's release/docs pipeline; never runs in the fork (docs/FORK.md).
+    if: github.repository == 'TAJD/projektor' && github.event.pull_request.merged == true && contains(github.event.pull_request.labels.*.name, 'release')
     runs-on: ubuntu-latest
     steps:
       # Tags pushed with the default GITHUB_TOKEN don't trigger other workflows

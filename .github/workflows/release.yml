@@ -21,6 +21,8 @@ jobs:
   # release job below won't start unless this passes.
   ci:
     name: CI checks
+    # Laminar (fork): upstream's release/docs pipeline; never runs in the fork (docs/FORK.md).
+    if: github.repository == 'TAJD/projektor'
     uses: ./.github/workflows/ci.yml
 
   release:

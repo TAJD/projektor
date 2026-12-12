@@ -1,0 +1,56 @@
+# Laminar (fork): every push to main ships the same steps as deploy/laminar/deploy.sh
+# (build, D1 migrations, Worker), one run at a time, then checks the live site.
+name: Deploy Laminar
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# One deploy at a time and never cancelled midway (a half-applied migration is worse than
+# a late deploy). GitHub keeps only the newest waiting run, so intermediate pushes may be
+# skipped, but the latest main always ships.
+concurrency:
+  group: deploy-laminar
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Deploy to laminar.junhat6.com
+    if: github.repository == 'junhat6/laminar' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: production
+      url: https://laminar.junhat6.com
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.12.0'
+          cache: 'pnpm'
+      - run: pnpm install --frozen-lockfile
+
+      - name: Deploy (build, D1 migrations, Worker)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: 29a0469ba7d11f29ac94e3ed41f388a8
+        run: bash deploy/laminar/deploy.sh
+
+      - name: Check the live site
+        env:
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: |
+          get() {
+            curl -fsS --retry 5 --retry-delay 5 --retry-all-errors --max-time 20 \
+              -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" \
+              -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" \
+              "https://laminar.junhat6.com$1"
+          }
+          get /api/health | jq -e '.ok == true'
+          get /api/config/brand | jq -e '.name == "Laminar"'

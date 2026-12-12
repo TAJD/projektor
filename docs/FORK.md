@@ -7,7 +7,14 @@
 1. `git fetch upstream && git switch -c sync/upstream-YYYYMMDD origin/main && git merge upstream/main`（rebase はしない。fork の履歴を保つ）。
 2. 衝突は下の「上流のファイルを書き換えた所」の表の行にだけ出る想定。表の「何を」どおりに足し直す。
 3. migration の番号が上流と重なっても、ファイル名が違えば両方当たる（学校のものは `NNNN_school_*.sql`）。`apps/api/src/test/migrations.ts` の import は両方残す。
-4. `pnpm --filter @projektor/api test`・`pnpm --filter @projektor/web test`・`pnpm turbo type-check` が通ってから PR で main へ入れ、`deploy/laminar/deploy.sh` で出す。
+4. `pnpm --filter @projektor/api test`・`pnpm --filter @projektor/web test`・`pnpm turbo type-check` が通ってから PR で main へ入れる。出すのは下の「出し方」のとおり自動。
+
+## 出し方
+
+- main への push（PR のマージ）ごとに `.github/workflows/deploy-laminar.yml` が `deploy/laminar/deploy.sh` を流す（画面のビルド、D1 の migration、Worker）。出した後に `/api/health` と `/api/config/brand` を見て、だめなら赤になる。
+- 同時には 1 本だけ流れ、途中で止めない。待っている版は新しい方だけ残るので、途中の版は飛ぶことがあるが、最新の main は必ず出る。
+- **手では出さない。** 手で出すと、後から自動で出る版と前後して古い版で上書きすることがある。手で出すのは自動が壊れたときの緊急時だけで、そのときも最新の origin/main から出し、終わったら Actions の「Deploy Laminar」を `workflow_dispatch` で流し直して揃える。
+- 秘密は GitHub の environment `production`（main からだけ使える）に置く: `CLOUDFLARE_API_TOKEN`（Workers Editor・D1 Write・Account Settings Read だけのトークン。1Password Automation の `laminar-cloudflare-deploy`）、`CF_ACCESS_CLIENT_ID`・`CF_ACCESS_CLIENT_SECRET`（bot 用の Access の service token。health を見るため）。
 
 ## 名前（Laminar）
 
@@ -65,3 +72,16 @@
 | `apps/api/src/test/migrations.ts`・`apps/api/src/test/wiki-frontmatter.test.ts` | `0086_laminar_wiki_sort_order.sql` の import と、meta の `sortOrder` | 試験を合わせる |
 
 足しただけ: `packages/db/migrations/0086_laminar_wiki_sort_order.sql`、`apps/api/src/test/laminar-wiki.test.ts`。
+
+## 上流の workflow を fork で止めている所
+
+上流のリリース・配布・文書サイトの workflow は、fork では要らず、動くと失敗する（上流の環境や権限を前提にしている）。消さずに、job に `if: github.repository == 'TAJD/projektor'` を付けて動かなくしている。上流と合わせるときに衝突したら、上流側を取ってからこの条件を足し直す。
+
+| ファイル | 止めている job |
+|---|---|
+| `.github/workflows/docs.yml` | `build`（`deploy` は `needs` で一緒に止まる） |
+| `.github/workflows/release-prepare.yml` | `prepare` |
+| `.github/workflows/release-tag.yml` | `tag`（元の条件に足した） |
+| `.github/workflows/release.yml` | `ci`（`release` は `needs` で一緒に止まる） |
+
+`ci.yml` は PR の検査としてそのまま使う。fork だけの workflow は `.github/workflows/deploy-laminar.yml`（足しただけ）。
