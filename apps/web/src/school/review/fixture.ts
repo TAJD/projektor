@@ -1,0 +1,147 @@
+// Made-up sprint for the review's tests and screenshot (no real people or words).
+import type { SchoolFlow } from "../scrum/SchoolSprintPanel";
+import type { ReviewItem, ReviewSnapshot } from "./model";
+
+const day = (date: string, n: number, v: [number, number] | null) => ({
+	date,
+	day: n,
+	total: v ? v[0] : null,
+	done: v ? v[1] : null,
+	remaining: v ? v[0] - v[1] : null,
+	deferred: v ? 0 : null,
+	openUnestimated: v ? 0 : null,
+});
+export const FLOW: SchoolFlow = {
+	sprint: { number: 5, title: "Sprint 5", start: "2026-12-01", review: "2026-12-12" },
+	days: [
+		day("2026-12-01", 1, [40, 0]),
+		day("2026-12-02", 2, [44, 8]),
+		day("2026-12-03", 3, [44, 15]),
+		day("2026-12-04", 4, [46, 22]),
+		day("2026-12-07", 5, [46, 30]),
+		day("2026-12-08", 6, [46, 34]),
+		day("2026-12-09", 7, null),
+		day("2026-12-10", 8, null),
+		day("2026-12-11", 9, null),
+	],
+	now: { remaining: 12, deferred: 3, openUnestimated: 1 },
+	velocity: {
+		sprints: [
+			{ sprint: 2, points: 9, ended: true },
+			{ sprint: 3, points: 12, ended: true },
+			{ sprint: 4, points: 11, ended: true },
+			{ sprint: 5, points: 8, ended: false },
+		],
+		average: 10.7,
+	},
+	pbis: [],
+};
+const item = (o: Partial<ReviewItem> & Pick<ReviewItem, "id" | "title">): ReviewItem => ({
+	ref: null,
+	kind: "pbi",
+	sprint: 5,
+	status: "作業中",
+	state: "open",
+	reason: null,
+	assignees: [],
+	...o,
+});
+export const SNAP: ReviewSnapshot = {
+	sprints: [
+		{
+			number: 5,
+			title: "Sprint 5",
+			start: "2026-12-01",
+			review: "2026-12-12",
+			goal: "架空の目標: 一覧から予約まで通して使える",
+		},
+	],
+	pbis: [
+		item({
+			id: 11,
+			ref: "P-11",
+			title: "一覧で絞り込める",
+			status: "完了",
+			state: "closed",
+			reason: "completed",
+			points: 5,
+			genre: "アプリ",
+			assignees: ["test-aoi", "test-haru"],
+		}),
+		item({
+			id: 12,
+			ref: "P-12",
+			title: "予約を取り消せる",
+			status: "完了",
+			points: 3,
+			genre: "アプリ",
+			assignees: ["test-mina"],
+		}),
+		item({
+			id: 13,
+			ref: "P-13",
+			title: "通知を受け取れる",
+			status: "レビュー中",
+			points: 5,
+			genre: "アプリ",
+			assignees: ["test-sora"],
+		}),
+		item({
+			id: 14,
+			ref: "P-14",
+			title: "発表の資料を作る",
+			status: "作業中",
+			points: 2,
+			genre: "発信",
+			assignees: ["test-ren"],
+		}),
+		item({
+			id: 15,
+			ref: "P-15",
+			title: "地図を出す",
+			status: "見送り",
+			state: "closed",
+			reason: "not_planned",
+			points: 3,
+			genre: "アプリ",
+			assignees: ["test-haru"],
+		}),
+		item({
+			id: 16,
+			ref: "P-16",
+			title: "ハッカソンの案を出す",
+			status: "着手可能",
+			genre: "ハッカソン",
+			assignees: ["test-aoi"],
+		}),
+		item({
+			id: 17,
+			ref: "P-17",
+			title: "前の Sprint の PBI",
+			sprint: 4,
+			status: "完了",
+			points: 8,
+		}),
+	],
+	tasks: [
+		item({
+			id: 21,
+			kind: "task",
+			title: "t",
+			pbi: "P-13",
+			status: "完了",
+			state: "closed",
+			reason: "completed",
+		}),
+		item({ id: 22, kind: "task", title: "t", pbi: "P-13", status: "作業中" }),
+		item({
+			id: 23,
+			kind: "task",
+			title: "t",
+			pbi: "P-13",
+			status: "見送り",
+			state: "closed",
+			reason: "not_planned",
+		}),
+	],
+};

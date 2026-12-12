@@ -50,12 +50,12 @@
 | `apps/web/src/layouts/Base.astro` | サイドバーの `Daily` の 1 行、アイコンの型に `'daily'`、マイクのアイコンの SVG | サイドバーにデイリーの入口を 1 つ足す |
 | `bundle-budget.json` | 最初に読む JS・CSS の基準に `DailyScrum.js` と `daily.css` を足す | 上流の CI の容量検査は、基準に無いファイルを失敗にする。上流と合わせるときに衝突したら、上流側を取ってからこの行を足し直す |
 
-上流に無いファイル（足しただけ）: `apps/api/src/school/**`、`apps/web/src/school/**`、`apps/web/src/pages/daily.astro`、`packages/db/migrations/0085_school_daily.sql`、`deploy/laminar/**`、この文書。
+上流に無いファイル（足しただけ）: `apps/api/src/school/**`、`apps/web/src/school/**`、`apps/web/src/pages/daily.astro`、`apps/web/src/pages/review.astro`、`packages/db/migrations/0085_school_daily.sql`、`deploy/laminar/**`、この文書。
 
 ## これから載せるもの（器と置き場所だけ決めてある）
 
 - 管理簿コピー（daily-sheet）: デイリーの記入（`school_daily_entries`）から作る。氏名と管理簿の行の順は `apps/api/src/school/daily/` に表 `school_sheet_members`（workspace_id, user_id, sheet_name, sheet_row）を足して持つ。画面は `apps/web/src/school/daily/` のデイリーの終わりの画面にボタンを 1 つ置く。
-- レビュー用まとめ: Sprint の終わりに、Projektor の Sprint・issues と `school_daily_entries` から作る。置き場所は `apps/api/src/school/review/` と `apps/web/src/school/review/`。
+- レビュー用まとめ: 載せた（`apps/web/src/school/review/`、画面は `/review?sprint=<番号>`、Sprint の画面の学校の欄の「レビュー用」から開く）。新しい API は無く、`/api/school/scrum` と `/api/school/scrum/flow` を読むだけ。
 
 ## Wiki の直し（上流のファイルを書き換えた所）
 

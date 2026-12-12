@@ -1,0 +1,10 @@
+---
+// fork: the school sprint review's summary (apps/web/src/school/review), opened from the Sprints page.
+import Base from '../layouts/Base.astro';
+import SprintReview from '../school/review/SprintReview';
+
+const workspaceSlug = import.meta.env.PUBLIC_WORKSPACE_SLUG as string | undefined;
+---
+<Base title="Review — Laminar">
+  <SprintReview client:load workspaceSlug={workspaceSlug} />
+</Base>
