@@ -308,3 +308,52 @@ describe("DailyScrum in the live room", () => {
 		expect(socket().sent.at(-1)).toEqual({ t: "release", phase: "end" });
 	});
 });
+
+describe("DailyScrum at the end", () => {
+	it("puts the day into the school's sheet with one press and opens the rows", async () => {
+		const tab = { opener: {}, location: { href: "" }, close: vi.fn() };
+		vi.stubGlobal(
+			"open",
+			vi.fn(() => tab)
+		);
+		const id = "a".repeat(30);
+		const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+			const body = url.includes("/sheet")
+				? {
+						job: {
+							id: "j",
+							state: "done",
+							result: {
+								ok: true,
+								tab: "DS管理簿",
+								firstRow: 30,
+								lastRow: 32,
+								spreadsheetId: id,
+								gid: 0,
+							},
+						},
+					}
+				: { ...VIEW, features: { voice: false, ai: false, sheet: true } };
+			void init;
+			return new Response(JSON.stringify(body), {
+				headers: { "Content-Type": "application/json" },
+			});
+		});
+		vi.stubGlobal("fetch", fetchMock);
+		render(<DailyScrum workspaceSlug="ws" />);
+		fireEvent.click(await screen.findByRole("button", { name: /始める/ }));
+		for (let i = 0; i < 4; i++) fireEvent.keyDown(window, { key: "PageDown" });
+		fireEvent.click(screen.getByRole("button", { name: "管理簿へ入れる" }));
+		await waitFor(() =>
+			expect(screen.getByRole("status").textContent).toBe(
+				"管理簿に入れました（DS管理簿 の 30〜32 行目）"
+			)
+		);
+		expect(tab.location.href).toContain(`/spreadsheets/d/${id}/edit?gid=0#gid=0&range=A30`);
+		expect(tab.opener).toBeNull();
+		const post = fetchMock.mock.calls.find(
+			([u, i]) => String(u).includes("/sheet") && i?.method === "POST"
+		);
+		expect(JSON.parse(String(post?.[1]?.body))).toMatchObject({ date: "2026-12-11" });
+	});
+});

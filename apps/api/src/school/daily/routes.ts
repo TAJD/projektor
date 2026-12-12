@@ -17,9 +17,17 @@ import { type AiEnv, aiConfigured, runAi } from "./ai";
 import { type DeviceEnv, MIC_USER, micFromRequest } from "./device";
 import { type LiveEnv, micVoiceToken, notifyLive, openLive, sameOrigin } from "./live";
 import { getAvatar, getDaily, putAvatar, putDays, putEntry, putMember, putNote } from "./service";
+import {
+	handleSheetRelay,
+	RELAY_PATH,
+	requestSheet,
+	type SheetEnv,
+	sheetConfigured,
+	sheetStatus,
+} from "./sheet";
 import { openVoice, voiceConfigured } from "./voice";
 
-type SchoolEnv = AiEnv & LiveEnv & DeviceEnv & { ELEVENLABS_API_KEY?: string };
+type SchoolEnv = AiEnv & LiveEnv & DeviceEnv & SheetEnv & { ELEVENLABS_API_KEY?: string };
 const schoolEnv = (c: Context<HonoEnv>) => c.env as unknown as SchoolEnv;
 
 /** What the screen may offer, from which secrets are set (display only; each route checks again). */
@@ -27,6 +35,7 @@ export function dailyFeatures(env: SchoolEnv) {
 	return {
 		voice: voiceConfigured(env),
 		ai: aiConfigured(env),
+		sheet: sheetConfigured(env),
 	};
 }
 
@@ -185,6 +194,22 @@ schoolDailyRouter.get(
  * by its origin alone: GET /api/daily/live (the room) and POST /api/daily/voice-token. Only the mic's
  * service token gets in; it joins the default workspace's room and can read no record.
  */
+schoolDailyRouter.post(
+	"/sheet",
+	handle(async (c) => c.json(await requestSheet(ctxFromHono(c), schoolEnv(c), await body(c))))
+);
+schoolDailyRouter.get(
+	"/sheet",
+	handle(async (c) =>
+		c.json(
+			await sheetStatus(ctxFromHono(c), schoolEnv(c), {
+				id: c.req.query("id"),
+				date: c.req.query("date"),
+			})
+		)
+	)
+);
+
 export const micRouter = new HonoApp<HonoEnv>();
 async function defaultWorkspaceId(c: Context<HonoEnv>): Promise<string | null> {
 	const slug =
@@ -219,4 +244,6 @@ export function mountSchoolDaily(app: Hono<HonoEnv>) {
 	app.all(BASE, forward);
 	app.all(`${BASE}/*`, forward);
 	app.all("/api/daily/:what", (c) => micRouter.fetch(c.req.raw, c.env, c.executionCtx));
+	// The sheet relay on mini (passphrase only; 404 until the secrets are set).
+	app.all(RELAY_PATH, (c) => handleSheetRelay(c.req.raw, schoolEnv(c)));
 }

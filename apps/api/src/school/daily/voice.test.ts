@@ -116,6 +116,7 @@ describe("voice relay", () => {
 		expect(((await view.json()) as { features: unknown }).features).toEqual({
 			voice: false,
 			ai: false,
+			sheet: false,
 		});
 	});
 });

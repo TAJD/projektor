@@ -26,6 +26,7 @@ import {
 	TURN_GUIDE_MS,
 } from "./model";
 import { routeSegments } from "./phrases.js";
+import { putInSheet } from "./sheet";
 import { activityText, addItems, createTidy } from "./tidy";
 import { startVoice, type VoiceState } from "./voice";
 
@@ -113,6 +114,7 @@ export default function DailyScrum({ workspaceSlug }: Props) {
 		setMic(micRef.current);
 	};
 	const captionLines = useRef<string[]>([]);
+	const [sheet, setSheet] = useState<{ busy: boolean; text: string }>({ busy: false, text: "" });
 
 	const load = useCallback(async () => {
 		try {
@@ -591,6 +593,31 @@ export default function DailyScrum({ workspaceSlug }: Props) {
 			.catch(() => {});
 	}, [aiReady, phase, ai]);
 
+	/** 管理簿へ入れる: save what is still a draft, then one request for the day. */
+	const toSheet = async () => {
+		if (!view || sheet.busy) return;
+		// Open the tab on the press (after an await the browser blocks it); it moves to the rows or closes.
+		const tab = window.open("", "_blank");
+		setSheet({ busy: true, text: "" });
+		try {
+			await Promise.all(Object.keys(drafts).map((id) => save(id)));
+			const r = await putInSheet(view.date, {
+				post: (body) =>
+					apiFetch("/api/school/daily/sheet", { workspaceSlug, method: "POST", body }),
+				get: (id) =>
+					apiFetch(`/api/school/daily/sheet?id=${encodeURIComponent(id)}`, { workspaceSlug }),
+			});
+			if (r.link && tab) {
+				tab.opener = null;
+				tab.location.href = r.link;
+			} else tab?.close();
+			setSheet({ busy: false, text: r.text });
+		} catch (e) {
+			tab?.close();
+			setSheet({ busy: false, text: e instanceof Error ? e.message : String(e) });
+		}
+	};
+
 	if (error && !view) return <p class="sd-problem">{error}</p>;
 	if (!view) return <div class="sd-loading" aria-busy="true" />;
 
@@ -750,6 +777,14 @@ export default function DailyScrum({ workspaceSlug }: Props) {
 						</tbody>
 					</table>
 					{view.notes.teacher.body && <p class="sd-note">{view.notes.teacher.body}</p>}
+					{view.features?.sheet && view.canWrite && (
+						<p class="sd-sheet">
+							<button type="button" class="btn" disabled={sheet.busy} onClick={toSheet}>
+								{sheet.busy ? "管理簿へ入れています…" : "管理簿へ入れる"}
+							</button>
+							<span role="status">{sheet.text}</span>
+						</p>
+					)}
 				</section>
 			</div>
 		);

@@ -3,6 +3,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { AiBudgetStore } from "./budget";
 import { DailyLiveHub, type LiveSocket } from "./live-hub";
+import { DailySheetQueue, type SheetResult, type SheetRowInput } from "./sheet";
 
 /** The daily's Workers AI budget per day. One for the deployment; called by RPC from the Worker only. */
 export class SchoolAiBudget extends DurableObject {
@@ -18,6 +19,7 @@ export class SchoolAiBudget extends DurableObject {
 /**
  * The live room of one workspace's daily: the screen running the daily, the other open screens and
  * the classroom mic meet here (hibernating WebSockets). Captions and heard words pass through only.
+ * The instance named "daily-sheet" also keeps the requests for the school's sheet (RPC from the Worker).
  */
 export class SchoolDailyLive extends DurableObject {
 	private hub = new DailyLiveHub({
@@ -28,6 +30,19 @@ export class SchoolDailyLive extends DurableObject {
 			if (current === null || current > at) await this.ctx.storage.setAlarm(at);
 		},
 	});
+	private sheet = new DailySheetQueue(this.ctx.storage);
+	sheetEnqueue(requestId: string, date: string, rows: SheetRowInput[], by: string) {
+		return this.sheet.enqueue(requestId, date, rows, by);
+	}
+	sheetStatus(q: { id?: string; date?: string }) {
+		return this.sheet.status(q);
+	}
+	sheetClaim() {
+		return this.sheet.claim();
+	}
+	sheetFinish(id: string, result: SheetResult) {
+		return this.sheet.finish(id, result);
+	}
 	async fetch(request: Request): Promise<Response> {
 		if (new URL(request.url).pathname === "/notify") {
 			const { date, payload } = (await request.json()) as {

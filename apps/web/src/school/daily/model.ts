@@ -58,7 +58,7 @@ export interface DailyView {
 	tasks: Record<string, DailyTask[]>;
 	trace: Record<string, DailyTrace[]>;
 	canWrite: boolean;
-	features?: { voice: boolean; ai: boolean };
+	features?: { voice: boolean; ai: boolean; sheet?: boolean };
 }
 
 /** The turns of a daily: announcements, every member in order, then the teacher. */
