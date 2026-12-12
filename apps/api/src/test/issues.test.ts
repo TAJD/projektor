@@ -9,6 +9,7 @@ import {
 	seedFixture,
 	seedGroupGrant,
 	seedIssue,
+	seedIssues,
 	seedMember,
 	seedProject,
 	seedProjectFixture,
@@ -369,12 +370,12 @@ describe("Issues API", () => {
 
 	it("defaults to 30 rows per page when no limit is given (PROJ-201)", async () => {
 		const base = 1_700_000_000;
-		for (let i = 0; i < 35; i++) {
-			await seedIssue(workspaceId, projectId, userId, {
-				title: `Issue ${i}`,
-				createdAt: base + i,
-			});
-		}
+		await seedIssues(
+			workspaceId,
+			projectId,
+			userId,
+			Array.from({ length: 35 }, (_, i) => ({ title: `Issue ${i}`, createdAt: base + i }))
+		);
 
 		// No explicit limit → the service default (30) applies, with a cursor for the rest.
 		const { page: first } = await listIssues("http://localhost/api/issues");
@@ -386,16 +387,16 @@ describe("Issues API", () => {
 		);
 		expect(second.items).toHaveLength(5);
 		expect(second.nextCursor).toBeNull();
-	}, 15000); // PROJ-248: seeds 35 issues sequentially; full-suite contention pushes this past the 5s default
+	});
 
 	it("reports the real total match count, not just the loaded page size (PROJ-303)", async () => {
 		const base = 1_700_000_000;
-		for (let i = 0; i < 35; i++) {
-			await seedIssue(workspaceId, projectId, userId, {
-				title: `Issue ${i}`,
-				createdAt: base + i,
-			});
-		}
+		await seedIssues(
+			workspaceId,
+			projectId,
+			userId,
+			Array.from({ length: 35 }, (_, i) => ({ title: `Issue ${i}`, createdAt: base + i }))
+		);
 
 		// The first page only loads 30 rows, but `total` must reflect all 35 matches —
 		// this is what the frontend header count relies on instead of items.length.
@@ -425,19 +426,25 @@ describe("Issues API", () => {
 		// Seed a second project with many newer issues so workspace-wide listing would return them first
 		const newerProject = await seedProject(workspaceId, "NEW");
 		const base = Math.floor(Date.now() / 1000);
-		for (let i = 0; i < 55; i++) {
-			await seedIssue(workspaceId, newerProject.id, userId, {
+		await seedIssues(
+			workspaceId,
+			newerProject.id,
+			userId,
+			Array.from({ length: 55 }, (_, i) => ({
 				title: `Newer issue ${i}`,
 				createdAt: base + i + 1,
-			});
-		}
+			}))
+		);
 		// Seed issues in projectId with older timestamps — would be cut off by workspace-wide limit=50
-		for (let i = 0; i < 10; i++) {
-			await seedIssue(workspaceId, projectId, userId, {
+		await seedIssues(
+			workspaceId,
+			projectId,
+			userId,
+			Array.from({ length: 10 }, (_, i) => ({
 				title: `Older issue ${i}`,
 				createdAt: base - 1000 + i,
-			});
-		}
+			}))
+		);
 
 		// Without projectId: only newest 50 come back — all from newerProject
 		const { page: all } = await listIssues("http://localhost/api/issues?limit=50");
@@ -452,7 +459,7 @@ describe("Issues API", () => {
 		expect(
 			scoped.items.every((i) => (i as { title: string }).title.startsWith("Older issue"))
 		).toBe(true);
-	}, 15000); // PROJ-248: seeds 65 issues sequentially; full-suite contention pushes this past the 5s default
+	});
 
 	it("GET /api/issues/:id returns 404 for unknown id", async () => {
 		const res = await SELF.fetch(`http://localhost/api/issues/${crypto.randomUUID()}`, {

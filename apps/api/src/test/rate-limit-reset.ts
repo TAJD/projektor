@@ -1,5 +1,6 @@
 import { env } from "cloudflare:test";
-import { rateLimiterObjectName } from "../middleware/rate-limit";
+import { onTestFinished } from "vitest";
+import { limiterNowMs, rateLimiterObjectName } from "../middleware/rate-limit";
 
 /**
  * Start every rate-limit counter afresh (PROJ-867).
@@ -18,23 +19,24 @@ export async function resetRateLimits(): Promise<void> {
  * already been made. Goes straight to the key's RateLimiter object, so it exercises the
  * same counter the middleware uses.
  *
- * PROJ-637: the window is fixed, so seeding in the last moments of one window and sending
- * the request in the next silently clears the cap. Wait out the tail of the window first.
+ * Pins the limiter clock to the start of the current window for the rest of the test, so
+ * the seeded counter and the requests that follow always share one window.
  */
 export async function seedRateLimitCounter(
 	key: string,
 	count: number,
 	windowSecs = 60
 ): Promise<void> {
-	const windowMs = windowSecs * 1000;
-	const intoWindow = Date.now() % windowMs;
-	const HEADROOM_MS = 5_000;
-	if (intoWindow > windowMs - HEADROOM_MS) {
-		await new Promise((resolve) => setTimeout(resolve, windowMs - intoWindow + 50));
+	if (!env.RATE_LIMIT_TEST_NOW_MS) {
+		const windowMs = windowSecs * 1000;
+		env.RATE_LIMIT_TEST_NOW_MS = String(Math.floor(Date.now() / windowMs) * windowMs);
+		onTestFinished(() => {
+			env.RATE_LIMIT_TEST_NOW_MS = undefined;
+		});
 	}
 	const ns = env.RATE_LIMITER;
 	if (!ns) throw new Error("RATE_LIMITER binding missing from wrangler.test.toml");
 	const stub = ns.get(ns.idFromName(rateLimiterObjectName(env, key)));
-	const nowSecs = Math.floor(Date.now() / 1000);
+	const nowSecs = Math.floor(limiterNowMs(env) / 1000);
 	for (let i = 0; i < count; i++) await stub.increment(windowSecs, nowSecs);
 }

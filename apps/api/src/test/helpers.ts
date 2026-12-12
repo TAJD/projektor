@@ -295,6 +295,33 @@ export async function seedIssue(
 	return { id, number: row!.number, createdAt: now };
 }
 
+export async function seedIssues(
+	workspaceId: string,
+	projectId: string,
+	createdById: string,
+	rows: ReadonlyArray<Readonly<{ title: string; createdAt: number }>>
+): Promise<void> {
+	await env.DB.batch(
+		rows.map((row) =>
+			env.DB.prepare(
+				`INSERT INTO issues (id, workspace_id, project_id, number, title, body, status, status_id, priority,
+       assignee_id, labels, parent_id, type_id, created_by_id, created_at, updated_at, status_category)
+     SELECT ?, ?, ?, COALESCE(MAX(number), 0) + 1, ?, '', 'backlog', NULL, 'none', NULL, '[]', NULL, NULL, ?, ?, ?, ''
+     FROM issues WHERE project_id = ?`
+			).bind(
+				crypto.randomUUID(),
+				workspaceId,
+				projectId,
+				row.title,
+				createdById,
+				row.createdAt,
+				row.createdAt,
+				projectId
+			)
+		)
+	);
+}
+
 export async function seedCustomFieldDef(
 	workspaceId: string,
 	opts: Readonly<{

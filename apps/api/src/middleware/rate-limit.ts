@@ -79,14 +79,17 @@ export async function mcpRateLimitGate(
 	await next();
 }
 
+export function limiterNowMs(env: Env): number {
+	const testNow =
+		env.ENVIRONMENT !== "production" && env.RATE_LIMIT_TEST_NOW_MS
+			? Number(env.RATE_LIMIT_TEST_NOW_MS)
+			: NaN;
+	return Number.isFinite(testNow) ? testNow : Date.now();
+}
+
 async function checkRateLimit(c: Context<HonoEnv>): Promise<LimitVerdict> {
 	const windowSecs = parseInt(c.env.RATE_LIMIT_WINDOW_SECS ?? "60", 10);
-	const testNow =
-		c.env.ENVIRONMENT !== "production" && c.env.RATE_LIMIT_TEST_NOW_MS
-			? Number(c.env.RATE_LIMIT_TEST_NOW_MS)
-			: NaN;
-	const nowMs = Number.isFinite(testNow) ? testNow : Date.now();
-	const now = Math.floor(nowMs / 1000);
+	const now = Math.floor(limiterNowMs(c.env) / 1000);
 
 	const authHeader = c.req.header("Authorization");
 	let key: string;
@@ -142,7 +145,12 @@ function oauthGrantKey(token: string): string | null {
  * as the request limiter above.
  */
 export async function bumpRateCounter(env: Env, key: string, windowSecs: number): Promise<number> {
-	const { count } = await incrementCounter(env, key, windowSecs, Math.floor(Date.now() / 1000));
+	const { count } = await incrementCounter(
+		env,
+		key,
+		windowSecs,
+		Math.floor(limiterNowMs(env) / 1000)
+	);
 	return count;
 }
 

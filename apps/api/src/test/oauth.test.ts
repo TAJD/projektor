@@ -1,6 +1,6 @@
 import { env, SELF } from "cloudflare:test";
 import type { Env } from "@projektor/types";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished } from "vitest";
 import { purgeExpiredOAuthData } from "../index";
 import { resetAuthCachesForTests } from "../middleware/auth";
 import { relyingPartyHost } from "../services/oauth";
@@ -805,6 +805,10 @@ describe("the token endpoint is rate-limited", () => {
 		// wrangler.test.toml sets RATE_LIMIT_AUTH_MAX=3 and setup.ts clears the counter
 		// before each test, so the 4th request here is the first over the line.
 		const ip = "192.0.2.44";
+		env.RATE_LIMIT_TEST_NOW_MS = String(Date.now());
+		onTestFinished(() => {
+			env.RATE_LIMIT_TEST_NOW_MS = undefined;
+		});
 		const body = { grant_type: "authorization_code", code: "nope", client_id: "nope" };
 		for (let i = 0; i < 3; i++) {
 			expect((await exchange(body, ip)).status).not.toBe(429);
