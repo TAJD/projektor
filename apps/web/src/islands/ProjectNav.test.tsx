@@ -2,6 +2,7 @@
 // if a project id/key is in the query, fetches it — set the URL with history.pushState
 // first, stub fetch with vi.stubGlobal per case, then await findByText for the async update.
 import { fireEvent, render, screen } from "@testing-library/preact";
+import { render as preactRender } from "preact";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { __resetProjectStoreForTests } from "../lib/project-context";
 import ProjectNav from "./ProjectNav";
@@ -477,5 +478,20 @@ describe("ProjectNav — Priority+ overflow menu", () => {
 		expect(screen.getByRole("menu")).toBeTruthy();
 		fireEvent.mouseDown(document.body);
 		expect(screen.queryByRole("menu")).toBeNull();
+	});
+
+	it("renders the same first frame regardless of the window location", () => {
+		const firstFrame = (url: string) => {
+			window.history.pushState({}, "", url);
+			const host = document.createElement("div");
+			preactRender(<ProjectNav />, host);
+			const html = host.innerHTML;
+			preactRender(null, host);
+			return html;
+		};
+		const bare = firstFrame("/somewhere-else");
+		expect(firstFrame("/issues")).toBe(bare);
+		expect(firstFrame("/projects/WEB/issues/3/x")).toBe(bare);
+		expect(bare).toBe("");
 	});
 });

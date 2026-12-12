@@ -13,3 +13,4 @@ export type {
 	PluginContext,
 	Role,
 } from "./plugin";
+export { spaFallbackPage } from "./spa-fallback";
