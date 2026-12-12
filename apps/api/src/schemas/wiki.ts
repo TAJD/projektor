@@ -88,6 +88,9 @@ export const WikiFrontmatterSchema = z
 		// (services/wiki.ts) so search/staleness queries can filter it out without
 		// parsing content, and create_wiki_page's templateSlug can validate the target.
 		template: z.boolean().optional(),
+		// Laminar: place among sibling pages in the tree (smaller first; pages without one
+		// come after, by title). Denormalized into wiki_pages.sort_order.
+		order: z.number().int().min(-1000000).max(1000000).optional(),
 	})
 	.strict();
 

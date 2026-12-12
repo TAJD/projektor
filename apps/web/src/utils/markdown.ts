@@ -193,12 +193,14 @@ function resolveWikilinks(
 	// PROJ-818: same fold as the API (services/wiki-links.ts#foldWikiTitle).
 	const fold = (t: string) => t.normalize("NFC").toLowerCase();
 	const titleMap = new Map(pages.map((p) => [fold(p.title), p.slug]));
+	// Laminar: [[slug]] also resolves when no page has that title.
+	const slugs = new Set(pages.map((p) => p.slug));
 	return markdown.replace(
 		/\[\[([^\]|]+?)(?:\|([^\]]+?))?\]\]/g,
 		(_, rawTitle: string, rawLabel: string | undefined) => {
 			const title = rawTitle.trim();
 			const displayText = rawLabel?.trim() ?? title;
-			const slug = titleMap.get(fold(title));
+			const slug = titleMap.get(fold(title)) ?? (slugs.has(title) ? title : undefined);
 			if (slug) {
 				return `[${displayText}](/wiki/${encodeURIComponent(slug)})`;
 			}

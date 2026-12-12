@@ -19,14 +19,19 @@ const D1_BOUND_PARAM_LIMIT = 100;
 // prefix query ("協賛" *) so it also finds the runs that start with it. `\w` is ASCII-only,
 // so the "has a word character" check is Unicode-aware; with `\w` a Japanese-only query
 // was dropped and always returned nothing.
-const HAS_WORD_CHAR = /[\p{L}\p{N}_]/u;
-const HAS_CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
+export const HAS_WORD_CHAR = /[\p{L}\p{N}_]/u;
+export const HAS_CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
 
-export function sanitizeFtsQuery(q: string): string {
+/** The whitespace-separated terms of a search query that carry a letter or digit. */
+export function searchTerms(q: string): string[] {
 	return q
 		.trim()
 		.split(/\s+/)
-		.filter((t) => Boolean(t) && HAS_WORD_CHAR.test(t))
+		.filter((t) => Boolean(t) && HAS_WORD_CHAR.test(t));
+}
+
+export function sanitizeFtsQuery(q: string): string {
+	return searchTerms(q)
 		.map((t) => {
 			const phrase = `"${t.replace(/"/g, '""')}"`;
 			return HAS_CJK.test(t) ? `${phrase} *` : phrase;

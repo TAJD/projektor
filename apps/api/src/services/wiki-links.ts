@@ -266,6 +266,19 @@ function isSlugTarget(t: ParsedLinkTarget): t is Extract<ParsedLinkTarget, { kin
 	return t.kind === "slug";
 }
 
+// Laminar: `[[ksh2027-roles]]` resolves by slug when no page has that title, so a page
+// with a Japanese title (whose slug is the only ASCII handle) can be linked by slug.
+const SLUG_SHAPED_RE = /^[a-z0-9-]+$/;
+
+function slugLookupKeys(targets: readonly ParsedLinkTarget[]): string[] {
+	const keys: string[] = [];
+	for (const t of targets) {
+		if (isSlugTarget(t)) keys.push(t.slug);
+		else if (SLUG_SHAPED_RE.test(t.title)) keys.push(t.title);
+	}
+	return keys;
+}
+
 // Turns one page's parsed targets into its resolved wiki_links rows using ALREADY-FETCHED
 // title/slug lookup maps — no I/O. Split out from resolveLinkTargets so PROJ-815's
 // backfill can resolve every page in a chunk from ONE shared pair of maps (one
@@ -281,7 +294,10 @@ function resolveTargetsFromMaps(
 	const resolved = new Map<string, ResolvedLink>();
 	for (const t of targets) {
 		if (isTitleTarget(t)) {
-			const targetPageId = titleMatches.get(foldWikiTitle(t.title)) ?? null;
+			const targetPageId =
+				titleMatches.get(foldWikiTitle(t.title)) ??
+				(SLUG_SHAPED_RE.test(t.title) ? slugMatches.get(t.title)?.id : undefined) ??
+				null;
 			const key = targetPageId ?? `title:${foldWikiTitle(t.title)}`;
 			if (!resolved.has(key))
 				resolved.set(key, {
@@ -317,11 +333,7 @@ async function resolveLinkTargets(
 			workspaceId,
 			targets.filter(isTitleTarget).map((t) => t.title)
 		),
-		resolveSlugTargets(
-			orm,
-			workspaceId,
-			targets.filter(isSlugTarget).map((t) => t.slug)
-		),
+		resolveSlugTargets(orm, workspaceId, slugLookupKeys(targets)),
 	]);
 	return resolveTargetsFromMaps(targets, titleMatches, slugMatches);
 }
@@ -343,11 +355,7 @@ async function resolveLinkTargetsForPages(
 			workspaceId,
 			allTargets.filter(isTitleTarget).map((t) => t.title)
 		),
-		resolveSlugTargets(
-			orm,
-			workspaceId,
-			allTargets.filter(isSlugTarget).map((t) => t.slug)
-		),
+		resolveSlugTargets(orm, workspaceId, slugLookupKeys(allTargets)),
 	]);
 	const byPage = new Map<string, ResolvedLink[]>();
 	for (const p of pages) {

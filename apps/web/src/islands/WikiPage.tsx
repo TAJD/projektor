@@ -3484,11 +3484,9 @@ function useCreatePageForm(
 			setCreateError("Title is required.");
 			return;
 		}
+		// Laminar: a Japanese title derives no slug here; leave it to the server, which
+		// gives such a page a short generated slug, instead of refusing to create it.
 		const finalSlug = createSlug.trim() || slugify(createTitle);
-		if (!finalSlug) {
-			setCreateError("Slug could not be derived from title.");
-			return;
-		}
 		setCreateSaving(true);
 		setCreateError(null);
 		try {
@@ -3497,7 +3495,7 @@ function useCreatePageForm(
 				workspaceSlug,
 				body: {
 					title: createTitle.trim(),
-					slug: finalSlug,
+					...(finalSlug ? { slug: finalSlug } : {}),
 					...(createTemplateSlug
 						? { templateSlug: createTemplateSlug }
 						: { content: createContent }),

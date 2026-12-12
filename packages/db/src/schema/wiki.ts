@@ -51,6 +51,8 @@ export const wikiPages = sqliteTable(
 		// wiki-frontmatter.ts). Marks a page as a reusable template (conventionally
 		// living under a workspace "Templates" page) rather than regular content.
 		isTemplate: integer("is_template", { mode: "boolean" }).notNull().default(false),
+		// Laminar: frontmatter `order:` — place among siblings (NULL sorts after, by title).
+		sortOrder: integer("sort_order"),
 		// PROJ-496 (R14): unix seconds this page was soft-deleted, or NULL if live.
 		// Everything a hard delete used to clean up immediately (R2 objects, wiki_links,
 		// wiki_watchers, wiki_drafts, wiki_fts) now waits until purgeExpiredWikiPages

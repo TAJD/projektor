@@ -1410,6 +1410,44 @@ describe("WikiPage — create page template picker (PROJ-491)", () => {
 		expect(body.content).toBeUndefined();
 	});
 
+	it("creates a page with a Japanese title and no slug, leaving the slug to the server (Laminar)", async () => {
+		const postSpy = vi.fn();
+		vi.stubGlobal("fetch", mockFetchWithTemplates(postSpy));
+		render(<WikiPage />);
+		fireEvent.click(await screen.findByRole("button", { name: "New page" }));
+		fireEvent.input(await screen.findByRole("textbox", { name: /title/i }), {
+			target: { value: "協賛・企業" },
+		});
+		fireEvent.click(screen.getByRole("button", { name: "Create page" }));
+
+		await waitFor(() => {
+			expect(postSpy).toHaveBeenCalled();
+		});
+		const [, body] = postSpy.mock.calls[0] as [string, Record<string, unknown>];
+		expect(body.title).toBe("協賛・企業");
+		expect(body.slug).toBeUndefined();
+	});
+
+	it("sends the slug typed for a Japanese title (Laminar)", async () => {
+		const postSpy = vi.fn();
+		vi.stubGlobal("fetch", mockFetchWithTemplates(postSpy));
+		render(<WikiPage />);
+		fireEvent.click(await screen.findByRole("button", { name: "New page" }));
+		fireEvent.input(await screen.findByRole("textbox", { name: /title/i }), {
+			target: { value: "協賛・企業" },
+		});
+		fireEvent.input(screen.getByRole("textbox", { name: /slug/i }), {
+			target: { value: "ksh2027-sponsors" },
+		});
+		fireEvent.click(screen.getByRole("button", { name: "Create page" }));
+
+		await waitFor(() => {
+			expect(postSpy).toHaveBeenCalled();
+		});
+		const [, body] = postSpy.mock.calls[0] as [string, Record<string, unknown>];
+		expect(body.slug).toBe("ksh2027-sponsors");
+	});
+
 	it("no template picker is rendered when there are no templates", async () => {
 		vi.stubGlobal(
 			"fetch",

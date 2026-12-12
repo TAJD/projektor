@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { renderMd, stripFrontmatter, stripLeadingTitle } from "./markdown";
+import { renderMd, renderMdWithWikilinks, stripFrontmatter, stripLeadingTitle } from "./markdown";
 
 // PROJ-488 (R6): frontmatter is metadata, not prose — the rendered view drops it.
 describe("stripFrontmatter", () => {
@@ -322,5 +322,24 @@ describe("stripLeadingTitle", () => {
 	});
 	it("handles a title-only body", () => {
 		expect(stripLeadingTitle("# Launch plan", "Launch plan")).toBe("");
+	});
+});
+
+describe("renderMdWithWikilinks [[slug]] (Laminar)", () => {
+	const pages = [
+		{ title: "役割分担", slug: "ksh2027-roles" },
+		{ title: "roadmap", slug: "plan" },
+		{ title: "Other", slug: "roadmap" },
+	];
+
+	it("links [[slug]] when no page has that title", () => {
+		const html = renderMdWithWikilinks("[[ksh2027-roles|役割]]", pages);
+		expect(html).toContain('href="/wiki/ksh2027-roles"');
+		expect(html).toContain(">役割</a>");
+		expect(html).not.toContain("wiki-link-broken");
+	});
+
+	it("prefers a title match over a slug match", () => {
+		expect(renderMdWithWikilinks("[[roadmap]]", pages)).toContain('href="/wiki/plan"');
 	});
 });

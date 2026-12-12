@@ -16,6 +16,7 @@ export type WikiFrontmatterMeta = {
 	owners: string[];
 	verifyInterval: number | null;
 	isTemplate: boolean;
+	sortOrder: number | null;
 };
 
 const EMPTY_WIKI_FRONTMATTER: WikiFrontmatterMeta = {
@@ -27,6 +28,7 @@ const EMPTY_WIKI_FRONTMATTER: WikiFrontmatterMeta = {
 	owners: [],
 	verifyInterval: null,
 	isTemplate: false,
+	sortOrder: null,
 };
 
 // YAML 1.1 (what the `yaml` package parses by default) auto-converts an unquoted
@@ -107,6 +109,7 @@ function toFrontmatterMeta(d: ReturnType<typeof WikiFrontmatterSchema.parse>): W
 		owners: d.owners ?? [],
 		verifyInterval: d.verify_interval ?? null,
 		isTemplate: d.template ?? false,
+		sortOrder: d.order ?? null,
 	};
 }
 

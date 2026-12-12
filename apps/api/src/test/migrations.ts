@@ -87,6 +87,7 @@ import m0083 from "../../../../packages/db/migrations/0083_feedback_source_token
 import m0083ProjectColor from "../../../../packages/db/migrations/0083_project_color.sql?raw";
 import m0084 from "../../../../packages/db/migrations/0084_issue_assignees.sql?raw";
 import m0085SchoolDaily from "../../../../packages/db/migrations/0085_school_daily.sql?raw"; // fork: school daily
+import m0086LaminarWikiSortOrder from "../../../../packages/db/migrations/0086_laminar_wiki_sort_order.sql?raw"; // fork: wiki order
 
 export const MIGRATIONS = [
 	m0000,
@@ -176,4 +177,5 @@ export const MIGRATIONS = [
 	m0083ProjectColor,
 	m0084,
 	m0085SchoolDaily,
+	m0086LaminarWikiSortOrder,
 ];

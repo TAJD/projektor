@@ -17,6 +17,7 @@ describe("parseWikiFrontmatter (PROJ-488)", () => {
 			owners: [],
 			verifyInterval: null,
 			isTemplate: false,
+			sortOrder: null,
 		});
 	});
 
@@ -35,6 +36,7 @@ describe("parseWikiFrontmatter (PROJ-488)", () => {
 			"owners: [alice]",
 			"verify_interval: 30",
 			"template: true",
+			"order: 2",
 			"---",
 			"body",
 		].join("\n");
@@ -48,6 +50,7 @@ describe("parseWikiFrontmatter (PROJ-488)", () => {
 			owners: ["alice"],
 			verifyInterval: 30,
 			isTemplate: true,
+			sortOrder: 2,
 		});
 	});
 

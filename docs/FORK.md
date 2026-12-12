@@ -48,3 +48,20 @@
 
 - 管理簿コピー（daily-sheet）: デイリーの記入（`school_daily_entries`）から作る。氏名と管理簿の行の順は `apps/api/src/school/daily/` に表 `school_sheet_members`（workspace_id, user_id, sheet_name, sheet_row）を足して持つ。画面は `apps/web/src/school/daily/` のデイリーの終わりの画面にボタンを 1 つ置く。
 - レビュー用まとめ: Sprint の終わりに、Projektor の Sprint・issues と `school_daily_entries` から作る。置き場所は `apps/api/src/school/review/` と `apps/web/src/school/review/`。
+
+## Wiki の直し（上流のファイルを書き換えた所）
+
+日本語で使いやすくするための直し。上流と合わせるときに衝突したら、上流側を取ってから「何を」どおりに足し直す。
+
+| ファイル | 何を | なぜ |
+|---|---|---|
+| `apps/api/src/services/sql.ts` | 語の判定を Unicode にし、CJK の語を前方一致で送る。`searchTerms`・`HAS_CJK` を出す | 日本語だけの検索語が捨てられ 0 件になっていた |
+| `apps/api/src/services/wiki.ts` | CJK を含む検索は `wiki_pages` の LIKE で探す（`buildSearchWikiSubstringQuery`）。絞り込みを `searchWikiFilterSql` に分けた。木と一覧を `sort_order` → 題名の順にする（`wikiSiblingOrder`）。`sort_order` の書き込み | 語の途中に当たる検索、子ページの並び |
+| `apps/api/src/services/wiki-frontmatter.ts`・`apps/api/src/schemas/wiki.ts`・`packages/db/src/schema/wiki.ts` | frontmatter の `order`（整数）と列 `sort_order` | 子ページの並び |
+| `apps/api/src/services/wiki-links.ts` | 題名で見つからない `[[x]]` をスラッグで解決する | 日本語の題名のページをスラッグで書ける |
+| `apps/api/src/operations/wiki.ts` | 作成の説明に `order` を足す | 同上（エージェントに知らせる） |
+| `apps/web/src/utils/markdown.ts` | 画面でも `[[slug]]` を解決する | 同上 |
+| `apps/web/src/islands/WikiPage.tsx` | スラッグ欄が空で題名からも作れないときは、スラッグを送らずサーバーに任せる | 日本語の題名で作成できなかった |
+| `apps/api/src/test/migrations.ts`・`apps/api/src/test/wiki-frontmatter.test.ts` | `0086_laminar_wiki_sort_order.sql` の import と、meta の `sortOrder` | 試験を合わせる |
+
+足しただけ: `packages/db/migrations/0086_laminar_wiki_sort_order.sql`、`apps/api/src/test/laminar-wiki.test.ts`。

@@ -34,7 +34,7 @@ import {
 	ValidationError,
 	type ZodFlattenOutput,
 } from "./errors";
-import { inChunks, sanitizeFtsQuery } from "./sql";
+import { HAS_CJK, inChunks, sanitizeFtsQuery, searchTerms } from "./sql";
 import type { ServiceCtx } from "./types";
 import { deleteWikiDraftsForPages } from "./wiki-drafts";
 import { computeFreshness } from "./wiki-freshness";
@@ -438,6 +438,7 @@ function buildWikiPageUpdateSet(
 		setData.owners = fields.meta.owners;
 		setData.verifyInterval = fields.meta.verifyInterval;
 		setData.isTemplate = fields.meta.isTemplate;
+		setData.sortOrder = fields.meta.sortOrder;
 	}
 	return setData;
 }
@@ -569,9 +570,7 @@ export async function listWikiPages(ctx: ServiceCtx, input: unknown) {
 		.from(schema.wikiPages)
 		.where(and(...conditions))
 		.orderBy(
-			parsed.data.sort === "updated"
-				? desc(schema.wikiPages.updatedAt)
-				: asc(schema.wikiPages.title)
+			...(parsed.data.sort === "updated" ? [desc(schema.wikiPages.updatedAt)] : wikiSiblingOrder())
 		)
 		.limit(parsed.data.limit ?? -1);
 
@@ -618,7 +617,7 @@ export async function searchWiki(ctx: ServiceCtx, input: unknown) {
 		}
 	}
 
-	const { q, params, now } = buildSearchWikiQuery(ctx, ftsQuery, {
+	const filters: SearchWikiFilters = {
 		projectId,
 		includeWorkspacePages,
 		updatedSince,
@@ -627,7 +626,11 @@ export async function searchWiki(ctx: ServiceCtx, input: unknown) {
 		tags,
 		limit,
 		offset,
-	});
+	};
+	const terms = searchTerms(query);
+	const { q, params, now } = terms.some((t) => HAS_CJK.test(t))
+		? buildSearchWikiSubstringQuery(ctx, terms, filters)
+		: buildSearchWikiQuery(ctx, ftsQuery, filters);
 
 	const { results } = await ctx.db
 		.prepare(q)
@@ -678,41 +681,14 @@ function buildSearchWikiQuery(
 	const scopedQuery = `workspace_id : "${ctx.workspaceId.replace(/"/g, '""')}" AND (${ftsQuery})`;
 	const params: unknown[] = [scopedQuery, ctx.workspaceId];
 
-	if (projectId) {
-		q += includeWorkspacePages
-			? " AND (p.project_id = ? OR p.project_id IS NULL)"
-			: " AND p.project_id = ?";
-		params.push(projectId);
-	}
-	if (!projectId || includeWorkspacePages) {
-		// PROJ-311: across the workspace, exclude project-scoped pages the user isn't granted.
-		const visible = visibleProjectSqlFragment(ctx, "p.project_id");
-		if (visible) {
-			q += ` AND (p.project_id IS NULL OR ${visible.sql})`;
-			params.push(...visible.params);
-		}
-	}
-
-	if (updatedSince !== undefined) {
-		q += " AND p.updated_at >= ?";
-		params.push(updatedSince);
-	}
-
-	// PROJ-488 (R6): type/status/tags filters over the denormalized frontmatter
-	// columns — combined (AND) with the FTS match, same as updatedSince/projectId above.
-	if (type) {
-		q += " AND p.type = ?";
-		params.push(type);
-	}
-	if (status) {
-		q += " AND p.status = ?";
-		params.push(status);
-	}
-	if (tags && tags.length > 0) {
-		// Any-of match, same semantics as listWikiPages's tagsFilterCondition.
-		q += ` AND EXISTS (SELECT 1 FROM json_each(p.tags) WHERE value IN (${tags.map(() => "?").join(",")}))`;
-		params.push(...tags);
-	}
+	q += searchWikiFilterSql(ctx, params, {
+		projectId,
+		includeWorkspacePages,
+		updatedSince,
+		type,
+		status,
+		tags,
+	});
 
 	// PROJ-489 (R7) / PROJ-515: demote computed-stale (verified once, now overdue) and
 	// explicitly stale-or-deprecated pages below everything else, THEN rank by bm25
@@ -744,6 +720,102 @@ function buildSearchWikiQuery(
 	          bm25(wiki_fts, ${WIKI_FTS_BM25_WEIGHTS}), p.id LIMIT ? OFFSET ?`;
 	params.push(now, limit, offset);
 
+	return { q, params, now };
+}
+
+// The WHERE filters shared by the FTS search and the substring search (Laminar), so the
+// two always scope and filter the same way.
+function searchWikiFilterSql(
+	ctx: ServiceCtx,
+	params: unknown[],
+	{
+		projectId,
+		includeWorkspacePages,
+		updatedSince,
+		type,
+		status,
+		tags,
+	}: Omit<SearchWikiFilters, "limit" | "offset">
+): string {
+	let sql = "";
+	if (projectId) {
+		sql += includeWorkspacePages
+			? " AND (p.project_id = ? OR p.project_id IS NULL)"
+			: " AND p.project_id = ?";
+		params.push(projectId);
+	}
+	if (!projectId || includeWorkspacePages) {
+		// PROJ-311: across the workspace, exclude project-scoped pages the user isn't granted.
+		const visible = visibleProjectSqlFragment(ctx, "p.project_id");
+		if (visible) {
+			sql += ` AND (p.project_id IS NULL OR ${visible.sql})`;
+			params.push(...visible.params);
+		}
+	}
+
+	if (updatedSince !== undefined) {
+		sql += " AND p.updated_at >= ?";
+		params.push(updatedSince);
+	}
+
+	// PROJ-488 (R6): type/status/tags filters over the denormalized frontmatter
+	// columns — combined (AND) with the FTS match, same as updatedSince/projectId above.
+	if (type) {
+		sql += " AND p.type = ?";
+		params.push(type);
+	}
+	if (status) {
+		sql += " AND p.status = ?";
+		params.push(status);
+	}
+	if (tags && tags.length > 0) {
+		// Any-of match, same semantics as listWikiPages's tagsFilterCondition.
+		sql += ` AND EXISTS (SELECT 1 FROM json_each(p.tags) WHERE value IN (${tags.map(() => "?").join(",")}))`;
+		params.push(...tags);
+	}
+	return sql;
+}
+
+// Laminar: Japanese has no spaces, so the unicode61 FTS index keeps whole runs as one
+// token and a word inside a run ("方針" in "協賛の方針") never matches. A query with CJK
+// in it is answered with a substring match instead: every term must appear in the
+// title, content or tags. Plain LIKE on D1 needs no new index, extension or plan.
+function escapeLike(term: string): string {
+	return term.replace(/[\\%_]/g, (ch) => `\\${ch}`);
+}
+
+function buildSearchWikiSubstringQuery(
+	ctx: ServiceCtx,
+	terms: readonly string[],
+	filters: SearchWikiFilters
+): { q: string; params: unknown[]; now: number } {
+	const first = terms[0];
+	const params: unknown[] = [first, first, first, ctx.workspaceId];
+	let q = `SELECT p.id, p.slug, p.title, p.project_id,
+              p.type, p.tags, p.status, p.verified_at, p.verified_by, p.owners, p.verify_interval,
+              CASE WHEN instr(p.content, ?) > 0
+                THEN substr(p.content, max(1, instr(p.content, ?) - 30), 120)
+                ELSE substr(p.content, 1, 120) END as excerpt,
+              CASE WHEN instr(p.title, ?) > 0 THEN 0 ELSE 1 END as rank
+            FROM wiki_pages p
+            WHERE p.workspace_id = ? AND p.is_template = 0 AND p.deleted_at IS NULL`;
+	for (const term of terms) {
+		const like = `%${escapeLike(term)}%`;
+		q += ` AND (p.title LIKE ? ESCAPE '\\' OR p.content LIKE ? ESCAPE '\\' OR p.tags LIKE ? ESCAPE '\\')`;
+		params.push(like, like, like);
+	}
+	q += searchWikiFilterSql(ctx, params, filters);
+	const now = Math.floor(Date.now() / 1000);
+	q += ` ORDER BY (CASE WHEN (
+	              p.status IN ('stale', 'deprecated')
+	              OR (
+	                p.verify_interval IS NOT NULL
+	                AND p.verified_at IS NOT NULL
+	                AND (p.verified_at + p.verify_interval * 86400) <= ?
+	              )
+	            ) THEN 1 ELSE 0 END),
+	          rank, p.updated_at DESC, p.id LIMIT ? OFFSET ?`;
+	params.push(now, filters.limit, filters.offset);
 	return { q, params, now };
 }
 
@@ -988,6 +1060,7 @@ function buildCreateWikiPageInsertStatement(
 				owners: meta.owners,
 				verifyInterval: meta.verifyInterval,
 				isTemplate: meta.isTemplate,
+				sortOrder: meta.sortOrder,
 			})
 			.toSQL()
 	);
@@ -3114,6 +3187,15 @@ export async function purgeExpiredWikiPages(
 	return { purgedCount: ids.length, purgedIds: ids, moreExpired };
 }
 
+// Laminar: frontmatter `order:` first (pages without one after), then title.
+function wikiSiblingOrder() {
+	return [
+		sql`${schema.wikiPages.sortOrder} IS NULL`,
+		asc(schema.wikiPages.sortOrder),
+		asc(schema.wikiPages.title),
+	];
+}
+
 export async function getWikiTree(ctx: ServiceCtx, input: unknown = {}): Promise<TreeNode[]> {
 	const parsed = WikiTreeInputSchema.safeParse(input);
 	if (!parsed.success) throw new ValidationError(parsed.error.flatten());
@@ -3149,7 +3231,7 @@ export async function getWikiTree(ctx: ServiceCtx, input: unknown = {}): Promise
 		})
 		.from(schema.wikiPages)
 		.where(and(...conditions))
-		.orderBy(asc(schema.wikiPages.title));
+		.orderBy(...wikiSiblingOrder());
 
 	const map = new Map<string, TreeNode>();
 	for (const p of rows) {
