@@ -40,4 +40,28 @@ describe("ひと", () => {
 		expect(p?.querySelector("[data-loose]")?.textContent).toContain("架空の PR");
 		expect(p?.querySelector('a[href="https://github.com/o/r/pull/5"]')).not.toBeNull();
 	});
+	it("lists at most 8 of them, open ones first, and counts them all", () => {
+		const many = Array.from({ length: 12 }, (_, i) => ({
+			login: "gamma",
+			repo: "o/r",
+			number: i + 1,
+			state: i === 0 ? ("open" as const) : ("merged" as const),
+			title: `架空 ${i + 1}`,
+		}));
+		const { container } = render(
+			<PeopleView
+				snap={{ sprints: [], pbis: [], tasks: [], plan: [] }}
+				sprint={1}
+				filter={{ genre: null, who: null }}
+				names={{}}
+				loose={many}
+			/>
+		);
+		const box = container.querySelector("[data-loose]");
+		expect(box?.textContent).toContain("（12）");
+		const shown = [...(box?.querySelectorAll("li") ?? [])].map((li) => li.textContent);
+		expect(shown).toHaveLength(8);
+		expect(shown[0]).toContain("架空 1");
+		expect(shown[1]).toContain("架空 12");
+	});
 });

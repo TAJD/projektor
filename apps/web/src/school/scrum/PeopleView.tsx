@@ -68,6 +68,13 @@ export function people(snap: Snapshot, sprint: number, filter: SchoolFilter): Pe
 		.sort((a, b) => (!a.login ? 1 : !b.login ? -1 : a.login.localeCompare(b.login)));
 }
 
+/** How many PRs a card lists; the count shows them all. Open ones first, then the newest. */
+const SHOWN = 8;
+const latest = <T extends PrRef>(prs: T[]) =>
+	[...prs].sort(
+		(a, b) => Number(b.state === "open") - Number(a.state === "open") || b.number - a.number
+	);
+
 const prColor = (s: PrRef["state"]) => PR_STATES.find((p) => p.key === s)?.color;
 
 export function PeopleView({
@@ -129,15 +136,17 @@ export function PeopleView({
 					{r.prs.size > 0 && (
 						<div class="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1">
 							<PrCounts prs={countPrs([...r.prs.values()])} />
-							<PrLinks prs={[...r.prs.values()]} />
+							<PrLinks prs={latest([...r.prs.values()]).slice(0, SHOWN)} />
 						</div>
 					)}
 					{stray.some((l) => l.login === r.login) && (
 						<div class="mt-3" data-loose>
-							<div class="text-xs text-text-muted mb-1">どれにも結ばれていない</div>
+							<div class="text-xs text-text-muted mb-1">
+								どれにも結ばれていない（{stray.filter((l) => l.login === r.login).length}）
+							</div>
 							<ul class="m-0 p-0 list-none flex flex-col gap-1">
-								{stray
-									.filter((l) => l.login === r.login)
+								{latest(stray.filter((l) => l.login === r.login))
+									.slice(0, SHOWN)
 									.map((l) => (
 										<li
 											key={`${l.repo}#${l.number}`}
