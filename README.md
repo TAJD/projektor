@@ -16,7 +16,7 @@
 
 The place where a fleet of AI agents and the people steering them plan, claim, coordinate
 and record work. It is an issue tracker and wiki with everything exposed over MCP
-(<!-- gen-mcp-stats:start -->126 tools across 24 domains<!-- gen-mcp-stats:end -->), so
+(<!-- gen-mcp-stats:start -->129 tools across 25 domains<!-- gen-mcp-stats:end -->), so
 the agent files, moves and documents the work itself. It runs as one Cloudflare Worker
 (Hono, D1, KV, R2) in your own account: no servers, no containers, and reachable from any
 machine an agent runs on.

@@ -472,4 +472,57 @@ describe("Sprints role guards", () => {
 		});
 		expect(moveRes.status).toBe(403);
 	});
+
+	describe("workspace-wide list (no projectId)", () => {
+		async function insertSprint(
+			wsId: string,
+			projId: string,
+			name: string
+		): Promise<{ id: string }> {
+			const id = crypto.randomUUID();
+			const now = Math.floor(Date.now() / 1000);
+			await env.DB.prepare(
+				`INSERT INTO sprints (id, workspace_id, project_id, name, goal, status, start_date, end_date, created_at, updated_at)
+				 VALUES (?, ?, ?, ?, NULL, 'planned', NULL, NULL, ?, ?)`
+			)
+				.bind(id, wsId, projId, name, now, now)
+				.run();
+			return { id };
+		}
+
+		it("GET /api/sprints without projectId lists sprints across all projects", async () => {
+			const owner = await seedProjectFixture({ role: "owner" });
+			const otherProject = await seedProject(owner.workspaceId, "OTH");
+			await insertSprint(owner.workspaceId, owner.projectId, "Sprint A");
+			await insertSprint(owner.workspaceId, otherProject.id, "Sprint B");
+
+			const res = await SELF.fetch("http://localhost/api/sprints", {
+				headers: authHeaders(owner.token, owner.slug),
+			});
+			expect(res.status).toBe(200);
+			const body = (await res.json()) as { items: Array<Record<string, unknown>> };
+			expect(body.items).toHaveLength(2);
+			expect(body.items.map((s) => s.name).sort()).toEqual(["Sprint A", "Sprint B"]);
+			expect(body.items.map((s) => s.projectId).sort()).toEqual(
+				[owner.projectId, otherProject.id].sort()
+			);
+		});
+
+		it("GET /api/sprints without projectId hides ungranted projects for a member", async () => {
+			// The fixture member (default role) holds a grant on projectId only.
+			const member = await seedProjectFixture({ role: "member" });
+			const otherProject = await seedProject(member.workspaceId, "OTH");
+			await insertSprint(member.workspaceId, member.projectId, "Visible sprint");
+			await insertSprint(member.workspaceId, otherProject.id, "Hidden sprint");
+
+			const res = await SELF.fetch("http://localhost/api/sprints", {
+				headers: authHeaders(member.token, member.slug),
+			});
+			expect(res.status).toBe(200);
+			const body = (await res.json()) as { items: Array<Record<string, unknown>> };
+			expect(body.items).toHaveLength(1);
+			expect(body.items[0].name).toBe("Visible sprint");
+			expect(body.items[0].projectId).toBe(member.projectId);
+		});
+	});
 });

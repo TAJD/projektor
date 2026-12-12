@@ -35,6 +35,7 @@ const PROJECT = {
 	name: "Projektor",
 	key: "PROJ",
 	description: "An issue tracker",
+	color: null,
 	workspace_id: "w1",
 	workspace_name: "WS",
 	workspace_slug: "ws",
@@ -64,6 +65,20 @@ describe("ProjectList", () => {
 		expect(await screen.findByText("Projektor")).toBeTruthy();
 		expect(screen.getByText("PROJ")).toBeTruthy();
 		expect(screen.getByText("3 open")).toBeTruthy();
+	});
+
+	it("tints the card's key badge with the project's colour", async () => {
+		mockFetchOk([{ ...PROJECT, color: "#46a758" }]);
+		render(<ProjectList />);
+		await screen.findByText("Projektor");
+		expect(screen.getByText("PROJ").style.borderColor).toBe("rgb(70, 167, 88)");
+	});
+
+	it("leaves the card's key badge untinted when the project has no colour", async () => {
+		mockFetchOk([PROJECT]);
+		render(<ProjectList />);
+		await screen.findByText("Projektor");
+		expect(screen.getByText("PROJ").style.borderColor).toBe("");
 	});
 
 	it("splits the count into open and backlog when the project has backlog issues (PROJ-849)", async () => {
@@ -110,21 +125,21 @@ describe("ProjectList — archived projects (PROJ-649)", () => {
 });
 
 // PROJ-568: the public read-only demo viewer (PROJ-373) must not be offered a
-// "+ New project" action that always fails the POST — see apps/api/src/middleware/auth.ts.
+// "New project" action that always fails the POST — see apps/api/src/middleware/auth.ts.
 describe("ProjectList — public read-only demo viewer (PROJ-568)", () => {
 	it("hides the create-project button for the public viewer", async () => {
 		mockFetchByUrl({ projects: [], meEmail: "public-viewer@projektor.local" });
 		render(<ProjectList />);
 		await screen.findByText(/No projects yet/i);
 		expect(await screen.findByText(/Read-only demo/i)).toBeTruthy();
-		expect(screen.queryByText("+ New project")).toBeNull();
+		expect(screen.queryByText("New project")).toBeNull();
 	});
 
 	it("shows the create-project button for a real user", async () => {
 		mockFetchByUrl({ projects: [], meEmail: "real-user@example.com" });
 		render(<ProjectList />);
 		await screen.findByText(/No projects yet/i);
-		expect(await screen.findByText("+ New project")).toBeTruthy();
+		expect(await screen.findByText("New project")).toBeTruthy();
 		expect(screen.queryByText(/Read-only demo/i)).toBeNull();
 	});
 });

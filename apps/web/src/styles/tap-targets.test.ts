@@ -2,8 +2,9 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-// Tap-target standard: 32px buttons/selects (28px small) on desktop, 44px on phones.
-// WCAG 2.5.8's 24px floor is the legal minimum; these are the comfortable defaults.
+// Tap-target standard: 36px buttons/selects (32px small) on desktop, 44px on phones.
+// WCAG 2.5.8's 24px floor is the legal minimum; these are the comfortable defaults
+// (raised from 32px/28px in Dec 2026 as part of the comfortable-spacing pass).
 const css = readFileSync(join(__dirname, "components.css"), "utf-8");
 const rule = (selector: string) => {
 	const m = new RegExp(`\\n${selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} \\{([^}]*)\\}`).exec(
@@ -14,10 +15,10 @@ const rule = (selector: string) => {
 };
 
 describe("button and select sizing", () => {
-	it("gives .btn and .select-button a 32px minimum, .btn-sm 28px", () => {
-		expect(rule(".btn")).toMatch(/min-height:\s*2rem/);
-		expect(rule(".select-button")).toMatch(/min-height:\s*2rem/);
-		expect(rule(".btn-sm")).toMatch(/min-height:\s*1\.75rem/);
+	it("gives .btn and .select-button a 36px minimum, .btn-sm 32px", () => {
+		expect(rule(".btn")).toMatch(/min-height:\s*2\.25rem/);
+		expect(rule(".select-button")).toMatch(/min-height:\s*2\.25rem/);
+		expect(rule(".btn-sm")).toMatch(/min-height:\s*2rem/);
 	});
 
 	it("raises both to 44px on phones", () => {

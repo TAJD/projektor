@@ -29,6 +29,9 @@ export interface Issue {
 	priority: string;
 	assignee_id: string | null;
 	assignee_name: string | null;
+	// Multiple assignees (Dec 2026): the full set, in display order. Optional
+	// because older fixtures and cached rows only carry assignee_id/_name.
+	assignees?: AssigneeRef[];
 	parent_id: string | null;
 	project_id?: string | null;
 	project_key: string | null;
@@ -52,7 +55,8 @@ export type SortKey =
 	| "status"
 	| "assignee"
 	| "created_at"
-	| "title";
+	| "title"
+	| "project";
 
 const PRIORITY_ORDER: Record<string, number> = {
 	urgent: 0,
@@ -93,6 +97,38 @@ export function assigneeInitials(name: string): string {
 	const parts = name.trim().split(/\s+/);
 	if (parts.length >= 2) return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
 	return name.slice(0, 2).toUpperCase();
+}
+
+// Multiple assignees (Dec 2026): one assignee is { id, name } as the API
+// returns it in the `assignees` array on list/get/batch rows.
+export interface AssigneeRef {
+	id: string;
+	name: string | null;
+}
+
+// The assignees for an issue, falling back to the legacy single-assignee
+// fields when the row predates the assignees array.
+export function issueAssignees(issue: {
+	assignees?: AssigneeRef[];
+	assignee_id: string | null;
+	assignee_name: string | null;
+}): AssigneeRef[] {
+	if (issue.assignees !== undefined) return issue.assignees;
+	return issue.assignee_id ? [{ id: issue.assignee_id, name: issue.assignee_name }] : [];
+}
+
+// All assignee names, comma-separated — for title tooltips listing the full set.
+export function assigneeNames(assignees: readonly AssigneeRef[]): string {
+	return assignees.map((a) => a.name ?? a.id).join(", ");
+}
+
+// Display label for a set of assignees: first name, plus a "+N" overflow when
+// there are more. Empty set reads as "Unassigned" at the call site.
+export function assigneeLabel(assignees: readonly AssigneeRef[]): string {
+	if (assignees.length === 0) return "Unassigned";
+	const first = assignees[0].name ?? assignees[0].id;
+	if (assignees.length === 1) return first;
+	return `${first} +${assignees.length - 1}`;
 }
 
 /**
@@ -173,7 +209,7 @@ function statusSortOrder(issue: Issue): number {
 	return STATUS_CATEGORY_ORDER[issue.status_category ?? ""] ?? 99;
 }
 
-const SORT_COMPARATORS: Record<SortKey, (a: Issue, b: Issue) => number> = {
+const SORT_COMPARATORS: Record<Exclude<SortKey, "project">, (a: Issue, b: Issue) => number> = {
 	number: (a, b) => a.number - b.number,
 	priority: (a, b) => (PRIORITY_ORDER[a.priority] ?? 99) - (PRIORITY_ORDER[b.priority] ?? 99),
 	updated: (a, b) => a.updated_at - b.updated_at,
@@ -183,12 +219,30 @@ const SORT_COMPARATORS: Record<SortKey, (a: Issue, b: Issue) => number> = {
 	status: (a, b) => statusSortOrder(a) - statusSortOrder(b),
 };
 
+/** Sort label for an issue's project: name, falling back to key, then "". */
+export function projectSortName(issue: Issue): string {
+	return issue.project_name ?? issue.project_key ?? "";
+}
+
 /** Sorts a copy of an issue list by the given SortKey. */
 export function sortIssues(
 	issues: readonly Issue[],
 	sortBy: SortKey,
 	sortDir: "asc" | "desc"
 ): Issue[] {
+	// "project" is a composite sort, not a plain column: the project order is
+	// always A–Z (so one project's tasks sit together in a stable order) and
+	// the direction toggle only flips the Created order inside each project
+	// (default desc = newest first, matching the Created default). Flipping
+	// the project order with the toggle would scatter the groups Z–A.
+	if (sortBy === "project") {
+		return [...issues].sort((a, b) => {
+			const byProject = projectSortName(a).localeCompare(projectSortName(b));
+			if (byProject !== 0) return byProject;
+			const byCreated = a.created_at - b.created_at;
+			return sortDir === "asc" ? byCreated : -byCreated;
+		});
+	}
 	const compare = SORT_COMPARATORS[sortBy];
 	return [...issues].sort((a, b) => {
 		const diff = compare ? compare(a, b) : 0;

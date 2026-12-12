@@ -14,10 +14,10 @@ import {
 } from "drizzle-orm";
 import {
 	flowMetricsDefaultStarts,
-	GetFlowMetricsSchema,
+	GetFlowMetricsServiceSchema,
 	mondayAtOrBefore,
 } from "../schemas/flow-metrics";
-import { effectiveProjectRole, isWorkspaceAdmin } from "./access";
+import { effectiveProjectRole, isWorkspaceAdmin, visibleProjectPredicate } from "./access";
 import { SESSION_TTL_SECONDS } from "./agent-identity";
 import { NotFoundError, ValidationError } from "./errors";
 import type { ServiceCtx } from "./types";
@@ -498,10 +498,13 @@ interface FactoryHealth {
 // PROJ-866: the four factory-health counts and the CFD's done-before-window count are
 // independent scalar COUNT(*)s, so they run as subqueries of one statement (anchored on
 // the project row) instead of five round trips that each fetched every matching row.
+// projectId null = workspace-wide: the issue joins filter by the caller's visible
+// projects (undefined = owner/admin, no filter) and the anchor is any project row in
+// the workspace (a workspace with no projects yields zero counts).
 async function fetchWindowCounts(
 	orm: ReturnType<typeof drizzle>,
 	ctx: ServiceCtx,
-	projectId: string,
+	projectId: string | null,
 	opts: Readonly<{
 		since: number;
 		until: number;
@@ -510,8 +513,17 @@ async function fetchWindowCounts(
 	}>
 ): Promise<FactoryHealth & { doneBeforeWindow: number }> {
 	const { since, until } = opts;
+	const issueProjectFilter: SQL | undefined = projectId
+		? eq(schema.issues.projectId, projectId)
+		: visibleProjectPredicate(ctx, schema.issues.projectId);
+	const wipCapProjectFilter: SQL | undefined = projectId
+		? eq(schema.wipCapDenials.projectId, projectId)
+		: visibleProjectPredicate(ctx, schema.wipCapDenials.projectId);
 	const countOf = (query: SQLWrapper) => sql<number>`(${query})`;
 	const count = sql<number>`count(*)`;
+	const anchor = projectId
+		? and(eq(schema.projects.id, projectId), eq(schema.projects.workspaceId, ctx.workspaceId))
+		: eq(schema.projects.workspaceId, ctx.workspaceId);
 	const row = await orm
 		.select({
 			leaseExpiries: countOf(
@@ -522,7 +534,7 @@ async function fetchWindowCounts(
 					.where(
 						and(
 							eq(schema.issueLeases.workspaceId, ctx.workspaceId),
-							eq(schema.issues.projectId, projectId),
+							issueProjectFilter,
 							eq(schema.issueLeases.releaseReason, "expired"),
 							gte(schema.issueLeases.releasedAt, since),
 							lte(schema.issueLeases.releasedAt, until)
@@ -541,7 +553,7 @@ async function fetchWindowCounts(
 					.where(
 						and(
 							eq(schema.issueFileClaims.workspaceId, ctx.workspaceId),
-							eq(schema.issues.projectId, projectId),
+							issueProjectFilter,
 							isNotNull(schema.issueFileClaims.agentId),
 							or(
 								and(
@@ -571,7 +583,7 @@ async function fetchWindowCounts(
 					.where(
 						and(
 							eq(schema.issueGateRejections.workspaceId, ctx.workspaceId),
-							eq(schema.issues.projectId, projectId),
+							issueProjectFilter,
 							gte(schema.issueGateRejections.occurredAt, since),
 							lte(schema.issueGateRejections.occurredAt, until)
 						)
@@ -586,7 +598,7 @@ async function fetchWindowCounts(
 					.where(
 						and(
 							eq(schema.wipCapDenials.workspaceId, ctx.workspaceId),
-							eq(schema.wipCapDenials.projectId, projectId),
+							wipCapProjectFilter,
 							gte(schema.wipCapDenials.occurredAt, since),
 							lte(schema.wipCapDenials.occurredAt, until)
 						)
@@ -602,7 +614,7 @@ async function fetchWindowCounts(
 								.where(
 									and(
 										eq(schema.issues.workspaceId, ctx.workspaceId),
-										eq(schema.issues.projectId, projectId),
+										issueProjectFilter,
 										lte(schema.issues.createdAt, opts.createdUntil),
 										sql`${schema.issues.doneAt} < ${opts.doneBefore}`
 									)
@@ -610,7 +622,8 @@ async function fetchWindowCounts(
 						),
 		})
 		.from(schema.projects)
-		.where(and(eq(schema.projects.id, projectId), eq(schema.projects.workspaceId, ctx.workspaceId)))
+		.where(anchor)
+		.limit(1)
 		.get();
 
 	return {
@@ -623,11 +636,14 @@ async function fetchWindowCounts(
 }
 
 export async function getFlowMetrics(ctx: ServiceCtx, raw: unknown) {
-	const result = GetFlowMetricsSchema.safeParse(raw);
+	const result = GetFlowMetricsServiceSchema.safeParse(raw);
 	if (!result.success) throw new ValidationError(result.error.flatten());
 	const { projectId, since, until, granularity } = result.data;
 
-	await assertProjectExists(ctx, projectId);
+	// projectId present = one project (existence + grant checked as before).
+	// projectId absent = workspace-wide aggregate over every project visible
+	// to the caller — never a silent fallback to one project.
+	if (projectId) await assertProjectExists(ctx, projectId);
 
 	const orm = drizzle(ctx.db, { schema });
 	const now = Math.floor(Date.now() / 1000);
@@ -662,7 +678,9 @@ export async function getFlowMetrics(ctx: ServiceCtx, raw: unknown) {
 		(doneBefore === undefined || i.doneAt === null || i.doneAt >= doneBefore);
 	const projectScope = and(
 		eq(schema.issues.workspaceId, ctx.workspaceId),
-		eq(schema.issues.projectId, projectId)
+		projectId
+			? eq(schema.issues.projectId, projectId)
+			: visibleProjectPredicate(ctx, schema.issues.projectId)
 	);
 
 	const loaded = await orm
@@ -731,7 +749,7 @@ export async function getFlowMetrics(ctx: ServiceCtx, raw: unknown) {
 			.get(),
 		// PROJ-334: same window as the throughput/CFD/etc. buckets below — the "selected
 		// window" the tile row is scoped to.
-		fetchWindowCounts(orm, ctx, projectId, {
+		fetchWindowCounts(orm, ctx, projectId ?? null, {
 			since: throughputSince,
 			until: throughputUntil,
 			doneBefore,

@@ -16,6 +16,7 @@ function makeProject(overrides: Partial<ProjectMeta> = {}): ProjectMeta {
 		key: "PROJ",
 		name: "Project",
 		description: "The main project",
+		color: null,
 		...overrides,
 	};
 }

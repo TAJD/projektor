@@ -6,6 +6,7 @@ import {
 	type JsonRpcResult,
 	seedComment,
 	seedIssue as seedIssueNow,
+	seedProject,
 	seedProjectFixture,
 	seedTaskType,
 	toolError,
@@ -1034,5 +1035,118 @@ describe("Factory health tiles (PROJ-334)", () => {
 			gateRejections: 0,
 			wipCapPressure: 0,
 		});
+	});
+});
+
+describe("Workspace flow metrics (global, no projectId)", () => {
+	let token: string;
+	let slug: string;
+	let workspaceId: string;
+	let projectId: string;
+	let userId: string;
+
+	beforeEach(async () => {
+		({ token, slug, workspaceId, userId, projectId } = await seedProjectFixture({ role: "owner" }));
+	});
+
+	async function stampFlowTimestamps(
+		id: string,
+		{ readyAt, claimedAt, doneAt }: { readyAt?: number; claimedAt?: number; doneAt?: number }
+	) {
+		await env.DB.prepare("UPDATE issues SET ready_at = ?, claimed_at = ?, done_at = ? WHERE id = ?")
+			.bind(readyAt ?? null, claimedAt ?? null, doneAt ?? null, id)
+			.run();
+	}
+
+	async function getWorkspaceFlowMetrics(): Promise<FlowMetrics> {
+		const res = await SELF.fetch("http://localhost/api/flow-metrics", {
+			headers: authHeaders(token, slug),
+		});
+		expect(res.status).toBe(200);
+		return (await res.json()) as FlowMetrics;
+	}
+
+	it("aggregates lead/cycle time and throughput across all projects", async () => {
+		const now = Math.floor(Date.now() / 1000);
+		const otherProject = await seedProject(workspaceId, "OTH");
+
+		const first = await seedIssue(workspaceId, projectId, userId, { title: "Done in A" });
+		await stampFlowTimestamps(first.id, {
+			readyAt: now - 500,
+			claimedAt: now - 400,
+			doneAt: now,
+		});
+		const second = await seedIssue(workspaceId, otherProject.id, userId, { title: "Done in B" });
+		await stampFlowTimestamps(second.id, {
+			readyAt: now - 300,
+			claimedAt: now - 200,
+			doneAt: now,
+		});
+
+		const metrics = await getWorkspaceFlowMetrics();
+		expect(metrics.leadTime.count).toBe(2);
+		expect(metrics.leadTime.avg).toBeCloseTo((500 + 300) / 2, 0);
+		expect(metrics.cycleTime.count).toBe(2);
+		expect(metrics.cycleTime.avg).toBeCloseTo((400 + 200) / 2, 0);
+		const throughputTotal = metrics.throughputOverTime.reduce((sum, b) => sum + b.count, 0);
+		expect(throughputTotal).toBe(2);
+
+		// The scoped endpoint is unchanged: one project only.
+		const scopedRes = await SELF.fetch(`http://localhost/api/projects/${projectId}/flow-metrics`, {
+			headers: authHeaders(token, slug),
+		});
+		const scoped = (await scopedRes.json()) as FlowMetrics;
+		expect(scoped.leadTime.count).toBe(1);
+		expect(scoped.leadTime.avg).toBeCloseTo(500, 0);
+	});
+
+	it("hides ungranted projects for a member", async () => {
+		const now = Math.floor(Date.now() / 1000);
+		const member = await seedProjectFixture({ role: "member" });
+		const otherProject = await seedProject(member.workspaceId, "OTH");
+
+		const visible = await seedIssue(member.workspaceId, member.projectId, member.userId, {
+			title: "Visible",
+		});
+		await stampFlowTimestamps(visible.id, {
+			readyAt: now - 500,
+			claimedAt: now - 400,
+			doneAt: now,
+		});
+		const hidden = await seedIssue(member.workspaceId, otherProject.id, member.userId, {
+			title: "Hidden",
+		});
+		await stampFlowTimestamps(hidden.id, {
+			readyAt: now - 300,
+			claimedAt: now - 200,
+			doneAt: now,
+		});
+
+		const res = await SELF.fetch("http://localhost/api/flow-metrics", {
+			headers: authHeaders(member.token, member.slug),
+		});
+		expect(res.status).toBe(200);
+		const metrics = (await res.json()) as FlowMetrics;
+		expect(metrics.leadTime.count).toBe(1);
+		expect(metrics.leadTime.avg).toBeCloseTo(500, 0);
+	});
+
+	it("MCP get_workspace_flow_metrics matches REST", async () => {
+		const restBody = await getWorkspaceFlowMetrics();
+
+		const mcpRes = await SELF.fetch(`http://localhost/mcp/${workspaceId}`, {
+			method: "POST",
+			headers: authHeaders(token, slug),
+			body: JSON.stringify({
+				jsonrpc: "2.0",
+				id: 1,
+				method: "tools/call",
+				params: { name: "get_workspace_flow_metrics", arguments: { verbose: true } },
+			}),
+		});
+		const mcpJson = (await mcpRes.json()) as JsonRpcResult<{ content: Array<{ text: string }> }>;
+		const mcpBody = JSON.parse(mcpJson.result.content[0].text);
+
+		expect(mcpBody).toEqual(restBody);
 	});
 });

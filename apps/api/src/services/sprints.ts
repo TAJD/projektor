@@ -8,7 +8,12 @@ import {
 	MoveIssuesToSprintSchema,
 	UpdateSprintSchema,
 } from "../schemas/sprints";
-import { canWriteProject, effectiveProjectRole, isWorkspaceAdmin } from "./access";
+import {
+	canWriteProject,
+	effectiveProjectRole,
+	isWorkspaceAdmin,
+	visibleProjectPredicate,
+} from "./access";
 import { ForbiddenError, NotFoundError, ValidationError } from "./errors";
 import { resolveIssueIdsParam, workspaceScopeNoIndex } from "./issue-ref";
 import { inChunks } from "./sql";
@@ -35,12 +40,26 @@ export async function listSprints(ctx: ServiceCtx, raw: unknown) {
 	if (!result.success) throw new ValidationError(result.error.flatten());
 	const { projectId } = result.data;
 
+	const orm = drizzle(ctx.db, { schema });
+
+	// Workspace-wide list (no projectId): every sprint in the projects the
+	// caller can see — owner/admin see all, everyone else only granted ones.
+	// Never silently falls back to a single project.
+	if (!projectId) {
+		const visible = visibleProjectPredicate(ctx, schema.sprints.projectId);
+		const items = await orm
+			.select()
+			.from(schema.sprints)
+			.where(and(eq(schema.sprints.workspaceId, ctx.workspaceId), visible))
+			.orderBy(asc(schema.sprints.createdAt));
+		return { items };
+	}
+
 	// A member without a grant on this project sees no sprints (existence hidden).
 	if (!isWorkspaceAdmin(ctx.role) && (await effectiveProjectRole(ctx, projectId)) === null) {
 		return { items: [] };
 	}
 
-	const orm = drizzle(ctx.db, { schema });
 	const items = await orm
 		.select()
 		.from(schema.sprints)

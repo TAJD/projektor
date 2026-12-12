@@ -1,3 +1,4 @@
+import { LockClosedIcon } from "@heroicons/react/24/outline";
 // PROJ-315: shared empty-state shown when a non-admin caller has no project
 // access yet. Rendered by ProjectList, IssueList, and WikiPage in place of their
 // normal empty list so the surface reads as "waiting on an admin", not "empty".
@@ -14,7 +15,7 @@ export default function AccessPending() {
 					"border border-border text-2xl"
 				}
 			>
-				🔒
+				<LockClosedIcon className="h-6 w-6" aria-hidden="true" />
 			</div>
 			<h2 class="m-0 text-lg font-semibold text-text-base">Access pending</h2>
 			<p class="m-0 text-sm text-text-muted">

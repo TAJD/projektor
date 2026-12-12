@@ -1,3 +1,4 @@
+import { ArrowDownIcon, ArrowUpIcon } from "@heroicons/react/24/outline";
 import { formatIssueRef } from "../../lib/issue-ref";
 import { statusDisplayName } from "../../lib/status";
 import { PRIORITY_OPTIONS } from "../../utils/issue-utils";
@@ -135,7 +136,15 @@ export function SortableHeader({
 				].join(" ")}
 			>
 				{label}
-				{active && <span aria-hidden="true">{sortDir === "asc" ? " ↑" : " ↓"}</span>}
+				{active && (
+					<span aria-hidden="true" className="inline-flex">
+						{sortDir === "asc" ? (
+							<ArrowUpIcon className="h-3.5 w-3.5" aria-hidden="true" />
+						) : (
+							<ArrowDownIcon className="h-3.5 w-3.5" aria-hidden="true" />
+						)}
+					</span>
+				)}
 			</button>
 		</th>
 	);

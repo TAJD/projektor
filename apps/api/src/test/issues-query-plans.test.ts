@@ -170,6 +170,28 @@ describe("PROJ-1020: query plans and batching", () => {
 		const issuesStep = results.map((r) => r.detail).find((d) => /SEARCH "?issues"? /.test(d));
 		expect(issuesStep).toMatch(/created_at<\?/);
 	});
+
+	it("assignee=me is driven from the issue_assignees index, not a workspace scan", async () => {
+		const prepared: string[] = [];
+		const origPrepare = env.DB.prepare.bind(env.DB);
+		vi.spyOn(env.DB, "prepare").mockImplementation((q: string) => {
+			prepared.push(q);
+			return origPrepare(q);
+		});
+		await listIssues(ctx, { assignee: "me", limit: 10 });
+		vi.restoreAllMocks();
+
+		const pageSql = prepared.find((q) => q.includes("order by") && q.includes("issue_assignees"));
+		expect(pageSql).toBeDefined();
+		const placeholders = (pageSql?.match(/\?/g) ?? []).length;
+		const { results } = await env.DB.prepare(`EXPLAIN QUERY PLAN ${pageSql}`)
+			.bind(...Array.from({ length: placeholders }, () => 0))
+			.all<{ detail: string }>();
+		const plan = results.map((r) => r.detail).join("\n");
+		expect(plan).toMatch(/issue_assignees USING COVERING INDEX issue_assignees_user_idx/);
+		expect(plan).not.toMatch(/CORRELATED/);
+		expect(plan).toMatch(/SEARCH "?issues"? USING INDEX sqlite_autoindex_issues_1 \(id=\?\)/);
+	});
 });
 
 describe("PROJ-1112: listIssues page resolves joined fields by batched lookup", () => {
@@ -235,6 +257,8 @@ describe("PROJ-1112: listIssues page resolves joined fields by batched lookup", 
 			project_name: "Test Project",
 			assignee_id: null,
 			assignee_name: null,
+			// Multiple assignees (Dec 2026): the list shape carries the set too.
+			assignees: [],
 			parent_id: null,
 			parent_ref: null,
 			type_id: null,
@@ -269,6 +293,7 @@ describe("PROJ-1112: listIssues page resolves joined fields by batched lookup", 
 			expected(s.assigned, "assigned", {
 				assignee_id: s.assignee.id,
 				assignee_name: "Test User",
+				assignees: [{ id: s.assignee.id, name: "Test User" }],
 			})
 		);
 		expect(byTitle.unassigned).toEqual(expected(s.unassigned, "unassigned"));

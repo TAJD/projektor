@@ -107,6 +107,15 @@ export const FK_CLEANUP_ALLOWLIST: Record<string, FkCleanupEntry> = {
 	"group_project_grants -> user_groups (CASCADE)": {
 		cleanedBy: ["services/groups.ts#deleteGroup", "services/workspaces.ts#WORKSPACE_CLEANUP_SQL"],
 	},
+	"issue_assignees -> issues (CASCADE)": {
+		cleanedBy: ["services/issues.ts#deleteIssue", "services/projects.ts#PROJECT_CLEANUP_SQL"],
+	},
+	"issue_assignees -> users (CASCADE)": {
+		guarded: "users are never deleted: removeMember only removes the workspace membership row",
+	},
+	"issue_assignees -> workspaces (CASCADE)": {
+		cleanedBy: ["services/workspaces.ts#WORKSPACE_CLEANUP_SQL"],
+	},
 	"issue_comments -> issues (CASCADE)": {
 		cleanedBy: ["services/issues.ts#deleteIssue", "services/projects.ts#PROJECT_CLEANUP_SQL"],
 	},

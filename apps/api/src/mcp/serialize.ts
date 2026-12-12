@@ -35,6 +35,8 @@ export const ISSUE_FIELD_NAMES = [
 	"priority",
 	"assignee_id",
 	"assignee_name",
+	// Multiple assignees (Dec 2026): the full set as [{id, name}] in display order.
+	"assignees",
 	"labels",
 	"parent_id",
 	"parent_ref",
@@ -195,6 +197,12 @@ function summarize(issue: Record<string, unknown>): Record<string, unknown> {
 	if (parent != null) out.parent = parent;
 	const assignee = issue.assignee_name ?? issue.assignee_id;
 	if (assignee != null) out.assignee = assignee;
+	// Multiple assignees (Dec 2026): the summary already carries the first as
+	// `assignee`; list the rest only when there is more than one.
+	const assignees = Array.isArray(issue.assignees)
+		? (issue.assignees as Array<{ id: string; name: string | null }>).map((a) => a.name ?? a.id)
+		: [];
+	if (assignees.length > 1) out.assignees = assignees;
 	out.updated = issue.updated_at;
 	if (issue.rollup && !isZeroRollup(issue.rollup)) out.rollup = issue.rollup;
 	// PROJ-892: present only when the caller asked for a body preview (bodyChars).
@@ -247,6 +255,9 @@ export function shapeIssue(
 		delete out.assignee_id;
 		delete out.assignee_name;
 	}
+	// Multiple assignees (Dec 2026): an empty set reads as "unassigned", not as
+	// an empty array — same as assignee_id null above.
+	if (isEmptyArray(out.assignees)) delete out.assignees;
 	if (out.needs_audit === false || out.needs_audit === 0) delete out.needs_audit;
 	for (const key of NULLABLE_DEFAULT_KEYS) if (out[key] == null || out[key] === "") delete out[key];
 	for (const key of INTERNAL_ID_KEYS) delete out[key];

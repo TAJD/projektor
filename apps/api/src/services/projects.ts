@@ -69,6 +69,7 @@ export interface ProjectSummary {
 	key: string;
 	slug: string | null;
 	description: string | null;
+	color: string | null;
 	workspace_id: string;
 	workspace_name: string;
 	workspace_slug: string;
@@ -92,6 +93,7 @@ export async function listProjectsAcrossWorkspaces(
         p.key,
         p.slug,
         p.description,
+        p.color,
         p.archived_at,
         p.created_at,
         p.updated_at,
@@ -117,7 +119,7 @@ export async function listProjectsAcrossWorkspaces(
               JOIN group_project_grants gpg ON gpg.group_id = ugm.group_id
               WHERE ugm.user_id = ? AND gpg.project_id = p.id))
         ${includeArchived ? "" : "AND p.archived_at IS NULL"}
-      GROUP BY p.id, p.name, p.key, p.slug, p.description, p.archived_at, p.created_at, p.updated_at,
+      GROUP BY p.id, p.name, p.key, p.slug, p.description, p.color, p.archived_at, p.created_at, p.updated_at,
                w.id, w.name, w.slug
       ORDER BY w.slug, p.name`
 		)
@@ -229,7 +231,7 @@ export async function createProject(ctx: ServiceCtx, input: unknown) {
 	const parsed = CreateProjectSchema.safeParse(input);
 	if (!parsed.success) throw new ValidationError(parsed.error.flatten());
 
-	const { name, key, description, agentWipLimit } = parsed.data;
+	const { name, key, description, agentWipLimit, color } = parsed.data;
 
 	const orm = drizzle(ctx.db, { schema });
 	const existing = await orm
@@ -251,13 +253,14 @@ export async function createProject(ctx: ServiceCtx, input: unknown) {
 		slug,
 		description: description ?? null,
 		agentWipLimit: agentWipLimit ?? null,
+		color: color ?? null,
 		createdAt: now,
 		updatedAt: now,
 	});
 
 	await recordActivity(ctx, { entityType: "project", entityId: id, action: "created" });
 	await invalidateProjectsCache(ctx);
-	return { id, name, key, slug };
+	return { id, name, key, slug, color: color ?? null };
 }
 
 export async function updateProject(ctx: ServiceCtx, id: string, input: unknown) {
@@ -273,6 +276,7 @@ export async function updateProject(ctx: ServiceCtx, id: string, input: unknown)
 	if (parsed.data.key !== undefined) setObj.key = parsed.data.key;
 	if (parsed.data.description !== undefined) setObj.description = parsed.data.description;
 	if (parsed.data.agentWipLimit !== undefined) setObj.agentWipLimit = parsed.data.agentWipLimit;
+	if (parsed.data.color !== undefined) setObj.color = parsed.data.color;
 	if (parsed.data.epicAutoClose !== undefined) setObj.epicAutoClose = parsed.data.epicAutoClose;
 	if (parsed.data.archived !== undefined) setObj.archivedAt = parsed.data.archived ? now : null;
 
@@ -322,6 +326,7 @@ const PROJECT_CLEANUP_SQL: readonly string[] = [
 	// Issue dependents.
 	"DELETE FROM issues_fts WHERE rowid IN (SELECT search_rowid FROM issues WHERE project_id = ?1 AND workspace_id = ?2)",
 	`DELETE FROM issue_labels WHERE issue_id IN (${ISSUES_OF_PROJECT})`,
+	`DELETE FROM issue_assignees WHERE issue_id IN (${ISSUES_OF_PROJECT})`,
 	`DELETE FROM issue_comments WHERE issue_id IN (${ISSUES_OF_PROJECT})`,
 	`DELETE FROM issue_links WHERE source_issue_id IN (${ISSUES_OF_PROJECT}) OR target_issue_id IN (${ISSUES_OF_PROJECT})`,
 	`DELETE FROM custom_field_values WHERE issue_id IN (${ISSUES_OF_PROJECT})

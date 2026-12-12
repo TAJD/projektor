@@ -1,0 +1,21 @@
+---
+import Base from '../../layouts/Base.astro';
+import ResourceLimits from '../../islands/ResourceLimits';
+
+const workspaceSlug = import.meta.env.PUBLIC_WORKSPACE_SLUG as string | undefined;
+---
+<Base title="Resource limits — Projektor">
+  <div class="page-container">
+    <header style="margin-bottom: 1.5rem;">
+      <h1 style="margin: 0 0 .25rem; font-size: 1.5rem; font-weight: 700; color: var(--text);">
+        Resource limits
+      </h1>
+      <p style="margin: 0; font-size: .875rem; color: var(--text-muted);">
+        The Cloudflare resources this deployment uses, each with its Free-plan limit
+        and the current usage where the app can measure it. Usage the Worker cannot
+        see is labelled as such rather than guessed.
+      </p>
+    </header>
+    <ResourceLimits client:load workspaceSlug={workspaceSlug} />
+  </div>
+</Base>

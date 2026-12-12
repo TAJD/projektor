@@ -1,3 +1,4 @@
+import { XMarkIcon } from "@heroicons/react/24/outline";
 import type { RefObject } from "preact";
 
 export default function SearchBox({
@@ -33,7 +34,7 @@ export default function SearchBox({
 					}}
 					class="bg-transparent border-none text-text-muted cursor-pointer text-base px-1 leading-none"
 				>
-					×
+					<XMarkIcon className="h-4 w-4" aria-hidden="true" />
 				</button>
 			)}
 		</div>

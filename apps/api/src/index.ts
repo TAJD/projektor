@@ -47,6 +47,7 @@ import { playbooksRouter } from "./routes/playbooks";
 import { projectActivityRouter } from "./routes/project-activity";
 import { projectsRouter, workspaceProjectsRouter } from "./routes/projects";
 import { realtimeRouter } from "./routes/realtime";
+import { resourceLimitsRouter } from "./routes/resource-limits";
 import { shareIssuesRouter, sharePublicRouter } from "./routes/share";
 import { sprintsRouter } from "./routes/sprints";
 import { taskStatusesRouter } from "./routes/task-statuses";
@@ -162,11 +163,12 @@ app.get("/bootstrap", async (c) => {
 	const email = c.env.DEV_USER_EMAIL ?? "admin@projektor.dev";
 	const now = Math.floor(Date.now() / 1000);
 
-	// Upsert user
+	// Upsert user (dev bootstrap only). Same rule as upsertUserByEmail: a stored
+	// display name is authoritative, so the conflict arm inserts nothing.
 	const userId = crypto.randomUUID();
 	await c.env.DB.prepare(
 		`INSERT INTO users (id, email, name, created_at) VALUES (?, ?, ?, ?)
-     ON CONFLICT(email) DO UPDATE SET name = excluded.name`
+     ON CONFLICT(email) DO NOTHING`
 	)
 		.bind(userId, email, email.split("@")[0], now)
 		.run();
@@ -285,6 +287,9 @@ app.use("/api/file-claims/*", authMiddleware, workspaceMiddleware);
 app.use("/api/issue-leases/*", authMiddleware, workspaceMiddleware);
 app.use("/api/tool-usage", authMiddleware, workspaceMiddleware);
 app.use("/api/tool-usage/*", authMiddleware, workspaceMiddleware);
+app.use("/api/flow-metrics", authMiddleware, workspaceMiddleware);
+app.use("/api/flow-metrics/*", authMiddleware, workspaceMiddleware);
+app.use("/api/admin/*", authMiddleware, workspaceMiddleware);
 app.use("/api/agent-messages/*", authMiddleware, workspaceMiddleware);
 app.use("/api/feedback-sources/*", authMiddleware, workspaceMiddleware);
 // No workspaceMiddleware: the workflow spec is global, not workspace-scoped.
@@ -317,7 +322,7 @@ app.route("/api/workspaces", workspacesRouter);
 app.route("/api/workspaces", groupsRouter);
 app.route("/api/workspaces", workspaceProjectsRouter);
 app.route("/api/projects", projectsRouter);
-app.route("/api/projects", flowMetricsRouter);
+app.route("/api", flowMetricsRouter);
 app.route("/api/projects", codeHeatmapRouter);
 app.route("/api/tool-usage", toolUsageRouter);
 app.route("/api/projects", projectActivityRouter);
@@ -343,6 +348,7 @@ app.route("/api/issue-leases", issueLeasesRouter);
 app.route("/api/agent-messages", agentMessagesRouter);
 app.route("/api/workflow", workflowRouter);
 app.route("/api/playbooks", playbooksRouter);
+app.route("/api/admin", resourceLimitsRouter);
 app.route("/api", realtimeRouter);
 
 // PROJ-487 fix-up: /wiki is a static asset (wiki/index.html) that Cloudflare serves

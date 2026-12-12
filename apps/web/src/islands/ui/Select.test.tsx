@@ -58,7 +58,8 @@ describe("Select", () => {
 		render(<Select value="" options={OPTIONS} onChange={() => {}} ariaLabel="Status" />);
 		// No option has value "", so the trigger falls back to the raw value ("").
 		const button = screen.getByRole("combobox", { name: "Status" });
-		expect(button.textContent).toContain("▾");
+		// The caret is a Heroicons chevron now, not a text glyph.
+		expect(button.querySelector(".select-caret svg")).not.toBeNull();
 	});
 
 	it("renders the selected option's label when value matches", () => {
@@ -167,6 +168,15 @@ describe("Select — per-item action (PROJ-565)", () => {
 			"true"
 		);
 		expect(screen.getByRole("option", { name: "Beta" }).getAttribute("data-selected")).toBeNull();
+		// Exactly one Heroicons check, in the left slot — the old CSS ::after
+		// check plus an inline check rendered two (Dec 2026, DFCC-1). The
+		// action button's own X is outside the check slot, so it is not counted.
+		expect(
+			screen.getByRole("option", { name: "Alpha" }).querySelectorAll(".select-option-check svg")
+		).toHaveLength(1);
+		expect(
+			screen.getByRole("option", { name: "Beta" }).querySelectorAll(".select-option-check svg")
+		).toHaveLength(0);
 	});
 
 	it("runs the highlighted option's action on Backspace/Delete, keyboard-only", () => {

@@ -5,6 +5,7 @@ import {
 	GetFeedbackSourceSchema,
 	ListFeedbackSchema,
 	ListFeedbackSourcesSchema,
+	ListWorkspaceFeedbackSourcesSchema,
 	RevokeFeedbackSourceSchema,
 	RotateFeedbackSourceSchema,
 	UpdateFeedbackSchema,
@@ -60,6 +61,19 @@ export const feedbackOperations = [
 			"it is active, its allowed origins, a truncated token preview (never the raw token), and " +
 			"created/revoked timestamps. Admin/owner only.",
 		input: ListFeedbackSourcesSchema,
+		run: (ctx, input) => listFeedbackSources(ctx, input),
+	}),
+	defineOperation({
+		...base,
+		id: "list_workspace_feedback_sources",
+		method: "GET",
+		path: "/api/feedback-sources",
+		tier: "read",
+		summary:
+			"Workspace-wide version of list_feedback_sources: every feedback source in the " +
+			"workspace, ordered by project name. Each entry additionally carries its projectId, " +
+			"projectName, totalCount of submitted feedback, and lastSeenAt. Admin/owner only.",
+		input: ListWorkspaceFeedbackSourcesSchema,
 		run: (ctx, input) => listFeedbackSources(ctx, input),
 	}),
 	defineOperation({

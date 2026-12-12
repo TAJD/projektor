@@ -29,7 +29,7 @@ async function isRemovalTombstoned(
 const VALID_ROLES = ["owner", "admin", "member", "viewer"] as const;
 type Role = (typeof VALID_ROLES)[number];
 
-function parseEmailSet(raw?: string): Set<string> {
+export function parseEmailSet(raw?: string): Set<string> {
 	return new Set(
 		(raw ?? "")
 			.split(",")

@@ -63,7 +63,7 @@ export const projectOperations = [
 		tier: "write",
 		minRole: "admin",
 		summary:
-			"Update a project name, description, archived state, or epic-closing behaviour (owner/admin only). Set archived: true to hide it from the default project list, false to restore it. " +
+			"Update a project name, description, color, archived state, or epic-closing behaviour (owner/admin only). Set archived: true to hide it from the default project list, false to restore it. " +
 			"epicAutoClose: true closes an epic automatically when its last child is done/cancelled; false (default) makes update_issue/finish_work return parentReadyToClose:{ref} instead.",
 		input: UpdateProjectSchema.extend({ id: z.string().meta({ description: "Project ID" }) }),
 		run: (ctx, { id, ...fields }) => updateProject(ctx, id, fields),

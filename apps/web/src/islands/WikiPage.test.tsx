@@ -192,7 +192,7 @@ describe("WikiPage — public read-only demo viewer (PROJ-580)", () => {
 		});
 		expect(screen.queryByRole("button", { name: "More page actions" })).toBeNull();
 
-		expect(screen.queryByRole("button", { name: "+ New page" })).toBeNull();
+		expect(screen.queryByRole("button", { name: "New page" })).toBeNull();
 		expect(screen.queryByRole("button", { name: "Move" })).toBeNull();
 		expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
 		expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
@@ -207,7 +207,7 @@ describe("WikiPage — public read-only demo viewer (PROJ-580)", () => {
 			vi.mocked(fetch).mock.calls.filter(([url]) => String(url).includes("/api/wiki/templates"));
 		expect(templateCalls()).toHaveLength(0);
 
-		fireEvent.click(await screen.findByRole("button", { name: "+ New page" }));
+		fireEvent.click(await screen.findByRole("button", { name: "New page" }));
 		await waitFor(() => expect(templateCalls()).toHaveLength(1));
 	});
 
@@ -216,11 +216,11 @@ describe("WikiPage — public read-only demo viewer (PROJ-580)", () => {
 		render(<WikiPage slug="my-page" />);
 		await screen.findByText("My Page");
 
-		expect(await screen.findByRole("button", { name: "+ New page" })).toBeTruthy();
+		expect(await screen.findByRole("button", { name: "New page" })).toBeTruthy();
 		expect(screen.getByRole("button", { name: "Edit" })).toBeTruthy();
 		expect(screen.getByRole("button", { name: /Attach file/i })).toBeTruthy();
 		fireEvent.click(screen.getByRole("button", { name: "More page actions" }));
-		expect(await screen.findByRole("menuitem", { name: "+ Child page" })).toBeTruthy();
+		expect(await screen.findByRole("menuitem", { name: "Child page" })).toBeTruthy();
 		expect(screen.getByRole("menuitem", { name: "Move" })).toBeTruthy();
 		expect(screen.getByRole("menuitem", { name: "Delete" })).toBeTruthy();
 	});
@@ -576,7 +576,7 @@ describe("server-side draft autosave (PROJ-495)", () => {
 		fireEvent.input(titleInput, { target: { value: "Typed just before navigating away" } });
 
 		// Navigate away (e.g. clicking a sidebar link) before the 1s debounce fires.
-		fireEvent.click(screen.getByRole("button", { name: "+ New page" }));
+		fireEvent.click(screen.getByRole("button", { name: "New page" }));
 		await vi.advanceTimersByTimeAsync(0);
 
 		const fetchMock = vi.mocked(fetch);
@@ -1380,7 +1380,7 @@ describe("WikiPage — create page template picker (PROJ-491)", () => {
 	it("shows a template picker populated from list_wiki_templates", async () => {
 		vi.stubGlobal("fetch", mockFetchWithTemplates());
 		render(<WikiPage />);
-		fireEvent.click(await screen.findByRole("button", { name: "+ New page" }));
+		fireEvent.click(await screen.findByRole("button", { name: "New page" }));
 
 		fireEvent.click(await screen.findByRole("combobox", { name: /Seed content from template/i }));
 		expect(await screen.findByRole("option", { name: "Runbook Template" })).toBeTruthy();
@@ -1390,7 +1390,7 @@ describe("WikiPage — create page template picker (PROJ-491)", () => {
 		const postSpy = vi.fn();
 		vi.stubGlobal("fetch", mockFetchWithTemplates(postSpy));
 		render(<WikiPage />);
-		fireEvent.click(await screen.findByRole("button", { name: "+ New page" }));
+		fireEvent.click(await screen.findByRole("button", { name: "New page" }));
 
 		fireEvent.click(await screen.findByRole("combobox", { name: /Seed content from template/i }));
 		fireEvent.click(await screen.findByRole("option", { name: "Runbook Template" }));
@@ -1422,7 +1422,7 @@ describe("WikiPage — create page template picker (PROJ-491)", () => {
 			})
 		);
 		render(<WikiPage />);
-		fireEvent.click(await screen.findByRole("button", { name: "+ New page" }));
+		fireEvent.click(await screen.findByRole("button", { name: "New page" }));
 
 		await screen.findByRole("textbox", { name: /title/i });
 		expect(screen.queryByRole("combobox", { name: /Seed content from template/i })).toBeNull();
@@ -1790,14 +1790,14 @@ describe("WikiPage — mobile drawer + action overflow (PROJ-664)", () => {
 			expect(screen.getByRole("button", { name: "Edit" })).toBeTruthy();
 			expect(screen.queryByRole("button", { name: "Move" })).toBeNull();
 			expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
-			expect(screen.queryByRole("button", { name: "+ Child page" })).toBeNull();
+			expect(screen.queryByRole("button", { name: "Child page" })).toBeNull();
 
 			const overflowTrigger = screen.getByRole("button", { name: "More page actions" });
 			fireEvent.click(overflowTrigger);
 
 			expect(await screen.findByRole("menuitem", { name: "Move" })).toBeTruthy();
 			expect(screen.getByRole("menuitem", { name: "Delete" })).toBeTruthy();
-			expect(screen.getByRole("menuitem", { name: "+ Child page" })).toBeTruthy();
+			expect(screen.getByRole("menuitem", { name: "Child page" })).toBeTruthy();
 		} finally {
 			restore();
 		}
@@ -1811,7 +1811,7 @@ describe("WikiPage — mobile drawer + action overflow (PROJ-664)", () => {
 		expect(screen.getByRole("button", { name: "Edit" })).toBeTruthy();
 		expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
 		expect(screen.queryByRole("button", { name: "Move" })).toBeNull();
-		expect(screen.queryByRole("button", { name: "+ Child page" })).toBeNull();
+		expect(screen.queryByRole("button", { name: "Child page" })).toBeNull();
 		fireEvent.click(screen.getByRole("button", { name: "More page actions" }));
 		expect(await screen.findByRole("menuitem", { name: "Delete" })).toBeTruthy();
 	});
@@ -2808,7 +2808,7 @@ describe("WikiPage — PROJ-806 a11y: closed drawer, menu, tree, breadcrumb", ()
 			await screen.findByText("My Page");
 
 			fireEvent.click(screen.getByRole("button", { name: "More page actions" }));
-			const childItem = await screen.findByRole("menuitem", { name: "+ Child page" });
+			const childItem = await screen.findByRole("menuitem", { name: "Child page" });
 			const moveItem = screen.getByRole("menuitem", { name: "Move" });
 			const deleteItem = screen.getByRole("menuitem", { name: "Delete" });
 

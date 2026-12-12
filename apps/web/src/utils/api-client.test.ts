@@ -114,6 +114,49 @@ describe("apiFetch", () => {
 		);
 	});
 
+	it("retries an opted-in DELETE once when fetch rejects, then succeeds", async () => {
+		const fetchMock = vi
+			.fn()
+			.mockRejectedValueOnce(new TypeError("Failed to fetch"))
+			.mockResolvedValue({ ok: true, status: 204 });
+		vi.stubGlobal("fetch", fetchMock);
+
+		await expect(
+			apiFetch("/api/issues/i1", { method: "DELETE", retryDeleteOnNetworkError: true })
+		).resolves.toBeUndefined();
+		expect(fetchMock).toHaveBeenCalledTimes(2);
+	});
+
+	it("throws ApiOfflineError when the opted-in DELETE retry also rejects", async () => {
+		const fetchMock = vi.fn().mockRejectedValue(new TypeError("Failed to fetch"));
+		vi.stubGlobal("fetch", fetchMock);
+
+		await expect(
+			apiFetch("/api/issues/i1", { method: "DELETE", retryDeleteOnNetworkError: true })
+		).rejects.toBeInstanceOf(ApiOfflineError);
+		expect(fetchMock).toHaveBeenCalledTimes(2);
+	});
+
+	it("does not retry a DELETE that did not opt in", async () => {
+		const fetchMock = vi.fn().mockRejectedValue(new TypeError("Failed to fetch"));
+		vi.stubGlobal("fetch", fetchMock);
+
+		await expect(apiFetch("/api/comments/c1", { method: "DELETE" })).rejects.toBeInstanceOf(
+			ApiOfflineError
+		);
+		expect(fetchMock).toHaveBeenCalledTimes(1);
+	});
+
+	it("does not retry a POST when fetch rejects", async () => {
+		const fetchMock = vi.fn().mockRejectedValue(new TypeError("Failed to fetch"));
+		vi.stubGlobal("fetch", fetchMock);
+
+		await expect(apiFetch("/api/issues/i1", { method: "POST" })).rejects.toBeInstanceOf(
+			ApiOfflineError
+		);
+		expect(fetchMock).toHaveBeenCalledTimes(1);
+	});
+
 	it("reloads the page and never settles on a 401 (expired Cloudflare Access session)", async () => {
 		vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false, status: 401 }));
 		const reload = vi.fn();

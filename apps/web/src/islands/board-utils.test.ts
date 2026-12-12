@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
 	assigneeInitials,
+	assigneeLabel,
+	assigneeNames,
 	BOARD_COLUMNS,
 	CATEGORY_COLORS,
 	categoryColor,
@@ -9,6 +11,9 @@ import {
 	getDropStatusForColumn,
 	getFirstStatusForCategory,
 	type Issue,
+	issueAssignees,
+	projectSortName,
+	sortIssues,
 	type TaskStatus,
 } from "./board-utils";
 
@@ -302,5 +307,166 @@ describe("getBacklogIssues", () => {
 
 	it("returns empty array for empty input", () => {
 		expect(getBacklogIssues([])).toEqual([]);
+	});
+});
+
+// ─── Multiple assignees (Dec 2026) ────────────────────────────────────────────
+
+describe("issueAssignees", () => {
+	it("returns the assignees array when present, in order", () => {
+		const issue = makeIssue({
+			assignee_id: "u1",
+			assignee_name: "Ana",
+			assignees: [
+				{ id: "u1", name: "Ana" },
+				{ id: "u2", name: "Ben" },
+			],
+		});
+		expect(issueAssignees(issue)).toEqual([
+			{ id: "u1", name: "Ana" },
+			{ id: "u2", name: "Ben" },
+		]);
+	});
+
+	it("falls back to the legacy single-assignee fields when no array is present", () => {
+		expect(issueAssignees(makeIssue({ assignee_id: "u1", assignee_name: "Ana" }))).toEqual([
+			{ id: "u1", name: "Ana" },
+		]);
+		expect(issueAssignees(makeIssue())).toEqual([]);
+	});
+});
+
+describe("assigneeLabel / assigneeNames", () => {
+	const two = [
+		{ id: "u1", name: "Ana" },
+		{ id: "u2", name: "Ben" },
+	];
+	const three = [...two, { id: "u3", name: null }];
+
+	it("labels one assignee by name and several as first +N", () => {
+		expect(assigneeLabel([])).toBe("Unassigned");
+		expect(assigneeLabel([{ id: "u1", name: "Ana" }])).toBe("Ana");
+		expect(assigneeLabel(two)).toBe("Ana +1");
+		expect(assigneeLabel(three)).toBe("Ana +2");
+	});
+
+	it("falls back to the id when a name is missing", () => {
+		expect(assigneeLabel([{ id: "u3", name: null }])).toBe("u3");
+		expect(assigneeNames(three)).toBe("Ana, Ben, u3");
+	});
+});
+
+// ─── sortIssues — project (Dec 2026: "Sort: Project" in All Projects) ───────
+
+describe("sortIssues — project", () => {
+	const mixed: Issue[] = [
+		makeIssue({ id: "n2", project_key: "NERO", project_name: "Nero Squads Game", created_at: 200 }),
+		makeIssue({ id: "a1", project_key: "ATLAS", project_name: "Atlas - STK", created_at: 100 }),
+		makeIssue({ id: "n1", project_key: "NERO", project_name: "Nero Squads Game", created_at: 300 }),
+		makeIssue({ id: "a2", project_key: "ATLAS", project_name: "Atlas - STK", created_at: 400 }),
+		makeIssue({ id: "l1", project_key: "LBFIN", project_name: "LB finance", created_at: 500 }),
+	];
+
+	it("groups one project's issues together, projects A–Z by name", () => {
+		expect(sortIssues(mixed, "project", "desc").map((i) => i.id)).toEqual([
+			"a2",
+			"a1",
+			"l1",
+			"n1",
+			"n2",
+		]);
+	});
+
+	it("orders by Created (newest first) inside each project under the default desc", () => {
+		const sorted = sortIssues(mixed, "project", "desc");
+		expect(sorted.filter((i) => i.project_key === "ATLAS").map((i) => i.id)).toEqual(["a2", "a1"]);
+		expect(sorted.filter((i) => i.project_key === "NERO").map((i) => i.id)).toEqual(["n1", "n2"]);
+	});
+
+	it("keeps the project order A–Z when the direction flips, only Created flips", () => {
+		expect(sortIssues(mixed, "project", "asc").map((i) => i.id)).toEqual([
+			"a1",
+			"a2",
+			"l1",
+			"n2",
+			"n1",
+		]);
+	});
+
+	it("keeps one project's cards together inside each board column", () => {
+		const issues: Issue[] = [
+			makeIssue({
+				id: "n-todo",
+				project_key: "NERO",
+				project_name: "Nero Squads Game",
+				status_category: "todo",
+				status_key: "todo",
+				created_at: 100,
+			}),
+			makeIssue({
+				id: "a-todo",
+				project_key: "ATLAS",
+				project_name: "Atlas - STK",
+				status_category: "todo",
+				status_key: "todo",
+				created_at: 200,
+			}),
+			makeIssue({
+				id: "n-ip",
+				project_key: "NERO",
+				project_name: "Nero Squads Game",
+				status_category: "in_progress",
+				status_key: "in_progress",
+				created_at: 300,
+			}),
+			makeIssue({
+				id: "a-ip",
+				project_key: "ATLAS",
+				project_name: "Atlas - STK",
+				status_category: "in_progress",
+				status_key: "in_progress",
+				created_at: 400,
+			}),
+			makeIssue({
+				id: "a-ip2",
+				project_key: "ATLAS",
+				project_name: "Atlas - STK",
+				status_category: "in_progress",
+				status_key: "in_progress",
+				created_at: 500,
+			}),
+		];
+		const sorted = sortIssues(issues, "project", "desc");
+		expect(getBoardColumnIssues(sorted, "todo", []).map((i) => i.id)).toEqual(["a-todo", "n-todo"]);
+		expect(getBoardColumnIssues(sorted, "in_progress", []).map((i) => i.id)).toEqual([
+			"a-ip2",
+			"a-ip",
+			"n-ip",
+		]);
+	});
+
+	it("leaves the default Created sort unchanged", () => {
+		expect(sortIssues(mixed, "created_at", "desc").map((i) => i.id)).toEqual([
+			"l1",
+			"a2",
+			"n1",
+			"n2",
+			"a1",
+		]);
+	});
+
+	it("falls back to the project key when the name is missing, and '' sorts first", () => {
+		expect(projectSortName(makeIssue({ project_name: null, project_key: "ATLAS" }))).toBe("ATLAS");
+		expect(projectSortName(makeIssue({ project_name: null, project_key: null }))).toBe("");
+		const issues = [
+			makeIssue({ id: "named", project_key: "ZZZ", project_name: "Zulu", created_at: 1 }),
+			makeIssue({ id: "keyed", project_key: "AAA", project_name: null, created_at: 2 }),
+			makeIssue({ id: "blank", project_key: null, project_name: null, created_at: 3 }),
+		];
+		expect(sortIssues(issues, "project", "desc").map((i) => i.id)).toEqual([
+			"blank",
+			"keyed",
+			"named",
+		]);
 	});
 });

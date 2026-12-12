@@ -140,6 +140,8 @@ export interface CreateIssueInput {
 	createPriority: string;
 	createStatusId: string;
 	createTypeId: string;
+	createAssigneeIds: string[];
+	createSprintId: string;
 }
 
 export function buildCreateIssuePayload(input: CreateIssueInput): Record<string, unknown> {
@@ -150,6 +152,10 @@ export function buildCreateIssuePayload(input: CreateIssueInput): Record<string,
 		priority: input.createPriority,
 		statusId: input.createStatusId || undefined,
 		typeId: input.createTypeId || undefined,
+		// Multiple assignees (Dec 2026): an empty set is sent as no assigneeIds
+		// key at all, which the API reads as "unassigned".
+		assigneeIds: input.createAssigneeIds.length > 0 ? input.createAssigneeIds : undefined,
+		sprintId: input.createSprintId || undefined,
 	};
 }
 
@@ -168,19 +174,27 @@ export function buildOptimisticIssue(
 		projects: ProjectLookup[];
 		statuses: StatusLookup[];
 		taskTypes: TaskTypeLookup[];
+		members?: Array<{ id: string; name: string | null; email: string }>;
 	}>
 ): Issue {
 	const proj = lookups.projects.find((p) => p.id === input.createProjectId);
 	const chosenStatus = lookups.statuses.find((s) => s.id === input.createStatusId);
 	const chosenType = lookups.taskTypes.find((t) => t.id === input.createTypeId);
+	const chosenAssignees = input.createAssigneeIds.flatMap((id) => {
+		const m = lookups.members?.find((member) => member.id === id);
+		return m ? [m] : [];
+	});
 	const now = Math.floor(Date.now() / 1000);
 	return {
 		id: created.id,
 		number: created.number,
 		title: input.createTitle.trim(),
 		priority: input.createPriority,
-		assignee_id: null,
-		assignee_name: null,
+		assignee_id: chosenAssignees[0]?.id ?? null,
+		assignee_name: chosenAssignees[0]
+			? (chosenAssignees[0].name ?? chosenAssignees[0].email)
+			: null,
+		assignees: chosenAssignees.map((m) => ({ id: m.id, name: m.name ?? m.email })),
 		parent_id: null,
 		project_id: input.createProjectId,
 		project_key: proj?.key ?? null,
@@ -191,7 +205,7 @@ export function buildOptimisticIssue(
 		status_key: chosenStatus?.key ?? "backlog",
 		status_name: chosenStatus?.name ?? "Backlog",
 		status_category: chosenStatus?.category ?? "todo",
-		sprint_id: null,
+		sprint_id: input.createSprintId || null,
 		updated_at: now,
 		created_at: now,
 		customFields: [],

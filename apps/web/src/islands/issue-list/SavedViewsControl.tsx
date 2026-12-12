@@ -1,3 +1,4 @@
+import { XMarkIcon } from "@heroicons/react/24/outline";
 import Select, { type SelectOption } from "../ui/Select";
 import type { useSavedViews } from "./useSavedViews";
 
@@ -75,7 +76,7 @@ function SaveViewControl({ saved }: { saved: Saved }) {
 				}}
 				class="bg-transparent border-none text-text-muted cursor-pointer text-base px-1 leading-none"
 			>
-				×
+				<XMarkIcon className="h-4 w-4" aria-hidden="true" />
 			</button>
 		</div>
 	);

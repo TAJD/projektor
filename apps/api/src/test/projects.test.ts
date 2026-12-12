@@ -275,6 +275,63 @@ describe("Projects REST", () => {
 		expect(patchRes.status).toBe(200);
 	});
 
+	it("POST /api/projects stores a color and GET returns it", async () => {
+		const createRes = await SELF.fetch("http://localhost/api/projects", {
+			method: "POST",
+			headers: ownerHeaders,
+			body: JSON.stringify({ name: "Coloured", key: "COLOUR", color: "#e5484d" }),
+		});
+		expect(createRes.status).toBe(201);
+		const created = (await createRes.json()) as { id: string; color: string | null };
+		expect(created.color).toBe("#e5484d");
+
+		const getRes = await SELF.fetch(`http://localhost/api/projects/${created.id}`, {
+			headers: ownerHeaders,
+		});
+		expect(((await getRes.json()) as { color: string | null }).color).toBe("#e5484d");
+	});
+
+	it("PATCH /api/projects/:id sets and clears a color", async () => {
+		const createRes = await SELF.fetch("http://localhost/api/projects", {
+			method: "POST",
+			headers: ownerHeaders,
+			body: JSON.stringify({ name: "Tint", key: "TINT" }),
+		});
+		const { id } = (await createRes.json()) as { id: string };
+		const get = async () =>
+			(await (
+				await SELF.fetch(`http://localhost/api/projects/${id}`, { headers: ownerHeaders })
+			).json()) as { color: string | null };
+
+		expect((await get()).color).toBeNull();
+		const setRes = await SELF.fetch(`http://localhost/api/projects/${id}`, {
+			method: "PATCH",
+			headers: ownerHeaders,
+			body: JSON.stringify({ color: "#0090ff" }),
+		});
+		expect(setRes.status).toBe(200);
+		await resetRateLimits();
+		expect((await get()).color).toBe("#0090ff");
+
+		const clearRes = await SELF.fetch(`http://localhost/api/projects/${id}`, {
+			method: "PATCH",
+			headers: ownerHeaders,
+			body: JSON.stringify({ color: null }),
+		});
+		expect(clearRes.status).toBe(200);
+		await resetRateLimits();
+		expect((await get()).color).toBeNull();
+	});
+
+	it("POST /api/projects returns 400 for a color over 50 characters", async () => {
+		const res = await SELF.fetch("http://localhost/api/projects", {
+			method: "POST",
+			headers: ownerHeaders,
+			body: JSON.stringify({ name: "Long", key: "LONGC", color: `#${"a".repeat(51)}` }),
+		});
+		expect(res.status).toBe(400);
+	});
+
 	it("PATCH /api/projects/:id returns 409 when renaming the key onto another project's key (PROJ-983)", async () => {
 		const mk = async (name: string, key: string) =>
 			(await (

@@ -1,7 +1,7 @@
 import {
 	CreateFeedbackSourceSchema,
 	GetFeedbackSourceSchema,
-	ListFeedbackSourcesSchema,
+	ListFeedbackSourcesServiceSchema,
 	RevokeFeedbackSourceSchema,
 	RotateFeedbackSourceSchema,
 	UpdateFeedbackSourceSchema,
@@ -64,6 +64,22 @@ interface SourceRow {
 	allowed_origins: string | null;
 	created_at: number;
 	revoked_at: number | null;
+}
+
+/** Workspace-wide source view: the project-scoped view plus the project it
+ * belongs to and its feedback totals, so the global grid can group and label
+ * cards without a second round trip per source. */
+export interface WorkspaceFeedbackSourceView extends FeedbackSourceView {
+	projectId: string;
+	projectName: string | null;
+	totalCount: number;
+	lastSeenAt: number;
+}
+
+interface WorkspaceSourceRow extends SourceRow {
+	project_name: string | null;
+	total_count: number;
+	last_seen_at: number | null;
 }
 
 // Resolve a source scoped to the workspace (404 before any role check). Management
@@ -135,13 +151,49 @@ export async function createFeedbackSource(
 export async function listFeedbackSources(
 	ctx: ServiceCtx,
 	input: unknown
-): Promise<FeedbackSourceView[]> {
-	const parsed = ListFeedbackSourcesSchema.safeParse(input);
+): Promise<FeedbackSourceView[] | WorkspaceFeedbackSourceView[]> {
+	const parsed = ListFeedbackSourcesServiceSchema.safeParse(input);
 	if (!parsed.success) throw new ValidationError(parsed.error.flatten());
 	const { projectId } = parsed.data;
 
-	await requireProjectInWorkspace(ctx, projectId);
 	if (!isWorkspaceAdmin(ctx.role)) throw new ForbiddenError("Insufficient permissions");
+
+	// Workspace-wide list (no projectId): every source in the workspace, with
+	// its project and feedback totals, ordered by project name. Admin/owner
+	// only, same gate as the project-scoped list.
+	if (!projectId) {
+		const { results } = await ctx.db
+			.prepare(
+				`SELECT s.id, s.project_id, s.token_hash, s.name, s.description, s.is_active,
+           s.allowed_origins, s.created_at, s.revoked_at, p.name AS project_name,
+           COUNT(f.id) AS total_count, MAX(f.created_at) AS last_seen_at
+         FROM feedback_sources s
+         JOIN projects p ON p.id = s.project_id
+         LEFT JOIN feedback f ON f.source_id = s.id
+         WHERE s.workspace_id = ?
+         GROUP BY s.id
+         ORDER BY p.name ASC, s.created_at DESC`
+			)
+			.bind(ctx.workspaceId)
+			.all<WorkspaceSourceRow>();
+
+		return (results ?? []).map((r) => ({
+			id: r.id,
+			projectId: r.project_id,
+			projectName: r.project_name,
+			name: r.name,
+			description: r.description,
+			isActive: r.is_active === 1,
+			allowedOrigins: parseAllowedOrigins(r.allowed_origins),
+			tokenPreview: `${r.token_hash.slice(0, 12)}…`,
+			createdAt: r.created_at,
+			revokedAt: r.revoked_at,
+			totalCount: r.total_count,
+			lastSeenAt: r.last_seen_at ?? 0,
+		}));
+	}
+
+	await requireProjectInWorkspace(ctx, projectId);
 
 	const { results } = await ctx.db
 		.prepare(
