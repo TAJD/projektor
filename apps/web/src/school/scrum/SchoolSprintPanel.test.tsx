@@ -74,6 +74,7 @@ describe("SchoolSprintView", () => {
 		expect(container.querySelector('[data-pbi="b"] [data-start]')).toBeNull();
 		expect(container.querySelector('[data-prs="3"]')?.textContent).toContain("PR 3");
 		expect(container.querySelectorAll("input, textarea, select, button")).toHaveLength(0);
+		expect(container.querySelector('a[href^="/review?sprint="]')?.textContent).toBe("レビュー用");
 	});
 });
 

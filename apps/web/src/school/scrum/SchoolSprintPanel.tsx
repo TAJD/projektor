@@ -11,7 +11,7 @@ interface Weight {
 	login: string;
 	share: number;
 }
-interface FlowDay {
+export interface FlowDay {
 	date: string;
 	day: number;
 	total: number | null;
@@ -70,7 +70,7 @@ function paths(values: (number | null)[], x: (i: number) => number, y: (v: numbe
 	return out;
 }
 
-function Burndown({ days }: { days: FlowDay[] }) {
+export function Burndown({ days }: { days: FlowDay[] }) {
 	const scope = days.map((d) => (d.total === null ? null : d.total + (d.deferred ?? 0)));
 	const done = days.map((d) => d.done);
 	// A round top (10, 20, 50, 100, 200, ... steps of a quarter) so the ticks read as whole hours.
@@ -160,7 +160,7 @@ function Burndown({ days }: { days: FlowDay[] }) {
 	);
 }
 
-function Velocity({ v, current }: { v: SchoolFlow["velocity"]; current: number }) {
+export function Velocity({ v, current }: { v: SchoolFlow["velocity"]; current: number }) {
 	const shown = v.sprints.filter((s) => s.ended || s.sprint === current).slice(-6);
 	const max = Math.max(1, ...shown.map((s) => s.points), v.average ?? 0);
 	const BAR = 120;
@@ -299,6 +299,12 @@ export function SchoolSprintView({ flow }: { flow: SchoolFlow }) {
 							{flow.now.deferred > 0 && `（うち見送り ${fmt(flow.now.deferred)}h）`}
 							{flow.now.openUnestimated > 0 && ` ＋ 見積なし ${flow.now.openUnestimated}件`}
 						</span>
+						<a
+							href={`/review?sprint=${flow.sprint.number}`}
+							class="ml-auto text-sm text-accent no-underline hover:underline"
+						>
+							レビュー用
+						</a>
 					</div>
 					<Burndown days={flow.days} />
 				</div>
