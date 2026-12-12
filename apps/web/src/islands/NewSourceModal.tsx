@@ -1,5 +1,6 @@
 import { useState } from "preact/hooks";
 import { apiFetch } from "../utils/api-client";
+import FeedbackSetupSnippet from "./FeedbackSetupSnippet";
 import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
 import { Input, Textarea } from "./ui/Input";
@@ -93,9 +94,15 @@ function NewSourceForm({
 				<Textarea
 					id="fs-origins"
 					rows={2}
+					placeholder="https://app.example.com"
+					aria-describedby="fs-origins-help"
 					value={origins}
 					onInput={(e) => setOrigins((e.target as HTMLTextAreaElement).value)}
 				/>
+				<p id="fs-origins-help" class="mt-1 text-xs text-text-muted">
+					Sites whose browser code may post to this source (scheme and host, no path). Leave empty
+					for server-side calls or to accept any origin.
+				</p>
 			</div>
 			<div class="flex gap-2">
 				<Button type="submit" variant="primary" size="sm" disabled={creating || !name.trim()}>
@@ -151,14 +158,12 @@ export default function NewSourceModal({ projectId, workspaceSlug, onClose, onCr
 			<h2 class="mb-5 text-lg font-bold text-text-base">New feedback source</h2>
 
 			{newToken ? (
-				<div class="bg-surface border border-border rounded-md p-4">
-					<p class="text-danger-text text-[0.8rem] my-1">
-						⚠ Copy this token now — you won't be able to see it again.
+				<div class="flex flex-col gap-3">
+					<p class="m-0 text-[0.8rem] text-danger-text">
+						Copy the token now. It is shown only once; rotate the source if you lose it.
 					</p>
-					<code class="block font-mono text-[0.8rem] px-2 py-[0.375rem] bg-bg border border-border rounded break-all">
-						{newToken}
-					</code>
-					<Button type="button" variant="primary" size="sm" class="mt-3" onClick={onClose}>
+					<FeedbackSetupSnippet token={newToken} />
+					<Button type="button" variant="primary" size="sm" class="w-fit" onClick={onClose}>
 						Done
 					</Button>
 				</div>
