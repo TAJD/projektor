@@ -21,6 +21,20 @@ describe("sanitizeFtsQuery (PROJ-518)", () => {
 	it("returns an empty string for blank input", () => {
 		expect(sanitizeFtsQuery("   ")).toBe("");
 	});
+
+	it("keeps Japanese terms and sends them as prefix queries", () => {
+		expect(sanitizeFtsQuery("協賛")).toBe('"協賛" *');
+		expect(sanitizeFtsQuery("HHKB 協賛")).toBe('"HHKB" "協賛" *');
+		expect(sanitizeFtsQuery("カタカナ ひらがな 한국")).toBe('"カタカナ" * "ひらがな" * "한국" *');
+	});
+
+	it("keeps non-ASCII Latin terms as plain phrases", () => {
+		expect(sanitizeFtsQuery("café")).toBe('"café"');
+	});
+
+	it("still drops punctuation-only CJK tokens", () => {
+		expect(sanitizeFtsQuery("・ 。 hello")).toBe('"hello"');
+	});
 });
 
 describe("inChunks", () => {

@@ -13,12 +13,24 @@ const D1_BOUND_PARAM_LIMIT = 100;
 // FTS5 MATCH treats bare input as query syntax (AND/OR/NOT, column filters, prefix "*",
 // etc). Wrap each whitespace-separated token in double quotes so raw user text is always
 // treated as a literal phrase search, never interpreted as FTS query syntax.
+//
+// Japanese/Chinese/Korean text has no spaces, so the default unicode61 tokenizer keeps a
+// whole run such as "協賛の方針" as one token. A CJK search term is therefore sent as a
+// prefix query ("協賛" *) so it also finds the runs that start with it. `\w` is ASCII-only,
+// so the "has a word character" check is Unicode-aware; with `\w` a Japanese-only query
+// was dropped and always returned nothing.
+const HAS_WORD_CHAR = /[\p{L}\p{N}_]/u;
+const HAS_CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
+
 export function sanitizeFtsQuery(q: string): string {
 	return q
 		.trim()
 		.split(/\s+/)
-		.filter((t) => Boolean(t) && /\w/.test(t))
-		.map((t) => `"${t.replace(/"/g, '""')}"`)
+		.filter((t) => Boolean(t) && HAS_WORD_CHAR.test(t))
+		.map((t) => {
+			const phrase = `"${t.replace(/"/g, '""')}"`;
+			return HAS_CJK.test(t) ? `${phrase} *` : phrase;
+		})
 		.join(" ");
 }
 
