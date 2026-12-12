@@ -166,6 +166,11 @@ export function rateLimiterObjectName(env: Env, key: string): string {
 	return epoch ? `${epoch}|${key}` : key;
 }
 
+export function limiterTimeoutMs(env: Env): number | null {
+	if (env.RATE_LIMITER_TIMEOUT_MS === "0" && env.ENVIRONMENT !== "production") return null;
+	return Number(env.RATE_LIMITER_TIMEOUT_MS) || LIMITER_TIMEOUT_MS;
+}
+
 let warnedMissingBinding = false;
 
 async function incrementCounter(
@@ -186,7 +191,8 @@ async function incrementCounter(
 		return { count: 0, slot: nowSecs };
 	}
 	const stub = ns.get(ns.idFromName(rateLimiterObjectName(env, key)));
-	const timeoutMs = Number(env.RATE_LIMITER_TIMEOUT_MS) || LIMITER_TIMEOUT_MS;
+	const timeoutMs = limiterTimeoutMs(env);
+	if (timeoutMs === null) return await stub.increment(windowSecs, nowSecs);
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	const timeout = new Promise<never>((_, reject) => {
 		timer = setTimeout(() => reject(new Error("rate limiter timed out")), timeoutMs);

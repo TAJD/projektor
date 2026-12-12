@@ -217,13 +217,10 @@ describe("PROJ-1016: MCP auth path", () => {
 });
 
 describe("PROJ-1016: rate limiter runs alongside the auth lookup", () => {
-	const savedTimeout = env.RATE_LIMITER_TIMEOUT_MS;
 	beforeEach(async () => {
-		env.RATE_LIMITER_TIMEOUT_MS = "30000";
 		await resetRateLimits();
 	});
 	afterEach(() => {
-		env.RATE_LIMITER_TIMEOUT_MS = savedTimeout;
 		vi.restoreAllMocks();
 	});
 
