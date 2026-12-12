@@ -123,3 +123,47 @@ describe("DailyScrum with voice", () => {
 		vi.doUnmock("./voice");
 	});
 });
+
+describe("DailyScrum switched by voice", () => {
+	it("moves to the named speaker and on after 以上です, without a key press", async () => {
+		const h: { onPartial?: (t: string) => void; onCommitted?: (t: string) => void } = {};
+		vi.doMock("./voice", () => ({
+			startVoice: (o: {
+				onPartial: (t: string) => void;
+				onCommitted: (t: string) => void;
+				onState: (s: string) => void;
+			}) => {
+				h.onPartial = o.onPartial;
+				h.onCommitted = o.onCommitted;
+				o.onState("listening");
+				return { stop: () => {} };
+			},
+		}));
+		vi.resetModules();
+		const { default: Screen } = await import("./DailyScrum");
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(
+				async () =>
+					new Response(
+						JSON.stringify({ ...VIEW, entries: {}, features: { voice: true, ai: false } }),
+						{
+							headers: { "Content-Type": "application/json" },
+						}
+					)
+			)
+		);
+		render(<Screen workspaceSlug="ws" />);
+		fireEvent.click(await screen.findByRole("button", { name: /始める/ }));
+		h.onPartial?.("ミナです");
+		await waitFor(() => expect(speaker()).toBe("ミナ"));
+		h.onCommitted?.("ミナです。今日やることは詳細画面です");
+		await waitFor(() => expect(screen.getByDisplayValue("詳細画面です")).toBeTruthy());
+		vi.useFakeTimers({ toFake: ["Date"] });
+		vi.setSystemTime(Date.now() + 10_000);
+		h.onCommitted?.("以上です。");
+		vi.useRealTimers();
+		await waitFor(() => expect(speaker()).toBe("先生の講評"));
+		vi.doUnmock("./voice");
+	});
+});

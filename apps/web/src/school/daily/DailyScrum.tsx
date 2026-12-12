@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { ApiError, apiFetch } from "../../utils/api-client";
 import "./daily.css";
+import { cueAction } from "./cues";
 import {
 	clock,
 	DAILY_LIMIT_MS,
@@ -76,6 +77,8 @@ export default function DailyScrum({ workspaceSlug }: Props) {
 	const viewRef = useRef<DailyView | null>(null);
 	const routedField = useRef<Field | null>(null);
 	const heard = useRef("");
+	const lastSwitch = useRef(0);
+	const switchTo = useRef<(to: string) => void>(() => {});
 	const [drafts, setDrafts] = useState<Record<string, Partial<Record<Field, string>>>>({});
 	const lapStart = useRef<number | null>(null);
 	const saveTimer = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
@@ -120,12 +123,10 @@ export default function DailyScrum({ workspaceSlug }: Props) {
 
 	// A committed transcript lands in the current speaker's fields: "昨日は…" / "今日は…" / "困っているのは…"
 	// pick the field, and text without a lead-in goes on in the field last used.
-	const hear = useCallback((text: string) => {
+	const route = useCallback((text: string) => {
 		const key = phaseRef.current;
 		const v = viewRef.current;
-		heard.current = text;
-		setCaption(text);
-		if (!key || !v?.canWrite || key === END) return;
+		if (!text || !key || !v?.canWrite || key === END) return;
 		if (key === GENERAL || key === TEACHER) {
 			const k = key as NotePhase;
 			setNoteDrafts((d) => {
@@ -156,11 +157,33 @@ export default function DailyScrum({ workspaceSlug }: Props) {
 		voice.current = startVoice({
 			workspaceSlug,
 			keyterms: v.members.flatMap((m) => m.callNames).slice(0, 30),
-			onPartial: (t) => setCaption(heard.current && t ? t : t || heard.current),
-			onCommitted: hear,
+			onPartial: (t) => {
+				setCaption(t || heard.current);
+				// A strong cue ("ハルトです", "アオイさんお願いします") switches before the text is committed.
+				const v = viewRef.current;
+				const a =
+					v && cueAction(t, false, v.members, phaseRef.current, lastSwitch.current, Date.now());
+				if (a?.to) switchTo.current(a.to);
+			},
+			onCommitted: (t) => {
+				const v = viewRef.current;
+				const a =
+					v && cueAction(t, true, v.members, phaseRef.current, lastSwitch.current, Date.now());
+				if (!a) {
+					heard.current = t;
+					setCaption(t);
+					route(t);
+					return;
+				}
+				route(a.before);
+				if (a.to) switchTo.current(a.to);
+				heard.current = a.rest;
+				setCaption(a.rest);
+				route(a.rest);
+			},
 			onState: setVoiceState,
 		});
-	}, [workspaceSlug, hear]);
+	}, [workspaceSlug, route]);
 	const stopListening = useCallback(() => {
 		voice.current?.stop();
 		voice.current = null;
@@ -179,10 +202,13 @@ export default function DailyScrum({ workspaceSlug }: Props) {
 
 	const go = useCallback(
 		(delta: 1 | -1) => {
-			if (phase === null) return;
-			const next = stepPhase(keys, phase, delta, absent);
-			if (next === phase) return;
-			closeLap(phase);
+			const cur = phaseRef.current;
+			if (cur === null) return;
+			const next = stepPhase(keys, cur, delta, absent);
+			if (next === cur) return;
+			closeLap(cur);
+			phaseRef.current = next;
+			lastSwitch.current = Date.now();
 			setCaption("");
 			heard.current = "";
 			routedField.current = null;
@@ -193,19 +219,23 @@ export default function DailyScrum({ workspaceSlug }: Props) {
 				window.dispatchEvent(new CustomEvent("school-daily:ended"));
 			}
 		},
-		[phase, keys, absent, closeLap, stopListening]
+		[keys, absent, closeLap, stopListening]
 	);
 	const jump = useCallback(
 		(key: string) => {
-			if (phase === null || key === phase) return;
-			closeLap(phase);
+			const cur = phaseRef.current;
+			if (cur === null || key === cur) return;
+			closeLap(cur);
+			phaseRef.current = key;
+			lastSwitch.current = Date.now();
 			setCaption("");
 			heard.current = "";
 			routedField.current = null;
 			setPhase(key);
 		},
-		[phase, closeLap]
+		[closeLap]
 	);
+	switchTo.current = (to: string) => (to === "next" ? go(1) : jump(to));
 
 	useEffect(() => {
 		const onKey = (e: KeyboardEvent) => {
