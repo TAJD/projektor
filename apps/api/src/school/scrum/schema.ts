@@ -174,6 +174,22 @@ const PlanOp = z
 	);
 const UnplanOp = z.object({ op: z.literal("unplan"), ref: Ref }).strict();
 
+/**
+ * A GitHub PR and the PBIs / Tasks it is for (their refs). The same repo + number is one PR:
+ * sending it again updates its state and replaces its links. Refs Laminar doesn't have are
+ * skipped. Written by the bot, so no webhook secret is needed.
+ */
+const PrOp = z
+	.object({
+		op: z.literal("pr"),
+		repo: z.string().regex(/^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/, "repo: owner/name"),
+		number: z.number().int().min(1),
+		state: z.enum(["open", "merged", "closed"]),
+		title: z.string().trim().max(200).optional(),
+		refs: z.array(Ref).max(20),
+	})
+	.strict();
+
 export const ScrumOpSchema = z.discriminatedUnion("op", [
 	SprintOp,
 	PbiOp,
@@ -186,6 +202,7 @@ export const ScrumOpSchema = z.discriminatedUnion("op", [
 	EventOp,
 	PlanOp,
 	UnplanOp,
+	PrOp,
 ]);
 export type ScrumOp = z.infer<typeof ScrumOpSchema>;
 
@@ -213,7 +230,7 @@ export const ScrumWriteSchema = z.object({
 		}),
 	ops: z.array(z.unknown()).min(1).max(200).meta({
 		description:
-			"Ops applied all-or-nothing: sprint, pbi, task, close, reopen, order, baseline, days, event, plan, unplan (docs/SCHOOL-SCRUM.md)",
+			"Ops applied all-or-nothing: sprint, pbi, task, close, reopen, order, baseline, days, event, plan, unplan, pr (docs/SCHOOL-SCRUM.md)",
 	}),
 	read: ScrumReadSchema.optional().meta({ description: "Also return the record after writing" }),
 });

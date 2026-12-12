@@ -47,3 +47,8 @@ ideaboost-whiteboard の `/bot/scrum` と同じ形の口。`POST /bot/scrum`（=
 
 ## まとめ（summary）
 - Sprint ごとのまとめに、今のボードと同じく `deferredHours`・`deferred`（見送りの見積と件数）と `openUnestimated`（見積なしで終わっていない Task、見送りを含む）を足した。
+
+## PR の跡
+- `pr {repo, number, state, title?, refs:[ref]}`：GitHub の PR（open・merged・closed）と、それが何の PBI・Task のためかを ref で残す（表 `school_prs`・`school_pr_links`）。同じ repo と number は 1 つの PR で、送り直すと状態を直し、つながりを置き換える。Laminar に無い ref は読み飛ばす。
+- 入れ方は webhook でなく bot の op にした。webhook は GitHub 側に新しい秘密（webhook secret）を人が作って入れる必要があり、bot はもう /bot/scrum の鍵を持っているため。
+- `GET /bot/scrum` の PBI・Task に `prs: [{repo, number, state}]`（ある時だけ）。flow の `pbis[].prs` は PBI とその Task の PR を 1 つずつ数えた `{open, merged, closed}`。画面は PBI の行に件数と状態だけを出す。

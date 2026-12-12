@@ -45,6 +45,7 @@ const FLOW: SchoolFlow = {
 				{ login: "octocat", share: 70 },
 				{ login: "hubot", share: 30 },
 			],
+			prs: { open: 1, merged: 2, closed: 0 },
 		},
 		{
 			id: 2,
@@ -71,6 +72,7 @@ describe("SchoolSprintView", () => {
 		expect(container.querySelector("[data-rest]")?.textContent).toContain("見積なし 1件");
 		expect(container.querySelector('[data-pbi="a"] [data-start]')).not.toBeNull();
 		expect(container.querySelector('[data-pbi="b"] [data-start]')).toBeNull();
+		expect(container.querySelector('[data-prs="3"]')?.textContent).toContain("PR 3");
 		expect(container.querySelectorAll("input, textarea, select, button")).toHaveLength(0);
 	});
 });

@@ -511,3 +511,34 @@ describe("sprint summary", () => {
 		});
 	});
 });
+
+describe("PR trail (pr op)", () => {
+	it("links PRs to PBIs and Tasks by ref, updates the state, and counts each PR once per PBI", async () => {
+		await write({
+			requestId: rid(),
+			ops: [
+				{ op: "sprint", number: 2, start: addDays(today, 40), review: addDays(today, 47) },
+				{ op: "pbi", ref: "pp", sprint: 2, title: "架空の PBI" },
+				{ op: "task", ref: "pt", pbi: "pp", title: "架空の作業" },
+				{ op: "pr", repo: "example/app", number: 1, state: "open", refs: ["pp", "pt", "nope"] },
+				{ op: "pr", repo: "example/app", number: 2, state: "open", refs: ["pt"] },
+			],
+		});
+		await write({
+			requestId: rid(),
+			ops: [{ op: "pr", repo: "example/app", number: 2, state: "merged", refs: ["pt"] }],
+		});
+		const flow = await get("/bot/scrum/flow?sprint=2");
+		expect(flow.body.pbis[0].prs).toEqual({ open: 1, merged: 1, closed: 0 });
+		const snap = await get("/bot/scrum?sprint=2");
+		expect(snap.body.tasks[0].prs).toEqual([
+			{ repo: "example/app", number: 1, state: "open" },
+			{ repo: "example/app", number: 2, state: "merged" },
+		]);
+		const bad = await write({
+			requestId: rid(),
+			ops: [{ op: "pr", repo: "no-slash", number: 1, state: "open", refs: [] }],
+		});
+		expect(bad.status).toBe(400);
+	});
+});

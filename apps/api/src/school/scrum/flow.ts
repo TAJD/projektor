@@ -313,6 +313,24 @@ export async function readFlow(ctx: ServiceCtx, raw: unknown, nowMs: number = Da
 		const kept = startWeights.get(p.ref ?? p.id);
 		return kept?.length ? kept : (firsts.get(p.id) ?? kept ?? null);
 	};
+	// PRs of a PBI: its own and its Tasks', each PR once; the screen shows only counts by state.
+	const parentOf = new Map(data.rows.map((r) => [r.id, r.parent_id]));
+	const idOfNumber = new Map(data.rows.map((r) => [r.number, r.id]));
+	const prsOf = new Map<string, Map<string, string>>();
+	for (const [issueId, list] of data.prs) {
+		const owner = parentOf.get(issueId) ?? issueId;
+		for (const id of new Set([issueId, owner])) {
+			const m = prsOf.get(id) ?? new Map<string, string>();
+			for (const pr of list) m.set(`${pr.repo}#${pr.number}`, pr.state);
+			prsOf.set(id, m);
+		}
+	}
+	const prCounts = (number: number) => {
+		const m = prsOf.get(idOfNumber.get(number) ?? "");
+		const c = { open: 0, merged: 0, closed: 0 };
+		for (const st of m?.values() ?? []) c[st as keyof typeof c]++;
+		return c;
+	};
 	const pbis = snap.pbis
 		.filter((p) => p.sprint === sprint.number)
 		.map((p) => ({
@@ -323,6 +341,7 @@ export async function readFlow(ctx: ServiceCtx, raw: unknown, nowMs: number = Da
 			status: p.status,
 			weights: p.weights ?? [],
 			start: startOf(p),
+			prs: prCounts(p.id),
 		}));
 
 	return {

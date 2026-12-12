@@ -67,6 +67,9 @@ const TABLES = [
 	`CREATE TABLE IF NOT EXISTS school_weights (issue_id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, weights TEXT NOT NULL, first TEXT, updated_at INTEGER NOT NULL)`,
 	// The plan (予定): milestones and bands on lanes, same shape as the board's plan.
 	`CREATE TABLE IF NOT EXISTS school_plan (workspace_id TEXT NOT NULL, ref TEXT NOT NULL, lane TEXT NOT NULL, title TEXT NOT NULL, start TEXT NOT NULL, end TEXT, updated_at INTEGER NOT NULL, PRIMARY KEY (workspace_id, ref))`,
+	// GitHub PRs (opened / merged / closed) and the PBIs and Tasks they are for, sent by the bot.
+	`CREATE TABLE IF NOT EXISTS school_prs (workspace_id TEXT NOT NULL, repo TEXT NOT NULL, number INTEGER NOT NULL, state TEXT NOT NULL, title TEXT, updated_at INTEGER NOT NULL, PRIMARY KEY (workspace_id, repo, number))`,
+	`CREATE TABLE IF NOT EXISTS school_pr_links (workspace_id TEXT NOT NULL, repo TEXT NOT NULL, number INTEGER NOT NULL, issue_id TEXT NOT NULL, PRIMARY KEY (workspace_id, repo, number, issue_id))`,
 	`CREATE TABLE IF NOT EXISTS school_baselines (workspace_id TEXT NOT NULL, sprint INTEGER NOT NULL, at INTEGER NOT NULL, actor TEXT NOT NULL, snapshot TEXT NOT NULL, PRIMARY KEY (workspace_id, sprint))`,
 ];
 const ready = new WeakSet<D1Database>();
@@ -138,6 +141,8 @@ export interface ScrumItem {
 	genre?: string | null;
 	size?: string | null;
 	pbi?: string | number | null;
+	/** GitHub PRs linked to this item (pr op), when there are any. */
+	prs?: PrRef[];
 	rank?: number | null;
 	weights?: Weight[];
 }
@@ -154,6 +159,12 @@ export interface ScrumSnapshot {
 	tasks: ScrumItem[];
 	summary: ReturnType<typeof sprintSummary>[];
 	plan: PlanEntry[];
+}
+
+export interface PrRef {
+	repo: string;
+	number: number;
+	state: "open" | "merged" | "closed";
 }
 
 /** One line of the plan: a milestone (end null) or a band (start..end). */
@@ -332,7 +343,22 @@ export async function load(
 			updatedAt: r.updated_at,
 		})
 	);
-	return { sprints, rows: rows.results, plan };
+	const prs = new Map<string, PrRef[]>();
+	for (const r of (
+		await ctx.db
+			.prepare(
+				`SELECT l.issue_id, p.repo, p.number, p.state FROM school_pr_links l
+				 JOIN school_prs p ON p.workspace_id = l.workspace_id AND p.repo = l.repo AND p.number = l.number
+				 WHERE l.workspace_id = ? ORDER BY p.repo, p.number`
+			)
+			.bind(ctx.workspaceId)
+			.all<{ issue_id: string } & PrRef>()
+	).results)
+		prs.set(r.issue_id, [
+			...(prs.get(r.issue_id) ?? []),
+			{ repo: r.repo, number: r.number, state: r.state },
+		]);
+	return { sprints, rows: rows.results, plan, prs };
 }
 
 export function snapshotOf(
@@ -355,6 +381,7 @@ export function snapshotOf(
 			reason: !closed ? null : r.status_category === "cancelled" ? "not_planned" : "completed",
 			assignees: logins(r.assignees),
 			revision: r.updated_at,
+			...(data.prs.has(r.id) ? { prs: data.prs.get(r.id) } : {}),
 		};
 	};
 	const pbis = data.rows
@@ -486,7 +513,8 @@ type Action =
 			index: number;
 			entry: Omit<PlanEntry, "kind" | "updatedAt"> | null;
 			ref: string;
-	  };
+	  }
+	| { kind: "pr"; index: number; pr: PrRef & { title: string | null }; keys: string[] };
 
 interface HistoryRow {
 	key: string;
@@ -919,6 +947,18 @@ function simulate(ops: ScrumOp[], data: Awaited<ReturnType<typeof load>>, now: (
 				results.push({ op: "plan", ref: op.ref, created: false, changed: ["plan"] });
 				break;
 			}
+			case "pr": {
+				// Keys, not issue ids: an item made earlier in this request has its id only after it runs.
+				const keys = [...new Set(op.refs.flatMap((ref) => byRef.get(ref) ?? []))];
+				actions.push({
+					kind: "pr",
+					index,
+					pr: { repo: op.repo, number: op.number, state: op.state, title: op.title ?? null },
+					keys,
+				});
+				results.push({ op: "pr", created: false, changed: ["pr"] });
+				break;
+			}
 			case "unplan": {
 				if (!data.plan.some((p) => p.ref === op.ref))
 					throw ScrumError("plan_not_found", 404, index, op.ref);
@@ -1125,6 +1165,27 @@ async function execute(
 					.bind(ctx.workspaceId, r.issueId, r.at, r.field, r.value, r.key)
 			);
 			for (let i = 0; i < stmts.length; i += 50) await ctx.db.batch(stmts.slice(i, i + 50));
+		} else if (a.kind === "pr") {
+			const { repo, number, state, title } = a.pr;
+			await ctx.db.batch([
+				ctx.db
+					.prepare(
+						`INSERT INTO school_prs (workspace_id, repo, number, state, title, updated_at) VALUES (?, ?, ?, ?, ?, ?)
+						 ON CONFLICT(workspace_id, repo, number) DO UPDATE SET state = excluded.state,
+						   title = COALESCE(excluded.title, school_prs.title), updated_at = excluded.updated_at`
+					)
+					.bind(ctx.workspaceId, repo, number, state, title, now()),
+				ctx.db
+					.prepare("DELETE FROM school_pr_links WHERE workspace_id = ? AND repo = ? AND number = ?")
+					.bind(ctx.workspaceId, repo, number),
+				...[...new Set(a.keys.flatMap((k) => plan.items.get(k)?.issueId ?? []))].map((id) =>
+					ctx.db
+						.prepare(
+							"INSERT INTO school_pr_links (workspace_id, repo, number, issue_id) VALUES (?, ?, ?, ?)"
+						)
+						.bind(ctx.workspaceId, repo, number, id)
+				),
+			]);
 		} else if (a.kind === "plan") {
 			if (a.entry === null)
 				await ctx.db

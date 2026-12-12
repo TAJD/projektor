@@ -81,7 +81,8 @@ export const schoolScrumOperations = [
 			"close {ref|id, reason?}, reopen {ref|id}, order {sprint, pbis:[ref]}, baseline {sprint}, " +
 			"days {days:[{date, school, event?}]} (the school calendar), " +
 			"event {seq, at(ms), actor?, ref, sprint?, field, old?, new?} (one event of the board's history; same seq stored once), " +
-			"plan {ref, lane, title, date | start+end}, unplan {ref}. " +
+			"plan {ref, lane, title, date | start+end}, unplan {ref}, " +
+			"pr {repo, number, state: open|merged|closed, title?, refs:[ref]} (a GitHub PR and the PBIs/Tasks it is for; same repo+number replaces its links). " +
 			"pbi.weights: up to 6 {login, share} adding up to 100 (null clears); the values at sprint start are kept " +
 			"by baseline (taken automatically after the first day if not sent) and never replaced. " +
 			"An item with an unknown ref is created; a known ref is updated and `changed` lists what moved. " +
