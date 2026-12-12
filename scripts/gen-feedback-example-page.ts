@@ -39,7 +39,7 @@ const exampleCode = readFileSync(sourcePath, "utf8").trimEnd();
 
 const PAGE = `---
 title: "Feedback widget integration"
-description: "Collect end-user feedback from your own site and route it into a projektor project."
+description: "Collect end-user feedback from your own site or app and triage it into a projektor project."
 sidebar:
   order: 4
 ---
@@ -51,15 +51,37 @@ sidebar:
 [src]: https://github.com/TAJD/projektor/blob/main/apps/api/src/examples/feedback-widget-submit.ts
 [test]: https://github.com/TAJD/projektor/blob/main/apps/api/src/test/feedback-example.test.ts
 
-A **feedback source** is a named, independently-credentialed collection point (e.g.
-"Onboarding survey", "In-app rating widget") that a project owner or admin creates once.
-Any number of sources can exist per project. Each source has its own public submit
-token, so you can revoke or rotate one integration without touching another.
+A **feedback source** is a named collection point, such as "In-app rating widget" or
+"Onboarding survey", with its own submit token. Your site or app posts ratings and
+comments to projektor with that token, and they land in the project's feedback inbox,
+where you can triage them or turn them into issues. A project can have any number of
+sources, and each one can be paused, rotated or revoked without touching the others.
+
+The flow:
+
+1. A workspace owner or admin creates a source and copies its token.
+2. Your site or app posts feedback to \`/api/feedback/submit\` with that token.
+3. Anyone with access to the project reads the feedback; members triage it.
 
 ## 1. Create a feedback source
 
-Ask an AI agent with MCP access to the workspace to run \`create_feedback_source\`, or
-call the REST endpoint directly:
+### In the web app
+
+1. Open the project and choose the **Feedback** tab.
+2. Choose **New source** (owners and admins only), and give it a name.
+3. Optionally list **allowed origins**, one per line: the sites whose browser code will
+   post to this source, as scheme and host (\`https:\` plus your app's host). Leave it
+   empty for server-side callers or to accept any origin.
+4. Choose **Create source**. The dialog shows the submit endpoint, the token, and a
+   ready-to-paste \`fetch\` call with the token filled in, each with a **Copy** button.
+
+Copy the token before closing the dialog: it is shown only once. If nobody kept it,
+rotate the source (below) to get a new one.
+
+### With an agent or the REST API
+
+An agent with MCP access to the workspace can call \`create_feedback_source\` with the
+project id and a name. Over REST:
 
 \`\`\`bash
 curl -X POST https://your-projektor-instance/api/projects/<projectId>/feedback-sources \\
@@ -68,103 +90,172 @@ curl -X POST https://your-projektor-instance/api/projects/<projectId>/feedback-s
   -d '{"name": "In-app rating widget", "allowedOrigins": ["https://your-site.example"]}'
 \`\`\`
 
-The response includes a one-time \`token\` — copy it now, it is never shown again. This
-token is the trust boundary for the integration: it's deliberately public and safe to
-ship in client-side code (the same category as a Sentry DSN or a Stripe publishable
-key), narrow in scope (submit-only), and independently revocable/rotatable per source.
+\`list_projects\` (MCP) or \`GET /api/projects\` returns each project's \`id\`. The response
+includes the one-time \`token\`.
 
-\`allowedOrigins\` is optional and browser-enforced only — a source created with an
-explicit origin list only returns a CORS header for a matching \`Origin\`; the token
-still authenticates and inserts feedback from any origin either way. Omit it entirely
-for a server-to-server integration where no browser CORS applies.
+### What the token is
 
-### Managing a source's lifecycle
+The token (\`fbk_…\`) can only submit feedback to its own source. It is meant to ship
+in client-side code, like a Sentry DSN or a Stripe publishable key. It cannot read
+anything, and you can revoke or rotate it per source.
 
-Three distinct, independent controls — use the \`feedback-sources\` REST endpoints or
-the equivalent MCP tools (\`update_feedback_source\`, \`rotate_feedback_source_token\`,
-\`revoke_feedback_source\`):
+projektor stores only a hash of the token. The source's **Settings** tab (and
+\`list_feedback_sources\`) shows a hint, \`fbk_…\` followed by the token's last four
+characters, so you can check which token a site has deployed. Sources created before
+hints existed show none until they are rotated.
 
-- **Pause / resume** (\`PATCH .../feedback-sources/:id { isActive: false }\`) — a
-  reversible kill switch. While paused, submissions to that source's token get a
-  \`403\`. Flip \`isActive\` back to \`true\` to resume with the same token. Use this for a
-  source you suspect is being spammed or misconfigured and want to stop immediately
-  without losing its identity or history.
-- **Rotate** (\`POST .../feedback-sources/:id/rotate\`) — issues a new token and
-  invalidates the old one immediately, while keeping the source's \`id\`, name,
-  description, and submission history untouched. Use this if a token leaks.
-- **Revoke** (\`DELETE .../feedback-sources/:id\`) — permanently kills the source.
-  History is retained for traceability, but it can never accept another submission;
-  create a new source to replace it.
+### Allowed origins
+
+\`allowedOrigins\` controls CORS, not access. The preflight (\`OPTIONS\`) answers any
+origin. The \`POST\` response carries \`Access-Control-Allow-Origin\` only when the
+request's \`Origin\` is on the list, so browser code on other origins cannot read the
+response. The token still authenticates, and the feedback is still stored, whatever the
+origin. Omit the list for server-to-server integrations.
+
+Change the list later in the source's **Settings** tab, with \`update_feedback_source\`,
+or with \`PATCH .../feedback-sources/:id {"allowedOrigins": [...]}\`. The new list
+replaces the old one; \`null\` or \`[]\` removes the restriction.
+
+### Managing a source
+
+Owners and admins manage sources from the **Settings** tab, the MCP tools
+(\`update_feedback_source\`, \`rotate_feedback_source_token\`, \`revoke_feedback_source\`)
+or the \`feedback-sources\` REST endpoints:
+
+| Action | Effect | Use it when |
+|---|---|---|
+| **Edit** (\`PATCH .../feedback-sources/:id\`) | Changes the name, description or allowed origins. | The integration moves or grows. |
+| **Pause / Resume** (\`PATCH ... {"isActive": false}\`) | While paused, submissions get \`403\`. Resuming keeps the same token. | A source is being spammed or is misconfigured. |
+| **Rotate** (\`POST .../feedback-sources/:id/rotate\`) | Issues a new token; the old one stops working at once. The source's id, settings and history stay. | A token leaked, or nobody kept it. |
+| **Revoke** (\`DELETE .../feedback-sources/:id\`) | The token stops working for good. Past feedback is kept. | The integration is retired. Create a new source to replace it. |
 
 ### Abuse controls
 
-\`POST /api/feedback/submit\` has its own, source-specific defenses, independent of the
-authenticated API's rate limits:
+\`POST /api/feedback/submit\` has its own defences, separate from the authenticated
+API's rate limits:
 
-- **Dual-keyed rate limiting** — both the source's token and the caller's IP are
-  rate-limited independently; either tripping returns \`429\`.
-- **Per-source CORS allow-list** (\`allowedOrigins\`, above) — a courtesy signal for
-  browser embeds, not an access-control gate.
-- **The lifecycle controls above** double as abuse levers — pause a source instantly,
-  or rotate/revoke its token if it's actually compromised.
+- **Rate limits on two keys.** The token and the caller's IP are counted separately;
+  either one over its limit returns \`429\`. The defaults are 30 requests per token and
+  100 per IP per 60-second window (\`RATE_LIMIT_FEEDBACK_MAX\`,
+  \`RATE_LIMIT_FEEDBACK_IP_MAX\`, \`RATE_LIMIT_WINDOW_SECS\`).
+- **Pause, rotate and revoke** stop a noisy or leaked source at once.
 
-Cloudflare Turnstile / bot-check was considered and deferred; not part of this v1.
+There is no bot check (such as Cloudflare Turnstile) yet.
 
 ### Cloudflare Access prerequisite (self-hosted instances)
 
-If your projektor instance sits behind a Cloudflare Zero Trust Access Application at
-the edge (the default posture for the whole hostname), \`POST /api/feedback/submit\`
-must be excluded from it — a path-scoped bypass policy, or a separate Access
-Application scoped to just this path — before real external/anonymous traffic can
-reach the endpoint. This is infrastructure configuration in your deploy setup, not
-application code; confirm it's in place before advertising a feedback source as live
-to real end users.
+If a Cloudflare Zero Trust Access application protects your instance's whole hostname
+(the default), anonymous traffic cannot reach \`POST /api/feedback/submit\`. Exclude that
+path from Access, with a path-scoped bypass policy or a separate Access application for
+just this path, before you point real users at a source. This is configuration in your
+deploy setup, not in projektor.
 
-## 2. Submit feedback from your site
+## 2. Send feedback from your site or app
+
+### The request
+
+\`POST /api/feedback/submit\` on your instance, with the headers
+\`Authorization: Bearer <source token>\` and \`Content-Type: application/json\`, and a
+JSON body:
+
+| Field | Type | Notes |
+|---|---|---|
+| \`rating\` | integer | \`-1\` or \`1\` when \`ratingScale\` is \`"thumbs"\`; \`1\`–\`5\` when it is \`"five_star"\`. |
+| \`ratingScale\` | \`"thumbs"\` or \`"five_star"\` | Required with \`rating\`, and not allowed without it. |
+| \`body\` | string, up to 10,000 characters | The user's comment. |
+| \`submitterLabel\` | string, up to 200 characters | Who sent it, such as an email address or a username. |
+| \`sourceUrl\` | string, up to 2,000 characters | The page or item the feedback is about. Its query parameters are shown as context in the inbox. |
+| \`appVersion\` | string, up to 100 characters | Your release. The source's **Summary** tab groups ratings by it. |
+
+Send at least one of \`rating\` and \`body\`. projektor takes the project and workspace
+from the token; ids in the body are ignored.
+
+### Responses
+
+| Status | Meaning |
+|---|---|
+| \`201\` | Stored. The body is \`{"id": "<feedback id>"}\`. |
+| \`400\` | The body is invalid: neither \`rating\` nor \`body\`, a rating outside its scale, or \`rating\` without \`ratingScale\`. |
+| \`401\` | The token is missing, unknown or revoked. |
+| \`403\` | The source is paused. |
+| \`429\` | Rate limited. Retry later. |
+
+### From the browser
+
+A minimal, framework-agnostic client:
 
 \`\`\`ts
 ${exampleCode}
 \`\`\`
 
-Call it after whatever moment makes sense for your product — a thumbs up/down after
-generating something, a rating prompt after a task completes, an in-app "send feedback"
-form:
+Call it at the moment that suits your product: a thumbs up or down after generating
+something, a rating prompt when a task completes, or an in-app "Send feedback" form:
 
 \`\`\`ts
 await submitFeedback("https://your-projektor-instance/api/feedback/submit", token, {
   rating: 1,
   ratingScale: "thumbs",
   sourceUrl: window.location.href,
+  appVersion: "2.3.1",
 });
 \`\`\`
 
-\`rating\` and \`body\` are both optional, but at least one is required per submission.
-\`ratingScale\` is required whenever \`rating\` is present ("thumbs": -1 or 1; "five_star":
-1-5).
+### From a server
+
+With \`PROJEKTOR_URL\` set to your instance's base URL:
+
+\`\`\`bash
+curl -X POST "$PROJEKTOR_URL/api/feedback/submit" \\
+  -H "Authorization: Bearer fbk_…" \\
+  -H "Content-Type: application/json" \\
+  -d '{"body": "Export fails on Safari", "submitterLabel": "ana@example.com", "appVersion": "2.3.1"}'
+\`\`\`
+
+### Tips
+
+- **Send each rating once.** Every row with a rating counts towards the summary. If a
+  user rates something and then writes a comment, send the comment without repeating
+  the rating.
+- **Put context in \`sourceUrl\`.** Query parameters such as \`?seed=abc&step=3\` appear
+  as a **Context** panel on the item, so you can pass app state without projektor
+  needing to know what it means.
+- **Send \`appVersion\`** to compare how releases are received.
 
 ## 3. Triage feedback
 
-Submitted feedback shows up on the project's Feedback page
-(\`/feedback/?projectId=<projectId>\`), where workspace owners/admins can filter it by
-status/source, mark it reviewed (individually or via multi-select bulk actions), or
-convert it directly into an issue. A submission's \`sourceUrl\` query-string params (if
-any) render as an expandable context panel — useful for passing app-specific state
-(e.g. which generated content the feedback is about) without projektor needing to
-know what the params mean.
+The project's **Feedback** tab opens on the inbox: feedback from every source, newest
+first, showing **New** items by default. Filter by status or source; each source's card
+below the inbox shows how many items are new. Open a source for its own list, a
+**Summary** by app version (thumbs-up share, average stars, comment count) and, for
+owners and admins, its **Settings**.
 
-The same read/triage actions (\`list_feedback\`, \`update_feedback_status\`,
-\`convert_feedback_to_issue\`) are also available as MCP tools, so an agent can triage
-conversationally instead of using the web UI. Their bulk equivalents are REST-only for
-now (\`POST .../feedback/bulk-mark-reviewed\`, \`POST .../feedback/bulk-convert-to-issue\`);
-use those endpoints or the web UI for bulk triage. Feedback source *management*
-(create/list/update/rotate/revoke, used above) already has full MCP parity too.
+Each item moves through three statuses:
+
+- **New**: just submitted.
+- **Reviewed**: someone has read it (**Mark reviewed**).
+- **Actioned**: it became an issue (**Convert to issue**). The issue's title comes
+  from the comment, and the item links to the issue.
+
+Select several items to mark them reviewed or convert them in one go.
+
+Who can do what:
+
+| Role in the project | Read feedback and sources | Triage | Create and manage sources |
+|---|---|---|---|
+| Viewer | Yes | No | No |
+| Member | Yes | Yes | No |
+| Workspace owner or admin | Yes | Yes | Yes |
+
+Agents triage with the MCP tools \`list_feedback\`, \`update_feedback_status\` and
+\`convert_feedback_to_issue\`. The bulk actions are REST-only for now
+(\`POST .../feedback/bulk-mark-reviewed\`, \`POST .../feedback/bulk-convert-to-issue\`).
 
 ## See also
 
-- [MCP tool catalog](/projektor/agents/tool-catalog/) for the full set of
-  feedback-source management tools (create/list/update/rotate/revoke)
-- [REST endpoints](/projektor/agents/rest-endpoints/) — \`POST /api/feedback/submit\`
-  is public and REST-only; there is no MCP equivalent for end-user submission
+- [MCP tool catalog](/projektor/agents/tool-catalog/): the feedback tools, with their
+  exact inputs
+- [REST endpoints](/projektor/agents/rest-endpoints/): \`POST /api/feedback/submit\`
+  is public and REST-only; there is no MCP tool for end-user submission
 `;
 
 writeFileSync(outPath, PAGE, "utf8");
