@@ -6,7 +6,12 @@ import {
 	RotateFeedbackSourceSchema,
 	UpdateFeedbackSourceSchema,
 } from "../schemas/feedback";
-import { isWorkspaceAdmin, requireProjectInWorkspace } from "./access";
+import {
+	effectiveProjectRole,
+	isWorkspaceAdmin,
+	requireProjectAccess,
+	requireProjectInWorkspace,
+} from "./access";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "./errors";
 import type { ServiceCtx } from "./types";
 
@@ -16,7 +21,7 @@ export interface FeedbackSourceView {
 	description: string | null;
 	isActive: boolean;
 	allowedOrigins: string[] | null;
-	tokenPreview: string;
+	tokenPreview: string | null;
 	createdAt: number;
 	revokedAt: number | null;
 }
@@ -57,7 +62,7 @@ function newRawToken(): string {
 interface SourceRow {
 	id: string;
 	project_id: string;
-	token_hash: string;
+	token_hint: string | null;
 	name: string;
 	description: string | null;
 	is_active: number;
@@ -84,7 +89,7 @@ async function requireSource(
 	}
 	const row = await ctx.db
 		.prepare(
-			`SELECT id, project_id, token_hash, name, description, is_active, allowed_origins, created_at, revoked_at
+			`SELECT id, project_id, token_hint, name, description, is_active, allowed_origins, created_at, revoked_at
        FROM feedback_sources WHERE ${clauses.join(" AND ")}`
 		)
 		.bind(...binds)
@@ -112,13 +117,14 @@ export async function createFeedbackSource(
 	await ctx.db
 		.prepare(
 			`INSERT INTO feedback_sources
-       (id, token_hash, workspace_id, project_id, name, description, is_active,
+       (id, token_hash, token_hint, workspace_id, project_id, name, description, is_active,
         allowed_origins, created_by, created_at, revoked_at)
-       VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?, NULL)`
+       VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, NULL)`
 		)
 		.bind(
 			id,
 			tokenHash,
+			tokenHint(token),
 			ctx.workspaceId,
 			projectId,
 			name,
@@ -141,26 +147,34 @@ export async function listFeedbackSources(
 	const { projectId } = parsed.data;
 
 	await requireProjectInWorkspace(ctx, projectId);
-	if (!isWorkspaceAdmin(ctx.role)) throw new ForbiddenError("Insufficient permissions");
+	await requireProjectAccess(ctx, projectId);
 
 	const { results } = await ctx.db
 		.prepare(
-			`SELECT id, token_hash, name, description, is_active, allowed_origins, created_at, revoked_at
+			`SELECT id, project_id, token_hint, name, description, is_active, allowed_origins, created_at, revoked_at
        FROM feedback_sources WHERE project_id = ? AND workspace_id = ? ORDER BY created_at DESC`
 		)
 		.bind(projectId, ctx.workspaceId)
 		.all<SourceRow>();
 
-	return (results ?? []).map((r) => ({
+	return (results ?? []).map(toView);
+}
+
+function toView(r: SourceRow): FeedbackSourceView {
+	return {
 		id: r.id,
 		name: r.name,
 		description: r.description,
 		isActive: r.is_active === 1,
 		allowedOrigins: parseAllowedOrigins(r.allowed_origins),
-		tokenPreview: `${r.token_hash.slice(0, 12)}…`,
+		tokenPreview: r.token_hint ? `fbk_…${r.token_hint}` : null,
 		createdAt: r.created_at,
 		revokedAt: r.revoked_at,
-	}));
+	};
+}
+
+function tokenHint(token: string): string {
+	return token.slice(-4);
 }
 
 export async function getFeedbackSource(
@@ -171,23 +185,16 @@ export async function getFeedbackSource(
 	if (!parsed.success) throw new ValidationError(parsed.error.flatten());
 
 	const row = await requireSource(ctx, parsed.data.sourceId);
-	return {
-		id: row.id,
-		projectId: row.project_id,
-		name: row.name,
-		description: row.description,
-		isActive: row.is_active === 1,
-		allowedOrigins: parseAllowedOrigins(row.allowed_origins),
-		tokenPreview: `${row.token_hash.slice(0, 12)}…`,
-		createdAt: row.created_at,
-		revokedAt: row.revoked_at,
-	};
+	if ((await effectiveProjectRole(ctx, row.project_id)) === null) {
+		throw new NotFoundError("Feedback source not found");
+	}
+	return { ...toView(row), projectId: row.project_id };
 }
 
 export async function updateFeedbackSource(ctx: ServiceCtx, input: unknown): Promise<{ ok: true }> {
 	const parsed = UpdateFeedbackSourceSchema.safeParse(input);
 	if (!parsed.success) throw new ValidationError(parsed.error.flatten());
-	const { sourceId, projectId, name, description, isActive } = parsed.data;
+	const { sourceId, projectId, name, description, isActive, allowedOrigins } = parsed.data;
 
 	const source = await requireSource(ctx, sourceId, projectId);
 	if (!isWorkspaceAdmin(ctx.role)) throw new ForbiddenError("Insufficient permissions");
@@ -206,6 +213,10 @@ export async function updateFeedbackSource(ctx: ServiceCtx, input: unknown): Pro
 	if (isActive !== undefined) {
 		sets.push("is_active = ?");
 		binds.push(isActive ? 1 : 0);
+	}
+	if (allowedOrigins !== undefined) {
+		sets.push("allowed_origins = ?");
+		binds.push(allowedOrigins && allowedOrigins.length > 0 ? JSON.stringify(allowedOrigins) : null);
 	}
 	binds.push(sourceId, ctx.workspaceId);
 
@@ -232,8 +243,10 @@ export async function rotateFeedbackSourceToken(
 	const token = newRawToken();
 	const tokenHash = await sha256hex(token);
 	await ctx.db
-		.prepare("UPDATE feedback_sources SET token_hash = ? WHERE id = ? AND workspace_id = ?")
-		.bind(tokenHash, sourceId, ctx.workspaceId)
+		.prepare(
+			"UPDATE feedback_sources SET token_hash = ?, token_hint = ? WHERE id = ? AND workspace_id = ?"
+		)
+		.bind(tokenHash, tokenHint(token), sourceId, ctx.workspaceId)
 		.run();
 
 	return { token };

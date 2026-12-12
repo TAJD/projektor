@@ -83,6 +83,7 @@ import m0079 from "../../../../packages/db/migrations/0079_issue_labels.sql?raw"
 import m0080 from "../../../../packages/db/migrations/0080_issues_open_by_project_idx.sql?raw";
 import m0081 from "../../../../packages/db/migrations/0081_issues_open_by_workspace_idx.sql?raw";
 import m0082 from "../../../../packages/db/migrations/0082_comment_agent_session.sql?raw";
+import m0083 from "../../../../packages/db/migrations/0083_feedback_source_token_hint.sql?raw";
 
 export const MIGRATIONS = [
 	m0000,
@@ -168,4 +169,5 @@ export const MIGRATIONS = [
 	m0080,
 	m0081,
 	m0082,
+	m0083,
 ];
