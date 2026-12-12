@@ -140,7 +140,9 @@ describe("SprintManager", () => {
 			})
 		);
 		render(<SprintManager />);
-		expect(await screen.findByRole("alert")).toBeTruthy();
+		expect((await screen.findByRole("alert")).textContent).toBe(
+			"Couldn't load sprints. Try again."
+		);
 		expect(screen.queryByText(/No sprints yet/i)).toBeNull();
 	});
 
@@ -163,7 +165,9 @@ describe("SprintManager", () => {
 			})
 		);
 		render(<SprintManager />);
-		expect(await screen.findByRole("alert")).toBeTruthy();
+		expect((await screen.findByRole("alert")).textContent).toBe(
+			"Couldn't load sprints. Try again."
+		);
 		expect(screen.queryByText(/No sprints yet/i)).toBeNull();
 	});
 
