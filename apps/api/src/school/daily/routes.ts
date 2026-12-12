@@ -48,6 +48,19 @@ function handle(fn: (c: Context<HonoEnv>) => Promise<Response>) {
 	};
 }
 
+/**
+ * The member in the path. A login member ("gh:<login>") comes URL-encoded from the screen; in production the
+ * colon can still arrive as %3A, so decode it here (an id has no other % in it).
+ */
+function memberId(c: Context<HonoEnv>) {
+	const raw = c.req.param("userId") ?? "";
+	try {
+		return decodeURIComponent(raw);
+	} catch {
+		return raw;
+	}
+}
+
 export const schoolDailyRouter = new HonoApp<HonoEnv>().basePath(BASE);
 
 // An <img> can't send X-Workspace-Slug, so the avatar GET may name the workspace in ?workspace=.
@@ -80,7 +93,7 @@ schoolDailyRouter.put(
 		return c.json(
 			await putEntry(ctxFromHono(c), {
 				date: c.req.param("date") ?? "",
-				userId: c.req.param("userId") ?? "",
+				userId: memberId(c),
 				rev: b.rev,
 				fields: b.fields,
 			})
@@ -105,9 +118,7 @@ schoolDailyRouter.put(
 
 schoolDailyRouter.put(
 	"/members/:userId",
-	handle(async (c) =>
-		c.json(await putMember(ctxFromHono(c), c.req.param("userId") ?? "", await body(c)))
-	)
+	handle(async (c) => c.json(await putMember(ctxFromHono(c), memberId(c), await body(c))))
 );
 
 schoolDailyRouter.put(
@@ -118,14 +129,14 @@ schoolDailyRouter.put(
 schoolDailyRouter.put(
 	"/avatars/:userId",
 	handle(async (c) =>
-		c.json(await putAvatar(ctxFromHono(c), c.req.param("userId") ?? "", await c.req.arrayBuffer()))
+		c.json(await putAvatar(ctxFromHono(c), memberId(c), await c.req.arrayBuffer()))
 	)
 );
 
 schoolDailyRouter.get(
 	"/avatars/:userId",
 	handle(async (c) => {
-		const { hash, body: stream } = await getAvatar(ctxFromHono(c), c.req.param("userId") ?? "");
+		const { hash, body: stream } = await getAvatar(ctxFromHono(c), memberId(c));
 		const cache =
 			c.req.query("v") === hash ? "private, max-age=31536000, immutable" : "private, no-cache";
 		return new Response(stream, {

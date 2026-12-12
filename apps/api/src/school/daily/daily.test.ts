@@ -94,6 +94,25 @@ describe("school daily API", () => {
 		expect(
 			(await call(owner.token, "/members/gh:-bad", { method: "PUT", body: "{}" })).status
 		).toBe(404);
+		// In production the colon can arrive still encoded; it is the same member.
+		expect(
+			(
+				await call(owner.token, "/members/gh%253Atest-sora", {
+					method: "PUT",
+					body: JSON.stringify({
+						callNames: ["テストそら", "そら", "ソラ", "そらちゃん", "空", "sora", "SORA", "そーら"],
+					}),
+				})
+			).status
+		).toBe(200);
+		expect(
+			(
+				await call(owner.token, `/members/${login}`, {
+					method: "PUT",
+					body: JSON.stringify({ callNames: ["1", "2", "3", "4", "5", "6", "7", "8", "9"] }),
+				})
+			).status
+		).toBe(400);
 		const view = (await (await call(member.token, "?date=2026-12-10")).json()) as View;
 		expect(view.members.map((m) => [m.userId, m.name])).toEqual([
 			[login, "テストそら"],
