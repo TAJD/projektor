@@ -1,6 +1,14 @@
 import { env, SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { authHeaders, seedProject, seedProjectFixture } from "./helpers";
+import {
+	authHeaders,
+	seedGroupGrant,
+	seedMember,
+	seedProject,
+	seedProjectFixture,
+	seedToken,
+	seedUser,
+} from "./helpers";
 
 async function createSource(f: Readonly<{ projectId: string; token: string; slug: string }>) {
 	const res = await SELF.fetch(`http://localhost/api/projects/${f.projectId}/feedback-sources`, {
@@ -107,11 +115,23 @@ describe("GET /api/feedback-sources (workspace-wide, PROJ-724 follow-up)", () =>
 		expect(b.lastSeenAt).toBe(now);
 	});
 
-	it("rejects non-admins (same admin-only gate as the scoped list)", async () => {
-		const member = await seedProjectFixture({ role: "member" });
+	it("lists only sources in projects a non-admin can see, with the real token hint", async () => {
+		const f = await seedProjectFixture({ role: "owner" });
+		const hidden = await seedProject(f.workspaceId, "HID");
+		const visibleSource = await createSource(f);
+		await createSource({ projectId: hidden.id, token: f.token, slug: f.slug });
+
+		const member = await seedUser(`fb-member-${crypto.randomUUID().slice(0, 8)}@example.com`);
+		await seedMember(f.workspaceId, member.id, "member");
+		await seedGroupGrant(f.workspaceId, member.id, f.projectId, "viewer");
+		const memberToken = await seedToken(f.workspaceId, member.id);
+
 		const res = await SELF.fetch("http://localhost/api/feedback-sources", {
-			headers: authHeaders(member.token, member.slug),
+			headers: authHeaders(memberToken, f.slug),
 		});
-		expect(res.status).toBe(403);
+		expect(res.status).toBe(200);
+		const body = (await res.json()) as Array<{ id: string; tokenPreview: string | null }>;
+		expect(body.map((s) => s.id)).toEqual([visibleSource]);
+		expect(body[0].tokenPreview).toMatch(/^fbk_…[0-9a-f]{4}$/);
 	});
 });

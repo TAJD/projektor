@@ -27,6 +27,8 @@ export const SubmitFeedbackSchema = z
 		{ message: "rating must be -1 or 1 for thumbs, or an integer 1-5 for five_star" }
 	);
 
+const AllowedOrigins = z.array(z.string().max(2000)).max(50);
+
 export const CreateFeedbackSourceSchema = z.object({
 	projectId: z
 		.string()
@@ -34,7 +36,7 @@ export const CreateFeedbackSourceSchema = z.object({
 		.meta({ description: "UUID of the project this source belongs to" }),
 	name: z.string().min(1).max(100),
 	description: z.string().max(500).optional(),
-	allowedOrigins: z.array(z.string().max(2000)).max(50).optional().meta({
+	allowedOrigins: AllowedOrigins.optional().meta({
 		description: "Allowed CORS origins for browser submission; omit for no restriction",
 	}),
 });
@@ -69,10 +71,19 @@ export const UpdateFeedbackSourceSchema = z
 		name: z.string().min(1).max(100).optional(),
 		description: z.string().max(500).nullable().optional(),
 		isActive: z.boolean().optional(),
+		allowedOrigins: AllowedOrigins.nullable().optional().meta({
+			description:
+				"Replace the allowed CORS origins; null or an empty list removes the restriction",
+		}),
 	})
-	.refine((d) => d.name !== undefined || d.description !== undefined || d.isActive !== undefined, {
-		message: "At least one of name, description, or isActive must be provided",
-	});
+	.refine(
+		(d) =>
+			d.name !== undefined ||
+			d.description !== undefined ||
+			d.isActive !== undefined ||
+			d.allowedOrigins !== undefined,
+		{ message: "At least one of name, description, isActive, or allowedOrigins must be provided" }
+	);
 
 export const RotateFeedbackSourceSchema = z.object({
 	sourceId: z.string(),
