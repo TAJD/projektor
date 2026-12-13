@@ -243,7 +243,7 @@ function useEpicRelations(issue: IssueData | null, workspaceSlug: string | undef
 		// Silently update address bar to canonical pretty URL when arriving via UUID fallback
 		if (issue.project_key) {
 			const canonical = issueUrl(issue.project_key, issue.number, issue.title, issue.id);
-			history.replaceState(null, "", canonical);
+			history.replaceState(history.state, "", canonical);
 			document.title = `${formatIssueRef(issue.project_key, issue.number)} - ${issue.title}`;
 		}
 

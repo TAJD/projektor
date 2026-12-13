@@ -11,21 +11,9 @@
  * DEV_USER_EMAIL set for the server-side auth bypass).
  */
 
-import * as fs from "node:fs";
-import * as path from "node:path";
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { type APIRequestContext, type Page } from "@playwright/test";
+import { expect, readCtx, test } from "./fixtures";
 import type { E2EContext } from "./global-setup";
-
-function readCtx(): E2EContext {
-	const file = path.resolve(process.cwd(), "e2e", ".e2e-ctx.json");
-	if (!fs.existsSync(file)) {
-		throw new Error(
-			"e2e/.e2e-ctx.json not found — did globalSetup succeed?\n" +
-				"Run with E2E_BASE_URL set to a dev deployment.",
-		);
-	}
-	return JSON.parse(fs.readFileSync(file, "utf-8")) as E2EContext;
-}
 
 async function createIssue(request: APIRequestContext, ctx: E2EContext, title: string) {
 	const res = await request.post("/api/issues", {
@@ -38,14 +26,7 @@ async function createIssue(request: APIRequestContext, ctx: E2EContext, title: s
 
 async function openIssue(page: Page, ctx: E2EContext, issueId: string) {
 	await page.goto(`/issues/view?id=${issueId}`);
-	await page.evaluate(
-		({ slug }: { slug: string }) => {
-			localStorage.setItem("workspace-slug", slug);
-		},
-		{ slug: ctx.workspaceSlug },
-	);
-	await page.reload();
-	await expect(page.locator("h1")).toBeVisible({ timeout: 15_000 });
+	await expect(page.locator("main h1")).toBeVisible({ timeout: 15_000 });
 }
 
 test.describe("Issue attachments panel", () => {
@@ -139,7 +120,7 @@ test.describe("Issue attachments panel", () => {
 
 		const link = page.locator("a", { hasText: pageTitle });
 		await expect(link).toBeVisible({ timeout: 10_000 });
-		await expect(link).toHaveAttribute("href", new RegExp(`slug=${wikiPage.slug}`));
+		await expect(link).toHaveAttribute("href", `/wiki/${wikiPage.slug}`);
 
 		await link.click();
 		await expect(page.locator("h1", { hasText: pageTitle })).toBeVisible({ timeout: 10_000 });
@@ -199,7 +180,7 @@ test.describe("Issue attachments panel", () => {
 });
 
 test.describe("Issue attachments panel — mobile (375×812)", () => {
-	test("attach controls stack full-width and stay within the viewport", async ({
+	test("attach controls stack full-width and stay within the viewport", { tag: "@mobile" }, async ({
 		page,
 		request,
 	}) => {

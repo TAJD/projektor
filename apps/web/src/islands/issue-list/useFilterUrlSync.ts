@@ -60,7 +60,7 @@ export function useFilterUrlSync(state: UrlSyncState) {
 			filterDateFrom,
 			filterDateTo,
 		});
-		history.replaceState(null, "", qs ? `?${qs}` : window.location.pathname);
+		history.replaceState(history.state, "", qs ? `?${qs}` : window.location.pathname);
 	}, [
 		filterStatuses,
 		filterPriorities,

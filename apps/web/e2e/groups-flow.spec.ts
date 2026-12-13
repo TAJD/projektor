@@ -11,21 +11,7 @@
  * Prerequisites: globalSetup must have written e2e/.e2e-ctx.json.
  */
 
-import * as fs from "node:fs";
-import * as path from "node:path";
-import { expect, test } from "@playwright/test";
-import type { E2EContext } from "./global-setup";
-
-function readCtx(): E2EContext {
-	const file = path.resolve(process.cwd(), "e2e", ".e2e-ctx.json");
-	if (!fs.existsSync(file)) {
-		throw new Error(
-			"e2e/.e2e-ctx.json not found — did globalSetup succeed?\n" +
-				"Run with E2E_BASE_URL set to a dev deployment."
-		);
-	}
-	return JSON.parse(fs.readFileSync(file, "utf-8")) as E2EContext;
-}
+import { expect, readCtx, test } from "./fixtures";
 
 interface GroupDetail {
 	id: string;

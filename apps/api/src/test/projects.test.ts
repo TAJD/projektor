@@ -684,11 +684,9 @@ describe("Projects MCP", () => {
 });
 
 describe("GET /api/projects cross-workspace", () => {
-	it("returns projects from all workspaces the user belongs to", async () => {
-		const { seedFixture, seedProject, seedWorkspace, seedMember, seedGroupGrant } = await import(
-			"./helpers"
-		);
-
+	async function seedTwoWorkspaceUser() {
+		const { seedFixture, seedProject, seedWorkspace, seedMember, seedGroupGrant, seedUserToken } =
+			await import("./helpers");
 		const ws1 = await seedFixture({ role: "owner" });
 		const ws2 = await seedWorkspace();
 		await seedProject(ws1.workspace.id, "WS1P");
@@ -696,14 +694,72 @@ describe("GET /api/projects cross-workspace", () => {
 		await seedMember(ws2.id, ws1.user.id, "member");
 		// PROJ-311: a member sees a project only via a grant (owner-of-ws1 bypasses in ws1).
 		await seedGroupGrant(ws2.id, ws1.user.id, ws2p.id);
+		const userToken = await seedUserToken(ws1.user.id);
+		return { ws1, ws2, userToken };
+	}
 
-		const res = await SELF.fetch("http://localhost/api/projects", {
-			headers: { Authorization: `Bearer ${ws1.token}` },
-		});
-		expect(res.status).toBe(200);
-		const keys = ((await res.json()) as Array<{ key: string }>).map((p) => p.key);
+	async function listKeys(headers: Record<string, string>) {
+		const res = await SELF.fetch("http://localhost/api/projects", { headers });
+		return {
+			status: res.status,
+			keys: res.ok ? ((await res.json()) as Array<{ key: string }>).map((p) => p.key) : [],
+		};
+	}
+
+	it("with no workspace in the request, a user-scoped token lists every workspace's projects", async () => {
+		const { userToken } = await seedTwoWorkspaceUser();
+
+		const { status, keys } = await listKeys({ Authorization: `Bearer ${userToken}` });
+		expect(status).toBe(200);
 		expect(keys).toContain("WS1P");
 		expect(keys).toContain("WS2P");
+	});
+
+	it("scopes to the workspace named by X-Workspace-Slug", async () => {
+		const { ws1, ws2, userToken } = await seedTwoWorkspaceUser();
+
+		const inWs1 = await listKeys({
+			Authorization: `Bearer ${userToken}`,
+			"X-Workspace-Slug": ws1.workspace.slug,
+		});
+		expect(inWs1.status).toBe(200);
+		expect(inWs1.keys).toContain("WS1P");
+		expect(inWs1.keys).not.toContain("WS2P");
+
+		const inWs2 = await listKeys({
+			Authorization: `Bearer ${userToken}`,
+			"X-Workspace-Slug": ws2.slug,
+		});
+		expect(inWs2.status).toBe(200);
+		expect(inWs2.keys).toContain("WS2P");
+		expect(inWs2.keys).not.toContain("WS1P");
+	});
+
+	it("a workspace-confined token only lists its own workspace's projects", async () => {
+		const { ws1, ws2 } = await seedTwoWorkspaceUser();
+
+		const noHeader = await listKeys({ Authorization: `Bearer ${ws1.token}` });
+		expect(noHeader.status).toBe(200);
+		expect(noHeader.keys).toContain("WS1P");
+		expect(noHeader.keys).not.toContain("WS2P");
+
+		const otherWorkspace = await listKeys({
+			Authorization: `Bearer ${ws1.token}`,
+			"X-Workspace-Slug": ws2.slug,
+		});
+		expect(otherWorkspace.status).toBe(403);
+	});
+
+	it("rejects a workspace the user is not a member of", async () => {
+		const { seedWorkspace } = await import("./helpers");
+		const { userToken } = await seedTwoWorkspaceUser();
+		const stranger = await seedWorkspace();
+
+		const { status } = await listKeys({
+			Authorization: `Bearer ${userToken}`,
+			"X-Workspace-Slug": stranger.slug,
+		});
+		expect(status).toBe(403);
 	});
 
 	it("does not return projects from workspaces the user is not a member of", async () => {

@@ -224,7 +224,7 @@ function useEpicFilters() {
 		} else {
 			params.delete("dateTo");
 		}
-		history.replaceState(null, "", `?${params.toString()}`);
+		history.replaceState(history.state, "", `?${params.toString()}`);
 	}, [filterStatuses, filterPriorities, filterDateField, filterDateFrom, filterDateTo]);
 
 	return {

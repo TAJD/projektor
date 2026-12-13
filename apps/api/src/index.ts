@@ -14,7 +14,11 @@ import {
 	mcpRateLimitMiddleware,
 	rateLimitMiddleware,
 } from "./middleware/rate-limit";
-import { pathWorkspaceMiddleware, workspaceMiddleware } from "./middleware/workspace";
+import {
+	optionalWorkspaceMiddleware,
+	pathWorkspaceMiddleware,
+	workspaceMiddleware,
+} from "./middleware/workspace";
 import {
 	createOAuthProvider,
 	isOAuthAccessToken,
@@ -247,12 +251,15 @@ app.route("/api/workspaces", workspaceRootRouter);
 // `/x`, so adding a separate `app.use("/x", …)` ran auth + workspace twice (two wasted
 // sequential D1 round trips per request). test/middleware-once.test.ts guards this.
 app.use("/api/workspaces/:slug/*", authMiddleware, workspaceMiddleware, pathWorkspaceMiddleware);
-// Cross-workspace project list — auth only, no workspace context needed
-app.get("/api/projects", authMiddleware, etagMiddleware, async (c) => {
+app.get("/api/projects", authMiddleware, etagMiddleware, optionalWorkspaceMiddleware, async (c) => {
 	const user = c.get("user") as { id: string };
 	const includeArchived = c.req.query("includeArchived") === "true";
+	const workspace = c.get("workspace") as { id: string } | undefined;
+	const workspaceId = workspace?.id ?? c.get("tokenWorkspaceId") ?? undefined;
 	try {
-		return c.json(await listProjectsAcrossWorkspaces(user.id, c.env.DB, includeArchived));
+		return c.json(
+			await listProjectsAcrossWorkspaces(user.id, c.env.DB, includeArchived, workspaceId)
+		);
 	} catch (e) {
 		return serviceErrToResponse(c, e);
 	}

@@ -12,33 +12,16 @@
  * DEV_USER_EMAIL set for the server-side auth bypass).
  */
 
-import * as fs from "node:fs";
-import * as path from "node:path";
-import { expect, test, type Page } from "@playwright/test";
+import { type Page } from "@playwright/test";
+import { expect, readCtx, test } from "./fixtures";
 import type { E2EContext } from "./global-setup";
 
-const ISSUE_TITLE = "E2E my-issues test issue";
-
-function readCtx(): E2EContext {
-	const file = path.resolve(process.cwd(), "e2e", ".e2e-ctx.json");
-	if (!fs.existsSync(file)) {
-		throw new Error(
-			"e2e/.e2e-ctx.json not found — did globalSetup succeed?\n" +
-				"Run with E2E_BASE_URL set to a dev deployment."
-		);
-	}
-	return JSON.parse(fs.readFileSync(file, "utf-8")) as E2EContext;
+function uniqueIssueTitle(): string {
+	return `E2E my-issues test issue ${test.info().project.name} ${Date.now()}`;
 }
 
 async function openMyIssues(page: Page, ctx: E2EContext) {
 	await page.goto("/my-issues");
-	await page.evaluate(
-		({ slug }: { slug: string }) => {
-			localStorage.setItem("workspace-slug", slug);
-		},
-		{ slug: ctx.workspaceSlug }
-	);
-	await page.reload();
 }
 
 test.describe("My Issues page", () => {
@@ -49,6 +32,7 @@ test.describe("My Issues page", () => {
 		test.skip(!process.env.E2E_BASE_URL, "E2E_BASE_URL not set — skipping live deployment test");
 
 		const ctx = readCtx();
+		const ISSUE_TITLE = uniqueIssueTitle();
 
 		// Resolve the dev-bypass user id via /auth/me.
 		const meRes = await request.get("/auth/me", {
@@ -84,7 +68,7 @@ test.describe("My Issues page", () => {
 		await openMyIssues(page, ctx);
 		await expect(page.locator("h1", { hasText: "My Issues" })).toBeVisible({ timeout: 15_000 });
 
-		const issueEntry = page.getByText(ISSUE_TITLE).first();
+		const issueEntry = page.getByText(ISSUE_TITLE).locator("visible=true").first();
 		await expect(issueEntry).toBeVisible({ timeout: 15_000 });
 
 		// -----------------------------------------------------------------------
@@ -104,6 +88,8 @@ test.describe("My Issues page", () => {
 		// Step 3: Toggle "Include done" — the issue reappears
 		// -----------------------------------------------------------------------
 		await page.getByLabel(/Include done/i).check();
-		await expect(page.getByText(ISSUE_TITLE).first()).toBeVisible({ timeout: 10_000 });
+		await expect(page.getByText(ISSUE_TITLE).locator("visible=true").first()).toBeVisible({
+			timeout: 10_000,
+		});
 	});
 });

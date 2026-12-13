@@ -24,7 +24,7 @@ export function persistProjectId(id: string, updateUrl = true): void {
 	const params = new URLSearchParams(window.location.search);
 	if (params.get("projectId") !== id) {
 		params.set("projectId", id);
-		history.replaceState(null, "", `?${params.toString()}`);
+		history.replaceState(history.state, "", `?${params.toString()}`);
 	}
 }
 

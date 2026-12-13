@@ -11,38 +11,20 @@
  * least one project — the "E2E" project created by globalSetup satisfies this).
  */
 
-import * as fs from "node:fs";
-import * as path from "node:path";
-import { expect, test, type Page } from "@playwright/test";
-import type { E2EContext } from "./global-setup";
+import { type Page } from "@playwright/test";
+import { expect, test } from "./fixtures";
 
-function readCtx(): E2EContext {
-	const file = path.resolve(process.cwd(), "e2e", ".e2e-ctx.json");
-	if (!fs.existsSync(file)) {
-		throw new Error(
-			"e2e/.e2e-ctx.json not found — did globalSetup succeed?\n" +
-				"Run with E2E_BASE_URL set to a dev deployment.",
-		);
-	}
-	return JSON.parse(fs.readFileSync(file, "utf-8")) as E2EContext;
-}
-
-async function openIssues(page: Page, ctx: E2EContext) {
+async function openIssues(page: Page) {
 	await page.goto("/issues");
-	// Inject the test workspace slug so the island queries the right workspace.
-	await page.evaluate(({ slug }: { slug: string }) => {
-		localStorage.setItem("workspace-slug", slug);
-	}, { slug: ctx.workspaceSlug });
-	await page.reload();
 }
 
 // Opens /issues and the "New issue" modal, returning the dialog locator.
 async function openCreateDialog(page: Page) {
-	await openIssues(page, readCtx());
+	await openIssues(page);
 
 	// Wait for the island to load and for at least one project to be fetched
 	// (the "New issue" button is gated on projects.length > 0).
-	const newIssueBtn = page.locator("button", { hasText: "+ New issue" });
+	const newIssueBtn = page.getByRole("button", { name: "New issue", exact: true });
 	await expect(newIssueBtn).toBeVisible({ timeout: 20_000 });
 	await newIssueBtn.click();
 
@@ -59,10 +41,10 @@ test.describe("Create issue flow", () => {
 		);
 
 		const dialog = await openCreateDialog(page);
+		const issueTitle = `E2E Test Issue ${test.info().project.name} ${Date.now()}`;
 
-		// Fill in the title.
 		const titleInput = dialog.locator('input[placeholder="Issue title"]');
-		await titleInput.fill("E2E Test Issue");
+		await titleInput.fill(issueTitle);
 
 		// Change priority to "high" via the custom Select combobox.
 		const priorityTrigger = dialog.locator('[aria-label="Select priority"]');
@@ -74,12 +56,12 @@ test.describe("Create issue flow", () => {
 
 		// Modal should close and the new issue should appear in the list.
 		await expect(dialog).not.toBeVisible({ timeout: 10_000 });
-		const issueLink = page.locator("a", { hasText: "E2E Test Issue" }).first();
+		const issueLink = page.locator("a", { hasText: issueTitle }).first();
 		await expect(issueLink).toBeVisible({ timeout: 10_000 });
 
 		// Navigate to the detail page.
 		await issueLink.click();
-		await expect(page.locator("h1")).toContainText("E2E Test Issue", { timeout: 10_000 });
+		await expect(page.locator("main h1")).toContainText(issueTitle, { timeout: 10_000 });
 
 		// A status badge must be visible somewhere on the detail page.
 		// IssueDetail renders statuses in a Select with an aria-label.
@@ -120,7 +102,7 @@ test.describe("Create issue flow", () => {
 		const issueLink = page.locator("a", { hasText: title }).first();
 		await expect(issueLink).toBeVisible({ timeout: 10_000 });
 		await issueLink.click();
-		await expect(page.locator("h1")).toContainText(title, { timeout: 10_000 });
+		await expect(page.locator("main h1")).toContainText(title, { timeout: 10_000 });
 
 		// The stored body must be the plain text. `**hello**` would render as "hello"
 		// too, so assert on the rendered markup: no <strong> means no bold markers.

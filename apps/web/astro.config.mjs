@@ -5,6 +5,8 @@ import VitePWA from '@vite-pwa/astro';
 import { spaFallbackPage } from '@projektor/types';
 import { lazyOnlyChunkNames } from './scripts/lazy-only-chunks.mjs';
 
+const devApiOrigin = process.env.PROJEKTOR_DEV_API ?? 'http://localhost:8787';
+
 // Populated during the client build and read back when workbox generates its precache
 // manifest, which happens later in the same process (astro:build:done).
 let lazyOnlyChunks = new Set();
@@ -141,11 +143,11 @@ export default defineConfig({
     },
     server: {
       proxy: {
-        '/api': 'http://localhost:8787',
-        '/mcp': 'http://localhost:8787',
+        '/api': devApiOrigin,
+        '/mcp': devApiOrigin,
         // The account menu reads /auth/me; without this the dev header always
         // showed "Log in" even when the dev auth bypass had signed you in.
-        '/auth': 'http://localhost:8787',
+        '/auth': devApiOrigin,
       },
     },
   },

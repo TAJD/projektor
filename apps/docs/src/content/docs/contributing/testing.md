@@ -26,7 +26,7 @@ run in this order, and a PR can't merge until all of them pass:
 
 Not in CI:
 
-- **End-to-end (Playwright)** needs a deployed dev instance, so it runs by hand. See
+- **End-to-end (Playwright)** needs a running app and API, so it runs by hand. See
   [E2E testing](#e2e-testing-appswebe2e-playwright) below.
 - **The pre-commit hook** is a fast local subset (type-check and lint). See
   [Git hooks](#git-hooks-lefthook).
@@ -107,9 +107,10 @@ pnpm --filter @projektor/web exec vitest run src/islands/ProjectNav.test.tsx
 
 ## E2E testing (`apps/web/e2e`, Playwright)
 
-Targets a **deployed dev instance** (`E2E_BASE_URL`), not local dev. It isn't run in CI,
-because CI has no live deployment, so run it by hand or on a schedule. The per-spec table,
-setup and environment variables are in
+Targets `E2E_BASE_URL`: a dev deployment, or a local stack (`astro dev` proxying to
+`wrangler dev` through `PROJEKTOR_DEV_API`). It isn't run in CI, so run it by hand. The
+per-spec table, the local-stack commands, the rate-limit setting a run needs, setup and
+environment variables are in
 [`apps/web/e2e/README.md`](https://github.com/TAJD/projektor/blob/main/apps/web/e2e/README.md).
 
 ```bash

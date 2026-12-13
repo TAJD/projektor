@@ -21,10 +21,8 @@
  * DEV_USER_EMAIL set for the server-side auth bypass).
  */
 
-import * as fs from "node:fs";
-import * as path from "node:path";
-import { expect, test, type Page } from "@playwright/test";
-import type { E2EContext } from "./global-setup";
+import { type Page } from "@playwright/test";
+import { expect, readCtx, test } from "./fixtures";
 
 const BURSTS = 150;
 const STEP_TIMEOUT = 2_000;
@@ -32,23 +30,6 @@ const STEP_TIMEOUT = 2_000;
 // localStorage-write re-render lands mid-run, same timing as when PROJ-305
 // was reproducing.
 const IDLE_MS = 1_000;
-
-function readCtx(): E2EContext {
-	const file = path.resolve(process.cwd(), "e2e", ".e2e-ctx.json");
-	if (!fs.existsSync(file)) {
-		throw new Error(
-			"e2e/.e2e-ctx.json not found — did globalSetup succeed?\n" +
-				"Run with E2E_BASE_URL set to a dev deployment.",
-		);
-	}
-	return JSON.parse(fs.readFileSync(file, "utf-8")) as E2EContext;
-}
-
-async function setWorkspaceSlug(page: Page, slug: string) {
-	await page.evaluate(({ slug: s }: { slug: string }) => {
-		localStorage.setItem("workspace-slug", s);
-	}, { slug });
-}
 
 /**
  * Types BURSTS chunks into the editor at `editorSelector`, asserting the
@@ -107,13 +88,10 @@ test.describe("Editor freeze regression (long-running)", () => {
 
 	test("wiki page editor survives sustained typing without freezing @long", async ({ page }) => {
 		test.setTimeout(10 * 60 * 1000);
-		const ctx = readCtx();
 
 		await page.goto("/wiki");
-		await setWorkspaceSlug(page, ctx.workspaceSlug);
-		await page.reload();
 
-		const newPageBtn = page.locator("button", { hasText: "+ New page" });
+		const newPageBtn = page.getByRole("button", { name: "New page", exact: true });
 		await expect(newPageBtn).toBeVisible({ timeout: 15_000 });
 		await newPageBtn.click();
 
@@ -144,8 +122,6 @@ test.describe("Editor freeze regression (long-running)", () => {
 		const ctx = readCtx();
 
 		await page.goto(`/issues/view?id=${ctx.testIssueId}`);
-		await setWorkspaceSlug(page, ctx.workspaceSlug);
-		await page.reload();
 
 		await expect(page.locator("article h1")).toBeVisible({ timeout: 15_000 });
 

@@ -13,23 +13,9 @@
  * DEV_USER_EMAIL set for the server-side auth bypass).
  */
 
-import * as fs from "node:fs";
-import * as path from "node:path";
-import { expect, test } from "@playwright/test";
-import type { E2EContext } from "./global-setup";
+import { expect, readCtx, test } from "./fixtures";
 
 const ISSUE_TITLE = "E2E share view test issue";
-
-function readCtx(): E2EContext {
-	const file = path.resolve(process.cwd(), "e2e", ".e2e-ctx.json");
-	if (!fs.existsSync(file)) {
-		throw new Error(
-			"e2e/.e2e-ctx.json not found — did globalSetup succeed?\n" +
-				"Run with E2E_BASE_URL set to a dev deployment."
-		);
-	}
-	return JSON.parse(fs.readFileSync(file, "utf-8")) as E2EContext;
-}
 
 test.describe("Public share view", () => {
 	test("renders a shared issue's title, priority, and project with no auth", async ({
@@ -69,7 +55,7 @@ test.describe("Public share view", () => {
 				timeout: 15_000,
 			});
 			await expect(publicPage.getByText("Urgent")).toBeVisible();
-			await expect(publicPage.getByText(new RegExp(ctx.grantedProjectKey))).toBeVisible();
+			await expect(publicPage.getByText(`(${ctx.grantedProjectKey})`)).toBeVisible();
 		} finally {
 			await publicContext?.close();
 		}
