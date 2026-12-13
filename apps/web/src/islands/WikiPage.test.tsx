@@ -1450,6 +1450,44 @@ describe("WikiPage — create page template picker (PROJ-491)", () => {
 		expect(body.content).toBeUndefined();
 	});
 
+	it("creates a page with a non-Latin title by leaving the slug to the server (PROJ-1141)", async () => {
+		const postSpy = vi.fn();
+		vi.stubGlobal("fetch", mockFetchWithTemplates(postSpy));
+		render(<WikiPage />);
+		fireEvent.click(await screen.findByRole("button", { name: "New page" }));
+
+		fireEvent.input(await screen.findByRole("textbox", { name: /title/i }), {
+			target: { value: "協賛の方針" },
+		});
+		fireEvent.click(screen.getByRole("button", { name: "Create page" }));
+
+		await waitFor(() => {
+			expect(postSpy).toHaveBeenCalled();
+		});
+		const [, body] = postSpy.mock.calls[0] as [string, Record<string, unknown>];
+		expect(body.title).toBe("協賛の方針");
+		expect(body).not.toHaveProperty("slug");
+		expect(screen.queryByText(/Slug could not be derived/)).toBeNull();
+	});
+
+	it("still sends the slug derived from a Latin title (PROJ-1141)", async () => {
+		const postSpy = vi.fn();
+		vi.stubGlobal("fetch", mockFetchWithTemplates(postSpy));
+		render(<WikiPage />);
+		fireEvent.click(await screen.findByRole("button", { name: "New page" }));
+
+		fireEvent.input(await screen.findByRole("textbox", { name: /title/i }), {
+			target: { value: "Deploy Runbook" },
+		});
+		fireEvent.click(screen.getByRole("button", { name: "Create page" }));
+
+		await waitFor(() => {
+			expect(postSpy).toHaveBeenCalled();
+		});
+		const [, body] = postSpy.mock.calls[0] as [string, Record<string, unknown>];
+		expect(body.slug).toBe("deploy-runbook");
+	});
+
 	it("no template picker is rendered when there are no templates", async () => {
 		vi.stubGlobal(
 			"fetch",
