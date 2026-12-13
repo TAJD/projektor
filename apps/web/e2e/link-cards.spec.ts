@@ -11,18 +11,9 @@
  * Target: E2E_BASE_URL pointing at a dev deployment.
  */
 
-import * as fs from "node:fs";
-import * as path from "node:path";
-import { type APIRequestContext, expect, type Page, test } from "@playwright/test";
+import { type APIRequestContext, type Page } from "@playwright/test";
+import { expect, readCtx, test } from "./fixtures";
 import type { E2EContext } from "./global-setup";
-
-function readCtx(): E2EContext {
-	const file = path.resolve(process.cwd(), "e2e", ".e2e-ctx.json");
-	if (!fs.existsSync(file)) {
-		throw new Error("e2e/.e2e-ctx.json not found — did globalSetup succeed?");
-	}
-	return JSON.parse(fs.readFileSync(file, "utf-8")) as E2EContext;
-}
 
 async function createIssue(
 	request: APIRequestContext,
@@ -39,16 +30,8 @@ async function createIssue(
 }
 
 async function openIssue(page: Page, ctx: E2EContext, issueId: string) {
-	// The config's extraHTTPHeaders default the workspace to PUBLIC_WORKSPACE_SLUG; the
-	// data here lives in the per-run e2e workspace, so the page must ask for that one.
-	await page.setExtraHTTPHeaders({ "X-Workspace-Slug": ctx.workspaceSlug });
 	await page.goto(`/issues/view?id=${issueId}`);
-	await page.evaluate(
-		({ slug }: { slug: string }) => localStorage.setItem("workspace-slug", slug),
-		{ slug: ctx.workspaceSlug }
-	);
-	await page.reload();
-	await expect(page.locator("h1")).toBeVisible({ timeout: 15_000 });
+	await expect(page.locator("main h1")).toBeVisible({ timeout: 15_000 });
 }
 
 function issueUrl(ctx: E2EContext, number: number): string {
@@ -137,7 +120,7 @@ test.describe("Link preview cards", () => {
 		await expect(popover).toBeHidden();
 
 		await page.getByRole("button", { name: "Comment", exact: true }).click();
-		const posted = page.locator(".prose a", { hasText: title });
+		const posted = page.locator(".prose:not(form *) a", { hasText: title });
 		await expect(posted).toBeVisible({ timeout: 10_000 });
 		// An inline link, not a card.
 		await expect(page.locator(".link-card__link", { hasText: title })).toHaveCount(0);

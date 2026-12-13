@@ -6,21 +6,10 @@
  * Target: E2E_BASE_URL pointing at a dev deployment.
  */
 
-import * as fs from "node:fs";
-import * as path from "node:path";
-import { expect, test } from "@playwright/test";
-import type { E2EContext } from "./global-setup";
+import { expect, readCtx, test } from "./fixtures";
 
 const GOOD = "```mermaid\ngraph TD\n    A[Start] --> B[End]\n```";
 const BROKEN = "```mermaid\ngraph TD\n    A --> --> B\n```";
-
-function readCtx(): E2EContext {
-	const file = path.resolve(process.cwd(), "e2e", ".e2e-ctx.json");
-	if (!fs.existsSync(file)) {
-		throw new Error("e2e/.e2e-ctx.json not found — did globalSetup succeed?");
-	}
-	return JSON.parse(fs.readFileSync(file, "utf-8")) as E2EContext;
-}
 
 test.describe("Mermaid rendering", () => {
 	test("renders an SVG in light and dark and re-draws on theme toggle; broken source shows a note", async ({

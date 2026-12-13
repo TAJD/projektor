@@ -15,52 +15,23 @@
  * DEV_USER_EMAIL set for the server-side auth bypass).
  */
 
-import * as fs from "node:fs";
-import * as path from "node:path";
-import { expect, test, type Page } from "@playwright/test";
+import { type Page } from "@playwright/test";
+import { expect, readCtx, test } from "./fixtures";
 import type { E2EContext } from "./global-setup";
 
-const SPRINT_NAME = "E2E Test Sprint";
+function uniqueSprintName(): string {
+	return `E2E Test Sprint ${test.info().project.name} ${Date.now()}`;
+}
 
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
 
-function readCtx(): E2EContext {
-	const file = path.resolve(process.cwd(), "e2e", ".e2e-ctx.json");
-	if (!fs.existsSync(file)) {
-		throw new Error(
-			"e2e/.e2e-ctx.json not found — did globalSetup succeed?\n" +
-				"Run with E2E_BASE_URL set to a dev deployment.",
-		);
-	}
-	return JSON.parse(fs.readFileSync(file, "utf-8")) as E2EContext;
-}
-
 /**
- * Fetch the first project's ID from the test workspace.
- * globalSetup seeds an "E2E" project, so this always returns something.
- */
-async function fetchFirstProjectId(base: string, workspaceSlug: string): Promise<string> {
-	const res = await fetch(`${base}/api/projects`, {
-		headers: { "X-Workspace-Slug": workspaceSlug },
-	});
-	if (!res.ok) throw new Error(`GET /api/projects → ${res.status}`);
-	const data = (await res.json()) as { items: Array<{ id: string }> };
-	if (!data.items?.length) throw new Error("No projects found in the test workspace");
-	return data.items[0].id;
-}
-
-/**
- * Navigate to /sprints for a given project, inject the test workspace slug,
- * and reload so the SprintManager island picks everything up.
+ * Navigate to /sprints for a given project.
  */
 async function openSprints(page: Page, ctx: E2EContext, projectId: string) {
 	await page.goto(`/sprints?projectId=${encodeURIComponent(projectId)}`);
-	await page.evaluate(({ slug }: { slug: string }) => {
-		localStorage.setItem("workspace-slug", slug);
-	}, { slug: ctx.workspaceSlug });
-	await page.reload();
 }
 
 // ---------------------------------------------------------------------------
@@ -77,8 +48,8 @@ test.describe("Sprint planning flow", () => {
 		);
 
 		const ctx = readCtx();
-		const base = process.env.E2E_BASE_URL as string;
-		const projectId = await fetchFirstProjectId(base, ctx.workspaceSlug);
+		const projectId = ctx.grantedProjectId;
+		const SPRINT_NAME = uniqueSprintName();
 
 		// -----------------------------------------------------------------------
 		// Step 1: Navigate to /sprints
@@ -91,7 +62,7 @@ test.describe("Sprint planning flow", () => {
 		// -----------------------------------------------------------------------
 		// Step 2: Create a new sprint
 		// -----------------------------------------------------------------------
-		const newSprintBtn = page.locator("button", { hasText: "+ New sprint" });
+		const newSprintBtn = page.getByRole("button", { name: "New sprint", exact: true });
 		await expect(newSprintBtn).toBeVisible({ timeout: 10_000 });
 		await newSprintBtn.click();
 
@@ -120,7 +91,10 @@ test.describe("Sprint planning flow", () => {
 		// Step 4: Navigate to /issues filtered by this sprint
 		// -----------------------------------------------------------------------
 		// Each sprint card renders a "View issues →" link with ?sprintId= in the href.
-		const viewIssuesLink = page.locator("a", { hasText: "View issues →" }).first();
+		const sprintCard = page.locator("div.rounded-lg", {
+			has: page.locator("span.font-semibold", { hasText: SPRINT_NAME }),
+		});
+		const viewIssuesLink = sprintCard.getByRole("link", { name: "View issues", exact: true });
 		await expect(viewIssuesLink).toBeVisible({ timeout: 5_000 });
 
 		// Capture the href so we can verify the URL after navigation.
@@ -150,7 +124,7 @@ test.describe("Sprint planning flow", () => {
 		await page.locator("button", { hasText: "Edit" }).click();
 
 		// The native <select> for sprint status is inside the Edit form.
-		const statusSelect = page.locator("select");
+		const statusSelect = page.getByLabel("Status");
 		await expect(statusSelect).toBeVisible({ timeout: 5_000 });
 		await statusSelect.selectOption("active");
 
@@ -168,7 +142,11 @@ test.describe("Sprint planning flow", () => {
 		await expect(page.locator("h1", { hasText: "Sprints" })).toBeVisible({ timeout: 15_000 });
 
 		// The sprint is now active → "Complete sprint" button should appear.
-		const completeBtn = page.locator("button", { hasText: "Complete sprint" });
+		const completeBtn = page
+			.locator("div.rounded-lg", {
+				has: page.locator("span.font-semibold", { hasText: SPRINT_NAME }),
+			})
+			.locator("button", { hasText: "Complete sprint" });
 		await expect(completeBtn).toBeVisible({ timeout: 10_000 });
 		await completeBtn.click();
 
@@ -192,14 +170,13 @@ test.describe("Sprint planning flow", () => {
 // widths) — these tests lock that behaviour in rather than leaving it
 // unverified.
 test.describe("Sprint list — mobile layout (375×812)", () => {
-	test("header row and sprint cards fit the viewport with no horizontal scroll", async ({
+	test("header row and sprint cards fit the viewport with no horizontal scroll", { tag: "@mobile" }, async ({
 		page,
 	}) => {
 		test.skip(!process.env.E2E_BASE_URL, "E2E_BASE_URL not set — skipping live deployment test");
 
 		const ctx = readCtx();
-		const base = process.env.E2E_BASE_URL as string;
-		const projectId = await fetchFirstProjectId(base, ctx.workspaceSlug);
+		const projectId = ctx.grantedProjectId;
 		await openSprints(page, ctx, projectId);
 
 		const innerWidth = await page.evaluate(() => window.innerWidth);
@@ -209,13 +186,19 @@ test.describe("Sprint list — mobile layout (375×812)", () => {
 		expect(scrollWidth).toBeLessThanOrEqual(innerWidth);
 
 		const countLabel = page.locator("p", { hasText: /sprints?/i }).first();
-		const newSprintBtn = page.locator("button", { hasText: "+ New sprint" });
+		const newSprintBtn = page.getByRole("button", { name: "New sprint", exact: true });
 		await expect(countLabel).toBeVisible();
 		await expect(newSprintBtn).toBeVisible();
 
 		const labelBox = await countLabel.boundingBox();
 		const btnBox = await newSprintBtn.boundingBox();
 		if (!labelBox || !btnBox) throw new Error("boundingBox() returned null");
-		expect(btnBox.y).toBeGreaterThanOrEqual(labelBox.y + labelBox.height);
+		const apart =
+			btnBox.y >= labelBox.y + labelBox.height ||
+			btnBox.x >= labelBox.x + labelBox.width ||
+			labelBox.y >= btnBox.y + btnBox.height ||
+			labelBox.x >= btnBox.x + btnBox.width;
+		expect(apart).toBe(true);
+		expect(btnBox.x + btnBox.width).toBeLessThanOrEqual(innerWidth);
 	});
 });

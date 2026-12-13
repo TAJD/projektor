@@ -18,43 +18,24 @@
  * DEV_USER_EMAIL set for the server-side auth bypass).
  */
 
-import * as fs from "node:fs";
-import * as path from "node:path";
-import { expect, test, type Page } from "@playwright/test";
+import { type Page } from "@playwright/test";
+import { expect, readCtx, test } from "./fixtures";
 import type { E2EContext } from "./global-setup";
-
-function readCtx(): E2EContext {
-	const file = path.resolve(process.cwd(), "e2e", ".e2e-ctx.json");
-	if (!fs.existsSync(file)) {
-		throw new Error(
-			"e2e/.e2e-ctx.json not found — did globalSetup succeed?\n" +
-				"Run with E2E_BASE_URL set to a dev deployment.",
-		);
-	}
-	return JSON.parse(fs.readFileSync(file, "utf-8")) as E2EContext;
-}
 
 async function openIssues(page: Page, ctx: E2EContext) {
 	await page.goto("/issues");
-	await page.evaluate(
-		({ slug }: { slug: string }) => {
-			localStorage.setItem("workspace-slug", slug);
-		},
-		{ slug: ctx.workspaceSlug },
-	);
-	await page.reload();
 	await page.waitForSelector("text=/\\d+ issues?/", { timeout: 15_000 });
 }
 
 async function openCreateModal(page: Page, ctx: E2EContext) {
 	await openIssues(page, ctx);
-	await page.locator("button", { hasText: "+ New issue" }).click();
+	await page.getByRole("button", { name: "New issue", exact: true }).click();
 	const dialog = page.locator('[role="dialog"][aria-label="Create new issue"]');
 	await expect(dialog).toBeVisible({ timeout: 5_000 });
 	return dialog;
 }
 
-test.describe("Mobile issue list layout (375×812)", () => {
+test.describe("Mobile issue list layout (375×812)", { tag: "@mobile" }, () => {
 	test("header row: New issue button and view toggle never overlap the count label", async ({
 		page,
 	}) => {
@@ -70,7 +51,7 @@ test.describe("Mobile issue list layout (375×812)", () => {
 		expect(innerWidth).toBeLessThan(640);
 
 		const countLabel = page.locator("p", { hasText: /issues?/ }).first();
-		const newIssueBtn = page.locator("button", { hasText: "+ New issue" });
+		const newIssueBtn = page.getByRole("button", { name: "New issue", exact: true });
 		await expect(countLabel).toBeVisible();
 		await expect(newIssueBtn).toBeVisible();
 
@@ -153,7 +134,7 @@ test.describe("Mobile issue list layout (375×812)", () => {
 		const ctx = readCtx();
 		await openIssues(page, ctx);
 
-		const newIssueBtn = page.locator("button", { hasText: "+ New issue" });
+		const newIssueBtn = page.getByRole("button", { name: "New issue", exact: true });
 		await expect(newIssueBtn).toBeVisible();
 		await newIssueBtn.click();
 

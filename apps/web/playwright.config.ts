@@ -40,10 +40,12 @@ export default defineConfig({
 	projects: [
 		{
 			name: "desktop",
+			grepInvert: /@mobile/,
 			use: { ...devices["Desktop Chrome"] },
 		},
 		{
 			name: "mobile",
+			grepInvert: /@desktop/,
 			use: {
 				...devices["Desktop Chrome"],
 				viewport: { width: 375, height: 812 },
@@ -57,6 +59,7 @@ export default defineConfig({
 		// Still not real Mobile Safari/iOS chrome — see apps/web/e2e/README.md.
 		{
 			name: "mobile-webkit",
+			grepInvert: /@desktop/,
 			use: {
 				...devices["iPhone 13"],
 			},

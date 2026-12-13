@@ -12,31 +12,12 @@
  * DEV_USER_EMAIL set for the server-side auth bypass).
  */
 
-import * as fs from "node:fs";
-import * as path from "node:path";
-import { expect, test, type Page } from "@playwright/test";
+import { type Page } from "@playwright/test";
+import { expect, readCtx, test } from "./fixtures";
 import type { E2EContext } from "./global-setup";
-
-function readCtx(): E2EContext {
-	const file = path.resolve(process.cwd(), "e2e", ".e2e-ctx.json");
-	if (!fs.existsSync(file)) {
-		throw new Error(
-			"e2e/.e2e-ctx.json not found — did globalSetup succeed?\n" +
-				"Run with E2E_BASE_URL set to a dev deployment."
-		);
-	}
-	return JSON.parse(fs.readFileSync(file, "utf-8")) as E2EContext;
-}
 
 async function openTokens(page: Page, ctx: E2EContext) {
 	await page.goto("/settings/tokens");
-	await page.evaluate(
-		({ slug }: { slug: string }) => {
-			localStorage.setItem("workspace-slug", slug);
-		},
-		{ slug: ctx.workspaceSlug }
-	);
-	await page.reload();
 }
 
 test.describe("Settings → API Tokens page", () => {
@@ -50,13 +31,12 @@ test.describe("Settings → API Tokens page", () => {
 
 		await openTokens(page, ctx);
 
-		// Heading always renders (before async data).
-		await expect(page.locator("h1", { hasText: "API Tokens" })).toBeVisible({ timeout: 15_000 });
+		await expect(page.getByRole("heading", { name: /API tokens/ })).toBeVisible({ timeout: 15_000 });
 
 		// -----------------------------------------------------------------------
 		// Step 1: Open the create form and submit
 		// -----------------------------------------------------------------------
-		const newTokenBtn = page.locator("button", { hasText: "+ New token" });
+		const newTokenBtn = page.getByRole("button", { name: "New token", exact: true });
 		await expect(newTokenBtn).toBeVisible({ timeout: 15_000 });
 		await newTokenBtn.click();
 
@@ -70,14 +50,19 @@ test.describe("Settings → API Tokens page", () => {
 		await expect(page.locator("p", { hasText: `Token created: ${tokenName}` })).toBeVisible({
 			timeout: 10_000,
 		});
-		await expect(page.locator("code")).toBeVisible();
+		const revealPanel = page.locator("div.rounded-md", {
+			has: page.locator("p", { hasText: `Token created: ${tokenName}` }),
+		});
+		await expect(revealPanel.locator("code").first()).toBeVisible();
 
 		await page.locator("button", { hasText: "Done" }).click();
 
 		// -----------------------------------------------------------------------
 		// Step 3: Token appears in the table
 		// -----------------------------------------------------------------------
-		const tokenRow = page.locator("tr", { hasText: tokenName });
+		const tokenRow = page
+			.locator("tr, div.border.rounded-md")
+			.filter({ hasText: tokenName, visible: true });
 		await expect(tokenRow).toBeVisible({ timeout: 10_000 });
 
 		// -----------------------------------------------------------------------
@@ -86,6 +71,6 @@ test.describe("Settings → API Tokens page", () => {
 		await tokenRow.locator("button", { hasText: "Revoke" }).click();
 		await tokenRow.locator("button", { hasText: "Yes" }).click();
 
-		await expect(page.locator("tr", { hasText: tokenName })).toHaveCount(0, { timeout: 10_000 });
+		await expect(tokenRow).toHaveCount(0, { timeout: 10_000 });
 	});
 });

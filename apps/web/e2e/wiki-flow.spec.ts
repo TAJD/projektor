@@ -12,32 +12,22 @@
  * DEV_USER_EMAIL set for the server-side auth bypass).
  */
 
-import * as fs from "node:fs";
-import * as path from "node:path";
-import { expect, test, type Page } from "@playwright/test";
+import { type Page } from "@playwright/test";
+import { expect, readCtx, test } from "./fixtures";
 import type { E2EContext } from "./global-setup";
 
 const INITIAL_CONTENT = "Hello from E2E wiki test";
 const UPDATED_CONTENT = "Updated by E2E wiki test";
 
-function readCtx(): E2EContext {
-	const file = path.resolve(process.cwd(), "e2e", ".e2e-ctx.json");
-	if (!fs.existsSync(file)) {
-		throw new Error(
-			"e2e/.e2e-ctx.json not found — did globalSetup succeed?\n" +
-				"Run with E2E_BASE_URL set to a dev deployment.",
-		);
-	}
-	return JSON.parse(fs.readFileSync(file, "utf-8")) as E2EContext;
-}
-
 async function openWiki(page: Page, ctx: E2EContext) {
 	await page.goto("/wiki");
-	// Inject the test workspace slug so the island queries the right workspace.
-	await page.evaluate(({ slug }: { slug: string }) => {
-		localStorage.setItem("workspace-slug", slug);
-	}, { slug: ctx.workspaceSlug });
-	await page.reload();
+}
+
+async function revealPageTree(page: Page) {
+	const viewport = page.viewportSize();
+	if (viewport && viewport.width < 640) {
+		await page.locator('button[aria-controls="wiki-page-tree"]', { hasText: "Pages" }).click();
+	}
 }
 
 /** Type into the CodeMirror editor. Clicks to focus, then types via keyboard. */
@@ -45,8 +35,7 @@ async function typeInEditor(page: Page, text: string) {
 	const editor = page.locator(".cm-content").first();
 	await editor.click();
 	// Select all existing content and replace it.
-	await page.keyboard.press("Control+a");
-	await page.keyboard.type(text);
+	await editor.fill(text);
 }
 
 test.describe("Wiki create and edit flow", () => {
@@ -57,10 +46,11 @@ test.describe("Wiki create and edit flow", () => {
 		);
 
 		const ctx = readCtx();
+		const wikiTitle = `E2E Test Wiki Page ${test.info().project.name} ${Date.now()}`;
 		await openWiki(page, ctx);
+		await revealPageTree(page);
 
-		// Wait for the sidebar to render (the "+ New page" button is always present).
-		const newPageBtn = page.locator("button", { hasText: "+ New page" });
+		const newPageBtn = page.getByRole("button", { name: "New page", exact: true });
 		await expect(newPageBtn).toBeVisible({ timeout: 15_000 });
 
 		// -----------------------------------------------------------------------
@@ -73,7 +63,7 @@ test.describe("Wiki create and edit flow", () => {
 
 		// Fill in the title.
 		const titleInput = page.locator("#create-title");
-		await titleInput.fill("E2E Test Wiki Page");
+		await titleInput.fill(wikiTitle);
 
 		// Fill in content via the CodeMirror editor.
 		await typeInEditor(page, INITIAL_CONTENT);
@@ -87,13 +77,19 @@ test.describe("Wiki create and edit flow", () => {
 		// -----------------------------------------------------------------------
 		// After creation the island navigates to the new page; the sidebar should
 		// now show the title as an active entry.
-		const treeEntry = page.locator("aside button", { hasText: "E2E Test Wiki Page" });
+		await expect(page.locator("main h1")).toContainText(wikiTitle, { timeout: 15_000 });
+		await revealPageTree(page);
+		const treeEntry = page.locator("aside button", { hasText: wikiTitle });
 		await expect(treeEntry).toBeVisible({ timeout: 15_000 });
+		if ((page.viewportSize()?.width ?? 1024) < 640) {
+			await page.mouse.click((page.viewportSize()?.width ?? 375) - 4, 100);
+			await expect(page.locator("#wiki-page-tree")).not.toBeInViewport();
+		}
 
 		// -----------------------------------------------------------------------
 		// Step 3: Verify the page content is rendered
 		// -----------------------------------------------------------------------
-		await expect(page.locator("h1")).toContainText("E2E Test Wiki Page", { timeout: 10_000 });
+		await expect(page.locator("main h1")).toContainText(wikiTitle, { timeout: 10_000 });
 		// Content is rendered inside .prose as HTML from markdown.
 		await expect(page.locator(".prose")).toContainText(INITIAL_CONTENT, { timeout: 5_000 });
 
@@ -125,7 +121,7 @@ test.describe("Wiki create and edit flow", () => {
 // dedicated Edit/Preview toggle replaces the desktop side-by-side layout
 // below 640px) — these tests lock that behaviour in.
 test.describe("Wiki editor — mobile layout (375×812)", () => {
-	test("editor fits the viewport and shows the mobile Edit/Preview toggle", async ({ page }) => {
+	test("editor fits the viewport and shows the mobile Edit/Preview toggle", { tag: "@mobile" }, async ({ page }) => {
 		test.skip(
 			!process.env.E2E_BASE_URL,
 			"E2E_BASE_URL not set — skipping live deployment test",
@@ -133,11 +129,12 @@ test.describe("Wiki editor — mobile layout (375×812)", () => {
 
 		const ctx = readCtx();
 		await openWiki(page, ctx);
+		await revealPageTree(page);
 
 		const innerWidth = await page.evaluate(() => window.innerWidth);
 		expect(innerWidth).toBeLessThan(640);
 
-		const newPageBtn = page.locator("button", { hasText: "+ New page" });
+		const newPageBtn = page.getByRole("button", { name: "New page", exact: true });
 		await expect(newPageBtn).toBeVisible({ timeout: 15_000 });
 		await newPageBtn.click();
 
@@ -180,11 +177,7 @@ test.describe("Wiki reader — mobile layout (PROJ-664)", () => {
 			await page.setViewportSize(viewport);
 			await openWiki(page, ctx);
 
-			// Wiki index route (no page selected) — must not be a blank screen
-			// behind a full-height sidebar.
-			await expect(
-				page.locator("text=/Select a page from the sidebar/i")
-			).toBeInViewport({ timeout: 15_000 });
+			await expect(page.getByText("No page open")).toBeInViewport({ timeout: 15_000 });
 
 			let scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
 			expect(scrollWidth).toBeLessThanOrEqual(viewport.width);
@@ -195,7 +188,7 @@ test.describe("Wiki reader — mobile layout (PROJ-664)", () => {
 			// drawer on mobile — open it via the "Pages" trigger first.
 			await page.locator('button[aria-controls="wiki-page-tree"]', { hasText: "Pages" }).click();
 
-			const newPageBtn = page.locator("button", { hasText: "+ New page" });
+			const newPageBtn = page.getByRole("button", { name: "New page", exact: true });
 			await expect(newPageBtn).toBeVisible({ timeout: 15_000 });
 			await newPageBtn.click();
 			await page
@@ -205,7 +198,7 @@ test.describe("Wiki reader — mobile layout (PROJ-664)", () => {
 				);
 			await page.locator("button", { hasText: "Create page" }).click();
 
-			const h1 = page.locator("h1");
+			const h1 = page.locator("main h1");
 			await expect(h1).toBeVisible({ timeout: 15_000 });
 			await expect(h1).toBeInViewport();
 
@@ -230,19 +223,19 @@ test.describe("Wiki reader — mobile layout (PROJ-664)", () => {
 
 		await page.locator('button[aria-controls="wiki-page-tree"]', { hasText: "Pages" }).click();
 
-		const newPageBtn = page.locator("button", { hasText: "+ New page" });
+		const newPageBtn = page.getByRole("button", { name: "New page", exact: true });
 		await expect(newPageBtn).toBeVisible({ timeout: 15_000 });
 		await newPageBtn.click();
 		await page
 			.locator("#create-title")
 			.fill(`PROJ-664 action row ${ctx.workspaceSlug} ${test.info().project.name}`);
 		await page.locator("button", { hasText: "Create page" }).click();
-		await expect(page.locator("h1")).toBeVisible({ timeout: 15_000 });
+		await expect(page.locator("main h1")).toBeVisible({ timeout: 15_000 });
 
 		await expect(page.locator("button", { hasText: "Edit" })).toBeVisible();
 		await expect(page.locator("button", { hasText: "Move" })).toBeHidden();
 		await expect(page.locator("button", { hasText: "Delete" })).toBeHidden();
-		await expect(page.locator("button", { hasText: "+ Child page" })).toBeHidden();
+		await expect(page.locator("button", { hasText: "Child page" })).toBeHidden();
 
 		const overflowTrigger = page.locator('button[aria-label="More page actions"]');
 		await expect(overflowTrigger).toBeVisible();
@@ -252,7 +245,7 @@ test.describe("Wiki reader — mobile layout (PROJ-664)", () => {
 		await expect(menu).toBeVisible();
 		await expect(menu.locator('[role="menuitem"]', { hasText: "Move" })).toBeVisible();
 		await expect(menu.locator('[role="menuitem"]', { hasText: "Delete" })).toBeVisible();
-		await expect(menu.locator('[role="menuitem"]', { hasText: "+ Child page" })).toBeVisible();
+		await expect(menu.locator('[role="menuitem"]', { hasText: "Child page" })).toBeVisible();
 	});
 
 	test("'Pages' drawer opens, closes via scrim/Esc/navigation, and doesn't cover the article when closed", async ({
@@ -266,13 +259,13 @@ test.describe("Wiki reader — mobile layout (PROJ-664)", () => {
 
 		await page.locator('button[aria-controls="wiki-page-tree"]', { hasText: "Pages" }).click();
 
-		const newPageBtn = page.locator("button", { hasText: "+ New page" });
+		const newPageBtn = page.getByRole("button", { name: "New page", exact: true });
 		await expect(newPageBtn).toBeVisible({ timeout: 15_000 });
 		await newPageBtn.click();
 		const pageTitle = `PROJ-664 drawer nav target ${ctx.workspaceSlug} ${test.info().project.name}`;
 		await page.locator("#create-title").fill(pageTitle);
 		await page.locator("button", { hasText: "Create page" }).click();
-		await expect(page.locator("h1")).toContainText(pageTitle, {
+		await expect(page.locator("main h1")).toContainText(pageTitle, {
 			timeout: 15_000,
 		});
 

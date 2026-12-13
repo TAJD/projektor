@@ -6,7 +6,7 @@
  * green for contributors who don't have CF credentials.
  */
 
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 
 const hasAuth =
 	!!process.env.E2E_BASE_URL &&
