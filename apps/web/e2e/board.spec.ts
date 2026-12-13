@@ -39,15 +39,14 @@ function uniqueTitle(label: string): string {
 }
 
 /**
- * Navigate to /issues, inject board view into localStorage,
- * then reload so the Preact island picks it up.
+ * Open /issues with the board view preference already in localStorage,
+ * so the Preact island reads it on its first render.
  */
 async function openBoard(page: Page) {
-	await page.goto("/issues");
-	await page.evaluate(() => {
+	await page.addInitScript(() => {
 		localStorage.setItem("issues-view", "board");
 	});
-	await page.reload();
+	await page.goto("/issues");
 
 	// Wait for the board columns to render.  The island shows "Loading issues…"
 	// while fetching, so we wait for the aria-labelled sections to appear.

@@ -127,10 +127,13 @@ Three projects. Pick the narrowest one that answers your question:
   engine behaviour that Chromium can't reproduce, such as visual-viewport and on-screen
   keyboard resize events, or `position: fixed` under scroll. It caught the PROJ-397 and
   PROJ-566 mobile-modal bugs. It still doesn't replace a real device: there's no Safari
-  chrome and no PWA install coverage.
+  chrome and no PWA install coverage. On Windows the project is left out, because
+  Playwright's Windows WebKit build crashes on View Transitions where Linux WebKit doesn't
+  (PROJ-1138). Run it in Docker with `e2e/webkit-linux.sh`.
 
 ```bash
-pnpm --filter @projektor/web exec playwright test --project=mobile-webkit
+pnpm --filter @projektor/web exec playwright test --project=mobile-webkit   # Linux, macOS
+bash apps/web/e2e/webkit-linux.sh --grep-invert @long                      # Windows (Docker)
 ```
 
 ## Git hooks (lefthook)
