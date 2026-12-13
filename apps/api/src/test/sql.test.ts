@@ -21,6 +21,19 @@ describe("sanitizeFtsQuery (PROJ-518)", () => {
 	it("returns an empty string for blank input", () => {
 		expect(sanitizeFtsQuery("   ")).toBe("");
 	});
+
+	it("keeps terms written in a non-Latin script (PROJ-1140)", () => {
+		expect(sanitizeFtsQuery("привет κόσμε")).toBe('"привет" "κόσμε"');
+	});
+
+	it("makes a CJK term a prefix query, since unicode61 keeps a whole CJK run as one token (PROJ-1140)", () => {
+		expect(sanitizeFtsQuery("協賛 roadmap")).toBe('"協賛" * "roadmap"');
+		expect(sanitizeFtsQuery("회의")).toBe('"회의" *');
+	});
+
+	it("still neutralizes syntax inside a CJK term (PROJ-1140)", () => {
+		expect(sanitizeFtsQuery('協"賛*')).toBe('"協""賛*" *');
+	});
 });
 
 describe("inChunks", () => {

@@ -13,12 +13,18 @@ const D1_BOUND_PARAM_LIMIT = 100;
 // FTS5 MATCH treats bare input as query syntax (AND/OR/NOT, column filters, prefix "*",
 // etc). Wrap each whitespace-separated token in double quotes so raw user text is always
 // treated as a literal phrase search, never interpreted as FTS query syntax.
+const HAS_WORD_CHAR = /[\p{L}\p{N}_]/u;
+const HAS_CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
+
 export function sanitizeFtsQuery(q: string): string {
 	return q
 		.trim()
 		.split(/\s+/)
-		.filter((t) => Boolean(t) && /\w/.test(t))
-		.map((t) => `"${t.replace(/"/g, '""')}"`)
+		.filter((t) => HAS_WORD_CHAR.test(t))
+		.map((t) => {
+			const phrase = `"${t.replace(/"/g, '""')}"`;
+			return HAS_CJK.test(t) ? `${phrase} *` : phrase;
+		})
 		.join(" ");
 }
 
