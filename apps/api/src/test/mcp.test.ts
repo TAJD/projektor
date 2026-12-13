@@ -205,6 +205,29 @@ describe("MCP endpoint", () => {
 		expect(results[0].title).toBe("MCP Docs");
 	});
 
+	it("tools/call search_wiki finds pages by a Japanese prefix and a Cyrillic word (PROJ-1140)", async () => {
+		await SELF.fetch("http://localhost/api/wiki", {
+			method: "POST",
+			headers,
+			body: JSON.stringify({ title: "協賛の方針", content: "Описание спонсорства" }),
+		});
+
+		const search = async (query: string) => {
+			const res = (await mcpCall<{ content: Array<{ text: string }> }>(
+				workspaceId,
+				"tools/call",
+				{ name: "search_wiki", arguments: { query } },
+				headers
+			)) as JsonRpcResult<{ content: Array<{ text: string }> }>;
+			return (
+				JSON.parse(res.result.content[0].text) as { items: Array<{ title: string }> }
+			).items.map((r) => r.title);
+		};
+
+		expect(await search("協賛")).toEqual(["協賛の方針"]);
+		expect(await search("спонсорства")).toEqual(["協賛の方針"]);
+	});
+
 	it("tools/call get_wiki_page retrieves a page", async () => {
 		await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",

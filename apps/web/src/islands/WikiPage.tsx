@@ -3484,10 +3484,6 @@ function useCreatePageForm(
 			return;
 		}
 		const finalSlug = createSlug.trim() || slugify(createTitle);
-		if (!finalSlug) {
-			setCreateError("Slug could not be derived from title.");
-			return;
-		}
 		setCreateSaving(true);
 		setCreateError(null);
 		try {
@@ -3496,7 +3492,7 @@ function useCreatePageForm(
 				workspaceSlug,
 				body: {
 					title: createTitle.trim(),
-					slug: finalSlug,
+					...(finalSlug ? { slug: finalSlug } : {}),
 					...(createTemplateSlug
 						? { templateSlug: createTemplateSlug }
 						: { content: createContent }),
