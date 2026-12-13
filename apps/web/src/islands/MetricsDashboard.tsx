@@ -152,7 +152,7 @@ function useRangeUrlSync() {
 		params.set("since", range.since);
 		params.set("until", range.until);
 		params.set("granularity", range.granularity);
-		history.replaceState(null, "", `?${params.toString()}`);
+		history.replaceState(history.state, "", `?${params.toString()}`);
 	}, [range.since, range.until, range.granularity]);
 
 	return [range, setRange] as const;

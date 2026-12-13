@@ -563,6 +563,19 @@ describe("PROJ-431 — first paint", () => {
 	});
 });
 
+describe("canonical URL keeps the router's history state (PROJ-1137)", () => {
+	it("rewrites the address bar without wiping history.state", async () => {
+		const routerState = { index: 3, scrollX: 0, scrollY: 0 };
+		history.replaceState(routerState, "", "/issues/view?id=plain-1");
+		setupFetch(PLAIN_ISSUE_DATA);
+
+		render(<IssueDetail issueId="plain-1" />);
+
+		await waitFor(() => expect(window.location.pathname).toMatch(/^\/projects\/PROJ\/issues\/7\//));
+		expect(history.state).toEqual(routerState);
+	});
+});
+
 // ─── PROJ-438: critical path ──────────────────────────────────────────────────
 
 describe("PROJ-438 — critical path", () => {
