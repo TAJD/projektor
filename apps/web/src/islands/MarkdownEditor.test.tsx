@@ -5,7 +5,9 @@
 // toolbar buttons and preview pane content. cleanup runs via setup.ts afterEach.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { EditorView } from "@codemirror/view";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/preact";
+import { useState } from "preact/hooks";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearLinkPreviewCache } from "../utils/link-cards";
 import MarkdownEditor, { PASTE_IMAGE_TYPES } from "./MarkdownEditor";
@@ -426,5 +428,54 @@ describe("MarkdownEditor — pasted links (PROJ-1036)", () => {
 		fireEvent.keyDown(findCmContent(container), { key: "End", ctrlKey: true });
 		pasteText(container, url);
 		expect(screen.queryByRole("toolbar", { name: "Pasted link" })).toBeNull();
+	});
+});
+
+describe("MarkdownEditor — controlled value sync (PROJ-1136)", () => {
+	function Controlled({ initial = "" }: { initial?: string }) {
+		const [value, setValue] = useState(initial);
+		return (
+			<>
+				<MarkdownEditor value={value} onChange={setValue} />
+				<button type="button" onClick={() => setValue("reset")}>
+					reset
+				</button>
+			</>
+		);
+	}
+
+	function viewOf(container: Element): EditorView {
+		const view = EditorView.findFromDOM(findCmContent(container));
+		if (!view) throw new Error("no EditorView");
+		return view;
+	}
+
+	async function flushRender() {
+		for (let i = 0; i < 3; i++) await Promise.resolve();
+	}
+
+	it("keeps a keystroke that lands before the previous keystroke's echo has synced", async () => {
+		const { container } = render(<Controlled />);
+		const view = viewOf(container);
+
+		view.dispatch({ changes: { from: 0, insert: "h" } });
+		await flushRender();
+		view.dispatch({ changes: { from: view.state.doc.length, insert: "e" } });
+		await flushRender();
+		view.dispatch({ changes: { from: view.state.doc.length, insert: "y" } });
+		await new Promise((resolve) => setTimeout(resolve, 150));
+
+		expect(view.state.doc.toString()).toBe("hey");
+	});
+
+	it("still applies a genuinely external value change", async () => {
+		const { container } = render(<Controlled initial="draft" />);
+		const view = viewOf(container);
+
+		view.dispatch({ changes: { from: view.state.doc.length, insert: "!" } });
+		await new Promise((resolve) => setTimeout(resolve, 150));
+		fireEvent.click(screen.getByRole("button", { name: "reset" }));
+
+		await waitFor(() => expect(view.state.doc.toString()).toBe("reset"));
 	});
 });

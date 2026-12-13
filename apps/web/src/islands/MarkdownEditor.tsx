@@ -43,6 +43,8 @@ export interface Props {
 // pasting one falls through to a manual "Attach file" upload instead of auto-embedding).
 export const PASTE_IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
 
+const MAX_UNECHOED = 32;
+
 function imageFilesFromClipboard(data: DataTransfer | null): File[] {
 	if (!data) return [];
 	const files: File[] = [];
@@ -486,19 +488,13 @@ function useMarkdownEditorView(
 	onImageFileRef.current = onImageFile;
 	const linkPasteRef = useRef(linkPaste);
 	linkPasteRef.current = linkPaste;
-	// The last doc content WE emitted via onChange. The "sync externally-driven value"
-	// effect below compares the incoming `value` prop against this — not against the
-	// live doc — so a same-tick echo of our own change (however delayed by Preact's
-	// scheduling) is recognized as our own and skipped, instead of being re-dispatched
-	// as if it were an external change and potentially clobbering keystrokes typed since
-	// (PROJ-305: this race was making the editor appear to freeze mid-typing).
-	const lastEmitted = useRef(value);
+	// Doc contents we emitted via onChange whose echo hasn't come back through `value` yet.
+	// An echo can lag several keystrokes behind (PROJ-305, PROJ-1136), so any of these is ours.
+	const unechoed = useRef<string[]>([]);
 	// True while the sync effect below is applying an external `value` change via
 	// view.dispatch(). CM's own dispatch->updateListener call is synchronous, so
 	// without this flag that dispatch re-enters onChange, which re-renders, whose
-	// effect dispatches again — a synchronous ping-pong that locks the tab on every
-	// keystroke (PROJ-312; the lastEmitted equality check alone doesn't catch this
-	// because the echoed update can race ahead of it).
+	// effect dispatches again — a synchronous ping-pong that locks the tab (PROJ-312).
 	const applyingExternal = useRef(false);
 
 	useEffect(() => {
@@ -525,7 +521,8 @@ function useMarkdownEditorView(
 					linkPasteRef.current.onUpdate(update);
 					if (update.docChanged && !applyingExternal.current) {
 						const next = update.state.doc.toString();
-						lastEmitted.current = next;
+						unechoed.current.push(next);
+						if (unechoed.current.length > MAX_UNECHOED) unechoed.current.shift();
 						onChange(next);
 					}
 				}),
@@ -588,16 +585,18 @@ function useMarkdownEditorView(
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, []);
 
-	// Sync externally-driven value changes (e.g. switching issues). If `value` matches
-	// what we last emitted, this render is just our own change echoing back through
-	// props — nothing to do, regardless of whether the doc has since moved on further.
+	// Sync externally-driven value changes (e.g. switching issues); skip echoes of our own.
 	useEffect(() => {
-		if (value === lastEmitted.current) return;
-		lastEmitted.current = value;
+		const echoed = unechoed.current.indexOf(value);
+		if (echoed !== -1) {
+			unechoed.current.splice(0, echoed + 1);
+			return;
+		}
 		const view = viewRef.current;
 		if (!view) return;
 		const current = view.state.doc.toString();
 		if (current === value) return;
+		unechoed.current = [];
 		applyingExternal.current = true;
 		try {
 			view.dispatch({
