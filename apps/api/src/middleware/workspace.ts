@@ -170,6 +170,13 @@ export async function workspaceMiddleware(c: Context<HonoEnv>, next: Next) {
 	return next();
 }
 
+export async function optionalWorkspaceMiddleware(c: Context<HonoEnv>, next: Next) {
+	const headerSlug = c.req.header("X-Workspace-Slug");
+	const routingEnabled = subdomainRoutingEnabled(c.env.WORKSPACE_SUBDOMAIN_ROUTING);
+	if (!resolveWorkspaceTarget(c, headerSlug, routingEnabled).slug) return next();
+	return workspaceMiddleware(c, next);
+}
+
 export async function pathWorkspaceMiddleware(c: Context<HonoEnv>, next: Next) {
 	const workspace = c.get("workspace") as { slug: string } | undefined;
 	if (c.req.param("slug") !== workspace?.slug) {
