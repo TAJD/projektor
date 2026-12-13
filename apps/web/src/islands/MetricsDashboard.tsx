@@ -2,6 +2,7 @@ import { ChevronRightIcon } from "@heroicons/react/24/outline";
 import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import type uPlot from "uplot";
+import { ja } from "../laminar/ja";
 import {
 	currentProject,
 	ensureProjectResolved,
@@ -328,7 +329,9 @@ function DistributionTiles({
 					<MetricHelp id={metricId} />
 				</h2>
 			)}
-			{showHeading && caption && <p class="m-0 mb-3 text-[0.72rem] text-text-muted">{caption}</p>}
+			{showHeading && caption && (
+				<p class="m-0 mb-3 text-[0.72rem] text-text-muted">{ja(caption)}</p>
+			)}
 			<div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
 				<StatTile label="Count" value={String(dist.count)} />
 				<StatTile label="Avg" value={format(dist.avg)} />
@@ -736,7 +739,7 @@ function SectionBand({
 							</span>
 							<h2 class="m-0 inline text-lg font-bold text-text-base">{title}</h2>
 						</span>
-						{summary && <p class="m-0 mt-1 ml-5 text-sm text-text-muted">{summary}</p>}
+						{summary && <p class="m-0 mt-1 ml-5 text-sm text-text-muted">{ja(summary)}</p>}
 					</summary>
 					<div class="flex flex-col pt-4">{children}</div>
 				</details>

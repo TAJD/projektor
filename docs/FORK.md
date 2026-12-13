@@ -76,6 +76,21 @@
 
 足しただけ: `packages/db/migrations/0086_laminar_wiki_sort_order.sql`、`apps/api/src/test/laminar-wiki.test.ts`。
 
+## 画面の文の日本語（上流のファイルを書き換えた所）
+
+上流に i18n の仕組みは無い。画面の「文」（説明・空の画面・エラー・確認・入力の補助）だけを日本語にし、「名前」（画面・指標・状態の名前、表の見出し、短いボタン）は英語のまま残す。言語の切り替えは無い。
+
+- 辞書は `apps/web/src/laminar/ja.ts` の 1 か所。鍵は上流の英語の文そのもので、上流のファイルでは文を書き換えず、表示する所で `ja()` に通すだけにする。
+- 上流が英語の文を変えると、その文は英語のまま出る（壊れない）。`apps/web/src/laminar/ja.test.ts` が、辞書の鍵が上流のソースから消えたことを知らせる。上流と合わせるときに衝突したら、上流側を取ってから下の表の `ja()` を足し直す。
+
+| ファイル | 何を |
+|---|---|
+| `apps/web/src/islands/MetricHelp.tsx` | `ja` の import、i の説明（定義と式）と見出しの下の文を `ja()` に通す |
+| `apps/web/src/islands/GlossaryHelp.tsx` | `ja` の import、ナビとタブの i の説明を `ja()` に通す |
+| `apps/web/src/islands/MetricsDashboard.tsx` | `ja` の import、4 枚の数の上の文と、畳んだ欄の説明を `ja()` に通す |
+
+足しただけ: `apps/web/src/laminar/ja.ts`・`apps/web/src/laminar/ja.test.ts`。
+
 ## 上流の workflow を fork で止めている所
 
 上流のリリース・配布・文書サイトの workflow は、fork では要らず、動くと失敗する（上流の環境や権限を前提にしている）。消さずに、job に `if: github.repository == 'TAJD/projektor'` を付けて動かなくしている。上流と合わせるときに衝突したら、上流側を取ってからこの条件を足し直す。

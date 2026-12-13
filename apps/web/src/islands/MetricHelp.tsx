@@ -1,5 +1,6 @@
 import { InformationCircleIcon } from "@heroicons/react/24/outline";
 import { useCallback, useEffect, useId, useRef, useState } from "preact/hooks";
+import { ja } from "../laminar/ja";
 import { METRIC_DEFINITIONS, type MetricId } from "./metric-definitions";
 import { Popover } from "./ui/Popover";
 
@@ -121,8 +122,8 @@ export function MetricHelp({ id }: { id: MetricId }) {
 					elementRef={popoverRef}
 					position={popoverPos}
 				>
-					<p class="m-0 mb-1 text-[0.8rem] text-text-base">{def.definition}</p>
-					<p class="m-0 text-[0.72rem] text-text-muted">{def.computation}</p>
+					<p class="m-0 mb-1 text-[0.8rem] text-text-base">{ja(def.definition)}</p>
+					<p class="m-0 text-[0.72rem] text-text-muted">{ja(def.computation)}</p>
 				</Popover>
 			)}
 		</span>
@@ -140,7 +141,7 @@ export function SectionHeading({ metricId, caption }: { metricId: MetricId; capt
 				{def.label}
 				<MetricHelp id={metricId} />
 			</h2>
-			{caption && <p class="m-0 mb-3 text-[0.72rem] text-text-muted">{caption}</p>}
+			{caption && <p class="m-0 mb-3 text-[0.72rem] text-text-muted">{ja(caption)}</p>}
 		</>
 	);
 }

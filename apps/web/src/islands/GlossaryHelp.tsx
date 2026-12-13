@@ -1,5 +1,6 @@
 import { InformationCircleIcon } from "@heroicons/react/24/outline";
 import { useCallback, useEffect, useId, useRef, useState } from "preact/hooks";
+import { ja } from "../laminar/ja";
 import { GLOSSARY_TERMS, type GlossaryTermId } from "./glossary-definitions";
 import { Popover } from "./ui/Popover";
 
@@ -117,7 +118,7 @@ export function GlossaryHelp({ id }: { id: GlossaryTermId }) {
 					elementRef={popoverRef}
 					position={popoverPos}
 				>
-					<p class="m-0 text-[0.8rem] text-text-base">{term.definition}</p>
+					<p class="m-0 text-[0.8rem] text-text-base">{ja(term.definition)}</p>
 				</Popover>
 			)}
 		</span>
