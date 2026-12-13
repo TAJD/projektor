@@ -1,5 +1,5 @@
 import * as fs from "node:fs";
-import { test as base, expect } from "@playwright/test";
+import { test as base, expect, type Page } from "@playwright/test";
 import { CTX_FILE, type E2EContext } from "./global-setup";
 
 export function readCtx(): E2EContext {
@@ -38,5 +38,9 @@ export const test = base.extend<{ ctx: E2EContext }>({
 		await use(context);
 	},
 });
+
+export async function waitForHydration(page: Page, component: string) {
+	await expect(page.locator(`astro-island[component-url*="${component}"]`).first()).not.toHaveAttribute("ssr");
+}
 
 export { expect };

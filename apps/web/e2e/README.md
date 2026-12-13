@@ -1,12 +1,13 @@
 # Playwright E2E
 
 End-to-end tests for the web app (board, issues, wiki, sprints, epics, groups, sharing,
-settings and mobile layouts; one `*.spec.ts` per area). They target a **deployed
-dev instance**, not a local dev server, and don't run in CI.
+settings and mobile layouts; one `*.spec.ts` per area). They target a **dev
+instance**, either deployed or the [local stack](#running-against-a-local-stack), and
+don't run in CI.
 
-> **Status (run 2026-12-13, local stack):** desktop and mobile pass. Four mobile-webkit
-> tests fail because WebKit crashes on client-side navigation into an issue page
-> (PROJ-1138). See [What was executed](#what-was-executed-vs-what-needs-a-live-run).
+> **Status (run 2026-12-13, local stack):** all three projects pass. On Windows,
+> `mobile-webkit` runs in Linux through `e2e/webkit-linux.sh`
+> ([why](#projects)). See [What was executed](#what-was-executed-vs-what-needs-a-live-run).
 
 ---
 
@@ -17,6 +18,7 @@ dev instance**, not a local dev server, and don't run in CI.
 | Node ≥ 22.12 | Repo engine requirement (`package.json`) |
 | Playwright browsers | `pnpm --filter @projektor/web exec playwright install --with-deps chromium webkit` |
 | Dev deployment | `ENVIRONMENT=development`, `DEV_USER_EMAIL` set on the Worker |
+| Docker (Windows only) | For `mobile-webkit`, which runs in the official Playwright Linux image (see [Projects](#projects)) |
 
 ### Why a deployed dev instance?
 
@@ -71,7 +73,10 @@ pnpm --filter @projektor/web exec playwright test
 # Run a single project:
 pnpm --filter @projektor/web exec playwright test --project=desktop
 pnpm --filter @projektor/web exec playwright test --project=mobile
-pnpm --filter @projektor/web exec playwright test --project=mobile-webkit
+pnpm --filter @projektor/web exec playwright test --project=mobile-webkit   # Linux, macOS
+
+# mobile-webkit from Windows, in Docker (localhost URLs become host.docker.internal):
+bash apps/web/e2e/webkit-linux.sh --grep-invert @long
 
 # Same as the first command but without @long tests (package.json script):
 pnpm --filter @projektor/web test:e2e
@@ -174,6 +179,18 @@ project). Everything else runs in all three:
   engine quirks (visual viewport, `position: fixed` under scroll) that Chromium emulation
   cannot; it is not real Mobile Safari (browser chrome, PWA install are not covered).
 
+**`mobile-webkit` is left out on Windows** (`process.platform === "win32"`). Playwright's
+Windows WebKit build crashes whenever Astro's `<ClientRouter />` swaps into an issue page
+using the native View Transitions API. On the same server and build, Windows WebKit
+crashed 4/4 runs and Linux WebKit 0/6. With the API removed, Windows crashed 0/6. Safari
+doesn't run on Windows, so that build stands in for no real browser. The investigation
+is on PROJ-1138.
+
+`e2e/webkit-linux.sh` runs the project in `mcr.microsoft.com/playwright:v<version>-noble`.
+It uses the same Playwright version as `apps/web`, passes the env vars through, and writes
+failure artifacts to `apps/web/test-results`. It works on Linux and macOS too, but there
+you can run `--project=mobile-webkit` directly.
+
 Other config: one worker, serial; no retries locally, 1 in CI; trace on first retry;
 screenshot on failure; HTML reporter. The only in-spec project filter is `editor-freeze`
 (desktop only).
@@ -188,6 +205,11 @@ under a unique name and looks them up by that name.
 and request at the seeded workspace: it overrides `X-Workspace-Slug` and rewrites
 `/api/workspaces/<slug>` paths. It also hides the Astro dev toolbar, which otherwise
 intercepts taps under `astro dev`.
+
+Islands are server-rendered, so a button can be visible before its click handler exists.
+Wait for hydration, not visibility, before interacting with an island:
+`waitForHydration(page, "WikiPage")` waits until that island's `<astro-island>` loses its
+`ssr` attribute.
 
 ### Specs
 
@@ -231,20 +253,15 @@ seeded drag issue.
 
 ## What was executed vs. what needs a live run
 
-| Check | Status |
-|---|---|
-Last full run: 2026-12-13, `--grep-invert @long`, against the local stack above (astro dev
-plus `wrangler dev`, not a deployment).
+Last full run: 2026-12-13, `--grep-invert @long`, against the local stack above (`wrangler
+dev`, with `astro dev` in front for the Windows run), not against a deployment.
 
-| Project | Passed | Failed | Skipped |
-|---|---|---|---|
-| desktop | 27 | 0 | 3 |
-| mobile | 39 | 0 | 3 |
-| mobile-webkit | 35 | 4 | 3 |
+| Project | Where | Passed | Failed | Skipped |
+|---|---|---|---|---|
+| desktop | Windows, Chromium | 27 | 0 | 3 |
+| mobile | Windows, Chromium | 39 | 0 | 3 |
+| mobile-webkit | Linux WebKit via `webkit-linux.sh` | 39 | 0 | 3 |
 
-- **Failed (all mobile-webkit, PROJ-1138):** create-issue ×2, epics "epic detail page
-  stacks…", and issue-attachments "wiki page reference…". The page crashes on a client-side
-  navigation into an issue page. Loading the same URL directly works.
 - **Skipped, by design without the env vars:** `smoke` (needs the Access vars and
   `PROJEKTOR_API_TOKEN`) and `confinement` ×2 (needs `E2E_MEMBER_EMAIL` and
   `E2E_MEMBER_TOKEN`).
