@@ -2,8 +2,10 @@ import type { Dispatch, StateUpdater } from "preact/hooks";
 import { useState } from "preact/hooks";
 import { apiFetch } from "../../utils/api-client";
 import { dateInputToUnix, unixToDateInput } from "../../utils/date-input";
+import { sprintBoardUrl } from "../../utils/issue-url";
 import type { Issue } from "../board-utils";
 import { Button } from "../ui/Button";
+import { CopyButton } from "../ui/CopyButton";
 import { XMarkIcon } from "../ui/icons";
 
 export interface SprintDetail {
@@ -272,6 +274,11 @@ function SprintBannerView({
 				>
 					Edit
 				</button>
+				<CopyButton
+					text={`${window.location.origin}${sprintBoardUrl(sprintDetail.id)}`}
+					label={`Copy link to sprint ${sprintDetail.name}`}
+					idleText="Copy link"
+				/>
 				<button
 					type="button"
 					onClick={() => setFilterSprintId("")}

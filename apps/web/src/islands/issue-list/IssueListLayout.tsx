@@ -116,6 +116,7 @@ function IssueListTop({
 				totalIssues={data.total}
 				projectsCount={data.projects.length}
 				filterProject={filters.filterProject}
+				backlogSprints={data.sprintsScoped ? data.sprints : null}
 				openCreateModal={createModal.openCreateModal}
 			/>
 		</>
@@ -142,6 +143,7 @@ function IssueListMain({
 				searchQuery={search.searchQuery}
 				view={view}
 				issues={filtered}
+				sprints={data.sprintsScoped ? data.sprints : null}
 				projects={data.projects}
 				statuses={data.statuses}
 				members={createModal.members}

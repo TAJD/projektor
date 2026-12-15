@@ -1,7 +1,7 @@
 import { useEffect, useState } from "preact/hooks";
 import { apiFetch } from "../../utils/api-client";
 import { fetchAllIssues } from "../../utils/paginate";
-import type { Issue, TaskStatus } from "../board-utils";
+import type { BacklogSprint, Issue, TaskStatus } from "../board-utils";
 import type { SprintDetail } from "./SprintBannerSection";
 import type { ProjectMeta } from "./types";
 
@@ -15,7 +15,7 @@ function useSprintLookups(
 	filterProject: string,
 	filterSprintId: string
 ) {
-	const [sprints, setSprints] = useState<Array<{ id: string; name: string; status: string }>>([]);
+	const [sprints, setSprints] = useState<BacklogSprint[]>([]);
 	const [sprintDetail, setSprintDetail] = useState<SprintDetail | null>(null);
 
 	// Fetch project's sprints when project filter is active, or when a sprintId is set
@@ -38,7 +38,7 @@ function useSprintLookups(
 					if (!proj) return;
 					projectId = proj.id;
 				}
-				const data = await apiFetch<{ items: Array<{ id: string; name: string; status: string }> }>(
+				const data = await apiFetch<{ items: BacklogSprint[] }>(
 					`/api/sprints?projectId=${encodeURIComponent(projectId)}`,
 					{ workspaceSlug }
 				);
@@ -72,7 +72,13 @@ function useSprintLookups(
 		};
 	}, [filterSprintId, workspaceSlug]);
 
-	return { sprints, setSprints, sprintDetail, setSprintDetail };
+	return {
+		sprints,
+		sprintsScoped: !!filterProject || !!fallbackProjectId,
+		setSprints,
+		sprintDetail,
+		setSprintDetail,
+	};
 }
 
 /**
@@ -95,7 +101,7 @@ export function useIssueLookups(
 	// list (PROJ-211) so the dropdown is complete and survives "Hide epics", which
 	// now excludes epic-typed issues from the list server-side.
 	const [epics, setEpics] = useState<Issue[]>([]);
-	const { sprints, setSprints, sprintDetail, setSprintDetail } = useSprintLookups(
+	const { sprints, sprintsScoped, setSprints, sprintDetail, setSprintDetail } = useSprintLookups(
 		workspaceSlug,
 		filterProject,
 		filterSprintId
@@ -184,6 +190,7 @@ export function useIssueLookups(
 		taskTypesLoaded,
 		epics,
 		sprints,
+		sprintsScoped,
 		sprintDetail,
 		setSprintDetail,
 		setSprints,

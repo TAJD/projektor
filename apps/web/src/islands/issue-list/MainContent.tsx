@@ -1,4 +1,4 @@
-import type { AssigneeRef, Issue, SortKey, TaskStatus } from "../board-utils";
+import type { AssigneeRef, BacklogSprint, Issue, SortKey, TaskStatus } from "../board-utils";
 import type { Member } from "../issue-detail-helpers";
 import BacklogView from "./BacklogView";
 import BoardView from "./BoardView";
@@ -16,6 +16,7 @@ interface MainContentProps {
 	searchQuery: string;
 	view: ViewMode;
 	issues: Issue[];
+	sprints: BacklogSprint[] | null;
 	/** Projects for the ref tint — a row's ref takes its project's colour. */
 	projects: ProjectMeta[];
 	statuses: TaskStatus[];
@@ -44,6 +45,7 @@ export default function MainContent({
 	searchQuery,
 	view,
 	issues,
+	sprints,
 	projects,
 	statuses,
 	members,
@@ -89,6 +91,7 @@ export default function MainContent({
 		return (
 			<BacklogView
 				issues={issues}
+				sprints={sprints}
 				projects={projects}
 				statuses={statuses}
 				members={members}

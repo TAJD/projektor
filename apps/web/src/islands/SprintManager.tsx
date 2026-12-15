@@ -7,12 +7,13 @@ import {
 } from "../lib/project-context";
 import { apiFetch } from "../utils/api-client";
 import { dateInputToUnix, formatUnixDate } from "../utils/date-input";
-import { issueUrl } from "../utils/issue-url";
+import { issueUrl, sprintBoardUrl } from "../utils/issue-url";
 import { fetchAllIssues } from "../utils/paginate";
 import { fetchProjects, readUrlProjectId } from "../utils/resolve-project-id";
 import type { CustomFieldValue, ProjectLookup as Project } from "./board-utils";
 import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
+import { CopyButton } from "./ui/CopyButton";
 import { ArrowRightIcon, PlusIcon } from "./ui/icons";
 
 export interface Sprint {
@@ -1064,14 +1065,14 @@ function SprintRow({
 			{sprint.goal && <p class="text-sm text-text-muted italic mb-2">{sprint.goal}</p>}
 			<SprintDates startDate={sprint.startDate} endDate={sprint.endDate} />
 			<div class="flex gap-2 items-center flex-wrap">
-				<Button
-					as="a"
-					href={`/issues?sprintId=${encodeURIComponent(sprint.id)}`}
-					variant="outline"
-					size="sm"
-				>
+				<Button as="a" href={sprintBoardUrl(sprint.id)} variant="outline" size="sm">
 					View issues <ArrowRightIcon className="h-4 w-4" aria-hidden="true" />
 				</Button>
+				<CopyButton
+					text={`${window.location.origin}${sprintBoardUrl(sprint.id)}`}
+					label={`Copy link to sprint ${sprint.name}`}
+					idleText="Copy link"
+				/>
 
 				{sprint.status === "active" && (
 					<SprintCompleteControls
