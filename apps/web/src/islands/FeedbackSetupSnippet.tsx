@@ -1,5 +1,4 @@
-import { useState } from "preact/hooks";
-import { Button } from "./ui/Button";
+import { CopyButton } from "./ui/CopyButton";
 
 export const FEEDBACK_GUIDE_URL =
 	"https://tajd.github.io/projektor/guides/feedback-widget-integration/";
@@ -29,24 +28,6 @@ export function fetchSnippet(endpoint: string, token: string | null): string {
     appVersion: "1.0.0",
   }),
 });`;
-}
-
-function CopyButton({ text, label }: Readonly<{ text: string; label: string }>) {
-	const [copied, setCopied] = useState(false);
-	async function copy() {
-		try {
-			await navigator.clipboard.writeText(text);
-			setCopied(true);
-			setTimeout(() => setCopied(false), 2000);
-		} catch {
-			setCopied(false);
-		}
-	}
-	return (
-		<Button type="button" variant="outline" size="sm" onClick={copy} aria-label={label}>
-			{copied ? "Copied" : "Copy"}
-		</Button>
-	);
 }
 
 function CopyRow({ label, value }: Readonly<{ label: string; value: string }>) {
