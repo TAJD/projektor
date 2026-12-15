@@ -42,6 +42,8 @@ const STATUSES: TaskStatus[] = [
 	},
 ];
 
+const NO_ASSIGNEES = { members: [], changeAssignees: () => {} };
+
 function fakeDataTransfer() {
 	const store = new Map<string, string>();
 	return {
@@ -68,6 +70,7 @@ describe("BoardView — mobile viewport", () => {
 		setViewportWidth(MOBILE_WIDTH);
 		render(
 			<BoardView
+				{...NO_ASSIGNEES}
 				issues={[TODO_ISSUE]}
 				projects={[]}
 				statuses={STATUSES}
@@ -86,6 +89,7 @@ describe("BoardView — mobile viewport", () => {
 		setViewportWidth(1024);
 		render(
 			<BoardView
+				{...NO_ASSIGNEES}
 				issues={[TODO_ISSUE]}
 				projects={[]}
 				statuses={STATUSES}
@@ -108,6 +112,7 @@ describe("BoardView — mobile viewport", () => {
 		setViewportWidth(1024);
 		render(
 			<BoardView
+				{...NO_ASSIGNEES}
 				issues={[TODO_ISSUE]}
 				projects={[]}
 				statuses={STATUSES}
@@ -129,6 +134,7 @@ describe("BoardView — mobile status menu (PROJ-416)", () => {
 		const changeStatus = vi.fn();
 		render(
 			<BoardView
+				{...NO_ASSIGNEES}
 				issues={[TODO_ISSUE]}
 				projects={[]}
 				statuses={STATUSES}
@@ -142,6 +148,7 @@ describe("BoardView — mobile status menu (PROJ-416)", () => {
 		const changeStatus = vi.fn();
 		render(
 			<BoardView
+				{...NO_ASSIGNEES}
 				issues={[TODO_ISSUE]}
 				projects={[]}
 				statuses={STATUSES}
@@ -163,6 +170,7 @@ describe("BoardView — mobile status menu (PROJ-416)", () => {
 		const changeStatus = vi.fn();
 		render(
 			<BoardView
+				{...NO_ASSIGNEES}
 				issues={[TODO_ISSUE]}
 				projects={[]}
 				statuses={STATUSES}
@@ -184,7 +192,13 @@ describe("BoardView — fills the viewport (PROJ-1083)", () => {
 	it("sizes the column row to the viewport below it at desktop widths", () => {
 		setViewportWidth(1440);
 		render(
-			<BoardView issues={[TODO_ISSUE]} projects={[]} statuses={STATUSES} changeStatus={() => {}} />
+			<BoardView
+				{...NO_ASSIGNEES}
+				issues={[TODO_ISSUE]}
+				projects={[]}
+				statuses={STATUSES}
+				changeStatus={() => {}}
+			/>
 		);
 		expect(row().style.height).toContain("100dvh");
 	});
@@ -192,7 +206,13 @@ describe("BoardView — fills the viewport (PROJ-1083)", () => {
 	it("leaves the stacked mobile layout at its natural height", () => {
 		setViewportWidth(1440);
 		render(
-			<BoardView issues={[TODO_ISSUE]} projects={[]} statuses={STATUSES} changeStatus={() => {}} />
+			<BoardView
+				{...NO_ASSIGNEES}
+				issues={[TODO_ISSUE]}
+				projects={[]}
+				statuses={STATUSES}
+				changeStatus={() => {}}
+			/>
 		);
 		act(() => setViewportWidth(MOBILE_WIDTH));
 		expect(row().style.height).toBe("");
@@ -208,6 +228,7 @@ describe("BoardView — backlog note", () => {
 		const onShowBacklog = vi.fn();
 		render(
 			<BoardView
+				{...NO_ASSIGNEES}
 				projects={[]}
 				issues={[TODO_ISSUE, BACKLOG_ISSUE, { ...BACKLOG_ISSUE, id: "b2" }]}
 				statuses={STATUSES}
@@ -224,7 +245,13 @@ describe("BoardView — backlog note", () => {
 
 	it("shows nothing when there are no backlog issues", () => {
 		render(
-			<BoardView issues={[TODO_ISSUE]} projects={[]} statuses={STATUSES} changeStatus={() => {}} />
+			<BoardView
+				{...NO_ASSIGNEES}
+				issues={[TODO_ISSUE]}
+				projects={[]}
+				statuses={STATUSES}
+				changeStatus={() => {}}
+			/>
 		);
 		expect(screen.queryByTestId("board-backlog-note")).toBeNull();
 	});
@@ -248,6 +275,7 @@ describe("BoardView — In Review column", () => {
 		setViewportWidth(1024);
 		render(
 			<BoardView
+				{...NO_ASSIGNEES}
 				issues={[TODO_ISSUE]}
 				projects={[]}
 				statuses={REVIEW_STATUSES}
@@ -267,6 +295,7 @@ describe("BoardView — Done column window (PROJ-1114)", () => {
 		const onShowDone = vi.fn();
 		render(
 			<BoardView
+				{...NO_ASSIGNEES}
 				projects={[]}
 				issues={[TODO_ISSUE]}
 				statuses={STATUSES}
@@ -283,7 +312,13 @@ describe("BoardView — Done column window (PROJ-1114)", () => {
 
 	it("shows the note without a link when no handler is given", () => {
 		render(
-			<BoardView issues={[TODO_ISSUE]} projects={[]} statuses={STATUSES} changeStatus={vi.fn()} />
+			<BoardView
+				{...NO_ASSIGNEES}
+				issues={[TODO_ISSUE]}
+				projects={[]}
+				statuses={STATUSES}
+				changeStatus={vi.fn()}
+			/>
 		);
 
 		expect(screen.getByTestId("board-done-note").textContent).toContain("Last 14 days");
@@ -298,6 +333,7 @@ describe("BoardView — project colour", () => {
 		];
 		render(
 			<BoardView
+				{...NO_ASSIGNEES}
 				issues={[{ ...TODO_ISSUE, project_id: "p1" }]}
 				projects={projects}
 				statuses={STATUSES}
@@ -312,6 +348,7 @@ describe("BoardView — project colour", () => {
 		const projects = [{ id: "p1", key: "PROJ", name: "Projektor", description: null, color: null }];
 		render(
 			<BoardView
+				{...NO_ASSIGNEES}
 				issues={[{ ...TODO_ISSUE, project_id: "p1" }]}
 				projects={projects}
 				statuses={STATUSES}
@@ -331,6 +368,7 @@ describe("BoardView — multiple assignees", () => {
 		setViewportWidth(1024);
 		render(
 			<BoardView
+				{...NO_ASSIGNEES}
 				issues={[
 					{
 						...TODO_ISSUE,
@@ -358,6 +396,7 @@ describe("BoardView — multiple assignees", () => {
 		setViewportWidth(1024);
 		render(
 			<BoardView
+				{...NO_ASSIGNEES}
 				issues={[{ ...TODO_ISSUE, assignees: [] }]}
 				projects={[]}
 				statuses={STATUSES}
@@ -366,5 +405,45 @@ describe("BoardView — multiple assignees", () => {
 		);
 		expect(screen.queryByText("AN")).toBeNull();
 		expect(screen.queryByText("+1")).toBeNull();
+	});
+});
+
+describe("BoardView — phone-width card controls", () => {
+	it("gives each card an assignee picker beside its status picker", () => {
+		const changeAssignees = vi.fn();
+		setViewportWidth(MOBILE_WIDTH);
+		render(
+			<BoardView
+				issues={[{ ...TODO_ISSUE, assignees: [] }]}
+				projects={[]}
+				statuses={STATUSES}
+				members={[{ id: "u1", name: "Ana", email: "ana@example.com" }]}
+				changeStatus={vi.fn()}
+				changeAssignees={changeAssignees}
+			/>
+		);
+
+		const status = screen.getByRole("combobox", { name: "Change status for issue PROJ-1" });
+		const assignee = screen.getByRole("combobox", { name: "Change assignees for issue PROJ-1" });
+		expect(status.closest("a")).toBeNull();
+		expect(assignee.closest("a")).toBeNull();
+
+		fireEvent.click(assignee);
+		fireEvent.click(screen.getByRole("option", { name: "Ana" }));
+		expect(changeAssignees).toHaveBeenCalledWith("i1", [{ id: "u1", name: "Ana" }]);
+	});
+
+	it("hides the read-only avatar at phone width, where the picker names the assignee", () => {
+		render(
+			<BoardView
+				{...NO_ASSIGNEES}
+				issues={[{ ...TODO_ISSUE, assignees: [{ id: "u1", name: "Ana" }] }]}
+				projects={[]}
+				statuses={STATUSES}
+				changeStatus={vi.fn()}
+			/>
+		);
+		const avatar = screen.getByText("AN").closest("span[title]");
+		expect(avatar?.className).toContain("max-sm:hidden");
 	});
 });

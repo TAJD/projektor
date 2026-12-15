@@ -6,31 +6,25 @@ import { useIssueMutations } from "./useIssueMutations";
 
 vi.mock("../../utils/api-client", () => ({ apiFetch: vi.fn() }));
 
-function deferred() {
-	let resolve!: () => void;
-	const promise = new Promise<void>((res) => {
-		resolve = res;
-	});
-	return { promise, resolve };
-}
-
 const STATUSES = [
 	{ id: "st-todo", key: "todo", name: "To do", category: "todo" },
 	{ id: "st-done", key: "done", name: "Done", category: "done" },
 ] as TaskStatus[];
 
 function setup() {
-	const calls: Array<{ path: string; done: () => void }> = [];
-	vi.mocked(apiFetch).mockImplementation((path: string) => {
-		const d = deferred();
-		calls.push({ path, done: d.resolve });
-		return d.promise as never;
-	});
-	const setIssues = vi.fn() as unknown as (u: (prev: Issue[]) => Issue[]) => void;
-	const { result } = renderHook(() =>
-		useIssueMutations("ws", STATUSES, setIssues as never, vi.fn().mockResolvedValue(undefined))
+	const calls: Array<{ path: string; body: unknown; done: () => void; fail: () => void }> = [];
+	vi.mocked(apiFetch).mockImplementation(
+		(path: string, opts?: { body?: unknown }) =>
+			new Promise<void>((done, reject) => {
+				calls.push({ path, body: opts?.body, done, fail: () => reject(new Error("403")) });
+			}) as never
 	);
-	return { calls, result };
+	const setIssues = vi.fn() as unknown as (u: (prev: Issue[]) => Issue[]) => void;
+	const fetchIssues = vi.fn().mockResolvedValue(undefined);
+	const { result } = renderHook(() =>
+		useIssueMutations("ws", STATUSES, setIssues as never, fetchIssues)
+	);
+	return { calls, result, setIssues: vi.mocked(setIssues), fetchIssues };
 }
 
 describe("useIssueMutations", () => {
@@ -74,5 +68,59 @@ describe("useIssueMutations", () => {
 		expect(result.current.updatingId).toBe("i2");
 		await act(async () => calls[1].done());
 		expect(result.current.updatingId).toBeNull();
+	});
+
+	it("applies an assignee change at once and saves the ids", async () => {
+		const { calls, result, setIssues } = setup();
+
+		act(() => {
+			result.current.changeAssignees("i1", [{ id: "u1", name: "Ana" }]);
+		});
+
+		const update = setIssues.mock.calls[0][0] as (prev: Issue[]) => Issue[];
+		const [next] = update([{ id: "i1", assignee_id: null, assignee_name: null } as Issue]);
+		expect(next.assignees).toEqual([{ id: "u1", name: "Ana" }]);
+		expect(next.assignee_id).toBe("u1");
+		expect(next.assignee_name).toBe("Ana");
+		expect(calls.map((c) => [c.path, c.body])).toEqual([
+			["/api/issues/i1", { assigneeIds: ["u1"] }],
+		]);
+		await act(async () => calls[0].done());
+	});
+
+	it("sends only the latest assignee set once the in-flight save finishes", async () => {
+		const { calls, result } = setup();
+
+		act(() => {
+			result.current.changeAssignees("i1", [{ id: "u1", name: "Ana" }]);
+			result.current.changeAssignees("i1", [
+				{ id: "u1", name: "Ana" },
+				{ id: "u2", name: "Ben" },
+			]);
+			result.current.changeAssignees("i1", [{ id: "u2", name: "Ben" }]);
+		});
+		expect(calls).toHaveLength(1);
+
+		await act(async () => calls[0].done());
+		expect(calls.map((c) => c.body)).toEqual([{ assigneeIds: ["u1"] }, { assigneeIds: ["u2"] }]);
+
+		await act(async () => calls[1].done());
+		act(() => {
+			result.current.changeAssignees("i1", []);
+		});
+		expect(calls.map((c) => c.body)).toHaveLength(3);
+		await act(async () => calls[2].done());
+	});
+
+	it("reports a refused assignee change and reloads the authoritative issues", async () => {
+		const { calls, result, fetchIssues } = setup();
+
+		act(() => {
+			result.current.changeAssignees("i1", [{ id: "u1", name: "Ana" }]);
+		});
+		await act(async () => calls[0].fail());
+
+		expect(result.current.updateError).toContain("Assignee update failed");
+		expect(fetchIssues).toHaveBeenCalledTimes(1);
 	});
 });

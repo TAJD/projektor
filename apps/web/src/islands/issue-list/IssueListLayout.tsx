@@ -144,10 +144,12 @@ function IssueListMain({
 				issues={filtered}
 				projects={data.projects}
 				statuses={data.statuses}
+				members={createModal.members}
 				updatingId={data.updatingId}
 				updatingPriorityId={data.updatingPriorityId}
 				changeStatus={data.changeStatus}
 				changePriority={data.changePriority}
+				changeAssignees={data.changeAssignees}
 				sortBy={filters.sortBy}
 				sortDir={filters.sortDir}
 				onSort={filters.handleHeaderClick}

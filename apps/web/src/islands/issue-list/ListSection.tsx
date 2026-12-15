@@ -3,15 +3,15 @@ import { formatIssueRef } from "../../lib/issue-ref";
 import { issueUrl } from "../../utils/issue-url";
 import { projectColorForIssue, projectRefStyle } from "../../utils/project-color";
 import { useMediaQuery } from "../../utils/use-media-query";
-import type { Issue, SortKey, TaskStatus } from "../board-utils";
-import { assigneeLabel, assigneeNames, issueAssignees } from "../board-utils";
+import type { AssigneeRef, Issue, SortKey, TaskStatus } from "../board-utils";
+import type { Member } from "../issue-detail-helpers";
 import {
+	AssigneeSelect,
 	getStoryPoints,
 	PrioritySelect,
 	SortableHeader,
 	StatusSelect,
 	spBadge,
-	statusBadge,
 } from "./issue-render-helpers";
 import type { ProjectMeta } from "./types";
 
@@ -20,10 +20,12 @@ interface ListSectionProps {
 	statuses: TaskStatus[];
 	/** Projects for the ref tint — a row's ref takes its project's colour. */
 	projects: ProjectMeta[];
+	members: Member[];
 	updatingId: string | null;
 	updatingPriorityId: string | null;
 	changeStatus: (issueId: string, statusId: string) => void;
 	changePriority: (issueId: string, priority: string) => void;
+	changeAssignees: (issueId: string, assignees: AssigneeRef[]) => void;
 	sortBy: SortKey;
 	sortDir: "asc" | "desc";
 	onSort: (key: SortKey) => void;
@@ -37,20 +39,24 @@ interface RowsProps {
 	statuses: TaskStatus[];
 	/** Projects for the ref tint — a row's ref takes its project's colour. */
 	projects: ProjectMeta[];
+	members: Member[];
 	updatingId: string | null;
 	updatingPriorityId: string | null;
 	changeStatus: (issueId: string, statusId: string) => void;
 	changePriority: (issueId: string, priority: string) => void;
+	changeAssignees: (issueId: string, assignees: AssigneeRef[]) => void;
 }
 
 function DesktopTable({
 	issues,
 	statuses,
 	projects,
+	members,
 	updatingId,
 	updatingPriorityId,
 	changeStatus,
 	changePriority,
+	changeAssignees,
 	sortBy,
 	sortDir,
 	onSort,
@@ -101,9 +107,6 @@ function DesktopTable({
 				<tbody>
 					{issues.map((issue) => {
 						const pts = getStoryPoints(issue);
-						// Multiple assignees (Dec 2026): first name + overflow, with the
-						// full set in the tooltip.
-						const assignees = issueAssignees(issue);
 						return (
 							<tr key={issue.id} class="border-b border-border">
 								<td class="px-3 py-2 align-middle whitespace-nowrap">
@@ -136,11 +139,11 @@ function DesktopTable({
 									</div>
 								</td>
 								<td class="px-3 py-2 align-middle whitespace-nowrap text-text-base">
-									{assignees.length === 0 ? (
-										<span class="text-text-muted">—</span>
-									) : (
-										<span title={assigneeNames(assignees)}>{assigneeLabel(assignees)}</span>
-									)}
+									<AssigneeSelect
+										issue={issue}
+										members={members}
+										onChange={(a) => changeAssignees(issue.id, a)}
+									/>
 								</td>
 								<td class="px-3 py-2 align-middle whitespace-nowrap">
 									<StatusSelect
@@ -159,7 +162,17 @@ function DesktopTable({
 	);
 }
 
-function MobileCards({ issues, projects, updatingPriorityId, changePriority }: RowsProps) {
+function MobileCards({
+	issues,
+	statuses,
+	projects,
+	members,
+	updatingId,
+	updatingPriorityId,
+	changeStatus,
+	changePriority,
+	changeAssignees,
+}: RowsProps) {
 	return (
 		<div class="hidden max-sm:flex max-sm:flex-col max-sm:gap-3">
 			{issues.map((issue) => (
@@ -184,7 +197,17 @@ function MobileCards({ issues, projects, updatingPriorityId, changePriority }: R
 							busy={updatingPriorityId === issue.id}
 							onChange={(v) => changePriority(issue.id, v)}
 						/>
-						{statusBadge(issue)}
+						<StatusSelect
+							issue={issue}
+							statuses={statuses}
+							busy={updatingId === issue.id}
+							onChange={(v) => changeStatus(issue.id, v)}
+						/>
+						<AssigneeSelect
+							issue={issue}
+							members={members}
+							onChange={(a) => changeAssignees(issue.id, a)}
+						/>
 					</div>
 				</div>
 			))}
@@ -196,10 +219,12 @@ export default function ListSection({
 	issues,
 	statuses,
 	projects,
+	members,
 	updatingId,
 	updatingPriorityId,
 	changeStatus,
 	changePriority,
+	changeAssignees,
 	sortBy,
 	sortDir,
 	onSort,
@@ -231,34 +256,23 @@ export default function ListSection({
 		return <p class="text-text-base">No issues match the current filters.</p>;
 	}
 
+	const rows: RowsProps = {
+		issues,
+		statuses,
+		projects,
+		members,
+		updatingId,
+		updatingPriorityId,
+		changeStatus,
+		changePriority,
+		changeAssignees,
+	};
+
 	return (
 		<>
-			{!isMobile && (
-				<DesktopTable
-					issues={issues}
-					statuses={statuses}
-					projects={projects}
-					updatingId={updatingId}
-					updatingPriorityId={updatingPriorityId}
-					changeStatus={changeStatus}
-					changePriority={changePriority}
-					sortBy={sortBy}
-					sortDir={sortDir}
-					onSort={onSort}
-				/>
-			)}
+			{!isMobile && <DesktopTable {...rows} sortBy={sortBy} sortDir={sortDir} onSort={onSort} />}
 
-			{isMobile && (
-				<MobileCards
-					issues={issues}
-					statuses={statuses}
-					projects={projects}
-					updatingId={updatingId}
-					updatingPriorityId={updatingPriorityId}
-					changeStatus={changeStatus}
-					changePriority={changePriority}
-				/>
-			)}
+			{isMobile && <MobileCards {...rows} />}
 
 			{/* Auto-load sentinel (PROJ-201/303): fetches the next page once it scrolls
 			    into view; only rendered while the server has another page. */}

@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { issueUrl } from "../../utils/issue-url";
 import { projectColorForIssue, projectRefStyle } from "../../utils/project-color";
 import {
+	type AssigneeRef,
 	assigneeInitials,
 	assigneeNames,
 	BOARD_COLUMNS,
@@ -13,24 +14,35 @@ import {
 	issueAssignees,
 	type TaskStatus,
 } from "../board-utils";
-import { getStoryPoints, priorityBadge, StatusSelect, spBadge } from "./issue-render-helpers";
+import type { Member } from "../issue-detail-helpers";
+import {
+	AssigneeSelect,
+	getStoryPoints,
+	priorityBadge,
+	StatusSelect,
+	spBadge,
+} from "./issue-render-helpers";
 import type { ProjectMeta } from "./types";
 
 function BoardCard({
 	issue,
 	projects,
 	statuses,
+	members,
 	dragIssueId,
 	setDragIssueId,
 	changeStatus,
+	changeAssignees,
 }: {
 	issue: Issue;
 	/** Projects for the ref tint — a card's ref takes its project's colour. */
 	projects: ProjectMeta[];
 	statuses: TaskStatus[];
+	members: Member[];
 	dragIssueId: string | null;
 	setDragIssueId: (id: string | null) => void;
 	changeStatus: (issueId: string, statusId: string) => void;
+	changeAssignees: (issueId: string, assignees: AssigneeRef[]) => void;
 }) {
 	const pts = getStoryPoints(issue);
 	// Multiple assignees (Dec 2026): the avatar shows the first assignee's
@@ -73,7 +85,10 @@ function BoardCard({
 						{pts && spBadge(pts)}
 					</div>
 					{firstAssignee && (
-						<span class="flex items-center gap-1 shrink-0" title={assigneeNames(assignees)}>
+						<span
+							class="flex items-center gap-1 shrink-0 max-sm:hidden"
+							title={assigneeNames(assignees)}
+						>
 							<span
 								class={[
 									"w-6 h-6 rounded-full bg-accent text-on-accent text-[0.68rem] font-bold flex items-center",
@@ -97,12 +112,17 @@ function BoardCard({
 			    nested inside it, so the interactive Select never lands inside
 			    anchor content (matching the ListSection desktop-table/mobile-card
 			    convention, and avoiding an invalid interactive-in-anchor nesting). */}
-			<div class="hidden max-sm:block mt-2">
+			<div class="hidden max-sm:flex flex-wrap items-center gap-2 mt-2">
 				<StatusSelect
 					issue={issue}
 					statuses={statuses}
 					busy={false}
 					onChange={(statusId) => changeStatus(issue.id, statusId)}
+				/>
+				<AssigneeSelect
+					issue={issue}
+					members={members}
+					onChange={(a) => changeAssignees(issue.id, a)}
 				/>
 			</div>
 		</div>
@@ -137,7 +157,9 @@ export default function BoardView({
 	issues,
 	projects,
 	statuses,
+	members,
 	changeStatus,
+	changeAssignees,
 	onShowBacklog,
 	onShowDone,
 }: {
@@ -145,7 +167,9 @@ export default function BoardView({
 	/** Projects for the ref tint — a card's ref takes its project's colour. */
 	projects: ProjectMeta[];
 	statuses: TaskStatus[];
+	members: Member[];
 	changeStatus: (issueId: string, statusId: string) => void;
+	changeAssignees: (issueId: string, assignees: AssigneeRef[]) => void;
 	onShowBacklog?: () => void;
 	onShowDone?: () => void;
 }) {
@@ -268,7 +292,9 @@ export default function BoardView({
 											statuses={statuses}
 											dragIssueId={dragIssueId}
 											setDragIssueId={setDragIssueId}
+											members={members}
 											changeStatus={changeStatus}
+											changeAssignees={changeAssignees}
 										/>
 									))
 								)}
