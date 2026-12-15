@@ -85,7 +85,7 @@ async function assertWikiPageVisible(ctx: ServiceCtx, projectId: string | null):
 	});
 }
 
-async function requireWikiWrite(ctx: ServiceCtx, projectId: string | null): Promise<void> {
+export async function requireWikiWrite(ctx: ServiceCtx, projectId: string | null): Promise<void> {
 	if (projectId === null) {
 		if (ctx.role === "viewer") throw new ForbiddenError("Insufficient permissions");
 		return;
@@ -2641,6 +2641,18 @@ async function requireWikiDelete(ctx: ServiceCtx, projectId: string | null): Pro
 // as getWikiPage/updateWikiPage/getWikiBacklinks/listWikiRevisions/getWikiRevision —
 // a delete-by-old-slug-after-rename request resolves to the same page rather than
 // 404ing, for consistency across every other page-reference entry point.
+async function deleteWikiShareTokensForPages(ctx: ServiceCtx, pageIds: string[]) {
+	await inChunks(pageIds, async (chunk) => {
+		await ctx.db
+			.prepare(
+				`DELETE FROM wiki_share_tokens WHERE workspace_id = ? AND wiki_page_id IN (${chunk.map(() => "?").join(",")})`
+			)
+			.bind(ctx.workspaceId, ...chunk)
+			.run();
+		return [];
+	});
+}
+
 export async function deleteWikiPage(ctx: ServiceCtx, idOrSlug: string, options?: unknown) {
 	const idCheck = IdSchema.safeParse(idOrSlug);
 	if (!idCheck.success)
@@ -2714,6 +2726,7 @@ export async function deleteWikiPage(ctx: ServiceCtx, idOrSlug: string, options?
 			);
 			await notifyCascadeDescendantWatchers(ctx, descendants);
 		}
+		await deleteWikiShareTokensForPages(ctx, allIds);
 		await inChunks(allIds, async (chunk) => {
 			await orm
 				.update(schema.wikiPages)
@@ -2763,6 +2776,7 @@ export async function deleteWikiPage(ctx: ServiceCtx, idOrSlug: string, options?
 			action: "deleted",
 		});
 	}
+	await deleteWikiShareTokensForPages(ctx, [page.id]);
 	await orm
 		.update(schema.wikiPages)
 		.set({
@@ -3096,6 +3110,7 @@ export async function purgeExpiredWikiPages(
 	await deleteWikiLinksForPages(ctx, ids);
 	await deleteWikiWatchersForPages(ctx, ids);
 	await deleteWikiDraftsForPages(ctx, ids);
+	await deleteWikiShareTokensForPages(ctx, ids);
 	// PROJ-407-style defensive cleanup, same rationale as every other per-table helper
 	// here: D1 doesn't guarantee FK enforcement on every connection, so wiki_redirects'
 	// ON DELETE CASCADE on page_id is mirrored explicitly.

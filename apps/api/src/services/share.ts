@@ -1,13 +1,21 @@
 import { assertProjectAccess, usersWithProjectReadAccess } from "./access";
 import { NotFoundError } from "./errors";
 import type { ServiceCtx } from "./types";
+import { getWikiPage, requireWikiWrite } from "./wiki";
 import {
 	getWorkspaceBrandForShare,
 	getWorkspaceBrandLogoR2Key,
 	type WorkspaceBrandDto,
 } from "./workspaces";
 
-async function hashToken(token: string): Promise<string> {
+const SHARE_TTL_SECONDS = 3 * 86400;
+
+export function generateShareToken(): string {
+	const bytes = crypto.getRandomValues(new Uint8Array(16));
+	return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+export async function hashToken(token: string): Promise<string> {
 	const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
 	return Array.from(new Uint8Array(buf))
 		.map((b) => b.toString(16).padStart(2, "0"))
@@ -39,9 +47,8 @@ export async function createShareToken(
 
 	const now = Math.floor(Date.now() / 1000);
 
-	const bytes = crypto.getRandomValues(new Uint8Array(16));
-	const token = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
-	const expiresAt = now + 3 * 86400;
+	const token = generateShareToken();
+	const expiresAt = now + SHARE_TTL_SECONDS;
 
 	// share_tokens.id stores sha256(token), never the raw token — see PROJ-239
 	const id = await hashToken(token);
@@ -112,6 +119,7 @@ export async function getSharedIssue(
 	token: string
 ): Promise<
 	Omit<SharedIssueRow, "workspace_id" | "workspace_slug"> & {
+		kind: "issue";
 		customFields: Array<{ key: string; label: string; type: string; value: string }>;
 		brand: WorkspaceBrandDto;
 	}
@@ -153,11 +161,149 @@ export async function getSharedIssue(
 		.bind(live.issueId)
 		.all<{ key: string; label: string; type: string; value: string }>();
 
-	const brandDto = await getWorkspaceBrandForShare(db, row.workspace_id, row.workspace_slug);
-	const brand = brandDto.logoUrl ? { ...brandDto, logoUrl: `/api/share/${token}/logo` } : brandDto;
+	const brand = await shareBrand(db, token, row.workspace_id, row.workspace_slug);
 	const { workspace_id, workspace_slug, ...rest } = row;
 
-	return { ...rest, customFields: cfRows.results ?? [], brand };
+	return { kind: "issue" as const, ...rest, customFields: cfRows.results ?? [], brand };
+}
+
+async function shareBrand(
+	db: D1Database,
+	token: string,
+	workspaceId: string,
+	workspaceSlug: string
+): Promise<WorkspaceBrandDto> {
+	const brandDto = await getWorkspaceBrandForShare(db, workspaceId, workspaceSlug);
+	return brandDto.logoUrl ? { ...brandDto, logoUrl: `/api/share/${token}/logo` } : brandDto;
+}
+
+type LiveWikiToken = {
+	wiki_page_id: string;
+	workspace_id: string;
+	created_by: string;
+	expires_at: number;
+	project_id: string | null;
+};
+
+async function liveWikiTokens(
+	db: D1Database,
+	extraWhere: string,
+	binds: unknown[]
+): Promise<LiveWikiToken[]> {
+	const now = Math.floor(Date.now() / 1000);
+	const { results } = await db
+		.prepare(
+			`SELECT st.wiki_page_id, st.workspace_id, st.created_by, st.expires_at, wp.project_id
+       FROM wiki_share_tokens st
+       JOIN wiki_pages wp ON wp.id = st.wiki_page_id AND wp.workspace_id = st.workspace_id
+       LEFT JOIN projects p ON p.id = wp.project_id AND p.workspace_id = st.workspace_id
+       WHERE st.expires_at > ?
+         AND wp.deleted_at IS NULL
+         AND (wp.project_id IS NULL OR (p.id IS NOT NULL AND p.archived_at IS NULL))
+         AND ${extraWhere}`
+		)
+		.bind(now, ...binds)
+		.all<LiveWikiToken>();
+	const rows = results ?? [];
+	if (!rows.length) return [];
+	const allowed = await usersWithProjectReadAccess(
+		{ db, workspaceId: rows[0].workspace_id },
+		rows[0].project_id,
+		[...new Set(rows.map((r) => r.created_by))]
+	);
+	return rows.filter((r) => allowed.has(r.created_by));
+}
+
+async function resolveLiveWikiShareToken(
+	db: D1Database,
+	tokenHash: string
+): Promise<{ pageId: string; workspaceId: string } | null> {
+	const [row] = await liveWikiTokens(db, "st.id = ?", [tokenHash]);
+	return row ? { pageId: row.wiki_page_id, workspaceId: row.workspace_id } : null;
+}
+
+export async function getWikiShareStatus(
+	ctx: ServiceCtx,
+	slugOrId: string
+): Promise<{ expiresAt: number | null }> {
+	const page = await getWikiPage(ctx, slugOrId);
+	await requireWikiWrite(ctx, page.project_id);
+	const rows = await liveWikiTokens(ctx.db, "st.wiki_page_id = ? AND st.workspace_id = ?", [
+		page.id,
+		ctx.workspaceId,
+	]);
+	return { expiresAt: rows.length ? Math.max(...rows.map((r) => r.expires_at)) : null };
+}
+
+export async function getSharedWiki(db: D1Database, token: string) {
+	const id = await hashToken(token);
+	const live = await resolveLiveWikiShareToken(db, id);
+	if (!live) throw new NotFoundError("Share link not found or expired");
+
+	const row = await db
+		.prepare(
+			`SELECT wp.title, wp.content AS body, wp.updated_at AS updatedAt,
+        p.name AS projectName, st.expires_at, w.slug AS workspace_slug
+      FROM wiki_share_tokens st
+      JOIN wiki_pages wp ON wp.id = st.wiki_page_id AND wp.workspace_id = st.workspace_id
+      JOIN workspaces w ON w.id = st.workspace_id
+      LEFT JOIN projects p ON p.id = wp.project_id AND p.workspace_id = st.workspace_id
+      WHERE st.id = ? AND st.workspace_id = ?`
+		)
+		.bind(id, live.workspaceId)
+		.first<{
+			title: string;
+			body: string | null;
+			updatedAt: number;
+			projectName: string | null;
+			expires_at: number;
+			workspace_slug: string;
+		}>();
+	if (!row) throw new NotFoundError("Share link not found or expired");
+
+	const { workspace_slug, ...rest } = row;
+	const brand = await shareBrand(db, token, live.workspaceId, workspace_slug);
+	return { kind: "wiki" as const, ...rest, brand };
+}
+
+export async function getSharedContent(db: D1Database, token: string) {
+	try {
+		return await getSharedIssue(db, token);
+	} catch (e) {
+		if (!(e instanceof NotFoundError)) throw e;
+		return getSharedWiki(db, token);
+	}
+}
+
+export async function shareWikiPage(
+	ctx: ServiceCtx,
+	slugOrId: string
+): Promise<{ token: string; url: string; expiresAt: number }> {
+	const page = await getWikiPage(ctx, slugOrId);
+	await requireWikiWrite(ctx, page.project_id);
+
+	const now = Math.floor(Date.now() / 1000);
+	const token = generateShareToken();
+	const expiresAt = now + SHARE_TTL_SECONDS;
+	await ctx.db
+		.prepare(
+			"INSERT INTO wiki_share_tokens (id, wiki_page_id, workspace_id, created_by, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?)"
+		)
+		.bind(await hashToken(token), page.id, ctx.workspaceId, ctx.userId, expiresAt, now)
+		.run();
+
+	return { token, url: `/share/${token}`, expiresAt };
+}
+
+export async function unshareWikiPage(ctx: ServiceCtx, slugOrId: string): Promise<{ ok: true }> {
+	const page = await getWikiPage(ctx, slugOrId);
+	await requireWikiWrite(ctx, page.project_id);
+
+	await ctx.db
+		.prepare("DELETE FROM wiki_share_tokens WHERE wiki_page_id = ? AND workspace_id = ?")
+		.bind(page.id, ctx.workspaceId)
+		.run();
+	return { ok: true };
 }
 
 export async function getSharedLogo(
@@ -165,7 +311,8 @@ export async function getSharedLogo(
 	r2: R2Bucket,
 	token: string
 ): Promise<R2ObjectBody | null> {
-	const live = await resolveLiveShareToken(db, await hashToken(token));
+	const id = await hashToken(token);
+	const live = (await resolveLiveShareToken(db, id)) ?? (await resolveLiveWikiShareToken(db, id));
 	if (!live) return null;
 
 	const r2Key = await getWorkspaceBrandLogoR2Key(db, live.workspaceId);

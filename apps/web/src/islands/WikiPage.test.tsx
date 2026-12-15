@@ -264,6 +264,75 @@ describe("WikiPage — public read-only demo viewer (PROJ-580)", () => {
 // PROJ-487: path-based /wiki/:slug routing + client-set SSR-shell metadata (static
 // output has no per-request server render, see AGENTS.md — this is the closest
 // equivalent) + legacy ?slug= redirect.
+describe("WikiPage — sharing", () => {
+	it("copies the absolute page URL from Copy link", async () => {
+		mockFetchWiki(PAGE);
+		const writeText = vi.fn().mockResolvedValue(undefined);
+		vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+		render(<WikiPage slug="my-page" />);
+
+		fireEvent.click(await screen.findByRole("button", { name: "Copy link to My Page" }));
+
+		await waitFor(() =>
+			expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/wiki/my-page`)
+		);
+	});
+
+	it("shows Share publicly to editors", async () => {
+		mockFetchWiki(PAGE);
+		render(<WikiPage slug="my-page" />);
+		expect(await screen.findByRole("button", { name: "Share publicly" })).toBeTruthy();
+	});
+
+	it("hides Share publicly from the read-only public viewer", async () => {
+		mockFetchWiki(PAGE, true, 404, "public-viewer@projektor.local");
+		render(<WikiPage slug="my-page" />);
+		await screen.findByText("My Page");
+		await waitFor(() => {
+			expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+		});
+		expect(screen.queryByRole("button", { name: "Share publicly" })).toBeNull();
+	});
+
+	it("shows the active public link with Revoke when the share status GET reports expiresAt", async () => {
+		mockFetchWiki(PAGE);
+		const base = vi.mocked(fetch).getMockImplementation();
+		vi.stubGlobal(
+			"fetch",
+			vi.fn().mockImplementation((url: string, init?: RequestInit) =>
+				String(url).includes("/share")
+					? Promise.resolve({
+							ok: true,
+							json: () => Promise.resolve({ expiresAt: 1900000000 }),
+						})
+					: base?.(url, init)
+			)
+		);
+		render(<WikiPage slug="my-page" />);
+		expect(await screen.findByText(/Public link active until/)).toBeTruthy();
+		expect(screen.getByRole("button", { name: "Revoke" })).toBeTruthy();
+	});
+
+	it("hides the active state without an error when the share status GET fails", async () => {
+		mockFetchWiki(PAGE);
+		const base = vi.mocked(fetch).getMockImplementation();
+		vi.stubGlobal(
+			"fetch",
+			vi
+				.fn()
+				.mockImplementation((url: string, init?: RequestInit) =>
+					String(url).includes("/share")
+						? Promise.resolve({ ok: false, status: 403, json: () => Promise.resolve({}) })
+						: base?.(url, init)
+				)
+		);
+		render(<WikiPage slug="my-page" />);
+		expect(await screen.findByRole("button", { name: "Share publicly" })).toBeTruthy();
+		expect(screen.queryByText(/Public link active until/)).toBeNull();
+		expect(screen.queryByRole("alert")).toBeNull();
+	});
+});
+
 describe("WikiPage — path-based routing (PROJ-487)", () => {
 	const realLocation = window.location;
 

@@ -52,7 +52,7 @@ import { projectActivityRouter } from "./routes/project-activity";
 import { projectsRouter, workspaceProjectsRouter } from "./routes/projects";
 import { realtimeRouter } from "./routes/realtime";
 import { resourceLimitsRouter } from "./routes/resource-limits";
-import { shareIssuesRouter, sharePublicRouter } from "./routes/share";
+import { shareIssuesRouter, sharePublicRouter, shareWikiRouter } from "./routes/share";
 import { sprintsRouter } from "./routes/sprints";
 import { taskStatusesRouter } from "./routes/task-statuses";
 import { taskTypesRouter } from "./routes/task-types";
@@ -341,6 +341,7 @@ app.route("/api/issues", issueLinksRouter);
 app.route("/api/issues", issueClaimsRouter);
 app.route("/api/issues", commentsRouter);
 app.route("/api/issues", shareIssuesRouter);
+app.route("/api/wiki", shareWikiRouter);
 app.route("/api/wiki", wikiRouter);
 app.route("/api/link-preview", linkPreviewsRouter);
 app.route("/mcp", mcpRouter);
@@ -401,9 +402,8 @@ app.get("*", async (c) => {
 	);
 	// PROJ-487 fix-up: best-effort server-injected <title>/OG metadata for a resolved,
 	// authenticated wiki page — see lib/wiki-ssr.ts for why this can't be a build-time
-	// Astro SSR adapter, and why it's scoped to authenticated requests only (the wiki
-	// has no public/unauthenticated share path — see the PRD's public-wiki-sharing
-	// non-goal, PROJ-482). Any failure here just serves the unmodified static shell.
+	// Astro SSR adapter, and why it's scoped to authenticated requests only (public
+	// wiki share links are served by /api/share/:token, PROJ-1148). Any failure here just serves the unmodified static shell.
 	// PROJ-512: a malformed percent-escape (e.g. `/wiki/100%`) makes decodeURIComponent
 	// throw — treat that as "can't resolve a slug" rather than letting it 500 past this
 	// point, since `response` (the static shell) is already fetched and ready to serve.

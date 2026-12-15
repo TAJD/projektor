@@ -32,6 +32,11 @@ if (typeof window.ResizeObserver === "undefined") {
 	} as unknown as typeof ResizeObserver;
 }
 
+if (typeof Range.prototype.getClientRects !== "function") {
+	Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
+	Range.prototype.getBoundingClientRect = () => new DOMRect();
+}
+
 // jsdom implements no canvas 2d context (getContext returns null) and no Path2D,
 // so uPlot's deferred draw — a microtask that outlives the test — throws
 // asynchronously even though every chart test passes. Stub a no-op context and

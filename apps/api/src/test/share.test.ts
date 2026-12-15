@@ -46,10 +46,12 @@ describe("Share tokens", () => {
 		const res = await SELF.fetch(`http://localhost/api/share/${shareToken}`);
 		expect(res.status).toBe(200);
 		const data = (await res.json()) as {
+			kind: string;
 			title: string;
 			priority: string;
 			customFields: unknown[];
 		};
+		expect(data.kind).toBe("issue");
 		expect(data.title).toBe("Shareable issue");
 		expect(data.priority).toBeDefined();
 		expect(Array.isArray(data.customFields)).toBe(true);

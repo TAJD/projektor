@@ -17,7 +17,6 @@ import {
 	ParentBadge,
 	RefChip,
 	RelationsSection,
-	ShareButton,
 	SidebarPanel,
 	TitleSection,
 } from "./IssueDetailParts";
@@ -31,6 +30,7 @@ import type {
 	TaskStatus,
 	TaskType,
 } from "./issue-detail-helpers";
+import { PublicShareLink } from "./PublicShareLink";
 import { ArrowLeftIcon, ExclamationTriangleIcon } from "./ui/icons";
 
 interface Props {
@@ -718,7 +718,10 @@ function IssueDetailView(
 			<header class="mb-6">
 				<div class="flex items-center gap-2 mb-3 flex-wrap">
 					<RefChip issueRef={props.issueRef} copyUrl={props.copyUrl} />
-					<ShareButton issueId={issueId} workspaceSlug={workspaceSlug} />
+					<PublicShareLink
+						endpoint={`/api/issues/${issueId}/share`}
+						workspaceSlug={workspaceSlug}
+					/>
 					<DeleteIssueButton
 						issueId={issueId}
 						workspaceSlug={workspaceSlug}

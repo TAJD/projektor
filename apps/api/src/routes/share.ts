@@ -3,9 +3,12 @@ import { Hono } from "hono";
 import { serviceErrToResponse } from "../http/error-adapter";
 import {
 	createShareToken,
-	getSharedIssue,
+	getSharedContent,
 	getSharedLogo,
+	getWikiShareStatus,
 	revokeShareToken,
+	shareWikiPage,
+	unshareWikiPage,
 } from "../services/share";
 import { ctxFromHono } from "../services/types";
 
@@ -36,14 +39,44 @@ authedRouter.delete("/:id/share", async (c) => {
 
 export { authedRouter as shareIssuesRouter };
 
+const wikiRouter = new Hono<HonoEnv>();
+
+wikiRouter.get("/:slug/share", async (c) => {
+	const ctx = ctxFromHono(c);
+	try {
+		return c.json(await getWikiShareStatus(ctx, c.req.param("slug")));
+	} catch (e) {
+		return serviceErrToResponse(c, e);
+	}
+});
+
+wikiRouter.post("/:slug/share", async (c) => {
+	const ctx = ctxFromHono(c);
+	try {
+		return c.json(await shareWikiPage(ctx, c.req.param("slug")), 201);
+	} catch (e) {
+		return serviceErrToResponse(c, e);
+	}
+});
+
+wikiRouter.delete("/:slug/share", async (c) => {
+	const ctx = ctxFromHono(c);
+	try {
+		return c.json(await unshareWikiPage(ctx, c.req.param("slug")));
+	} catch (e) {
+		return serviceErrToResponse(c, e);
+	}
+});
+
+export { wikiRouter as shareWikiRouter };
+
 // Unauthenticated router — GET /api/share/:token
 const publicRouter = new Hono<HonoEnv>();
 
 publicRouter.get("/:token", async (c) => {
 	const token = c.req.param("token");
 	try {
-		const issue = await getSharedIssue(c.env.DB, token);
-		return c.json(issue);
+		return c.json(await getSharedContent(c.env.DB, token));
 	} catch (e) {
 		return serviceErrToResponse(c, e);
 	}
