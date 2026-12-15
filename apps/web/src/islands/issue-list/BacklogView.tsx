@@ -3,21 +3,20 @@ import { formatIssueRef } from "../../lib/issue-ref";
 import { issueUrl } from "../../utils/issue-url";
 import { projectColorForIssue, projectRefStyle } from "../../utils/project-color";
 import {
-	assigneeLabel,
-	assigneeNames,
+	type AssigneeRef,
 	getBacklogIssues,
 	type Issue,
-	issueAssignees,
 	type SortKey,
 	type TaskStatus,
 } from "../board-utils";
+import type { Member } from "../issue-detail-helpers";
 import {
+	AssigneeSelect,
 	getStoryPoints,
 	PrioritySelect,
 	SortableHeader,
 	StatusSelect,
 	spBadge,
-	statusBadge,
 } from "./issue-render-helpers";
 import type { ProjectMeta } from "./types";
 
@@ -86,15 +85,20 @@ function BacklogTableHead({
 	);
 }
 
-interface RowProps {
-	issue: Issue;
+interface EditProps {
 	/** Projects for the ref tint — a row's ref takes its project's colour. */
 	projects: ProjectMeta[];
 	statuses: TaskStatus[];
+	members: Member[];
 	updatingId: string | null;
 	updatingPriorityId: string | null;
 	changeStatus: (issueId: string, statusId: string) => void;
 	changePriority: (issueId: string, priority: string) => void;
+	changeAssignees: (issueId: string, assignees: AssigneeRef[]) => void;
+}
+
+interface RowProps extends EditProps {
+	issue: Issue;
 	isDragging: boolean;
 	isOver: boolean;
 	onDragStart: (e: DragEvent, issueId: string) => void;
@@ -107,10 +111,12 @@ function BacklogRow({
 	issue,
 	projects,
 	statuses,
+	members,
 	updatingId,
 	updatingPriorityId,
 	changeStatus,
 	changePriority,
+	changeAssignees,
 	isDragging,
 	isOver,
 	onDragStart,
@@ -119,9 +125,6 @@ function BacklogRow({
 	onDragEnd,
 }: RowProps) {
 	const pts = getStoryPoints(issue);
-	// Multiple assignees (Dec 2026): first name + overflow, with the full set
-	// in the tooltip.
-	const assignees = issueAssignees(issue);
 	return (
 		<tr
 			key={issue.id}
@@ -173,11 +176,11 @@ function BacklogRow({
 				</div>
 			</td>
 			<td class="px-3 py-2 align-middle whitespace-nowrap text-text-base">
-				{assignees.length === 0 ? (
-					<span class="text-text-muted">—</span>
-				) : (
-					<span title={assigneeNames(assignees)}>{assigneeLabel(assignees)}</span>
-				)}
+				<AssigneeSelect
+					issue={issue}
+					members={members}
+					onChange={(a) => changeAssignees(issue.id, a)}
+				/>
 			</td>
 			<td class="px-3 py-2 align-middle whitespace-nowrap">
 				<StatusSelect
@@ -194,15 +197,14 @@ function BacklogRow({
 function BacklogMobileCards({
 	issues,
 	projects,
+	statuses,
+	members,
+	updatingId,
 	updatingPriorityId,
+	changeStatus,
 	changePriority,
-}: {
-	issues: readonly Issue[];
-	/** Projects for the ref tint — a card's ref takes its project's colour. */
-	projects: ProjectMeta[];
-	updatingPriorityId: string | null;
-	changePriority: (issueId: string, priority: string) => void;
-}) {
+	changeAssignees,
+}: EditProps & { issues: readonly Issue[] }) {
 	return (
 		<div class="hidden max-sm:flex max-sm:flex-col max-sm:gap-3">
 			{issues.map((issue) => (
@@ -220,13 +222,23 @@ function BacklogMobileCards({
 					>
 						<div class="text-[0.9rem] text-text-base font-medium mb-2">{issue.title}</div>
 					</a>
-					<div class="flex gap-[0.375rem] flex-wrap">
+					<div class="flex gap-[0.375rem] flex-wrap items-center">
 						<PrioritySelect
 							issue={issue}
 							busy={updatingPriorityId === issue.id}
 							onChange={(v) => changePriority(issue.id, v)}
 						/>
-						{statusBadge(issue)}
+						<StatusSelect
+							issue={issue}
+							statuses={statuses}
+							busy={updatingId === issue.id}
+							onChange={(v) => changeStatus(issue.id, v)}
+						/>
+						<AssigneeSelect
+							issue={issue}
+							members={members}
+							onChange={(a) => changeAssignees(issue.id, a)}
+						/>
 					</div>
 				</div>
 			))}
@@ -234,15 +246,8 @@ function BacklogMobileCards({
 	);
 }
 
-interface BacklogViewProps {
+interface BacklogViewProps extends EditProps {
 	issues: Issue[];
-	/** Projects for the ref tint — a row's ref takes its project's colour. */
-	projects: ProjectMeta[];
-	statuses: TaskStatus[];
-	updatingId: string | null;
-	updatingPriorityId: string | null;
-	changeStatus: (issueId: string, statusId: string) => void;
-	changePriority: (issueId: string, priority: string) => void;
 	sortBy: SortKey;
 	sortDir: "asc" | "desc";
 	onSort: (key: SortKey) => void;
@@ -250,15 +255,10 @@ interface BacklogViewProps {
 
 export default function BacklogView({
 	issues,
-	projects,
-	statuses,
-	updatingId,
-	updatingPriorityId,
-	changeStatus,
-	changePriority,
 	sortBy,
 	sortDir,
 	onSort,
+	...edit
 }: BacklogViewProps) {
 	const [backlogOrder, setBacklogOrder] = useState<string[]>([]);
 	const [backlogDragId, setBacklogDragId] = useState<string | null>(null);
@@ -318,12 +318,7 @@ export default function BacklogView({
 							<BacklogRow
 								key={issue.id}
 								issue={issue}
-								projects={projects}
-								statuses={statuses}
-								updatingId={updatingId}
-								updatingPriorityId={updatingPriorityId}
-								changeStatus={changeStatus}
-								changePriority={changePriority}
+								{...edit}
 								isDragging={backlogDragId === issue.id}
 								isOver={backlogDragOverId === issue.id && backlogDragId !== issue.id}
 								onDragStart={onBacklogDragStart}
@@ -336,12 +331,7 @@ export default function BacklogView({
 				</table>
 			</div>
 
-			<BacklogMobileCards
-				issues={orderedIssues}
-				projects={projects}
-				updatingPriorityId={updatingPriorityId}
-				changePriority={changePriority}
-			/>
+			<BacklogMobileCards issues={orderedIssues} {...edit} />
 		</>
 	);
 }

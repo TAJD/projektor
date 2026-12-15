@@ -1,8 +1,19 @@
 import { formatIssueRef } from "../../lib/issue-ref";
 import { statusDisplayName } from "../../lib/status";
 import { PRIORITY_OPTIONS } from "../../utils/issue-utils";
-import { categoryColor, type Issue, type SortKey, type TaskStatus } from "../board-utils";
+import {
+	type AssigneeRef,
+	assigneeLabel,
+	assigneeNames,
+	categoryColor,
+	type Issue,
+	issueAssignees,
+	type SortKey,
+	type TaskStatus,
+} from "../board-utils";
+import type { Member } from "../issue-detail-helpers";
 import { ArrowDownIcon, ArrowUpIcon } from "../ui/icons";
+import MultiSelect from "../ui/MultiSelect";
 import Select from "../ui/Select";
 
 export function getStoryPoints(issue: Issue): string | null {
@@ -98,6 +109,49 @@ export function StatusSelect({
 				color: categoryColor(issue.status_category),
 				fontWeight: 500,
 			}}
+		/>
+	);
+}
+
+export function AssigneeSelect({
+	issue,
+	members,
+	onChange,
+}: {
+	issue: Issue;
+	members: readonly Member[];
+	onChange: (assignees: AssigneeRef[]) => void;
+}) {
+	const current = issueAssignees(issue);
+	if (members.length === 0) {
+		return current.length === 0 ? (
+			<span class="text-text-muted">—</span>
+		) : (
+			<span class="text-sm text-text-base" title={assigneeNames(current)}>
+				{assigneeLabel(current)}
+			</span>
+		);
+	}
+	const options = [
+		...members.map((m) => ({ value: m.id, label: m.name ?? m.email })),
+		...current
+			.filter((a) => !members.some((m) => m.id === a.id))
+			.map((a) => ({ value: a.id, label: a.name ?? a.id })),
+	];
+	return (
+		<MultiSelect
+			ariaLabel={`Change assignees for issue ${formatIssueRef(issue.project_key, issue.number)}`}
+			values={current.map((a) => a.id)}
+			compact
+			onChange={(ids) =>
+				onChange(
+					ids.map((id) => ({
+						id,
+						name: options.find((o) => o.value === id)?.label ?? null,
+					}))
+				)
+			}
+			options={options}
 		/>
 	);
 }

@@ -1,4 +1,5 @@
-import type { Issue, SortKey, TaskStatus } from "../board-utils";
+import type { AssigneeRef, Issue, SortKey, TaskStatus } from "../board-utils";
+import type { Member } from "../issue-detail-helpers";
 import BacklogView from "./BacklogView";
 import BoardView from "./BoardView";
 import ListSection from "./ListSection";
@@ -18,10 +19,12 @@ interface MainContentProps {
 	/** Projects for the ref tint — a row's ref takes its project's colour. */
 	projects: ProjectMeta[];
 	statuses: TaskStatus[];
+	members: Member[];
 	updatingId: string | null;
 	updatingPriorityId: string | null;
 	changeStatus: (issueId: string, statusId: string) => void;
 	changePriority: (issueId: string, priority: string) => void;
+	changeAssignees: (issueId: string, assignees: AssigneeRef[]) => void;
 	sortBy: SortKey;
 	sortDir: "asc" | "desc";
 	onSort: (key: SortKey) => void;
@@ -43,10 +46,12 @@ export default function MainContent({
 	issues,
 	projects,
 	statuses,
+	members,
 	updatingId,
 	updatingPriorityId,
 	changeStatus,
 	changePriority,
+	changeAssignees,
 	sortBy,
 	sortDir,
 	onSort,
@@ -72,7 +77,9 @@ export default function MainContent({
 				issues={issues}
 				projects={projects}
 				statuses={statuses}
+				members={members}
 				changeStatus={changeStatus}
+				changeAssignees={changeAssignees}
 				onShowBacklog={onShowBacklog}
 				onShowDone={onShowDone}
 			/>
@@ -84,10 +91,12 @@ export default function MainContent({
 				issues={issues}
 				projects={projects}
 				statuses={statuses}
+				members={members}
 				updatingId={updatingId}
 				updatingPriorityId={updatingPriorityId}
 				changeStatus={changeStatus}
 				changePriority={changePriority}
+				changeAssignees={changeAssignees}
 				sortBy={sortBy}
 				sortDir={sortDir}
 				onSort={onSort}
@@ -99,10 +108,12 @@ export default function MainContent({
 			issues={issues}
 			projects={projects}
 			statuses={statuses}
+			members={members}
 			updatingId={updatingId}
 			updatingPriorityId={updatingPriorityId}
 			changeStatus={changeStatus}
 			changePriority={changePriority}
+			changeAssignees={changeAssignees}
 			sortBy={sortBy}
 			sortDir={sortDir}
 			onSort={onSort}

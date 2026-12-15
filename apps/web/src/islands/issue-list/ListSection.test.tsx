@@ -1,12 +1,14 @@
 // ListSection — project colour tints the issue ref with the issue's project colour.
-import { render, screen } from "@testing-library/preact";
-import { describe, expect, it } from "vitest";
-import type { Issue, TaskStatus } from "../board-utils";
+import { fireEvent, render, screen } from "@testing-library/preact";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { AssigneeRef, Issue, TaskStatus } from "../board-utils";
+import type { Member } from "../issue-detail-helpers";
 import ListSection from "./ListSection";
 import type { ProjectMeta } from "./types";
 
 const STATUSES: TaskStatus[] = [
 	{ id: "st-todo", key: "todo", name: "Todo", category: "todo", color: null },
+	{ id: "st-doing", key: "in_progress", name: "Doing", category: "in_progress", color: null },
 ];
 
 function makeIssue(overrides: Partial<Issue> = {}): Issue {
@@ -34,16 +36,35 @@ function makeIssue(overrides: Partial<Issue> = {}): Issue {
 	};
 }
 
-function renderList(issues: Issue[], projects: ProjectMeta[]) {
+const MEMBERS: Member[] = [
+	{ id: "u1", name: "Ana", email: "ana@example.com" },
+	{ id: "u2", name: null, email: "ben@example.com" },
+];
+
+function renderList(
+	issues: Issue[],
+	projects: ProjectMeta[],
+	{
+		members = [],
+		changeStatus = () => {},
+		changeAssignees = () => {},
+	}: {
+		members?: Member[];
+		changeStatus?: (issueId: string, statusId: string) => void;
+		changeAssignees?: (issueId: string, assignees: AssigneeRef[]) => void;
+	} = {}
+) {
 	render(
 		<ListSection
 			issues={issues}
 			projects={projects}
 			statuses={STATUSES}
+			members={members}
 			updatingId={null}
 			updatingPriorityId={null}
-			changeStatus={() => {}}
+			changeStatus={changeStatus}
 			changePriority={() => {}}
+			changeAssignees={changeAssignees}
 			sortBy="number"
 			sortDir="asc"
 			onSort={() => {}}
@@ -131,5 +152,70 @@ describe("ListSection — multiple assignees", () => {
 	it("shows a dash for an unassigned issue", () => {
 		renderList([makeIssue({ assignees: [] })], projects);
 		expect(screen.getByText("—")).toBeTruthy();
+	});
+});
+
+describe("ListSection — editing assignees and status", () => {
+	const projects: ProjectMeta[] = [];
+
+	function stubPhoneWidth() {
+		vi.stubGlobal(
+			"matchMedia",
+			vi.fn().mockImplementation((q: string) => ({
+				matches: true,
+				media: q,
+				addEventListener: () => {},
+				removeEventListener: () => {},
+			}))
+		);
+	}
+	afterEach(() => {
+		vi.unstubAllGlobals();
+	});
+
+	it("assigns a member from the desktop table's assignee picker", () => {
+		const changeAssignees = vi.fn();
+		renderList([makeIssue({ assignees: [] })], projects, { members: MEMBERS, changeAssignees });
+
+		fireEvent.click(screen.getByRole("combobox", { name: "Change assignees for issue PROJ-1" }));
+		fireEvent.click(screen.getByRole("option", { name: "ben@example.com" }));
+
+		expect(changeAssignees).toHaveBeenCalledWith("i1", [{ id: "u2", name: "ben@example.com" }]);
+	});
+
+	it("keeps an assignee who is no longer a member selectable, so they can be removed", () => {
+		const changeAssignees = vi.fn();
+		renderList([makeIssue({ assignees: [{ id: "gone", name: "Former" }] })], projects, {
+			members: MEMBERS,
+			changeAssignees,
+		});
+
+		fireEvent.click(screen.getByRole("combobox", { name: "Change assignees for issue PROJ-1" }));
+		fireEvent.click(screen.getByRole("option", { name: "Former" }));
+
+		expect(changeAssignees).toHaveBeenCalledWith("i1", []);
+	});
+
+	it("gives phone-width cards a status picker and an assignee picker", () => {
+		stubPhoneWidth();
+		const changeStatus = vi.fn();
+		const changeAssignees = vi.fn();
+		renderList([makeIssue({ assignees: [{ id: "u1", name: "Ana" }] })], projects, {
+			members: MEMBERS,
+			changeStatus,
+			changeAssignees,
+		});
+
+		expect(screen.queryByRole("table")).toBeNull();
+
+		fireEvent.click(screen.getByRole("combobox", { name: "Change status for issue PROJ-1" }));
+		fireEvent.click(screen.getByRole("option", { name: "Doing" }));
+		expect(changeStatus).toHaveBeenCalledWith("i1", "st-doing");
+
+		const assignee = screen.getByRole("combobox", { name: "Change assignees for issue PROJ-1" });
+		expect(assignee.textContent).toContain("Ana");
+		fireEvent.click(assignee);
+		fireEvent.click(screen.getByRole("option", { name: "Ana" }));
+		expect(changeAssignees).toHaveBeenCalledWith("i1", []);
 	});
 });

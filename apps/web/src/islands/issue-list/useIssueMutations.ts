@@ -1,9 +1,9 @@
 import type { Dispatch, StateUpdater } from "preact/hooks";
 import { useRef, useState } from "preact/hooks";
 import { apiFetch } from "../../utils/api-client";
-import type { Issue, TaskStatus } from "../board-utils";
+import type { AssigneeRef, Issue, TaskStatus } from "../board-utils";
 
-/** Owns the status/priority PATCH flows shared by the board, backlog, and list views. */
+/** Owns the status/priority/assignee PATCH flows shared by the board, backlog, and list views. */
 export function useIssueMutations(
 	workspaceSlug: string | undefined,
 	statuses: readonly TaskStatus[],
@@ -15,6 +15,7 @@ export function useIssueMutations(
 	const [updateError, setUpdateError] = useState<string | null>(null);
 	const statusInFlight = useRef(new Set<string>());
 	const priorityInFlight = useRef(new Set<string>());
+	const assigneePending = useRef(new Map<string, string[] | null>());
 
 	async function changeStatus(issueId: string, statusId: string) {
 		const status = statuses.find((s) => s.id === statusId);
@@ -75,5 +76,51 @@ export function useIssueMutations(
 		}
 	}
 
-	return { updatingId, updatingPriorityId, updateError, changeStatus, changePriority };
+	async function changeAssignees(issueId: string, assignees: AssigneeRef[]) {
+		setUpdateError(null);
+		setIssues((prev) =>
+			prev.map((i) =>
+				i.id === issueId
+					? {
+							...i,
+							assignee_id: assignees[0]?.id ?? null,
+							assignee_name: assignees[0]?.name ?? null,
+							assignees,
+						}
+					: i
+			)
+		);
+
+		const ids = assignees.map((a) => a.id);
+		const pending = assigneePending.current;
+		if (pending.has(issueId)) {
+			pending.set(issueId, ids);
+			return;
+		}
+		let next: string[] | null = ids;
+		while (next) {
+			pending.set(issueId, null);
+			try {
+				await apiFetch(`/api/issues/${issueId}`, {
+					method: "PATCH",
+					workspaceSlug,
+					body: { assigneeIds: next },
+				});
+			} catch (e) {
+				setUpdateError(`Assignee update failed: ${String(e)}`);
+				await fetchIssues();
+			}
+			next = pending.get(issueId) ?? null;
+		}
+		pending.delete(issueId);
+	}
+
+	return {
+		updatingId,
+		updatingPriorityId,
+		updateError,
+		changeStatus,
+		changePriority,
+		changeAssignees,
+	};
 }
