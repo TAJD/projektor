@@ -18,7 +18,9 @@ import { usePublicViewer } from "../utils/public-viewer";
 import AccessPending from "./AccessPending";
 import type { ProjectLookup as ProjectOption } from "./board-utils";
 import MarkdownEditor from "./LazyMarkdownEditor";
+import { PublicShareLink } from "./PublicShareLink";
 import { Button } from "./ui/Button";
+import { CopyButton } from "./ui/CopyButton";
 import { EmptyState } from "./ui/EmptyState";
 import { Bars3Icon, ChevronRightIcon, PlusIcon, XMarkIcon } from "./ui/icons";
 import { Popover } from "./ui/Popover";
@@ -1321,6 +1323,36 @@ function PageActionOverflowMenu({
 	);
 }
 
+function WikiShareControl({ slug, workspaceSlug }: { slug: string; workspaceSlug?: string }) {
+	const endpoint = `/api/wiki/${encodeURIComponent(slug)}/share`;
+	const [expiresAt, setExpiresAt] = useState<number | null>(null);
+
+	useEffect(() => {
+		let cancelled = false;
+		setExpiresAt(null);
+		apiFetch<{ expiresAt?: number | null }>(endpoint, { workspaceSlug })
+			.then((r) => {
+				if (!cancelled) setExpiresAt(typeof r?.expiresAt === "number" ? r.expiresAt : null);
+			})
+			.catch(() => {});
+		return () => {
+			cancelled = true;
+		};
+	}, [endpoint, workspaceSlug]);
+
+	return (
+		<PublicShareLink
+			key={`${slug}:${expiresAt ?? "none"}`}
+			endpoint={endpoint}
+			workspaceSlug={workspaceSlug}
+			buttonLabel="Share publicly"
+			buttonTitle="Share this page publicly"
+			activeUntil={expiresAt}
+			revocable
+		/>
+	);
+}
+
 function PageHeader({
 	editing,
 	pageId,
@@ -1335,9 +1367,13 @@ function PageHeader({
 	onStartMove,
 	onDelete,
 	isPublicViewer,
+	slug,
+	workspaceSlug,
 }: {
 	editing: boolean;
 	pageId: string;
+	slug: string;
+	workspaceSlug?: string;
 	title: string;
 	editTitle: string;
 	onEditTitleChange: (value: string) => void;
@@ -1351,7 +1387,7 @@ function PageHeader({
 	isPublicViewer: boolean;
 }) {
 	return (
-		<header class="wiki-page-header flex items-start justify-between gap-4 mb-1">
+		<header class="wiki-page-header flex flex-wrap items-start justify-between gap-4 mb-1">
 			{editing ? (
 				<input
 					id="wiki-title"
@@ -1366,7 +1402,7 @@ function PageHeader({
 			)}
 
 			{!isPublicViewer && (
-				<div class="flex gap-2 shrink-0 max-sm:shrink">
+				<div class="flex gap-2 shrink-0 max-sm:shrink flex-wrap items-start">
 					{editing ? (
 						<>
 							<Button variant="primary" onClick={onSave} disabled={saving}>
@@ -1384,6 +1420,12 @@ function PageHeader({
 							<Button variant="outline" onClick={onStartEdit}>
 								Edit
 							</Button>
+							<CopyButton
+								text={`${window.location.origin}/wiki/${encodeURIComponent(slug)}`}
+								label={`Copy link to ${title}`}
+								idleText="Copy link"
+							/>
+							<WikiShareControl key={pageId} slug={slug} workspaceSlug={workspaceSlug} />
 							<PageActionOverflowMenu
 								pageId={pageId}
 								onStartCreateChild={onStartCreateChild}
@@ -1898,6 +1940,8 @@ function PageArticleMeta(
 			<PageHeader
 				editing={props.editing}
 				pageId={props.page.id}
+				slug={props.page.slug}
+				workspaceSlug={props.workspaceSlug}
 				title={props.page.title}
 				editTitle={props.editTitle}
 				onEditTitleChange={props.onEditTitleChange}

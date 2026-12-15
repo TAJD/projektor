@@ -54,7 +54,11 @@ const REST_ONLY: Record<string, string> = {
 	// Public share links — issued by a human, consumed anonymously.
 	"share.ts:createShareToken": "public share links are issued by a human",
 	"share.ts:getSharedIssue": "anonymous read path, no workspace auth",
+	"share.ts:getSharedContent": "anonymous read path, no workspace auth",
 	"share.ts:getSharedLogo": "streams bytes for the browser, no JSON operation",
+	"share.ts:shareWikiPage": "public share links are issued by a human",
+	"share.ts:unshareWikiPage": "revoking a public share link is a human action",
+	"share.ts:getWikiShareStatus": "feeds the human share control, no agent use",
 	"share.ts:revokeShareToken": "revoking a public share link is a human action",
 	// Upload plumbing — multipart/quota mechanics, not operations.
 	"files.ts:storageQuotaBytes": "quota arithmetic used by the upload route",

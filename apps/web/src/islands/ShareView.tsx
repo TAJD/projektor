@@ -5,7 +5,18 @@ import { renderMd, renderMermaidDiagrams } from "../utils/markdown";
 import { Badge } from "./ui/Badge";
 import { ArrowLeftIcon, ArrowRightIcon, ExclamationTriangleIcon, LinkIcon } from "./ui/icons";
 
+interface SharedWiki {
+	kind: "wiki";
+	title: string;
+	body: string;
+	updatedAt: number;
+	projectName: string | null;
+	expires_at: number;
+	brand: WorkspaceBrandDto;
+}
+
 interface SharedIssue {
+	kind?: "issue";
 	title: string;
 	body: string | null;
 	priority: string;
@@ -97,6 +108,50 @@ function IssueHeader({ issue }: { issue: SharedIssue }) {
 	);
 }
 
+function ShareBanner({ expiresAt }: { expiresAt: number }) {
+	return (
+		<div class="bg-surface border border-border rounded-md py-[0.625rem] px-4 mb-6 flex items-center justify-between flex-wrap gap-2 text-[0.8125rem] text-text-muted">
+			<span>Shared view · Expires {formatDate(expiresAt)}</span>
+			<a href="/" class="text-accent no-underline font-medium inline-flex items-center gap-1">
+				Sign in to collaborate <ArrowRightIcon className="h-4 w-4" aria-hidden="true" />
+			</a>
+		</div>
+	);
+}
+
+function ShareBody({ body, emptyText }: { body: string | null; emptyText: string }) {
+	const bodyRef = useRef<HTMLDivElement>(null);
+
+	useEffect(() => {
+		const container = bodyRef.current;
+		if (!container) return;
+		void renderMermaidDiagrams(container);
+	}, [body]);
+
+	if (!body) return <p class="text-text-muted italic mb-6">{emptyText}</p>;
+	return (
+		<div
+			ref={bodyRef}
+			class="prose mb-6 min-w-0 break-words"
+			dangerouslySetInnerHTML={{ __html: renderMd(body) }}
+		/>
+	);
+}
+
+function WikiShare({ page }: { page: SharedWiki }) {
+	return (
+		<div class="p-8 max-sm:p-4">
+			<ShareBanner expiresAt={page.expires_at} />
+			<header class="mb-6">
+				{page.projectName && <p class="m-0 mb-2 text-xs text-text-muted">{page.projectName}</p>}
+				<h1 class="m-0 text-[1.375rem] font-bold leading-[1.3] break-words">{page.title}</h1>
+				<p class="mt-2 mb-0 text-[0.8rem] text-text-muted">Updated {formatDate(page.updatedAt)}</p>
+			</header>
+			<ShareBody body={page.body} emptyText="This page is empty." />
+		</div>
+	);
+}
+
 function CustomFieldsSection({ fields }: { fields: SharedIssue["customFields"] }) {
 	if (fields.length === 0) return null;
 	return (
@@ -117,17 +172,9 @@ function CustomFieldsSection({ fields }: { fields: SharedIssue["customFields"] }
 }
 
 export default function ShareView() {
-	const [issue, setIssue] = useState<SharedIssue | null>(null);
+	const [issue, setIssue] = useState<SharedIssue | SharedWiki | null>(null);
 	const [loading, setLoading] = useState(true);
 	const [error, setError] = useState<string | null>(null);
-	const bodyRef = useRef<HTMLDivElement>(null);
-
-	// Hydrate ```mermaid code blocks into rendered diagrams (mirrors WikiPage's effect).
-	useEffect(() => {
-		const container = bodyRef.current;
-		if (!container) return;
-		void renderMermaidDiagrams(container);
-	}, [issue?.body]);
 
 	useEffect(() => {
 		const m = window.location.pathname.match(/^\/share\/([^/]+)$/);
@@ -139,8 +186,9 @@ export default function ShareView() {
 		const token = m[1];
 		// Public/unauthenticated endpoint - apiFetch's credentials: "include" and
 		// missing workspace header are both no-ops here since /api/share is open.
-		apiFetch<SharedIssue>(`/api/share/${token}`)
+		apiFetch<SharedIssue | SharedWiki>(`/api/share/${token}`)
 			.then((data) => {
+				document.title = `${data.title} — Projektor`;
 				applyShareBrand(data.brand);
 				setIssue(data);
 				setLoading(false);
@@ -162,29 +210,15 @@ export default function ShareView() {
 
 	if (!issue) return null;
 
+	if (issue.kind === "wiki") return <WikiShare page={issue} />;
+
 	return (
 		<div class="p-8">
-			{/* Banner */}
-			<div class="bg-surface border border-border rounded-md py-[0.625rem] px-4 mb-6 flex items-center justify-between flex-wrap gap-2 text-[0.8125rem] text-text-muted">
-				<span>Shared view · Expires {formatDate(issue.expires_at)}</span>
-				<a href="/" class="text-accent no-underline font-medium inline-flex items-center gap-1">
-					Sign in to collaborate <ArrowRightIcon className="h-4 w-4" aria-hidden="true" />
-				</a>
-			</div>
+			<ShareBanner expiresAt={issue.expires_at} />
 
-			{/* Header */}
 			<IssueHeader issue={issue} />
 
-			{/* Body */}
-			{issue.body ? (
-				<div
-					ref={bodyRef}
-					class="prose mb-6"
-					dangerouslySetInnerHTML={{ __html: renderMd(issue.body) }}
-				/>
-			) : (
-				<p class="text-text-muted italic mb-6">No description.</p>
-			)}
+			<ShareBody body={issue.body} emptyText="No description." />
 
 			{/* Custom fields */}
 			<CustomFieldsSection fields={issue.customFields} />

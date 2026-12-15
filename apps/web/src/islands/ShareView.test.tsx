@@ -171,7 +171,7 @@ describe("ShareView — mermaid hydration", () => {
 
 describe("ShareView — workspace branding (PROJ-762)", () => {
 	beforeEach(() => {
-		document.title = "Shared Issue — Projektor";
+		document.title = "Shared — Projektor";
 	});
 
 	it("applies the workspace brand from the share response to the document", async () => {
@@ -204,7 +204,7 @@ describe("ShareView — workspace branding (PROJ-762)", () => {
 		render(<ShareView />);
 
 		await screen.findByText("Shared Bug Report");
-		await waitFor(() => expect(document.title).toBe("Shared Issue — Acme Tracker"));
+		await waitFor(() => expect(document.title).toBe("Shared Bug Report — Acme Tracker"));
 		expect(document.documentElement.style.getPropertyValue("--light-accent")).toBe("#ff8800");
 	});
 });
@@ -242,5 +242,39 @@ describe("ShareView — expiry/error states", () => {
 		await screen.findByText("Link not found or expired");
 		const link = screen.getByRole("link", { name: /Go to Projektor/i });
 		expect(link.getAttribute("href")).toBe("/");
+	});
+});
+
+describe("ShareView — wiki payload", () => {
+	const WIKI = {
+		kind: "wiki",
+		title: "Runbook",
+		body: "## Rollback\n\nRun the script",
+		updatedAt: 1700000000,
+		projectName: "Platform",
+		expires_at: 1700600000,
+		brand: SHARED_ISSUE.brand,
+	};
+
+	it("renders the title, project, updated date, banner and markdown body", async () => {
+		vi.stubGlobal("fetch", setupFetch(WIKI));
+		render(<ShareView />);
+
+		expect(await screen.findByText("Runbook")).toBeTruthy();
+		expect(screen.getByText("Platform")).toBeTruthy();
+		expect(screen.getByText(/Updated Nov 14, 2023/)).toBeTruthy();
+		expect(screen.getByText(/Shared view · Expires/)).toBeTruthy();
+		expect(screen.getByText("Sign in to collaborate", { exact: false })).toBeTruthy();
+		expect(screen.getByText("Rollback")).toBeTruthy();
+		expect(screen.getByText("Run the script")).toBeTruthy();
+		expect(document.title).toBe("Runbook — Projektor");
+	});
+
+	it("still renders an explicit kind: issue payload as an issue", async () => {
+		vi.stubGlobal("fetch", setupFetch({ ...SHARED_ISSUE, kind: "issue" }));
+		render(<ShareView />);
+
+		expect(await screen.findByText("Shared Bug Report")).toBeTruthy();
+		expect(screen.getByText(/Assignee: Jane Doe/)).toBeTruthy();
 	});
 });

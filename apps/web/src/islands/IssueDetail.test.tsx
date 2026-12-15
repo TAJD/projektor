@@ -961,6 +961,23 @@ describe("IssueDetail — delete button and sprint assignment", () => {
 		expect(screen.getByRole("button", { name: "Delete" })).toBeTruthy();
 	});
 
+	it("Share POSTs to /api/issues/<id>/share and shows the link", async () => {
+		const fetchMock = setupDetailFetch(PLAIN_ISSUE_DATA);
+		render(<IssueDetail issueId="plain-1" />);
+		await screen.findByText("Plain Task");
+
+		fireEvent.click(screen.getByRole("button", { name: "Share" }));
+
+		await waitFor(() => {
+			const posts = fetchMock.mock.calls.filter(
+				([url, init]) =>
+					String(url).includes("/api/issues/plain-1/share") &&
+					(init as RequestInit)?.method === "POST"
+			);
+			expect(posts).toHaveLength(1);
+		});
+	});
+
 	it("DELETEs the issue and navigates back to the project's issues after confirm", async () => {
 		const fetchMock = setupDetailFetch(PLAIN_ISSUE_DATA);
 		const originalLocation = window.location;
