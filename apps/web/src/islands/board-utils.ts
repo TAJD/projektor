@@ -184,6 +184,39 @@ export function getBacklogIssues(issues: readonly Issue[]): Issue[] {
 	return issues.filter((i) => i.status_category === "todo" && i.status_key === "backlog");
 }
 
+export interface BacklogSprint {
+	id: string;
+	name: string;
+	status: string;
+	startDate?: number | null;
+	endDate?: number | null;
+	projectId?: string;
+}
+
+export interface SprintGroup {
+	sprint: BacklogSprint;
+	issues: Issue[];
+}
+
+export function groupIssuesBySprint(
+	issues: readonly Issue[],
+	sprints: readonly BacklogSprint[] | null
+): { sprintGroups: SprintGroup[]; backlog: Issue[] } {
+	if (sprints === null) return { sprintGroups: [], backlog: issues.filter((i) => !i.sprint_id) };
+	const open = [
+		...sprints.filter((s) => s.status === "active"),
+		...sprints.filter((s) => s.status === "planned"),
+	];
+	const sprintGroups = open.map((sprint) => ({ sprint, issues: [] as Issue[] }));
+	const byId = new Map(sprintGroups.map((g) => [g.sprint.id, g]));
+	const backlog: Issue[] = [];
+	for (const issue of issues) {
+		const group = issue.sprint_id ? byId.get(issue.sprint_id) : undefined;
+		(group ? group.issues : backlog).push(issue);
+	}
+	return { sprintGroups, backlog };
+}
+
 /** Applies multi-predicate filtering to an issue list (all predicates are AND-ed). */
 export function filterIssues(
 	issues: readonly Issue[],

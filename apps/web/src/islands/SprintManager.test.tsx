@@ -77,6 +77,17 @@ describe("SprintManager", () => {
 		expect(screen.getByText("Ship it")).toBeTruthy();
 	});
 
+	it("copies the absolute sprint board link", async () => {
+		history.replaceState(null, "", "?projectId=p1");
+		mockFetchSprints([SPRINT]);
+		const writeText = vi.fn().mockResolvedValue(undefined);
+		Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+		render(<SprintManager />);
+		fireEvent.click(await screen.findByRole("button", { name: "Copy link to sprint Sprint 1" }));
+		expect(await screen.findByText("Copied")).toBeTruthy();
+		expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/issues?sprintId=s1`);
+	});
+
 	it("shows no date row for an undated sprint, and a compact range once dated", async () => {
 		history.replaceState(null, "", "?projectId=p1");
 		const start = Date.UTC(2026, 10, 3, 12) / 1000;

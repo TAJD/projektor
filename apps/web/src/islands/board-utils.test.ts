@@ -10,6 +10,7 @@ import {
 	getBoardColumnIssues,
 	getDropStatusForColumn,
 	getFirstStatusForCategory,
+	groupIssuesBySprint,
 	type Issue,
 	issueAssignees,
 	projectSortName,
@@ -468,5 +469,53 @@ describe("sortIssues — project", () => {
 			"keyed",
 			"named",
 		]);
+	});
+});
+
+describe("groupIssuesBySprint", () => {
+	it("without a project's sprints, keeps only unsprinted issues and makes no sprint groups", () => {
+		const { sprintGroups, backlog } = groupIssuesBySprint(
+			[makeIssue({ id: "a", sprint_id: "sp-x" }), makeIssue({ id: "b", sprint_id: null })],
+			null
+		);
+		expect(sprintGroups).toEqual([]);
+		expect(backlog.map((i) => i.id)).toEqual(["b"]);
+	});
+
+	const planned = { id: "sp-planned", name: "Planned", status: "planned" };
+	const active = { id: "sp-active", name: "Active", status: "active" };
+	const done = { id: "sp-done", name: "Done", status: "completed" };
+
+	it("lists active sprints before planned ones and keeps issue order", () => {
+		const issues = [
+			makeIssue({ id: "a", sprint_id: "sp-planned" }),
+			makeIssue({ id: "b", sprint_id: "sp-active" }),
+			makeIssue({ id: "c", sprint_id: "sp-planned" }),
+		];
+		const { sprintGroups } = groupIssuesBySprint(issues, [planned, active]);
+		expect(sprintGroups.map((g) => g.sprint.id)).toEqual(["sp-active", "sp-planned"]);
+		expect(sprintGroups[1].issues.map((i) => i.id)).toEqual(["a", "c"]);
+	});
+
+	it("drops completed sprints and sends their issues to the backlog", () => {
+		const { sprintGroups, backlog } = groupIssuesBySprint(
+			[makeIssue({ id: "a", sprint_id: "sp-done" })],
+			[done, active]
+		);
+		expect(sprintGroups.map((g) => g.sprint.id)).toEqual(["sp-active"]);
+		expect(backlog.map((i) => i.id)).toEqual(["a"]);
+	});
+
+	it("sends issues with no sprint or an unknown sprint to the backlog", () => {
+		const { backlog } = groupIssuesBySprint(
+			[makeIssue({ id: "a", sprint_id: null }), makeIssue({ id: "b", sprint_id: "nope" })],
+			[active]
+		);
+		expect(backlog.map((i) => i.id)).toEqual(["a", "b"]);
+	});
+
+	it("keeps an open sprint with no issues", () => {
+		const { sprintGroups } = groupIssuesBySprint([], [planned]);
+		expect(sprintGroups).toEqual([{ sprint: planned, issues: [] }]);
 	});
 });

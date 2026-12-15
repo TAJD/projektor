@@ -1,5 +1,23 @@
 import { describe, expect, it } from "vitest";
-import { scopeSuffix } from "./HeaderRow";
+import type { Issue } from "../board-utils";
+import { countLabel, scopeSuffix } from "./HeaderRow";
+
+describe("countLabel — Backlog view", () => {
+	const issue = (id: string, sprint_id: string | null) => ({ id, sprint_id }) as Issue;
+	const issues = [issue("a", null), issue("b", "sp-open"), issue("c", "sp-done")];
+	const sprints = [
+		{ id: "sp-open", name: "Open", status: "active" },
+		{ id: "sp-done", name: "Done", status: "completed" },
+	];
+
+	it("counts every issue the project's backlog shows, sprint sections included", () => {
+		expect(countLabel("backlog", issues, 3, " in WEB", sprints)).toBe("3 issues in WEB");
+	});
+
+	it("outside a project, counts only issues that aren't in a sprint", () => {
+		expect(countLabel("backlog", issues, 3, "", null)).toBe("1 issue");
+	});
+});
 
 // The Issues tab is workspace-wide unless filtered; the count line must say which,
 // because it sits under a single project's header.
