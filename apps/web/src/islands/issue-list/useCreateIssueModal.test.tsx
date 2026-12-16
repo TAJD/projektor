@@ -183,3 +183,96 @@ describe("useCreateIssueModal — no workspaceSlug prop", () => {
 		vi.unstubAllGlobals();
 	});
 });
+
+describe("useCreateIssueModal — opened from a sprint board", () => {
+	const TWO_PROJECTS = [
+		{ id: "p-alpha", key: "ALPHA", name: "Alpha", description: null, color: null },
+		{ id: "p-zulu", key: "ZULU", name: "Zulu", description: null, color: null },
+	];
+	const ZULU_SPRINTS = [{ id: "s-zulu", name: "Zulu Sprint 1", status: "active" }];
+
+	function SprintBoardHarness({
+		sprint,
+	}: {
+		sprint: { id: string; projectId: string; status: "planned" | "active" | "completed" };
+	}) {
+		const [, setIssues] = useState<Issue[]>([]);
+		const modal = useCreateIssueModal({
+			workspaceSlug: "projektor",
+			filterProject: "",
+			activeSprint: sprint,
+			projects: TWO_PROJECTS,
+			statuses: [],
+			taskTypes: [],
+			setIssues,
+		});
+		useEffect(() => {
+			modal.openCreateModal();
+		}, []);
+		return <CreateIssueModal {...modal} projects={TWO_PROJECTS} taskTypes={[]} statuses={[]} />;
+	}
+
+	function stubApi() {
+		const calls: Array<{ url: string; body?: string }> = [];
+		vi.stubGlobal(
+			"fetch",
+			vi.fn().mockImplementation((url: unknown, init?: { body?: string }) => {
+				const u = String(url);
+				calls.push({ url: u, body: init?.body });
+				const json = u.startsWith("/api/sprints?projectId=p-zulu")
+					? { items: ZULU_SPRINTS }
+					: u === "/api/issues"
+						? { id: "i1", number: 2 }
+						: { items: [], members: [] };
+				return Promise.resolve({ ok: true, status: 200, json: async () => json });
+			})
+		);
+		return calls;
+	}
+
+	it("defaults the project to the sprint's project and preselects the sprint", async () => {
+		const calls = stubApi();
+		render(<SprintBoardHarness sprint={{ id: "s-zulu", projectId: "p-zulu", status: "active" }} />);
+
+		const project = screen.getByRole("combobox", { name: "Select project" });
+		expect(project.textContent).toContain("Zulu");
+		const sprint = await screen.findByRole("combobox", { name: "Select sprint" });
+		expect(sprint.textContent).toContain("Zulu Sprint 1");
+
+		fireEvent.input(screen.getByPlaceholderText("Issue title"), {
+			target: { value: "From the sprint board" },
+		});
+		fireEvent.click(screen.getByRole("button", { name: /create issue/i }));
+		await vi.waitFor(() => expect(calls.some((c) => c.url === "/api/issues")).toBe(true));
+		const body = JSON.parse(calls.find((c) => c.url === "/api/issues")?.body ?? "{}");
+		expect(body).toMatchObject({ projectId: "p-zulu", sprintId: "s-zulu" });
+	});
+
+	it("drops the preselected sprint when the user picks another project", async () => {
+		stubApi();
+		render(<SprintBoardHarness sprint={{ id: "s-zulu", projectId: "p-zulu", status: "active" }} />);
+		await screen.findByRole("combobox", { name: "Select sprint" });
+
+		fireEvent.click(screen.getByRole("combobox", { name: "Select project" }));
+		fireEvent.click(await screen.findByRole("option", { name: "Alpha" }));
+
+		await vi.waitFor(() =>
+			expect(screen.queryByRole("combobox", { name: "Select sprint" })).toBeNull()
+		);
+	});
+
+	it("keeps the sprint's project but adds no sprint when the sprint is completed", async () => {
+		const calls = stubApi();
+		render(
+			<SprintBoardHarness sprint={{ id: "s-zulu", projectId: "p-zulu", status: "completed" }} />
+		);
+		expect(screen.getByRole("combobox", { name: "Select project" }).textContent).toContain("Zulu");
+
+		fireEvent.input(screen.getByPlaceholderText("Issue title"), { target: { value: "Late" } });
+		fireEvent.click(screen.getByRole("button", { name: /create issue/i }));
+		await vi.waitFor(() => expect(calls.some((c) => c.url === "/api/issues")).toBe(true));
+		const body = JSON.parse(calls.find((c) => c.url === "/api/issues")?.body ?? "{}");
+		expect(body.projectId).toBe("p-zulu");
+		expect(body.sprintId).toBeUndefined();
+	});
+});
