@@ -6,7 +6,13 @@
 // The pattern: set the URL, override the stub, await findBy*.
 import { fireEvent, render, screen, waitFor } from "@testing-library/preact";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { __resetProjectStoreForTests, projectError } from "../lib/project-context";
+import {
+	__resetProjectStoreForTests,
+	currentProject,
+	projectError,
+	projectReady,
+	projectsList,
+} from "../lib/project-context";
 import SprintManager, { type Sprint } from "./SprintManager";
 
 const PROJECT = { id: "p1", name: "Projektor", key: "PROJ" };
@@ -324,6 +330,38 @@ describe("SprintManager", () => {
 
 // PROJ-875: the create form's "YYYY-MM-DD" values are sent as unix seconds (the API
 // schema's type), not raw strings — which used to fail with a 400.
+describe("SprintManager after a client-side switch to another project (PROJ-1151)", () => {
+	it("never fetches the previous project's sprints", async () => {
+		const alpha = { id: "p-alpha", key: "ALPHA", name: "Alpha", slug: "alpha", color: null };
+		const zulu = { id: "p-zulu", key: "ZULU", name: "Zulu", slug: "zulu", color: null };
+		projectsList.value = [alpha, zulu];
+		currentProject.value = alpha;
+		projectReady.value = true;
+		history.replaceState(null, "", "?projectId=p-zulu");
+		const calledUrls: string[] = [];
+		vi.stubGlobal(
+			"fetch",
+			vi.fn().mockImplementation((url: string) => {
+				calledUrls.push(String(url));
+				const u = String(url);
+				if (u.includes("/api/projects/")) {
+					return Promise.resolve({ ok: true, json: () => Promise.resolve(zulu) });
+				}
+				return Promise.resolve({
+					ok: true,
+					json: () => Promise.resolve({ items: [{ ...SPRINT, name: "Zulu Sprint" }] }),
+				});
+			})
+		);
+
+		render(<SprintManager />);
+
+		expect(await screen.findByText("Zulu Sprint")).toBeTruthy();
+		expect(calledUrls.filter((u) => u.includes("p-alpha"))).toEqual([]);
+		expect(calledUrls).toContain("/api/sprints?projectId=p-zulu");
+	});
+});
+
 describe("buildCreateSprintBody (PROJ-875)", () => {
 	it("sends start/end dates as unix seconds at local midnight", async () => {
 		const { buildCreateSprintBody } = await import("./SprintManager");

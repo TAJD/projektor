@@ -2,9 +2,8 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import type uPlot from "uplot";
 import {
-	currentProject,
 	ensureProjectResolved,
-	projectReady,
+	resolvedProjectId,
 	projectError as storeProjectError,
 } from "../lib/project-context";
 import { apiFetch } from "../utils/api-client";
@@ -183,7 +182,7 @@ function useFlowMetrics(workspaceSlug: string | undefined, range: RangeState) {
 		if (!isGlobal) ensureProjectResolved(workspaceSlug);
 	}, [workspaceSlug, isGlobal]);
 
-	const projectId = projectReady.value ? (currentProject.value?.id ?? null) : undefined;
+	const projectId = resolvedProjectId();
 	const error = isGlobal ? fetchError : (storeProjectError.value ?? fetchError);
 
 	useEffect(() => {

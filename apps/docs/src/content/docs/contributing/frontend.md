@@ -22,6 +22,13 @@ persists the resolved id back to the address bar via `history.replaceState` (see
 state — reach for it, don't invent a second one, before adding a new island that needs project
 identity.
 
+Read the result with `resolvedProjectId(urlHint?)`, not `currentProject`/`projectReady` directly.
+The store survives navigation, so on a new page's first render it can still hold the previous
+page's project; `resolvedProjectId` returns `undefined` (still resolving) until the stored
+project is the one the URL names (PROJ-1151). When the page shows an entity that belongs to a
+project (a sprint, a wiki page), take the project from that entity, not from the store
+(PROJ-1150, PROJ-1152).
+
 The identity param is a boundary concern, not a transport mechanism: links between pages that
 stay within the resolved project (`ProjectNav`'s tabs, in-app links to a project's own issues,
 wiki pages, etc.) carry no project param at all — the store survives the `ClientRouter`
