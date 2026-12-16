@@ -261,7 +261,7 @@ describe("useCreateIssueModal — opened from a sprint board", () => {
 		);
 	});
 
-	it("keeps the sprint's project but adds no sprint when the sprint is completed", async () => {
+	it("preselects the sprint even when it is completed", async () => {
 		const calls = stubApi();
 		render(
 			<SprintBoardHarness sprint={{ id: "s-zulu", projectId: "p-zulu", status: "completed" }} />
@@ -272,7 +272,6 @@ describe("useCreateIssueModal — opened from a sprint board", () => {
 		fireEvent.click(screen.getByRole("button", { name: /create issue/i }));
 		await vi.waitFor(() => expect(calls.some((c) => c.url === "/api/issues")).toBe(true));
 		const body = JSON.parse(calls.find((c) => c.url === "/api/issues")?.body ?? "{}");
-		expect(body.projectId).toBe("p-zulu");
-		expect(body.sprintId).toBeUndefined();
+		expect(body).toMatchObject({ projectId: "p-zulu", sprintId: "s-zulu" });
 	});
 });

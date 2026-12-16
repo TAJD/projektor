@@ -10,7 +10,7 @@ import type { ProjectMeta } from "./types";
 interface Params {
 	workspaceSlug?: string;
 	filterProject: string;
-	activeSprint?: { id: string; projectId: string; status: string } | null;
+	activeSprint?: { id: string; projectId: string } | null;
 	projects: ProjectMeta[];
 	statuses: TaskStatus[];
 	taskTypes: Array<{ id: string; key: string; name: string }>;
@@ -108,7 +108,7 @@ export function useCreateIssueModal({
 		setCreateStatusId("");
 		setCreateTypeId("");
 		setCreateAssigneeIds([]);
-		setCreateSprintId(activeSprint && activeSprint.status !== "completed" ? activeSprint.id : "");
+		setCreateSprintId(activeSprint?.id ?? "");
 		setCreateError(null);
 		setShowCreateModal(true);
 	}
