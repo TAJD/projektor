@@ -10,6 +10,7 @@ import type { ProjectMeta } from "./types";
 interface Params {
 	workspaceSlug?: string;
 	filterProject: string;
+	activeSprint?: { id: string; projectId: string; status: string } | null;
 	projects: ProjectMeta[];
 	statuses: TaskStatus[];
 	taskTypes: Array<{ id: string; key: string; name: string }>;
@@ -20,6 +21,7 @@ interface Params {
 export function useCreateIssueModal({
 	workspaceSlug,
 	filterProject,
+	activeSprint = null,
 	projects,
 	statuses,
 	taskTypes,
@@ -59,10 +61,8 @@ export function useCreateIssueModal({
 
 	// The selected project's sprints feed the Sprint field — same source as
 	// IssueDetail's sprint dropdown (GET /api/sprints?projectId=…). Reloads when
-	// the project changes (and clears the picked sprint, which belonged to the
-	// old project); a failed fetch leaves the field hidden, never an error.
+	// the project changes; a failed fetch leaves the field hidden, never an error.
 	useEffect(() => {
-		setCreateSprintId("");
 		setSprints([]);
 		if (!createProjectId) return;
 		let cancelled = false;
@@ -92,18 +92,23 @@ export function useCreateIssueModal({
 		return () => window.removeEventListener("keydown", handler);
 	}, [showCreateModal]);
 
+	function changeCreateProject(projectId: string) {
+		setCreateProjectId(projectId);
+		setCreateSprintId("");
+	}
+
 	function openCreateModal() {
-		const targetProjectId = filterProject
-			? (projects.find((p) => p.key === filterProject)?.id ?? projects[0]?.id ?? "")
-			: (projects[0]?.id ?? "");
-		setCreateProjectId(targetProjectId);
+		const filterProjectId = filterProject
+			? projects.find((p) => p.key === filterProject)?.id
+			: undefined;
+		setCreateProjectId(activeSprint?.projectId ?? filterProjectId ?? projects[0]?.id ?? "");
 		setCreateTitle("");
 		setCreateBody("");
 		setCreatePriority("medium");
 		setCreateStatusId("");
 		setCreateTypeId("");
 		setCreateAssigneeIds([]);
-		setCreateSprintId("");
+		setCreateSprintId(activeSprint && activeSprint.status !== "completed" ? activeSprint.id : "");
 		setCreateError(null);
 		setShowCreateModal(true);
 	}
@@ -161,7 +166,7 @@ export function useCreateIssueModal({
 		createStatusId,
 		setCreateStatusId,
 		createProjectId,
-		setCreateProjectId,
+		setCreateProjectId: changeCreateProject,
 		createTypeId,
 		setCreateTypeId,
 		createAssigneeIds,

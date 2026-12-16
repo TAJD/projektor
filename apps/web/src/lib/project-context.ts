@@ -56,6 +56,19 @@ export async function ensureProjectResolved(
 	projectReady.value = true;
 }
 
+function projectMatchesHint(project: ProjectSummary, hint: string): boolean {
+	return project.id === hint || project.key === hint || project.slug === hint;
+}
+
+export function resolvedProjectId(
+	urlHint: string | null = readUrlProjectId()
+): string | null | undefined {
+	if (!projectReady.value) return undefined;
+	const project = currentProject.value;
+	if (project && urlHint && !projectMatchesHint(project, urlHint)) return undefined;
+	return project?.id ?? null;
+}
+
 export function __resetProjectStoreForTests(): void {
 	currentProject.value = null;
 	projectsList.value = [];

@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import {
-	currentProject,
 	ensureProjectResolved,
-	projectReady,
+	resolvedProjectId,
 	projectError as storeProjectError,
 } from "../lib/project-context";
 import { apiFetch } from "../utils/api-client";
@@ -247,8 +246,9 @@ export default function FeedbackInbox({ workspaceSlug, projectId: projectIdProp 
 		if (!projectIdProp && !isGlobal) ensureProjectResolved(workspaceSlug);
 	}, [projectIdProp, isGlobal, workspaceSlug]);
 
-	const resolvedReady = projectIdProp !== undefined || isGlobal || projectReady.value;
-	const projectId = projectIdProp ?? (isGlobal ? "" : (currentProject.value?.id ?? ""));
+	const storeProjectId = resolvedProjectId();
+	const resolvedReady = projectIdProp !== undefined || isGlobal || storeProjectId !== undefined;
+	const projectId = projectIdProp ?? (isGlobal ? "" : (storeProjectId ?? ""));
 	const resolveError = projectIdProp || isGlobal ? null : storeProjectError.value;
 	const isAdmin = useIsWorkspaceAdmin(workspaceSlug);
 	const {

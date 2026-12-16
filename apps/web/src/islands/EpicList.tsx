@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import {
-	currentProject,
 	ensureProjectResolved,
-	projectReady,
 	projectsList,
+	resolvedProjectId,
 	projectError as storeProjectError,
 } from "../lib/project-context";
 import { statusDisplayName } from "../lib/status";
@@ -291,10 +290,11 @@ function useProjectSelection(workspaceSlug: string | undefined) {
 			projects: globalProjects,
 		};
 	}
+	const projectId = resolvedProjectId();
 	return {
 		isGlobal,
-		projectId: currentProject.value?.id ?? null,
-		projectIdReady: projectReady.value,
+		projectId: projectId ?? null,
+		projectIdReady: projectId !== undefined,
 		projectError: storeProjectError.value,
 		epicTypeId,
 		projects: projectsList.value,

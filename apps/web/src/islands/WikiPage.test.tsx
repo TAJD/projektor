@@ -544,6 +544,76 @@ describe("WikiPage — project scope control (PROJ-352, PROJ-742)", () => {
 		}
 	});
 
+	describe("a page that belongs to another project than the last-visited one (PROJ-1152)", () => {
+		const PROJECTS = [
+			{ id: "p1", key: "PROJ", name: "Projektor" },
+			{ id: "p2", key: "ZULU", name: "Zulu" },
+		];
+		const ZULU_PAGE = { ...PAGE, project_id: "p2" };
+
+		function mockFetchTwoProjects(page: WikiPageData) {
+			requestedUrls = [];
+			vi.stubGlobal(
+				"fetch",
+				vi.fn().mockImplementation((url: string) => {
+					const u = String(url);
+					requestedUrls.push(u);
+					if (u.includes("/revisions") || u.includes("/tree")) {
+						return Promise.resolve({ ok: true, json: () => Promise.resolve([]) });
+					}
+					if (u.includes("/api/projects")) {
+						return Promise.resolve({ ok: true, json: () => Promise.resolve(PROJECTS) });
+					}
+					return Promise.resolve({ ok: true, json: () => Promise.resolve(page) });
+				})
+			);
+		}
+
+		it("scopes to the page's own project, not the stored last project", async () => {
+			localStorage.setItem("projektor-last-project-id", "p1");
+			mockFetchTwoProjects(ZULU_PAGE);
+			render(<WikiPage slug="my-page" />);
+			await screen.findByText("My Page");
+			await waitFor(() => {
+				expect(screen.getByRole("combobox", { name: "Wiki project scope" }).textContent).toMatch(
+					/ZULU — Zulu/i
+				);
+			});
+			await waitFor(() => {
+				expect(requestedUrls.some((u) => u.includes("/api/wiki/tree"))).toBe(true);
+			});
+			for (const u of requestedUrls.filter((x) => x.includes("/api/wiki/tree"))) {
+				expect(u).toContain("projectId=p2");
+			}
+			expect(new URLSearchParams(window.location.search).get("projectId")).toBe("p2");
+		});
+
+		it("scopes to the page's own project when the URL carries the previous one", async () => {
+			history.replaceState(null, "", "?projectId=p1");
+			mockFetchTwoProjects(ZULU_PAGE);
+			render(<WikiPage slug="my-page" />);
+			await screen.findByText("My Page");
+			await waitFor(() => {
+				expect(screen.getByRole("combobox", { name: "Wiki project scope" }).textContent).toMatch(
+					/ZULU — Zulu/i
+				);
+			});
+			expect(new URLSearchParams(window.location.search).get("projectId")).toBe("p2");
+		});
+
+		it("keeps the browsing project for a workspace-level page", async () => {
+			history.replaceState(null, "", "?projectId=p1");
+			mockFetchTwoProjects({ ...PAGE, project_id: null });
+			render(<WikiPage slug="my-page" />);
+			await screen.findByText("My Page");
+			await waitFor(() => {
+				expect(screen.getByRole("combobox", { name: "Wiki project scope" }).textContent).toMatch(
+					/PROJ — Projektor/i
+				);
+			});
+		});
+	});
+
 	it("honours ?scope=workspace as the explicit all-projects opt-out", async () => {
 		history.replaceState(null, "", "?scope=workspace");
 		mockFetchWikiWithProjects(PAGE);

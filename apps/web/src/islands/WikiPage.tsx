@@ -1,6 +1,6 @@
 import { Fragment, type RefObject } from "preact";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
-import { currentProject, ensureProjectResolved, projectReady } from "../lib/project-context";
+import { ensureProjectResolved, resolvedProjectId } from "../lib/project-context";
 import { slugify } from "../lib/slugify";
 import { safeDecodeURIComponent } from "../lib/urls";
 import { useAccessGate } from "../utils/access-gate";
@@ -15,6 +15,7 @@ import {
 	stripLeadingTitle,
 } from "../utils/markdown";
 import { usePublicViewer } from "../utils/public-viewer";
+import { readUrlProjectId } from "../utils/resolve-project-id";
 import AccessPending from "./AccessPending";
 import type { ProjectLookup as ProjectOption } from "./board-utils";
 import MarkdownEditor from "./LazyMarkdownEditor";
@@ -81,6 +82,7 @@ export interface WikiPageData {
 	// PROJ-809: revision pointer for exactly this content (undefined from older servers).
 	revisionId?: string | null;
 	parent_id: string | null;
+	project_id?: string | null;
 	updated_at: number;
 	// PROJ-488 (R6): optional YAML frontmatter, denormalized on the API side.
 	type: string | null;
@@ -2222,22 +2224,29 @@ const WORKSPACE_SCOPE = "workspace";
 
 function useWikiScope(
 	workspaceSlug: string | undefined,
-	projectIdProp: string | undefined
+	projectIdProp: string | undefined,
+	page: Pick<WikiPageData, "project_id"> | null | undefined
 ): string | undefined {
 	const [workspaceScope, setWorkspaceScope] = useState<boolean | undefined>(undefined);
+	const waitingForPage = page === undefined;
+	const hint = page?.project_id || readUrlProjectId();
 
 	useEffect(() => {
 		setWorkspaceScope(new URLSearchParams(window.location.search).get("scope") === WORKSPACE_SCOPE);
 	}, []);
 
 	useEffect(() => {
-		if (!projectIdProp && workspaceScope === false) ensureProjectResolved(workspaceSlug);
-	}, [workspaceSlug, projectIdProp, workspaceScope]);
+		if (!projectIdProp && workspaceScope === false && !waitingForPage) {
+			ensureProjectResolved(workspaceSlug, hint);
+		}
+	}, [workspaceSlug, projectIdProp, workspaceScope, waitingForPage, hint]);
 
 	if (projectIdProp) return projectIdProp;
 	if (workspaceScope === undefined) return undefined;
 	if (workspaceScope) return "";
-	return projectReady.value ? (currentProject.value?.id ?? "") : undefined;
+	if (waitingForPage) return undefined;
+	const projectId = resolvedProjectId(hint);
+	return projectId === undefined ? undefined : (projectId ?? "");
 }
 
 // PROJ-487: /wiki?slug=X (and stale slugs that PROJ-483 redirects) get sent to the
@@ -4154,7 +4163,12 @@ function useWikiPageState(
 ) {
 	const gate = useAccessGate(workspaceSlug);
 	const { slug, setSlug } = useWikiUrlState(slugProp);
-	const scope = useWikiScope(workspaceSlug, projectIdProp);
+	const pageData = useWikiPageData(workspaceSlug, slug);
+	const scope = useWikiScope(
+		workspaceSlug,
+		projectIdProp,
+		!slug || pageData.error ? null : (pageData.page ?? undefined)
+	);
 	const projectId = scope ?? "";
 	// PROJ-807: the "moved to trash" Undo toast shown after a delete.
 	const [undoToast, setUndoToast] = useState<UndoToast | null>(null);
@@ -4176,7 +4190,6 @@ function useWikiPageState(
 	// every keystroke elsewhere in the page.
 	const wikiPages = useMemo(() => Object.values(pageMap), [pageMap]);
 
-	const pageData = useWikiPageData(workspaceSlug, slug);
 	useLegacyQuerySlugRedirect(pageData.page?.slug, slug);
 	useWikiPageMeta(pageData.page);
 	const renderedHtml = useRenderedPageHtml(pageData.page?.content, wikiPages, pageData.page?.title);

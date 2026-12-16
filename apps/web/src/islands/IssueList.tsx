@@ -55,6 +55,7 @@ export default function IssueList({ workspaceSlug }: Props) {
 	const createModal = useCreateIssueModal({
 		workspaceSlug,
 		filterProject: filters.filterProject,
+		activeSprint: data.sprintDetail,
 		projects: data.projects,
 		statuses: data.statuses,
 		taskTypes: data.taskTypes,

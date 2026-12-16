@@ -4,8 +4,8 @@ import {
 	currentProject,
 	ensureProjectResolved,
 	type ProjectSummary,
-	projectReady,
 	projectsList,
+	resolvedProjectId,
 	projectError as storeProjectError,
 } from "../lib/project-context";
 import { statusDisplayName } from "../lib/status";
@@ -550,7 +550,7 @@ export default function ProjectLanding({ workspaceSlug }: Props) {
 		ensureProjectResolved(workspaceSlug, hint || null, matchesHint);
 	}, [workspaceSlug, hint]);
 
-	const projectId = projectReady.value ? (currentProject.value?.id ?? null) : undefined;
+	const projectId = resolvedProjectId(hint || null);
 	const resolveError = storeProjectError.value;
 	const isPublicViewer = usePublicViewer(workspaceSlug);
 

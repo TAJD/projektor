@@ -25,7 +25,7 @@ interface CreateIssueModalProps {
 	createPriority: string;
 	setCreatePriority: Dispatch<StateUpdater<string>>;
 	createProjectId: string;
-	setCreateProjectId: Dispatch<StateUpdater<string>>;
+	setCreateProjectId: (projectId: string) => void;
 	createTypeId: string;
 	setCreateTypeId: Dispatch<StateUpdater<string>>;
 	createStatusId: string;
