@@ -1,5 +1,7 @@
 import { useEffect, useState } from "preact/hooks";
+import { redirectToProjectPicker } from "../lib/project-context";
 import { useAccessGate } from "../utils/access-gate";
+import { apiFetch } from "../utils/api-client";
 import AccessPending from "./AccessPending";
 import { sortIssues } from "./board-utils";
 import { deriveProjectDescription } from "./issue-list/derive";
@@ -25,7 +27,74 @@ interface Props {
 	workspaceSlug?: string;
 }
 
+type IssueListScope = "pending" | "ready" | "sprint-not-found";
+
+async function sprintProjectKey(
+	sprintId: string,
+	workspaceSlug: string | undefined
+): Promise<string | null> {
+	try {
+		const sprint = await apiFetch<{ projectId: string }>(
+			`/api/sprints/${encodeURIComponent(sprintId)}`,
+			{ workspaceSlug }
+		);
+		const project = await apiFetch<{ key: string }>(
+			`/api/projects/${encodeURIComponent(sprint.projectId)}`,
+			{ workspaceSlug }
+		);
+		return project.key || null;
+	} catch {
+		return null;
+	}
+}
+
+function useIssueListScope(workspaceSlug: string | undefined): IssueListScope {
+	const [scope, setScope] = useState<IssueListScope>("pending");
+
+	useEffect(() => {
+		const params = new URLSearchParams(window.location.search);
+		if (params.get("project")) {
+			setScope("ready");
+			return;
+		}
+		const sprintId = params.get("sprintId");
+		if (!sprintId) {
+			redirectToProjectPicker();
+			return;
+		}
+		let cancelled = false;
+		sprintProjectKey(sprintId, workspaceSlug).then((key) => {
+			if (cancelled) return;
+			if (!key) {
+				setScope("sprint-not-found");
+				return;
+			}
+			const next = new URLSearchParams({ project: key });
+			for (const [k, v] of params) next.append(k, v);
+			window.location.replace(`${window.location.pathname}?${next.toString()}`);
+		});
+		return () => {
+			cancelled = true;
+		};
+	}, [workspaceSlug]);
+
+	return scope;
+}
+
 export default function IssueList({ workspaceSlug }: Props) {
+	const scope = useIssueListScope(workspaceSlug);
+	if (scope === "ready") return <ProjectIssueList workspaceSlug={workspaceSlug} />;
+	if (scope === "sprint-not-found") {
+		return (
+			<p role="alert" class="text-danger-text">
+				Couldn't open this sprint's board. <a href="/">Choose a project</a>
+			</p>
+		);
+	}
+	return <p aria-live="polite">Loading issues…</p>;
+}
+
+function ProjectIssueList({ workspaceSlug }: Props) {
 	// safe-ls: cosmetic view preference (list/board/backlog). No API dependency — a stale
 	// or missing value falls back to the "list" default. PROJ-862: read synchronously so
 	// the first request uses the right page size for the stored view.

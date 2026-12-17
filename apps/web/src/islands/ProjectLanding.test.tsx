@@ -4,9 +4,10 @@
 // and its wiki pages in parallel via raw fetch + buildHeaders.
 // loading starts true, so the loading state appears immediately.
 // The pattern: set the URL, override the stub, await findBy*.
-import { fireEvent, render, screen } from "@testing-library/preact";
+import { fireEvent, render, screen, waitFor } from "@testing-library/preact";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { __resetProjectStoreForTests } from "../lib/project-context";
+import { __resetProjectStoreForTests, currentProject, projectReady } from "../lib/project-context";
+import { stubLocation } from "../test/stub-location";
 import ProjectLanding from "./ProjectLanding";
 
 const PROJECT = {
@@ -92,19 +93,26 @@ describe("ProjectLanding", () => {
 		expect(screen.getByText(/Loading/i)).toBeTruthy();
 	});
 
-	it("clears loading and shows 'No project specified' when no id/slug/fallback resolves (PROJ-723)", async () => {
-		mockFetchProject(undefined, undefined, undefined, undefined, []);
-		render(<ProjectLanding />);
-		expect(await screen.findByText(/No project specified/i)).toBeTruthy();
-		expect(screen.queryByText(/Loading/i)).toBeNull();
+	it("with no id, slug or in-memory project, sends the user to the project picker (PROJ-1155)", async () => {
+		localStorage.setItem("projektor-last-project-id", "p1");
+		const loc = stubLocation("/projects/view");
+		mockFetchProject();
+		try {
+			const { container } = render(<ProjectLanding />);
+			await waitFor(() => expect(loc.replace).toHaveBeenCalledWith("/"));
+			expect(container.textContent).toBe("");
+		} finally {
+			loc.restore();
+			localStorage.clear();
+		}
 	});
 
-	it("falls back to the stored project id when no URL param or slug is present, matching ProjectNav (PROJ-723)", async () => {
-		localStorage.setItem("projektor-last-project-id", "p1");
+	it("uses the in-memory project when the URL names none", async () => {
+		currentProject.value = { id: "p1", key: "PROJ", name: "Projektor", slug: null, color: null };
+		projectReady.value = true;
 		mockFetchProject();
 		render(<ProjectLanding />);
 		expect(await screen.findByRole("heading", { name: "Projektor" })).toBeTruthy();
-		localStorage.removeItem("projektor-last-project-id");
 	});
 
 	it("renders project name and description after fetch", async () => {

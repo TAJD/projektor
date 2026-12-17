@@ -67,6 +67,7 @@ function SprintProgress({ issues }: { issues: Issue[] }) {
 
 interface SprintBannerProps {
 	sprintDetail: SprintDetail;
+	projectKey: string;
 	sprintEditing: boolean;
 	setSprintEditing: Dispatch<StateUpdater<boolean>>;
 	sprintEditName: string;
@@ -241,10 +242,14 @@ function SprintEditForm({
 
 function SprintBannerView({
 	sprintDetail,
+	projectKey,
 	openSprintEdit,
 	setFilterSprintId,
 	issues,
-}: Pick<SprintBannerProps, "sprintDetail" | "openSprintEdit" | "setFilterSprintId" | "issues">) {
+}: Pick<
+	SprintBannerProps,
+	"sprintDetail" | "projectKey" | "openSprintEdit" | "setFilterSprintId" | "issues"
+>) {
 	return (
 		<>
 			<div class="flex items-center gap-2 flex-wrap">
@@ -275,7 +280,7 @@ function SprintBannerView({
 					Edit
 				</button>
 				<CopyButton
-					text={`${window.location.origin}${sprintBoardUrl(sprintDetail.id)}`}
+					text={`${window.location.origin}${sprintBoardUrl(projectKey, sprintDetail.id)}`}
 					label={`Copy link to sprint ${sprintDetail.name}`}
 					idleText="Copy link"
 				/>
@@ -303,6 +308,7 @@ function SprintBanner(props: SprintBannerProps) {
 
 interface SprintBannerSectionProps {
 	filterSprintId: string;
+	projectKey: string;
 	sprintDetail: SprintDetail | null;
 	setSprintDetail: Dispatch<StateUpdater<SprintDetail | null>>;
 	setSprints: Dispatch<StateUpdater<Array<{ id: string; name: string; status: string }>>>;
@@ -314,6 +320,7 @@ interface SprintBannerSectionProps {
 /** Wraps SprintBanner with its own edit-form state, isolated from the parent list. */
 export default function SprintBannerSection({
 	filterSprintId,
+	projectKey,
 	sprintDetail,
 	setSprintDetail,
 	setSprints,
@@ -383,6 +390,7 @@ export default function SprintBannerSection({
 	return (
 		<SprintBanner
 			sprintDetail={sprintDetail}
+			projectKey={projectKey}
 			sprintEditing={sprintEditing}
 			setSprintEditing={setSprintEditing}
 			sprintEditName={sprintEditName}

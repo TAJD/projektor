@@ -8,7 +8,7 @@
 // vi.stubGlobal, then await findBy* for the async state update.
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/preact";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { __resetProjectStoreForTests } from "../lib/project-context";
+import { __resetProjectStoreForTests, currentProject, projectReady } from "../lib/project-context";
 import * as markdownUtils from "../utils/markdown";
 import WikiPage, { assignHeadingIds, type ServerDraft, type WikiPageData } from "./WikiPage";
 
@@ -496,7 +496,9 @@ describe("WikiPage — project scope control (PROJ-352, PROJ-742)", () => {
 		history.replaceState(null, "", "/");
 	});
 
-	it("scopes to the resolved current project when no scope is set in the URL", async () => {
+	it("scopes to the in-memory current project when no scope is set in the URL", async () => {
+		currentProject.value = { id: "p1", key: "PROJ", name: "Projektor", slug: null, color: null };
+		projectReady.value = true;
 		mockFetchWikiWithProjects(PAGE);
 		render(<WikiPage slug="my-page" />);
 		await screen.findByText("My Page");
@@ -533,6 +535,7 @@ describe("WikiPage — project scope control (PROJ-352, PROJ-742)", () => {
 	});
 
 	it("never fetches the tree unscoped before the project resolves", async () => {
+		history.replaceState(null, "", "?projectId=p1");
 		mockFetchWikiWithProjects(PAGE);
 		render(<WikiPage slug="my-page" />);
 		await screen.findByText("My Page");

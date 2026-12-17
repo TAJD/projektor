@@ -2,9 +2,15 @@
 //
 // Follows the SprintManager.test.tsx pattern: reads ?projectId= from the URL, then fetches
 // /api/projects/:id/flow-metrics via raw fetch + buildHeaders. loading starts as true.
-import { fireEvent, render, screen, within } from "@testing-library/preact";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/preact";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { __resetProjectStoreForTests, projectError } from "../lib/project-context";
+import {
+	__resetProjectStoreForTests,
+	currentProject,
+	projectError,
+	projectReady,
+} from "../lib/project-context";
+import { stubLocation } from "../test/stub-location";
 import MetricsDashboard from "./MetricsDashboard";
 
 const EMPTY_METRICS = {
@@ -237,40 +243,40 @@ describe("MetricsDashboard", () => {
 		await expectEmptyChartStates();
 	});
 
-	it("no URL param is global mode: loads workspace-wide metrics instead of 'No project specified'", async () => {
+	it("with no project in the URL or the store, sends the user to the project picker (PROJ-1155)", async () => {
+		localStorage.setItem("projektor-last-project-id", "p1");
+		const loc = stubLocation("/metrics");
+		const fetchMock = mockFetchMetrics(FULL_METRICS);
+		try {
+			const { container } = render(<MetricsDashboard />);
+			await waitFor(() => expect(loc.replace).toHaveBeenCalledWith("/"));
+			expect(container.textContent).toBe("");
+			expect(fetchMock.mock.calls.some(([url]) => String(url).includes("flow-metrics"))).toBe(
+				false
+			);
+		} finally {
+			loc.restore();
+			localStorage.clear();
+		}
+	});
+
+	it("uses the in-memory project when the URL names none", async () => {
+		currentProject.value = { id: "p1", key: "PROJ", name: "Projektor", slug: null, color: null };
+		projectReady.value = true;
 		const fetchMock = mockFetchMetrics(FULL_METRICS);
 		render(<MetricsDashboard />);
 		expect(await screen.findByText("Throughput")).toBeTruthy();
-		expect(screen.queryByText(/No project specified/i)).toBeNull();
-		// The global endpoint carries no project segment.
-		expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith("/api/flow-metrics"))).toBe(
-			true
-		);
-		expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/api/projects/"))).toBe(
-			false
-		);
-		// Code hotspots is per-project: hidden in global mode.
-		expect(screen.queryByText(/Code hotspots/i)).toBeNull();
+		expect(
+			fetchMock.mock.calls.some(([url]) => String(url).startsWith("/api/projects/p1/flow-metrics"))
+		).toBe(true);
 	});
 
-	it("ignores a stale shared project error in global mode", async () => {
-		projectError.value = "Project not found";
+	it("shows a missing project as an error instead of redirecting", async () => {
+		history.replaceState(null, "", "?projectId=gone");
 		mockFetchMetrics(FULL_METRICS);
 		render(<MetricsDashboard />);
-		expect(await screen.findByText("Throughput")).toBeTruthy();
-		expect(screen.queryByText("Project not found")).toBeNull();
-	});
-
-	it("no URL param no longer falls back to the stored project id — global mode aggregates the workspace (PROJ-723 superseded by global views)", async () => {
-		localStorage.setItem("projektor-last-project-id", "p1");
-		const fetchMock = mockFetchMetrics(FULL_METRICS);
-		render(<MetricsDashboard />);
-		expect(await screen.findByText("Throughput")).toBeTruthy();
-		expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/api/projects/p1"))).toBe(
-			false
-		);
-		expect(localStorage.getItem("projektor-last-project-id")).toBe("p1");
-		localStorage.removeItem("projektor-last-project-id");
+		expect((await screen.findByRole("alert")).textContent).toBe("Project not found");
+		expect(projectError.value).toBe("Project not found");
 	});
 
 	it("shows the Code hotspots section when scoped to one project", async () => {

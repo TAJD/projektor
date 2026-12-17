@@ -23,7 +23,7 @@ import { expect, readCtx, test } from "./fixtures";
 import type { E2EContext } from "./global-setup";
 
 async function openIssues(page: Page, ctx: E2EContext) {
-	await page.goto("/issues");
+	await page.goto(`/issues?project=${ctx.grantedProjectKey}`);
 	await page.waitForSelector("text=/\\d+ issues?/", { timeout: 15_000 });
 }
 

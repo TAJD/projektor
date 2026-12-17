@@ -46,7 +46,7 @@ async function openBoard(page: Page) {
 	await page.addInitScript(() => {
 		localStorage.setItem("issues-view", "board");
 	});
-	await page.goto("/issues");
+	await page.goto(`/issues?project=${readCtx().grantedProjectKey}`);
 
 	// Wait for the board columns to render.  The island shows "Loading issues…"
 	// while fetching, so we wait for the aria-labelled sections to appear.

@@ -19,6 +19,7 @@ describe("SprintBannerSection", () => {
 		render(
 			<SprintBannerSection
 				filterSprintId="s1"
+				projectKey="WEB"
 				sprintDetail={SPRINT}
 				setSprintDetail={vi.fn()}
 				setSprints={vi.fn()}
@@ -28,6 +29,8 @@ describe("SprintBannerSection", () => {
 		);
 		fireEvent.click(screen.getByRole("button", { name: "Copy link to sprint Sprint 1" }));
 		expect(await screen.findByText("Copied")).toBeTruthy();
-		expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/issues?sprintId=s1`);
+		expect(writeText).toHaveBeenCalledWith(
+			`${window.location.origin}/issues?project=WEB&sprintId=s1`
+		);
 	});
 });

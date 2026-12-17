@@ -1,6 +1,6 @@
 import type { Issue } from "../board-utils";
 import CreateIssueModal from "./CreateIssueModal";
-import { deriveProjectOptions, deriveStatusOptions, deriveTypeOptions } from "./derive";
+import { deriveStatusOptions, deriveTypeOptions } from "./derive";
 import HeaderRow from "./HeaderRow";
 import MainContent from "./MainContent";
 import SprintBannerSection from "./SprintBannerSection";
@@ -55,6 +55,7 @@ function IssueListTop({
 			{/* Sprint banner — shown when filtering by a specific sprint */}
 			<SprintBannerSection
 				filterSprintId={filters.filterSprintId}
+				projectKey={filters.filterProject}
 				sprintDetail={data.sprintDetail}
 				setSprintDetail={data.setSprintDetail}
 				setSprints={data.setSprints}
@@ -85,9 +86,6 @@ function IssueListTop({
 				setFilterDateFrom={filters.setFilterDateFrom}
 				filterDateTo={filters.filterDateTo}
 				setFilterDateTo={filters.setFilterDateTo}
-				uniqueProjects={deriveProjectOptions(data.issues)}
-				filterProject={filters.filterProject}
-				setFilterProject={filters.setFilterProject}
 				setFilterSprintId={filters.setFilterSprintId}
 				sprints={data.sprints}
 				filterSprintId={filters.filterSprintId}
@@ -144,6 +142,7 @@ function IssueListMain({
 				view={view}
 				issues={filtered}
 				sprints={data.sprintsScoped ? data.sprints : null}
+				projectKey={filters.filterProject}
 				projects={data.projects}
 				statuses={data.statuses}
 				members={createModal.members}

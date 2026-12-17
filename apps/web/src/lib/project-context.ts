@@ -69,6 +69,18 @@ export function resolvedProjectId(
 	return project?.id ?? null;
 }
 
+export function redirectToProjectPicker(): void {
+	window.location.replace("/");
+}
+
+export function useProjectPickerRedirect(projectId: string | null | undefined): boolean {
+	const redirecting = projectId === null && !projectError.value;
+	useEffect(() => {
+		if (redirecting) redirectToProjectPicker();
+	}, [redirecting]);
+	return redirecting;
+}
+
 export function __resetProjectStoreForTests(): void {
 	currentProject.value = null;
 	projectsList.value = [];

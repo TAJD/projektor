@@ -1,7 +1,9 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	__resetProjectStoreForTests,
 	currentProject,
+	ensureProjectResolved,
+	projectError,
 	projectReady,
 	resolvedProjectId,
 } from "./project-context";
@@ -40,5 +42,39 @@ describe("resolvedProjectId (PROJ-1151)", () => {
 	it("is null once resolution finished without a project", () => {
 		projectReady.value = true;
 		expect(resolvedProjectId("p-zulu")).toBeNull();
+	});
+});
+
+describe("ensureProjectResolved with no URL hint (PROJ-1155)", () => {
+	beforeEach(() => {
+		__resetProjectStoreForTests();
+		localStorage.clear();
+		history.replaceState(null, "", "/");
+	});
+
+	afterEach(() => {
+		localStorage.clear();
+	});
+
+	it("names no project rather than the last-visited or first one", async () => {
+		localStorage.setItem("projektor-last-project-id", "p-alpha");
+		vi.stubGlobal(
+			"fetch",
+			vi.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve([ALPHA]) })
+		);
+		await ensureProjectResolved(undefined, null);
+		expect(currentProject.value).toBeNull();
+		expect(projectError.value).toBeNull();
+		expect(resolvedProjectId(null)).toBeNull();
+		expect(window.location.search).toBe("");
+	});
+
+	it("keeps the in-memory project across an in-app navigation", async () => {
+		currentProject.value = ALPHA;
+		const fetchMock = vi.fn();
+		vi.stubGlobal("fetch", fetchMock);
+		await ensureProjectResolved(undefined, null);
+		expect(resolvedProjectId(null)).toBe("p-alpha");
+		expect(fetchMock).not.toHaveBeenCalled();
 	});
 });

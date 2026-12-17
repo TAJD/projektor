@@ -7,6 +7,7 @@ import {
 	projectsList,
 	resolvedProjectId,
 	projectError as storeProjectError,
+	useProjectPickerRedirect,
 } from "../lib/project-context";
 import { statusDisplayName } from "../lib/status";
 import { apiFetch } from "../utils/api-client";
@@ -551,6 +552,7 @@ export default function ProjectLanding({ workspaceSlug }: Props) {
 	}, [workspaceSlug, hint]);
 
 	const projectId = resolvedProjectId(hint || null);
+	const redirecting = useProjectPickerRedirect(projectId);
 	const resolveError = storeProjectError.value;
 	const isPublicViewer = usePublicViewer(workspaceSlug);
 
@@ -638,10 +640,7 @@ export default function ProjectLanding({ workspaceSlug }: Props) {
 		fetchData(projectId);
 	}, [projectId, fetchData]);
 
-	if (!projectId && !loading && !error) {
-		return <p class="text-text-muted">No project specified.</p>;
-	}
-
+	if (redirecting) return null;
 	if (loading) return <p aria-live="polite">Loading…</p>;
 	if (error)
 		return (

@@ -1,5 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/preact";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { __resetProjectStoreForTests, currentProject, projectReady } from "../lib/project-context";
+import { stubLocation } from "../test/stub-location";
 import FeedbackInbox from "./FeedbackInbox";
 
 const ACTIVE_SOURCE = {
@@ -242,103 +244,43 @@ describe("FeedbackInbox", () => {
 	});
 });
 
-describe("FeedbackInbox — global mode (no projectId prop, no URL hint)", () => {
-	const WORKSPACE_SOURCE_A = {
-		...ACTIVE_SOURCE,
-		projectId: "p1",
-		projectName: "Projektor",
-		totalCount: 5,
-		lastSeenAt: 5000,
-	};
-	const WORKSPACE_SOURCE_B = {
-		...REVOKED_SOURCE,
-		projectId: "p2",
-		projectName: "Other",
-		totalCount: 0,
-		lastSeenAt: 0,
-	};
-
-	function stubGlobalFetch(
-		rows: unknown[] = [WORKSPACE_SOURCE_A, WORKSPACE_SOURCE_B],
-		role = "owner",
-		projects = [
-			{ id: "p1", name: "Projektor" },
-			{ id: "p2", name: "Other" },
-		]
-	) {
-		const calledUrls: string[] = [];
-		vi.stubGlobal(
-			"fetch",
-			vi.fn().mockImplementation((url: string) => {
-				const u = String(url);
-				calledUrls.push(u);
-				const ok = (data: unknown) =>
-					Promise.resolve({ ok: true, json: () => Promise.resolve(data) });
-				if (/\/api\/workspaces\/[^/]+$/.test(u)) return ok({ currentUserRole: role });
-				if (u.endsWith("/api/feedback-sources")) return ok(rows);
-				if (u.includes("/api/projects")) return ok(projects);
-				return ok([]);
-			})
-		);
-		return calledUrls;
-	}
-
-	it("lists sources from every project, grouped under project headings", async () => {
-		const calledUrls = stubGlobalFetch();
-		render(<FeedbackInbox workspaceSlug="my-ws" />);
-		expect(await screen.findByText("Onboarding survey")).toBeTruthy();
-		expect(screen.getByText("Old widget")).toBeTruthy();
-		expect(screen.getByText("Projektor")).toBeTruthy();
-		expect(screen.getByText("Other")).toBeTruthy();
-		expect(screen.getByText("5 total")).toBeTruthy();
-		expect(calledUrls.some((u) => u.includes("/feedback/summary"))).toBe(false);
-		expect(calledUrls.some((u) => u.endsWith("/api/feedback-sources"))).toBe(true);
+describe("FeedbackInbox — no projectId prop (PROJ-1155)", () => {
+	beforeEach(() => {
+		__resetProjectStoreForTests();
+		history.replaceState(null, "", "/feedback");
 	});
 
-	it("links each card to its source with the source's project as ?projectId=", async () => {
-		stubGlobalFetch();
-		render(<FeedbackInbox workspaceSlug="my-ws" />);
-		const a = (await screen.findByText("Onboarding survey")).closest("a");
-		const b = screen.getByText("Old widget").closest("a");
-		expect(a?.getAttribute("href")).toBe(`/feedback/${WORKSPACE_SOURCE_A.id}?projectId=p1`);
-		expect(b?.getAttribute("href")).toBe(`/feedback/${WORKSPACE_SOURCE_B.id}?projectId=p2`);
+	afterEach(() => {
+		__resetProjectStoreForTests();
+		history.replaceState(null, "", "/");
 	});
 
-	it("gives two projects that share a name their own sections", async () => {
-		stubGlobalFetch(
-			[
-				{ ...WORKSPACE_SOURCE_A, projectName: "Twin" },
-				{ ...WORKSPACE_SOURCE_B, projectName: "Twin" },
-			],
-			"owner",
-			[
-				{ id: "p1", name: "Twin" },
-				{ id: "p2", name: "Twin" },
-			]
-		);
-		render(<FeedbackInbox workspaceSlug="my-ws" />);
-		await screen.findByText("Onboarding survey");
-		const headings = screen.getAllByRole("heading", { level: 2 });
-		expect(headings).toHaveLength(2);
-		for (const heading of headings) {
-			expect(heading.textContent).toContain("Twin");
-			expect(heading.textContent).toContain("1 source");
+	it("with no project in the URL or the store, sends the user to the project picker", async () => {
+		const loc = stubLocation("/feedback");
+		const fetchMock = stubFetch();
+		try {
+			const { container } = render(<FeedbackInbox workspaceSlug="my-ws" />);
+			await waitFor(() => expect(loc.replace).toHaveBeenCalledWith("/"));
+			expect(container.textContent).toBe("");
+			expect(fetchMock.mock.calls.some(([u]) => String(u).includes("feedback-sources"))).toBe(
+				false
+			);
+		} finally {
+			loc.restore();
 		}
 	});
 
-	it("offers admins a project picker in the New source modal", async () => {
-		stubGlobalFetch();
+	it("uses the in-memory project when the URL names none", async () => {
+		currentProject.value = { id: "p1", key: "PROJ", name: "Projektor", slug: null, color: null };
+		projectReady.value = true;
+		const fetchMock = stubFetch();
 		render(<FeedbackInbox workspaceSlug="my-ws" />);
-		await screen.findByText("Onboarding survey");
-		fireEvent.click(await screen.findByRole("button", { name: /New source/i }));
-		expect(await screen.findByRole("dialog", { name: /New feedback source/i })).toBeTruthy();
-		expect(screen.getByLabelText("Select project")).toBeTruthy();
-	});
-
-	it("shows no New source control to a member", async () => {
-		stubGlobalFetch(undefined, "member");
-		render(<FeedbackInbox workspaceSlug="my-ws" />);
-		await screen.findByText("Onboarding survey");
-		await waitFor(() => expect(screen.queryByRole("button", { name: /New source/i })).toBeNull());
+		expect(await screen.findByRole("heading", { name: "Feedback" })).toBeTruthy();
+		expect(
+			fetchMock.mock.calls.some(([u]) => String(u).includes("/api/projects/p1/feedback-sources"))
+		).toBe(true);
+		expect(fetchMock.mock.calls.some(([u]) => String(u).endsWith("/api/feedback-sources"))).toBe(
+			false
+		);
 	});
 });
