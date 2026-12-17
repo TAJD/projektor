@@ -14,6 +14,7 @@ import { apiFetch } from "../utils/api-client";
 import { PROJECT_COLORS, projectBadgeStyle } from "../utils/project-color";
 import { usePublicViewer } from "../utils/public-viewer";
 import ProjectFlowCharts from "./ProjectFlowCharts";
+import type ProjectTagSettingsSection from "./ProjectTagSettings";
 import { Button } from "./ui/Button";
 import { useModalFocus } from "./ui/Dialog";
 import { CheckIcon } from "./ui/icons";
@@ -274,19 +275,49 @@ function ProjectColorPicker({
 	);
 }
 
+function ProjectTagSettings(props: Readonly<{ projectId: string; workspaceSlug?: string }>) {
+	const [Section, setSection] = useState<typeof ProjectTagSettingsSection | null>(null);
+	const [failed, setFailed] = useState(false);
+
+	useEffect(() => {
+		let cancelled = false;
+		import("./ProjectTagSettings")
+			.then((m) => {
+				if (!cancelled) setSection(() => m.default);
+			})
+			.catch(() => {
+				if (!cancelled) setFailed(true);
+			});
+		return () => {
+			cancelled = true;
+		};
+	}, []);
+
+	if (Section) return <Section {...props} />;
+	return failed ? (
+		<p role="alert" class="m-0 mt-6 text-xs text-danger-text">
+			Couldn't load the tag settings.
+		</p>
+	) : (
+		<p class="m-0 mt-6 text-sm text-text-muted">Loading tags…</p>
+	);
+}
+
 /**
- * Project settings modal. For now it holds only the colour picker — the one
- * place a project's colour is set. Same dialog shell as the New issue modal
+ * Project settings modal: the colour picker (the one place a project's colour
+ * is set) and the project's tags. Same dialog shell as the New issue modal
  * (backdrop click + Escape to close, focus trapped while open).
  */
 function ProjectSettingsModal({
 	project,
+	workspaceSlug,
 	colorSaving,
 	colorSaveError,
 	saveColor,
 	onClose,
 }: {
 	project: Project;
+	workspaceSlug: string | undefined;
 	colorSaving: boolean;
 	colorSaveError: string | null;
 	saveColor: (color: string | null) => void;
@@ -320,6 +351,7 @@ function ProjectSettingsModal({
 						saveError={colorSaveError}
 						onPick={saveColor}
 					/>
+					<ProjectTagSettings projectId={project.id} workspaceSlug={workspaceSlug} />
 				</div>
 				<div class="shrink-0 sticky bottom-0 flex gap-2 border-t border-border bg-bg px-6 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
 					<Button type="button" variant="outline" onClick={onClose}>
@@ -715,6 +747,7 @@ export default function ProjectLanding({ workspaceSlug }: Props) {
 			{showSettings && (
 				<ProjectSettingsModal
 					project={project}
+					workspaceSlug={workspaceSlug}
 					colorSaving={colorSaving}
 					colorSaveError={colorSaveError}
 					saveColor={saveColor}
