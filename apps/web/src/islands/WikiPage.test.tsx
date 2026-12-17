@@ -3455,7 +3455,10 @@ describe("Move to project (PROJ-1158)", () => {
 	const assign = vi.fn();
 	let calls: Array<{ url: string; init?: RequestInit }> = [];
 
-	function stubMoveFetch(putResponse: { ok: boolean; status?: number; body: unknown }) {
+	function stubMoveFetch(
+		putResponse: { ok: boolean; status?: number; body: unknown },
+		sourceRole: "member" | "admin" = "admin"
+	) {
 		calls = [];
 		const page = { ...PAGE, project_id: "p1" };
 		vi.stubGlobal(
@@ -3471,8 +3474,8 @@ describe("Move to project (PROJ-1158)", () => {
 						ok: true,
 						json: () =>
 							Promise.resolve([
-								{ id: "p1", key: "PROJ", name: "Projektor" },
-								{ id: "p2", key: "OPS", name: "Operations" },
+								{ id: "p1", key: "PROJ", name: "Projektor", role: sourceRole },
+								{ id: "p2", key: "OPS", name: "Operations", role: "member" },
 							]),
 					});
 				}
@@ -3488,13 +3491,29 @@ describe("Move to project (PROJ-1158)", () => {
 		);
 	}
 
-	async function openMoveToProject() {
+	async function openMoveMenu() {
 		render(<WikiPage slug="my-page" workspaceSlug="ws" />);
 		await screen.findByText("My Page");
 		fireEvent.click(screen.getByRole("button", { name: "More page actions" }));
 		fireEvent.click(await screen.findByRole("menuitem", { name: "Move to project…" }));
+	}
+
+	async function openMoveToProject() {
+		await openMoveMenu();
 		return screen.findByRole("combobox", { name: "Target project" });
 	}
+
+	it("explains to a source-project member why they can't move the page, with no picker", async () => {
+		stubMoveFetch({ ok: true, body: {} }, "member");
+		await openMoveMenu();
+
+		expect(await screen.findByText(/needs project admin rights there/)).toBeTruthy();
+		expect(screen.getByText(/Moving a page out of Projektor/)).toBeTruthy();
+		expect(screen.queryByRole("combobox", { name: "Target project" })).toBeNull();
+		fireEvent.click(screen.getByRole("button", { name: "Close" }));
+		expect(screen.queryByText(/needs project admin rights there/)).toBeNull();
+		expect(calls.some((c) => c.init?.method === "PUT")).toBe(false);
+	});
 
 	beforeEach(() => {
 		assign.mockClear();

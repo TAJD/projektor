@@ -43,9 +43,11 @@ keep the full shape.
   Share links keep working only while their creator can read the page's new project.
 - **`create_wiki_page` refuses an archived project.** It used to create the page; it is
   now a validation error. A create or reparent whose parent page moves to another project
-  or is deleted mid-request returns a conflict; re-read and retry.
+  or is deleted mid-request returns a conflict; re-read and retry. So does a
+  `delete_wiki_page` (without `cascade`) whose page or parent moves mid-request.
 - **`list_projects` takes `writable`.** `writable: true` returns only the projects you can
-  write to.
+  write to, and each row carries your `role` there (`member` or `admin`). Moving a page out
+  of a project needs `admin` there.
 
 ## v0.11.1
 

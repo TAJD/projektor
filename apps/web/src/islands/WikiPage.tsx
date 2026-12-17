@@ -1149,6 +1149,8 @@ function MovePageForm({
 	);
 }
 
+type WritableProject = ProjectOption & { role?: "member" | "admin" };
+
 export function MoveToProjectForm({
 	page,
 	workspaceSlug,
@@ -1159,15 +1161,18 @@ export function MoveToProjectForm({
 	onCancel: () => void;
 }) {
 	const [projects, setProjects] = useState<ProjectOption[] | null>(null);
+	const [source, setSource] = useState<WritableProject | null>(null);
 	const [targetId, setTargetId] = useState("");
 	const [saving, setSaving] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 
 	useEffect(() => {
 		const ws = encodeURIComponent(resolveWorkspaceSlug(workspaceSlug));
-		apiFetch<ProjectOption[]>(`/api/workspaces/${ws}/projects?writable=true`, { workspaceSlug })
+		apiFetch<WritableProject[]>(`/api/workspaces/${ws}/projects?writable=true`, { workspaceSlug })
 			.then((list) => {
-				const others = (Array.isArray(list) ? list : []).filter((p) => p.id !== page.project_id);
+				const rows = Array.isArray(list) ? list : [];
+				const others = rows.filter((p) => p.id !== page.project_id);
+				setSource(rows.find((p) => p.id === page.project_id) ?? null);
 				setProjects(others);
 				setTargetId(others[0]?.id ?? "");
 			})
@@ -1202,6 +1207,21 @@ export function MoveToProjectForm({
 		value: p.id,
 		label: `${p.key} — ${p.name}`,
 	}));
+
+	if (projects !== null && !error && source?.role !== "admin") {
+		return (
+			<div class="mb-4 p-3 border border-border rounded bg-surface">
+				<p class="m-0 mb-1 text-sm font-medium text-text-base">Move to another project</p>
+				<p class="m-0 mb-2 text-sm text-text-muted">
+					Moving a page out of {source?.name ?? "this project"} removes it from that project, so it
+					needs project admin rights there, the same as deleting it. Ask a project admin to move it.
+				</p>
+				<Button variant="outline" size="sm" onClick={onCancel}>
+					Close
+				</Button>
+			</div>
+		);
+	}
 
 	return (
 		<div class="mb-4 p-3 border border-border rounded bg-surface">

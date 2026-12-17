@@ -11049,7 +11049,7 @@
 						"name": "writable",
 						"in": "query",
 						"required": false,
-						"description": "Only projects you can write to (default false)",
+						"description": "Only projects you can write to (default false). Each row then carries your role there: member or admin",
 						"schema": {
 							"type": "boolean"
 						}

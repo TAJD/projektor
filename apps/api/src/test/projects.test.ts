@@ -839,4 +839,27 @@ describe("list_projects writable filter (PROJ-1158)", () => {
 			"WRT",
 		]);
 	});
+
+	it("carries the caller's role on each writable project, the strongest grant winning", async () => {
+		const { seedProject } = await import("./helpers");
+		const roles = await seedWorkspaceRoles();
+		const slug = roles.workspace.slug;
+		const edit = await seedProject(roles.workspace.id, "EDT");
+		const admin = await seedProject(roles.workspace.id, "ADM");
+		await seedGroupGrant(roles.workspace.id, roles.member.user.id, edit.id, "member");
+		await seedGroupGrant(roles.workspace.id, roles.member.user.id, admin.id, "member");
+		await seedGroupGrant(roles.workspace.id, roles.member.user.id, admin.id, "admin");
+
+		const rolesFor = async (token: string) => {
+			await resetRateLimits();
+			const res = await SELF.fetch(
+				`http://localhost/api/workspaces/${slug}/projects?writable=true`,
+				{ headers: authHeaders(token, slug) }
+			);
+			const rows = (await res.json()) as Array<{ key: string; role: string }>;
+			return Object.fromEntries(rows.map((p) => [p.key, p.role]));
+		};
+		expect(await rolesFor(roles.member.token)).toEqual({ ADM: "admin", EDT: "member" });
+		expect(await rolesFor(roles.owner.token)).toEqual({ ADM: "admin", EDT: "admin" });
+	});
 });

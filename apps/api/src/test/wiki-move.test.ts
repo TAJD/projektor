@@ -2,7 +2,7 @@ import { env, SELF } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ConflictError, ValidationError } from "../services/errors";
 import type { ServiceCtx } from "../services/types";
-import { createWikiPage, updateWikiPage } from "../services/wiki";
+import { createWikiPage, deleteWikiPage, updateWikiPage } from "../services/wiki";
 import {
 	authHeaders,
 	seedGroupGrant,
@@ -306,6 +306,27 @@ describe("moving a wiki page to another project (PROJ-1158)", () => {
 			expect(await rowOf(tpl.id)).toMatchObject({ project_id: projectB, parent_id: seeded.id });
 		});
 
+		it("doesn't take a page that only looks like the Templates page", async () => {
+			await createPage("Templates Guide", { projectId: projectB, slug: "page-templates-guide" });
+			const tpl = await createPage("Guide Tpl", { content: template("Guide") });
+			expect((await move(roles.owner, tpl.slug, { projectId: projectB })).status).toBe(200);
+			expect(await rowOf(tpl.id)).toMatchObject({ project_id: projectB, parent_id: null });
+		});
+
+		it("places a page that becomes a template in the same call under the Templates page", async () => {
+			const seeded = await createPage("Templates", {
+				projectId: projectB,
+				slug: "page-templates-bbb",
+			});
+			const page = await createPage("Becoming Tpl");
+			const res = await move(roles.owner, page.slug, {
+				projectId: projectB,
+				content: template("Becoming"),
+			});
+			expect(res.status).toBe(200);
+			expect(await rowOf(page.id)).toMatchObject({ project_id: projectB, parent_id: seeded.id });
+		});
+
 		it("still honours an explicit parentId for a template", async () => {
 			await createPage("Templates", { projectId: projectB, slug: "page-templates-ccc" });
 			const elsewhere = await createPage("Elsewhere", { projectId: projectB });
@@ -440,6 +461,86 @@ describe("moving a wiki page to another project (PROJ-1158)", () => {
 			});
 			return () => fired;
 		};
+
+		const ownProp = (target: object, prop: string | symbol) => {
+			const value = Reflect.get(target, prop);
+			return typeof value === "function" ? value.bind(target) : value;
+		};
+
+		const dbFiringBeforeFirstWrite = (concurrent: () => Promise<unknown>) => {
+			let fired = false;
+			const fireOnce = async () => {
+				if (fired) return;
+				fired = true;
+				await concurrent();
+			};
+			const db = new Proxy(env.DB, {
+				get(target, prop) {
+					if (prop === "batch") {
+						return async (stmts: D1PreparedStatement[]) => {
+							await fireOnce();
+							return target.batch(stmts);
+						};
+					}
+					if (prop === "prepare") {
+						return (query: string) => {
+							const stmt = target.prepare(query);
+							if (!/^\s*update\b/i.test(query)) return stmt;
+							return new Proxy(stmt, {
+								get(s, p) {
+									if (p !== "bind") return ownProp(s, p);
+									return (...args: unknown[]) => {
+										const bound = s.bind(...args);
+										return new Proxy(bound, {
+											get(b, q) {
+												const orig = Reflect.get(b, q);
+												if (q !== "run" && q !== "all") return ownProp(b, q);
+												return async (...a: unknown[]) => {
+													await fireOnce();
+													return orig.apply(b, a);
+												};
+											},
+										});
+									};
+								},
+							});
+						};
+					}
+					const value = Reflect.get(target, prop);
+					return typeof value === "function" ? value.bind(target) : value;
+				},
+			});
+			return { db, fired: () => fired };
+		};
+
+		it("a non-cascade delete racing a move doesn't promote children across projects", async () => {
+			const parent = await createPage("Delete Race Parent");
+			const middle = await createPage("Delete Race Middle", { parentId: parent.id });
+			const child = await createPage("Delete Race Child", { parentId: middle.id });
+			const racing = dbFiringBeforeFirstWrite(() =>
+				updateWikiPage(ownerCtx(), middle.id, { projectId: projectB })
+			);
+
+			await expect(
+				deleteWikiPage({ ...ownerCtx(), db: racing.db }, middle.id)
+			).rejects.toBeInstanceOf(ConflictError);
+			expect(racing.fired()).toBe(true);
+			expect(await rowOf(middle.id)).toMatchObject({
+				project_id: projectB,
+				parent_id: null,
+				deleted_at: null,
+			});
+			expect(await rowOf(child.id)).toMatchObject({ project_id: projectB, parent_id: middle.id });
+		});
+
+		it("a non-cascade delete still promotes children when nothing races it", async () => {
+			const parent = await createPage("Calm Parent");
+			const middle = await createPage("Calm Middle", { parentId: parent.id });
+			const child = await createPage("Calm Child", { parentId: middle.id });
+			await deleteWikiPage(ownerCtx(), middle.id);
+			expect((await rowOf(middle.id))?.deleted_at).not.toBeNull();
+			expect(await rowOf(child.id)).toMatchObject({ project_id: projectA, parent_id: parent.id });
+		});
 
 		it("a page created under the subtree while it moves is refused, not left behind", async () => {
 			const root = await createPage("Race Root");
