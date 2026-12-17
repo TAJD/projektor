@@ -139,6 +139,24 @@ describe("PROJ-960: label filtering", () => {
 			expect(body.items).toHaveLength(4);
 		});
 
+		it("selects a single tag whose name contains a comma when given a JSON array", async () => {
+			await createIssue("comma", ["a,b"]);
+			await createIssue("a-and-b", ["a", "b"]);
+			const json = encodeURIComponent(JSON.stringify(["a,b"]));
+			expect(titles((await list(`labels=${json}`)).body.items)).toEqual(["comma"]);
+			expect(titles((await search(`q=comma&labels=${json}`)) as Array<{ title: string }>)).toEqual([
+				"comma",
+			]);
+			expect(titles((await list("labels=a%2Cb")).body.items)).toEqual(["a-and-b"]);
+			const both = encodeURIComponent(JSON.stringify(["a,b", "bug"]));
+			expect((await list(`labels=${both}&labelsMode=any`)).body.items).toHaveLength(3);
+		});
+
+		it("rejects a JSON array of labels holding a non-string", async () => {
+			const { status } = await list(`labels=${encodeURIComponent("[1]")}`);
+			expect(status).toBe(400);
+		});
+
 		it("combines with other filters", async () => {
 			const { body } = await list(`labels=bug&project=${projectId}&status=backlog`);
 			expect(titles(body.items)).toEqual(["bug-a", "feature"]);
