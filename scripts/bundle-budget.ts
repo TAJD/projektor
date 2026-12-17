@@ -33,7 +33,7 @@
 // Chunk file names carry a content hash (e.g. `IssueList.BX52gRWz.js`), so the baseline
 // is keyed by a stable name with the hash stripped (bundle-budget-lib.ts#stableChunkName).
 
-import { readFileSync, writeFileSync, existsSync, readdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, readdirSync, mkdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
@@ -163,8 +163,8 @@ console.log(
     `api worker ${((current.api?.['worker.js'] ?? 0) / 1024).toFixed(2)} KiB gzip`,
 );
 
-const summaryPath = process.env.GITHUB_STEP_SUMMARY;
-if (summaryPath) {
+const reportDir = process.env.CI_REPORT_DIR;
+if (reportDir) {
   try {
     const warnLine =
       warnings.length > 0
@@ -172,15 +172,13 @@ if (summaryPath) {
           `baseline is probably stale. Not a failure; re-run with \`--update\` to refresh it.\n`
         : '';
     const summary =
-      `## Bundle size budget (PROJ-841)\n\n` +
-      `Initial load: **${(totalInitial / 1024).toFixed(2)} KiB** gzip · Lazy: **${(totalLazy / 1024).toFixed(2)} KiB** gzip\n\n` +
-      `${markdownSummary(deltas)}${warnLine}\n\n` +
-      `_A true PR comment (rather than this job-summary table) would need a token with ` +
-      `\`pull-requests: write\`; not requested here, so this is a workflow step summary ` +
-      `instead._\n`;
-    writeFileSync(summaryPath, summary, { flag: 'a' });
+      `Initial load: **${(totalInitial / 1024).toFixed(2)} KiB** gzip · Lazy: **${(totalLazy / 1024).toFixed(2)} KiB** gzip · ` +
+      `API Worker: **${((current.api?.['worker.js'] ?? 0) / 1024).toFixed(2)} KiB** gzip\n\n` +
+      `${markdownSummary(deltas)}${warnLine}\n`;
+    mkdirSync(reportDir, { recursive: true });
+    writeFileSync(join(reportDir, 'bundle.md'), summary);
   } catch (err) {
-    console.error(`bundle-budget: could not write $GITHUB_STEP_SUMMARY: ${(err as Error).message}`);
+    console.error(`bundle-budget: could not write the CI report section: ${(err as Error).message}`);
   }
 }
 

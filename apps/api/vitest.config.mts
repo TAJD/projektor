@@ -19,8 +19,20 @@ function testTomlVars(): Record<string, string> {
   return vars
 }
 
+const ciReportDir = process.env.CI_REPORT_DIR
+
 export default defineConfig({
   test: {
+    ...(ciReportDir
+      ? {
+          reporters: [
+            'default',
+            ['github-actions', { jobSummary: { enabled: false } }],
+            ['json', { outputFile: `${ciReportDir}/api.json` }],
+          ],
+          includeTaskLocation: true,
+        }
+      : {}),
     // Two projects because they need different runtimes. Behavioural tests run in
     // workerd (the real Worker runtime, D1 bindings, miniflare). Source-parity tests
     // (*.node.test.ts) read the repo's own source files off disk to prove the four
@@ -75,7 +87,7 @@ export default defineConfig({
     // use istanbul (source instrumentation) instead, per @cloudflare/vitest-pool-workers.
     coverage: {
       provider: 'istanbul',
-      reporter: ['text', 'html'],
+      reporter: ['text', 'html', 'json-summary'],
       include: ['src/**/*.ts'],
       exclude: ['src/test/**'],
       // Ratchet target, not a ceiling — set a bit below the measured baseline

@@ -20,7 +20,7 @@ jobs:
   # gate. Reuses ci.yml so the checks never drift from the branch/PR CI. The
   # release job below won't start unless this passes.
   ci:
-    name: CI checks
+    name: Release gate
     uses: ./.github/workflows/ci.yml
 
   release:
