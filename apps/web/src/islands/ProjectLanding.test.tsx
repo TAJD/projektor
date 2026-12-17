@@ -4,7 +4,7 @@
 // and its wiki pages in parallel via raw fetch + buildHeaders.
 // loading starts true, so the loading state appears immediately.
 // The pattern: set the URL, override the stub, await findBy*.
-import { fireEvent, render, screen, waitFor } from "@testing-library/preact";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/preact";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	__resetProjectStoreForTests,
@@ -376,6 +376,22 @@ describe("ProjectLanding — public read-only demo viewer (PROJ-580)", () => {
 		fireEvent.click(screen.getByRole("button", { name: "Done" }));
 		await vi.waitFor(() =>
 			expect(screen.queryByRole("dialog", { name: "Settings for Projektor" })).toBeNull()
+		);
+	});
+
+	it("shows the project's tags in the settings modal", async () => {
+		history.replaceState(null, "", "?id=p1");
+		const fetchMock = mockFetchProject();
+		render(<ProjectLanding />);
+		await screen.findByRole("heading", { name: "Projektor" });
+
+		fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+		const dialog = await screen.findByRole("dialog", { name: "Settings for Projektor" });
+		expect(await within(dialog).findByRole("heading", { name: "Tags" })).toBeTruthy();
+		await vi.waitFor(() =>
+			expect(fetchMock.mock.calls.some(([url]) => String(url) === "/api/projects/p1/tags")).toBe(
+				true
+			)
 		);
 	});
 });
