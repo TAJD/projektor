@@ -1,7 +1,8 @@
 import { env, SELF } from "cloudflare:test";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ConflictError, ValidationError } from "../services/errors";
 import type { ServiceCtx } from "../services/types";
-import { updateWikiPage } from "../services/wiki";
+import { createWikiPage, updateWikiPage } from "../services/wiki";
 import {
 	authHeaders,
 	seedGroupGrant,
@@ -34,13 +35,14 @@ describe("moving a wiki page to another project (PROJ-1158)", () => {
 
 	const createPage = async (
 		title: string,
-		opts: Readonly<{ projectId?: string; parentId?: string; content?: string }> = {}
+		opts: Readonly<{ projectId?: string; parentId?: string; content?: string; slug?: string }> = {}
 	) => {
 		const res = await api(roles.owner, "/api/wiki", "POST", {
 			title,
 			content: opts.content ?? `body of ${title}`,
 			projectId: opts.projectId ?? projectA,
 			...(opts.parentId ? { parentId: opts.parentId } : {}),
+			...(opts.slug ? { slug: opts.slug } : {}),
 		});
 		expect(res.status).toBe(201);
 		return (await res.json()) as { id: string; slug: string };
@@ -158,52 +160,79 @@ describe("moving a wiki page to another project (PROJ-1158)", () => {
 		expect((await rowOf(child.id))?.project_id).toBe(projectA);
 	});
 
-	it("treats the page's own project as no move", async () => {
+	it("treats the page's own project as no change: no write, activity or notification", async () => {
 		const parent = await createPage("Keeps Parent");
 		const page = await createPage("Same Project", { parentId: parent.id });
-		const res = await move(roles.owner, page.slug, { projectId: projectA });
-		expect(res.status).toBe(200);
-		expect(await res.json()).not.toHaveProperty("movedPageCount");
+		const watcher = await seedUser(`w-${crypto.randomUUID().slice(0, 8)}@example.com`);
+		await seedMember(roles.workspace.id, watcher.id, "member");
+		await seedGroupGrant(roles.workspace.id, watcher.id, projectA, "viewer");
+		await env.DB.prepare(
+			"INSERT INTO wiki_watchers (id, workspace_id, page_id, user_id, subtree, created_at) VALUES (?, ?, ?, ?, 0, 0)"
+		)
+			.bind(crypto.randomUUID(), roles.workspace.id, page.id, watcher.id)
+			.run();
+		const state = () =>
+			env.DB.prepare(
+				`SELECT version, updated_at,
+				   (SELECT COUNT(*) FROM activity WHERE entity_id = ?1) AS activity,
+				   (SELECT COUNT(*) FROM wiki_notifications WHERE page_id = ?1) AS notes
+				 FROM wiki_pages WHERE id = ?1`
+			)
+				.bind(page.id)
+				.first();
+		const before = await state();
+
+		const result = await updateWikiPage(ownerCtx(), page.id, { projectId: projectA });
+		expect(result).not.toHaveProperty("movedPageCount");
+		expect(await state()).toEqual(before);
 		expect(await rowOf(page.id)).toMatchObject({ project_id: projectA, parent_id: parent.id });
 	});
 
 	describe("permissions", () => {
-		const cases: Array<{
-			name: string;
-			grantA: string | null;
-			grantB: string | null;
-			status: number;
-		}> = [
-			{ name: "no grant on the target", grantA: "member", grantB: null, status: 404 },
-			{ name: "view-only on the target", grantA: "member", grantB: "viewer", status: 403 },
-			{ name: "view-only on the source", grantA: "viewer", grantB: "member", status: 403 },
-			{ name: "no grant on the source", grantA: null, grantB: "member", status: 404 },
+		const cases: Array<{ grantA: string | null; grantB: string | null; status: number }> = [
+			{ grantA: "admin", grantB: null, status: 404 },
+			{ grantA: "admin", grantB: "viewer", status: 403 },
+			{ grantA: "admin", grantB: "member", status: 200 },
+			{ grantA: "admin", grantB: "admin", status: 200 },
+			{ grantA: "member", grantB: "admin", status: 403 },
+			{ grantA: "member", grantB: "member", status: 403 },
+			{ grantA: "viewer", grantB: "admin", status: 403 },
+			{ grantA: null, grantB: "admin", status: 404 },
 		];
 
 		for (const c of cases) {
-			it(`refuses a member with ${c.name} (${c.status})`, async () => {
+			it(`source ${c.grantA ?? "none"}, target ${c.grantB ?? "none"} → ${c.status}`, async () => {
 				if (c.grantA) {
 					await seedGroupGrant(roles.workspace.id, roles.member.user.id, projectA, c.grantA);
 				}
 				if (c.grantB) {
 					await seedGroupGrant(roles.workspace.id, roles.member.user.id, projectB, c.grantB);
 				}
-				const root = await createPage(`Guarded ${c.name}`);
-				const child = await createPage(`Guarded child ${c.name}`, { parentId: root.id });
+				const root = await createPage(`Guarded ${c.grantA} ${c.grantB}`);
+				const child = await createPage(`Guarded child ${c.grantA} ${c.grantB}`, {
+					parentId: root.id,
+				});
 
 				const res = await move(roles.member, root.slug, { projectId: projectB });
 				expect(res.status).toBe(c.status);
-				expect((await rowOf(root.id))?.project_id).toBe(projectA);
-				expect((await rowOf(child.id))?.project_id).toBe(projectA);
+				const expected = c.status === 200 ? projectB : projectA;
+				expect((await rowOf(root.id))?.project_id).toBe(expected);
+				expect((await rowOf(child.id))?.project_id).toBe(expected);
 			});
 		}
 
-		it("lets a member with write access to both projects move a page", async () => {
+		it("doesn't let a source member (who can't delete there) take a page out by moving it", async () => {
 			await seedGroupGrant(roles.workspace.id, roles.member.user.id, projectA, "member");
-			await seedGroupGrant(roles.workspace.id, roles.member.user.id, projectB, "member");
-			const page = await createPage("Member Move");
-			expect((await move(roles.member, page.slug, { projectId: projectB })).status).toBe(200);
-			expect((await rowOf(page.id))?.project_id).toBe(projectB);
+			await seedGroupGrant(roles.workspace.id, roles.member.user.id, projectB, "admin");
+			const root = await createPage("Delete Bypass");
+			const child = await createPage("Delete Bypass Child", { parentId: root.id });
+			expect((await api(roles.owner, `/api/wiki/${child.slug}`, "DELETE")).status).toBe(200);
+
+			expect((await api(roles.member, `/api/wiki/${root.slug}`, "DELETE")).status).toBe(403);
+			expect((await move(roles.member, root.slug, { projectId: projectB })).status).toBe(403);
+			expect((await api(roles.member, `/api/wiki/${root.slug}`, "DELETE")).status).toBe(403);
+			const undelete = await api(roles.member, `/api/wiki/trash/${child.id}/undelete`, "POST");
+			expect(undelete.status).toBe(403);
 		});
 
 		it("returns 404 for a target project in another workspace, even for the owner", async () => {
@@ -245,6 +274,49 @@ describe("moving a wiki page to another project (PROJ-1158)", () => {
 			const inA = await api(roles.owner, `/api/wiki/templates?projectId=${projectA}`);
 			expect((await inA.json()) as unknown[]).toEqual([]);
 		});
+
+		it("puts a moved template under the target project's Templates page", async () => {
+			const targetTemplates = await createPage("B Templates", { projectId: projectB });
+			await createPage("B Spec Tpl", {
+				projectId: projectB,
+				parentId: targetTemplates.id,
+				content: template("Spec"),
+			});
+			await createPage("Templates Lookalike", { projectId: projectB, slug: "page-templates-zzz" });
+			const sourceTemplates = await createPage("A Templates");
+			const tpl = await createPage("Move Me Tpl", {
+				parentId: sourceTemplates.id,
+				content: template("Move"),
+			});
+
+			expect((await move(roles.owner, tpl.slug, { projectId: projectB })).status).toBe(200);
+			expect(await rowOf(tpl.id)).toMatchObject({
+				project_id: projectB,
+				parent_id: targetTemplates.id,
+			});
+		});
+
+		it("falls back to the target's seeded Templates page when it holds no templates yet", async () => {
+			const seeded = await createPage("Templates", {
+				projectId: projectB,
+				slug: "page-templates-bbb",
+			});
+			const tpl = await createPage("Lonely Tpl", { content: template("Lonely") });
+			expect((await move(roles.owner, tpl.slug, { projectId: projectB })).status).toBe(200);
+			expect(await rowOf(tpl.id)).toMatchObject({ project_id: projectB, parent_id: seeded.id });
+		});
+
+		it("still honours an explicit parentId for a template", async () => {
+			await createPage("Templates", { projectId: projectB, slug: "page-templates-ccc" });
+			const elsewhere = await createPage("Elsewhere", { projectId: projectB });
+			const tpl = await createPage("Placed Tpl", { content: template("Placed") });
+			const res = await move(roles.owner, tpl.slug, {
+				projectId: projectB,
+				parentId: elsewhere.id,
+			});
+			expect(res.status).toBe(200);
+			expect((await rowOf(tpl.id))?.parent_id).toBe(elsewhere.id);
+		});
 	});
 
 	it("keeps share links whose creator can read the target and stops the others", async () => {
@@ -284,25 +356,32 @@ describe("moving a wiki page to another project (PROJ-1158)", () => {
 		const onlyA = await watcher([projectA]);
 		const both = await watcher([projectA, projectB]);
 
-		await updateWikiPage(ownerCtx(), page.id, { projectId: projectB });
-		await updateWikiPage(ownerCtx(), page.id, { content: "after the move" });
-
 		const lists = async (who: Principal) => {
 			const watches = (await (await api(who, "/api/wiki/watches")).json()) as Array<{
 				pageId: string;
 			}>;
 			const notes = (await (await api(who, "/api/wiki/notifications")).json()) as Array<{
 				pageId: string;
+				summary: string;
 			}>;
-			return { watches: watches.map((w) => w.pageId), notes: notes.map((n) => n.pageId) };
+			return { watches: watches.map((w) => w.pageId), notes };
 		};
+
+		await updateWikiPage(ownerCtx(), page.id, { projectId: projectB });
+
+		const afterMove = await lists(both);
+		expect(afterMove.watches).toEqual([page.id]);
+		expect(afterMove.notes.map((n) => [n.pageId, n.summary])).toEqual([
+			[page.id, "Moved to Project B: Watched Page"],
+		]);
+		expect((await lists(onlyA)).notes).toEqual([]);
+
+		await updateWikiPage(ownerCtx(), page.id, { content: "after the move" });
+
 		const a = await lists(onlyA);
 		expect(a.watches).toEqual([]);
 		expect(a.notes).toEqual([]);
-		const b = await lists(both);
-		expect(b.watches).toEqual([page.id]);
-		expect(b.notes.length).toBeGreaterThan(0);
-		expect(new Set(b.notes)).toEqual(new Set([page.id]));
+		expect((await lists(both)).notes).toHaveLength(2);
 
 		const rows = await env.DB.prepare("SELECT user_id FROM wiki_watchers WHERE page_id = ?")
 			.bind(page.id)
@@ -310,6 +389,111 @@ describe("moving a wiki page to another project (PROJ-1158)", () => {
 		expect(new Set(rows.results.map((r) => r.user_id))).toEqual(
 			new Set([onlyA.user.id, both.user.id])
 		);
+	});
+
+	describe("archived projects", () => {
+		const archive = (id: string) =>
+			env.DB.prepare("UPDATE projects SET archived_at = 1 WHERE id = ?").bind(id).run();
+
+		it("refuses to move a page into an archived project and keeps its share link working", async () => {
+			const page = await createPage("Not Into Archive");
+			const link = (await (
+				await api(roles.owner, `/api/wiki/${page.slug}/share`, "POST")
+			).json()) as {
+				token: string;
+			};
+			await archive(projectB);
+
+			const res = await move(roles.owner, page.slug, { projectId: projectB });
+			expect(res.status).toBe(400);
+			expect(JSON.stringify(await res.json())).toContain("archived");
+			expect((await rowOf(page.id))?.project_id).toBe(projectA);
+			expect((await SELF.fetch(`http://localhost/api/share/${link.token}`)).status).toBe(200);
+		});
+
+		it("refuses to create a page in an archived project", async () => {
+			await archive(projectB);
+			const res = await api(roles.owner, "/api/wiki", "POST", {
+				title: "Into Archive",
+				projectId: projectB,
+			});
+			expect(res.status).toBe(400);
+			const row = await env.DB.prepare(
+				"SELECT id FROM wiki_pages WHERE title = 'Into Archive'"
+			).first();
+			expect(row).toBeNull();
+		});
+	});
+
+	describe("races with the move's batch", () => {
+		afterEach(() => vi.restoreAllMocks());
+
+		const interleaveBeforeNextBatch = (concurrent: () => Promise<unknown>) => {
+			const orig = env.DB.batch.bind(env.DB);
+			let fired = false;
+			vi.spyOn(env.DB, "batch").mockImplementation(async (stmts) => {
+				if (!fired) {
+					fired = true;
+					await concurrent();
+				}
+				return orig(stmts);
+			});
+			return () => fired;
+		};
+
+		it("a page created under the subtree while it moves is refused, not left behind", async () => {
+			const root = await createPage("Race Root");
+			const fired = interleaveBeforeNextBatch(() =>
+				updateWikiPage(ownerCtx(), root.id, { projectId: projectB })
+			);
+
+			await expect(
+				createWikiPage(ownerCtx(), { title: "Late Child", projectId: projectA, parentId: root.id })
+			).rejects.toBeInstanceOf(ConflictError);
+			expect(fired()).toBe(true);
+			expect((await rowOf(root.id))?.project_id).toBe(projectB);
+			const late = await env.DB.prepare(
+				"SELECT id FROM wiki_pages WHERE title = 'Late Child'"
+			).first();
+			expect(late).toBeNull();
+		});
+
+		it("a page reparented into the subtree while it moves is refused", async () => {
+			const root = await createPage("Reparent Race Root");
+			const stray = await createPage("Stray");
+			const fired = interleaveBeforeNextBatch(() =>
+				updateWikiPage(ownerCtx(), root.id, { projectId: projectB })
+			);
+
+			await expect(
+				updateWikiPage(ownerCtx(), stray.id, { parentId: root.id })
+			).rejects.toBeInstanceOf(ConflictError);
+			expect(fired()).toBe(true);
+			expect((await rowOf(root.id))?.project_id).toBe(projectB);
+			expect(await rowOf(stray.id)).toMatchObject({ project_id: projectA, parent_id: null });
+		});
+
+		it("a template added under the subtree while it moves stops the move", async () => {
+			const root = await createPage("Template Race Root");
+			const fired = interleaveBeforeNextBatch(() =>
+				createWikiPage(ownerCtx(), {
+					title: "Late Template",
+					projectId: projectA,
+					parentId: root.id,
+					content: "---\ntemplate: true\n---\n# Late",
+				})
+			);
+
+			await expect(
+				updateWikiPage(ownerCtx(), root.id, { projectId: projectB })
+			).rejects.toBeInstanceOf(ValidationError);
+			expect(fired()).toBe(true);
+			expect((await rowOf(root.id))?.project_id).toBe(projectA);
+			const late = await env.DB.prepare(
+				"SELECT project_id FROM wiki_pages WHERE title = 'Late Template'"
+			).first<{ project_id: string }>();
+			expect(late?.project_id).toBe(projectA);
+		});
 	});
 
 	it("moves a page over MCP with the same operation", async () => {

@@ -656,10 +656,12 @@ export const wikiOperations = [
 			"replacing the page's previously-stored metadata. Omitting `content` leaves the " +
 			"page's existing frontmatter metadata unchanged. Returns {ok, url, revisionId}; pass " +
 			"revisionId as the next edit's baseRevisionId. `projectId` moves the page and all its " +
-			"descendants, live and trashed, to another project in one write; you need write access " +
-			"to both projects. The moved page leaves its old parent unless you pass a parentId in " +
-			"the target project. A page holding templates can't move; move each template on its " +
-			"own. A move adds {projectId, movedPageCount} to the result.",
+			"descendants, live and trashed, to another live (not archived) project in one write. You " +
+			"need the right to delete pages in the source project (project admin) and write access " +
+			"to the target. The moved page leaves its old parent unless you pass a parentId in the " +
+			"target project; a moved template goes under the target's Templates page. A page " +
+			"holding templates can't move; move each template on its own. The page's own project " +
+			"is no change. A move adds {projectId, movedPageCount} to the result.",
 		input: z.object({
 			...ByIdOrSlug,
 			title: z.string().min(1).max(300).optional(),

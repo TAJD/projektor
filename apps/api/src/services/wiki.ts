@@ -1005,6 +1005,11 @@ async function writeCreateWikiPageBatch(
 		if (e instanceof Error && /UNIQUE constraint failed/i.test(e.message)) {
 			throw new ConflictError(`Slug '${slug}' is already in use`);
 		}
+		if (isStaleWriteError(e)) {
+			throw new ConflictError(
+				"The parent page moved to another project or was deleted; re-read and retry"
+			);
+		}
 		throw e;
 	}
 }
@@ -1073,6 +1078,7 @@ export async function createWikiPage(ctx: ServiceCtx, input: unknown) {
 	const parentId = parsed.data.parentId ?? null;
 
 	await requireWikiWrite(ctx, projectId);
+	await requireLiveProject(ctx, projectId);
 	if (parentId) await validateNewPageParent(ctx.db, parentId, ctx.workspaceId, projectId);
 
 	const content = templateSlug
@@ -1112,6 +1118,7 @@ export async function createWikiPage(ctx: ServiceCtx, input: unknown) {
 	await writeCreateWikiPageBatch(
 		ctx,
 		[
+			...(parentId ? [parentInProjectGuard(ctx, parentId, projectId)] : []),
 			insertStatement,
 			...buildFtsInsertStatements(ctx, id, title, content, meta.tags),
 			...linkStatements,
@@ -1695,23 +1702,27 @@ async function finalizeWikiPageUpdate(
 		parentId: string | null | undefined;
 		slug: string | undefined;
 		meta: ReturnType<typeof parseWikiFrontmatter> | undefined;
+		move?: WikiPageMove;
 	}>
 ): Promise<void> {
-	const { title, parentId, slug, meta } = fields;
+	const { title, parentId, slug, meta, move } = fields;
 	const isTemplate = meta?.isTemplate ?? page.isTemplate;
 	if (!isTemplate) {
+		const finalTitle = title ?? page.title;
 		await notifyAfterCommit(ctx, {
 			pageId: page.id,
 			parentId: parentId !== undefined ? parentId : page.parentId,
 			slug: slug ?? page.slug,
-			title: title ?? page.title,
+			title: finalTitle,
 			action: "updated",
+			...(move ? { summary: `Moved to ${move.projectName}: ${finalTitle}` } : {}),
 		});
 	}
 }
 
 type WikiPageMove = Readonly<{
 	projectId: string;
+	projectName: string;
 	fromProjectId: string | null;
 	descendantCount: number;
 }>;
@@ -1723,28 +1734,101 @@ const DESCENDANTS_OF_PAGE = `WITH RECURSIVE subtree(id) AS (
 	WHERE wp.workspace_id = ?2
 ) SELECT id FROM subtree WHERE id <> ?1`;
 
+const SUBTREE_HOLDS_TEMPLATES = `EXISTS (
+	SELECT 1 FROM wiki_pages WHERE workspace_id = ?2 AND is_template = 1 AND deleted_at IS NULL
+	AND id IN (${DESCENDANTS_OF_PAGE}))`;
+
+const TEMPLATES_HELD_ERROR = () =>
+	new ValidationError({
+		formErrors: ["This page holds templates, so it can't move to another project"],
+		fieldErrors: { projectId: ["Move each template to the other project on its own"] },
+	});
+
+async function subtreeHoldsTemplates(ctx: ServiceCtx, pageId: string): Promise<boolean> {
+	const row = await ctx.db
+		.prepare(`SELECT ${SUBTREE_HOLDS_TEMPLATES} AS held`)
+		.bind(pageId, ctx.workspaceId)
+		.first<{ held: number }>();
+	return !!row?.held;
+}
+
+async function requireLiveProject(ctx: ServiceCtx, projectId: string): Promise<{ name: string }> {
+	const project = await ctx.db
+		.prepare("SELECT name, archived_at FROM projects WHERE id = ? AND workspace_id = ?")
+		.bind(projectId, ctx.workspaceId)
+		.first<{ name: string; archived_at: number | null }>();
+	if (!project) throw new NotFoundError("Project not found");
+	if (project.archived_at !== null) {
+		throw new ValidationError({
+			formErrors: ["That project is archived; wiki pages can't be added to it"],
+			fieldErrors: { projectId: ["Project is archived"] },
+		});
+	}
+	return { name: project.name };
+}
+
 async function planWikiPageMove(
 	ctx: ServiceCtx,
 	page: Readonly<{ id: string; projectId: string | null }>,
 	projectId: string | undefined
 ): Promise<WikiPageMove | undefined> {
 	if (projectId === undefined || projectId === page.projectId) return undefined;
+	await requireWikiDelete(ctx, page.projectId);
 	await requireWikiWrite(ctx, projectId);
+	const { name } = await requireLiveProject(ctx, projectId);
+	if (await subtreeHoldsTemplates(ctx, page.id)) throw TEMPLATES_HELD_ERROR();
 	const row = await ctx.db
 		.prepare(
-			`SELECT COUNT(*) AS n,
-			        COALESCE(MAX(is_template = 1 AND deleted_at IS NULL), 0) AS holdsTemplates
-			 FROM wiki_pages WHERE workspace_id = ?2 AND id IN (${DESCENDANTS_OF_PAGE})`
+			`SELECT COUNT(*) AS n FROM wiki_pages WHERE workspace_id = ?2 AND id IN (${DESCENDANTS_OF_PAGE})`
 		)
 		.bind(page.id, ctx.workspaceId)
-		.first<{ n: number; holdsTemplates: number }>();
-	if (row?.holdsTemplates) {
-		throw new ValidationError({
-			formErrors: ["This page holds templates, so it can't move to another project"],
-			fieldErrors: { projectId: ["Move each template to the other project on its own"] },
-		});
-	}
-	return { projectId, fromProjectId: page.projectId, descendantCount: row?.n ?? 0 };
+		.first<{ n: number }>();
+	return {
+		projectId,
+		projectName: name,
+		fromProjectId: page.projectId,
+		descendantCount: row?.n ?? 0,
+	};
+}
+
+async function findTemplatesParent(ctx: ServiceCtx, projectId: string): Promise<string | null> {
+	const row = await ctx.db
+		.prepare(
+			`SELECT p.id FROM wiki_pages p
+			 WHERE p.workspace_id = ?1 AND p.project_id = ?2 AND p.deleted_at IS NULL AND p.is_template = 0
+			   AND (EXISTS (SELECT 1 FROM wiki_pages t WHERE t.parent_id = p.id AND t.workspace_id = ?1
+			                AND t.is_template = 1 AND t.deleted_at IS NULL)
+			        OR p.slug = 'page-templates' OR p.slug LIKE 'page-templates-%')
+			 ORDER BY EXISTS (SELECT 1 FROM wiki_pages t WHERE t.parent_id = p.id AND t.workspace_id = ?1
+			                  AND t.is_template = 1 AND t.deleted_at IS NULL) DESC, p.created_at, p.id
+			 LIMIT 1`
+		)
+		.bind(ctx.workspaceId, projectId)
+		.first<{ id: string }>();
+	return row?.id ?? null;
+}
+
+function parentInProjectGuard(
+	ctx: ServiceCtx,
+	parentId: string,
+	projectId: string | null
+): D1PreparedStatement {
+	return ctx.db
+		.prepare(
+			`SELECT CASE WHEN EXISTS (
+			   SELECT 1 FROM wiki_pages WHERE id = ? AND workspace_id = ? AND project_id IS ?
+			     AND deleted_at IS NULL
+			 ) THEN 1 ELSE json('${STALE_WRITE_MARKER}') END`
+		)
+		.bind(parentId, ctx.workspaceId, projectId);
+}
+
+function subtreeHoldsNoTemplatesGuard(ctx: ServiceCtx, pageId: string): D1PreparedStatement {
+	return ctx.db
+		.prepare(
+			`SELECT CASE WHEN ${SUBTREE_HOLDS_TEMPLATES} THEN json('${STALE_WRITE_MARKER}') ELSE 1 END`
+		)
+		.bind(pageId, ctx.workspaceId);
 }
 
 function buildMoveDescendantsStatement(
@@ -1771,16 +1855,35 @@ export async function updateWikiPage(ctx: ServiceCtx, idOrSlug: string, input: u
 
 	const move = await planWikiPageMove(ctx, page, parsed.data.projectId);
 	const parentId =
-		parsed.data.parentId === undefined && move && page.parentId !== null
-			? null
-			: parsed.data.parentId;
+		parsed.data.parentId !== undefined || !move
+			? parsed.data.parentId
+			: page.isTemplate
+				? await findTemplatesParent(ctx, move.projectId)
+				: page.parentId !== null
+					? null
+					: undefined;
+	const finalProjectId = move ? move.projectId : page.projectId;
 
 	await assertNoUpdateConflict(ctx.db, page, baseRevisionId);
+
+	if (
+		!move &&
+		title === undefined &&
+		content === undefined &&
+		parentId === undefined &&
+		slug === undefined
+	) {
+		return {
+			ok: true,
+			url: wikiPagePath(page.slug),
+			revisionId: await getLatestRevisionId(ctx.db, page.id),
+		};
+	}
 
 	if (parentId !== undefined && parentId !== null) {
 		await validateUpdatedPageParent(ctx.db, parentId, ctx.workspaceId, {
 			id: page.id,
-			projectId: move ? move.projectId : page.projectId,
+			projectId: finalProjectId,
 		});
 	}
 
@@ -1825,7 +1928,11 @@ export async function updateWikiPage(ctx: ServiceCtx, idOrSlug: string, input: u
 		{ now, isRename, meta, revisionId },
 		{ title, content, parentId, slug, summary, projectId: move?.projectId }
 	);
-	if (move) statements.push(buildMoveDescendantsStatement(ctx, page.id, move));
+	if (parentId) statements.unshift(parentInProjectGuard(ctx, parentId, finalProjectId));
+	if (move) {
+		statements.unshift(subtreeHoldsNoTemplatesGuard(ctx, page.id));
+		statements.push(buildMoveDescendantsStatement(ctx, page.id, move));
+	}
 	statements.push(
 		...(await buildUpdateWikiPageReindexStatements(ctx, orm, page, { title, content, meta }))
 	);
@@ -1855,8 +1962,15 @@ export async function updateWikiPage(ctx: ServiceCtx, idOrSlug: string, input: u
 		);
 	}
 
-	await writeUpdateWikiPageBatch(ctx, page, statements, isRename, slug);
-	await finalizeWikiPageUpdate(ctx, page, { title, content, parentId, slug, meta });
+	try {
+		await writeUpdateWikiPageBatch(ctx, page, statements, isRename, slug);
+	} catch (e) {
+		if (move && e instanceof ConflictError && (await subtreeHoldsTemplates(ctx, page.id))) {
+			throw TEMPLATES_HELD_ERROR();
+		}
+		throw e;
+	}
+	await finalizeWikiPageUpdate(ctx, page, { title, content, parentId, slug, meta, move });
 
 	const currentRevisionId =
 		content !== undefined
