@@ -1,5 +1,11 @@
 import { useEffect, useRef, useState } from "preact/hooks";
-import { type ProjectTag, useProjectTags } from "../lib/project-tags";
+import {
+	foldTagName,
+	type ProjectTag,
+	TAG_NAME_MAX,
+	trimTagName,
+	useProjectTags,
+} from "../lib/project-tags";
 import { ApiError, apiFetch } from "../utils/api-client";
 import { PROJECT_COLORS } from "../utils/project-color";
 import { resolveWorkspaceSlug } from "../utils/workspace";
@@ -7,15 +13,12 @@ import { Button } from "./ui/Button";
 import { CheckIcon } from "./ui/icons";
 import { TagChip } from "./ui/TagChips";
 
-const TAG_NAME_MAX = 50;
 const HEADING_CLASS =
 	"text-xs font-semibold text-text-muted uppercase tracking-[0.05em] m-0 mb-2 outline-none";
 const INPUT_CLASS =
 	"flex-1 min-w-0 px-2 py-1 border border-border rounded text-sm bg-bg text-text-base font-[inherit]";
 const ALERT_CLASS = "m-0 mt-1 text-xs text-danger-text";
 
-const foldTagName = (name: string) => name.replace(/[A-Z]/g, (c) => c.toLowerCase());
-const trimTagName = (name: string) => name.replace(/^[ \t\n\r]+|[ \t\n\r]+$/g, "");
 const issueCount = (n: number) => `${n} issue${n === 1 ? "" : "s"}`;
 const colorName = (value: string) =>
 	PROJECT_COLORS.find((c) => c.value === value.toLowerCase())?.name ?? value;
