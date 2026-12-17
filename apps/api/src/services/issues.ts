@@ -13,7 +13,7 @@ import {
 	SearchIssuesInputSchema,
 	UpdateIssueSchema,
 } from "../schemas/issues";
-import { TAG_NAME_MAX } from "../schemas/project-tags";
+import { TAG_NAME_MAX, trimTagName } from "../schemas/project-tags";
 import {
 	canWriteProject,
 	effectiveProjectRole,
@@ -3244,7 +3244,7 @@ export async function searchIssues(ctx: ServiceCtx, raw: unknown) {
 	// PROJ-960: the FTS index covers title and body only, so searching for a label's text
 	// found nothing even when dozens of issues carried it. An issue whose label equals the
 	// whole query (case-insensitive) is an exact hit, so those lead the results.
-	const trimmed = query.trim();
+	const trimmed = trimTagName(query);
 	const mayBeLabel = trimmed.length > 0 && trimmed.length <= TAG_NAME_MAX;
 	const ftsQuery = sanitizeFtsQuery(query);
 

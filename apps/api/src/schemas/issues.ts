@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { BooleanQueryParam, PriorityEnum, StatusEnum, TaxonomyIdSchema } from "./common";
 import { CustomFieldFilterSchema } from "./custom-fields";
-import { LabelsInputSchema } from "./project-tags";
+import { LabelsInputSchema, trimTagName } from "./project-tags";
 
 export const LinkTypeInputEnum = z.enum([
 	"blocks",
@@ -161,7 +161,10 @@ const CommaOrArraySchema = z
 	.union([z.string(), z.array(z.string())])
 	.transform((v) => (Array.isArray(v) ? v : v.split(",")).map((s) => s.trim()).filter(Boolean));
 
-const LabelFilterSchema = CommaOrArraySchema.pipe(z.array(z.string().max(50)).max(20));
+const LabelFilterSchema = z
+	.union([z.string(), z.array(z.string())])
+	.transform((v) => (Array.isArray(v) ? v : v.split(",")).map(trimTagName).filter(Boolean))
+	.pipe(z.array(z.string().max(50)).max(20));
 const LabelsModeSchema = z.enum(["all", "any"]);
 
 export const ListIssuesSchema = z

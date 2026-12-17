@@ -1,7 +1,7 @@
 import { env } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ConflictError, ValidationError } from "../services/errors";
-import { createIssue, getIssue, updateIssue } from "../services/issues";
+import { createIssue, getIssue, listIssues, searchIssues, updateIssue } from "../services/issues";
 import { listProjectTags, updateProjectTag } from "../services/project-tags";
 import type { ServiceCtx } from "../services/types";
 import { seedProjectFixture } from "./helpers";
@@ -168,5 +168,28 @@ describe("PROJ-1163 review: tag writes", () => {
 		expect(JSON.parse(row?.diff ?? "{}").labels).toEqual(["Bug", "new"]);
 		const updated = events.find((e) => e.type === "issue.updated");
 		expect(updated?.data.updates?.labels).toEqual(["Bug", "new"]);
+	});
+
+	it("filters and search trim a label the same way as writes do", async () => {
+		const nbsp = (await createIssue(ctx, {
+			projectId,
+			title: "first",
+			labels: ["\u00a0nb"],
+		})) as { id: string };
+		const plain = (await createIssue(ctx, { projectId, title: "second", labels: ["nb"] })) as {
+			id: string;
+		};
+		const ids = (r: unknown) => (r as { items?: Array<{ id: string }> }).items?.map((i) => i.id);
+		const hits = (r: unknown) => (r as Array<{ id: string }>).map((i) => i.id);
+
+		for (const labels of [["\u00a0nb"], "\u00a0nb", ["\u00a0nb\t"], " \u00a0nb ,"]) {
+			expect(ids(await listIssues(ctx, { projectId, labels }))).toEqual([nbsp.id]);
+		}
+		expect(ids(await listIssues(ctx, { projectId, labels: "nb" }))).toEqual([plain.id]);
+		expect(hits(await searchIssues(ctx, { query: " \u00a0nb\n", projectId }))).toEqual([nbsp.id]);
+		expect(hits(await searchIssues(ctx, { query: "nb", projectId }))).toEqual([plain.id]);
+		expect(
+			hits(await searchIssues(ctx, { query: "first", projectId, labels: "\u00a0nb" }))
+		).toEqual([nbsp.id]);
 	});
 });

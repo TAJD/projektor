@@ -439,7 +439,9 @@ commit, and push.
   window may be missing from search, or may lose labels. The next nightly run repairs
   them. For labels it adds the ones set in that window to the issues' tags. A label
   removed in that window can't be recovered: the issue keeps it, and someone has to take
-  it off again. Each repair runs once, and its KV key records that it has run. To run one
+  it off again. A tag deleted or renamed after the upgrade but before that nightly run
+  comes back under its old name on any issue the old Worker labelled with it during the
+  window. Each repair runs once, and its KV key records that it has run. To run one
   again, delete its key from the `KV` namespace and wait for the next run:
 
   | KV key | Added in | Repairs |
