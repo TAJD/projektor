@@ -5,14 +5,26 @@ import { defineConfig } from 'vitest/config';
 // this file used to carry had become dead config. oxc reads them from tsconfig.json instead,
 // which is load-bearing: point tsconfig's jsxImportSource at anything but preact and every .tsx
 // test fails to transform.
+const ciReportDir = process.env.CI_REPORT_DIR;
+
 export default defineConfig({
   test: {
+    ...(ciReportDir
+      ? {
+          reporters: [
+            'default',
+            ['github-actions', { jobSummary: { enabled: false } }],
+            ['json', { outputFile: `${ciReportDir}/web.json` }],
+          ],
+          includeTaskLocation: true,
+        }
+      : {}),
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],
     include: ['src/**/*.test.ts', 'src/**/*.test.tsx'],
     coverage: {
       provider: 'v8',
-      reporter: ['text', 'html'],
+      reporter: ['text', 'html', 'json-summary'],
       include: ['src/**/*.{ts,tsx}'],
       exclude: ['src/**/*.test.{ts,tsx}', 'src/test/**'],
       // Ratchet target, not a ceiling — set a bit below the measured baseline so this gates
