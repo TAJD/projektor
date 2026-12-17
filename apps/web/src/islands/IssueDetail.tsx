@@ -27,6 +27,7 @@ import type {
 	Comment,
 	IssueData,
 	IssueLink,
+	IssueTagRef,
 	Member,
 	SprintOption,
 	TaskStatus,
@@ -650,14 +651,10 @@ function useIssueTags(
 	}>
 ) {
 	const { issue, setIssue, issueId, workspaceSlug, fetchIssue } = args;
-	const projectId = issue?.project_id ?? null;
-	const { tags: loadedTags, reload: reloadProjectTags } = useProjectTags(projectId, workspaceSlug);
-	const [lastTags, setLastTags] = useState<{ projectId: string; tags: ProjectTag[] } | null>(null);
-	useEffect(() => {
-		if (loadedTags && projectId) setLastTags({ projectId, tags: loadedTags });
-	}, [loadedTags, projectId]);
-	const projectTags =
-		loadedTags ?? (lastTags && lastTags.projectId === projectId ? lastTags.tags : null);
+	const { tags: projectTags, reload: reloadProjectTags } = useProjectTags(
+		issue?.project_id,
+		workspaceSlug
+	);
 	const [tagsError, setTagsError] = useState<string | null>(null);
 	const tagSave = useRef<{ inFlight: boolean; pending: string[] | null; created: boolean }>({
 		inFlight: false,
@@ -692,11 +689,17 @@ function useIssueTags(
 		while (next) {
 			save.pending = null;
 			try {
-				await apiFetch(`/api/issues/${issueId}`, {
+				const res = await apiFetch<{ tags?: IssueTagRef[] }>(`/api/issues/${issueId}`, {
 					workspaceSlug,
 					method: "PATCH",
 					body: { labels: next },
 				});
+				const saved = res?.tags;
+				if (saved && !save.pending) {
+					setIssue((prev) =>
+						prev ? { ...prev, labels: saved.map((t) => t.name), tags: saved } : prev
+					);
+				}
 			} catch (e) {
 				failed = true;
 				setTagsError(e instanceof ApiError ? e.detail : String(e));

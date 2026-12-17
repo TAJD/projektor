@@ -2581,6 +2581,8 @@ export async function updateIssue(ctx: ServiceCtx, rawId: string, raw: unknown) 
 					) as string[],
 				}
 			: data;
+	const tags =
+		data.labels !== undefined ? ((await loadTagsByIssue(ctx, [id])).get(id) ?? []) : undefined;
 
 	if ((recordCompletionReport || reviseCompletionReport) && data.completionReport) {
 		await broadcastWorkspaceEvent(ctx, {
@@ -2628,6 +2630,7 @@ export async function updateIssue(ctx: ServiceCtx, rawId: string, raw: unknown) 
 
 	return {
 		ok: true,
+		...(tags ? { tags } : {}),
 		...(userCommentId ? { commentId: userCommentId } : {}),
 		...(followUp ? { followUp } : {}),
 		...(followUpError ? { followUpError } : {}),

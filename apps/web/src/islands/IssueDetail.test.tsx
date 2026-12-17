@@ -1472,7 +1472,15 @@ describe("IssueDetail — tags review fixes (PROJ-1165)", () => {
 		let tagCalls = 0;
 		const fetchMock = vi.fn().mockImplementation((url: string, opts?: RequestInit) => {
 			const u = String(url);
-			if (opts?.method === "PATCH") return respond({ ok: true });
+			if (opts?.method === "PATCH") {
+				const { labels } = JSON.parse(String(opts.body)) as { labels: string[] };
+				const tags = AFTER.filter((t) => labels.includes(t.name)).map(({ id, name, color }) => ({
+					id,
+					name,
+					color,
+				}));
+				return respond({ ok: true, tags });
+			}
 			if (u.includes("/api/projects/p1/tags")) {
 				return overrides.tagList?.(tagCalls++) ?? respond({ items: BEFORE });
 			}
@@ -1488,16 +1496,14 @@ describe("IssueDetail — tags review fixes (PROJ-1165)", () => {
 		return fetchMock;
 	}
 
-	it("keeps the option list while the project's tags reload after a create, then colours the new chip", async () => {
-		let releaseReload: (() => void) | undefined;
+	it("colours a created tag's chip from the PATCH response and keeps the option list while the tags reload", async () => {
+		let reloadStarted = false;
 		stub({
-			tagList: (call) =>
-				call === 0
-					? undefined
-					: new Promise((resolve) => {
-							releaseReload = () =>
-								resolve({ ok: true, json: () => Promise.resolve({ items: AFTER }) });
-						}),
+			tagList: (call) => {
+				if (call === 0) return undefined;
+				reloadStarted = true;
+				return new Promise(() => {});
+			},
 		});
 		render(<IssueDetail issueId="plain-1" workspaceSlug="my-ws" />);
 		fireEvent.click(await screen.findByRole("combobox", { name: "Tags" }));
@@ -1507,12 +1513,10 @@ describe("IssueDetail — tags review fixes (PROJ-1165)", () => {
 		});
 		fireEvent.click(screen.getByRole("option", { name: 'Create "perf"' }));
 
-		await waitFor(() => expect(releaseReload).toBeDefined());
+		await waitFor(() => expect(reloadStarted).toBe(true));
 		expect(screen.getByRole("option", { name: "docs" })).toBeTruthy();
 		expect(screen.getByRole("option", { name: "perf" }).getAttribute("aria-selected")).toBe("true");
-
-		releaseReload?.();
-		const chip = await screen.findByText("perf", { selector: "li > span" });
+		const chip = screen.getByText("perf", { selector: "li > span" });
 		await waitFor(() =>
 			expect(chip.parentElement?.getAttribute("style")).toContain("rgb(142, 78, 198)")
 		);

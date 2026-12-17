@@ -319,6 +319,24 @@ describe("PROJ-1163: project tags", () => {
 			expect(await tagCount()).toBe(4);
 		});
 
+		it("an update that writes labels returns the issue's tags with ids and colours", async () => {
+			const issue = await createIssue(["bug"]);
+			const updated = await rest(owner, "PATCH", `/api/issues/${issue.id}`, {
+				labels: ["BUG", "fresh"],
+			});
+			expect(updated.status).toBe(200);
+			expect(updated.body.tags).toEqual((await getIssue(issue.id)).tags);
+			const fresh = (await listTags()).find((t) => t.name === "fresh");
+			expect(updated.body.tags).toContainEqual({
+				id: fresh?.id,
+				name: "fresh",
+				color: fresh?.color,
+			});
+
+			const titleOnly = await rest(owner, "PATCH", `/api/issues/${issue.id}`, { title: "renamed" });
+			expect(titleOnly.body.tags).toBeUndefined();
+		});
+
 		it("concurrent and batched creates of the same new tag end with one tag", async () => {
 			const raced = await Promise.all(
 				Array.from({ length: 5 }, (_, n) => createIssue([n % 2 ? "Race" : "race"], `race ${n}`))

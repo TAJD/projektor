@@ -517,7 +517,8 @@ export const issueOperations = [
 			"issue is flagged needsAudit:true for after-the-fact human review. A token or OAuth caller " +
 			"is audited as an agent with or without agentSessionId. " +
 			"If the work is only partly done, pass completionReport.remainder when marking done: a follow-up " +
-			"issue (same parent and labels, linked follows_from) is created and its ref returned as followUp.ref.",
+			"issue (same parent and labels, linked follows_from) is created and its ref returned as followUp.ref. " +
+			"A call that sets labels returns the issue's resulting tags as tags:[{id,name,color}].",
 		input: UpdateIssueSchema.safeExtend({
 			id: IssueIdOrRef,
 			statusId: d(UpdateIssueSchema.shape.statusId, "UUID of the task status (null to clear)"),
