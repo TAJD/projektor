@@ -226,6 +226,7 @@ export async function notifyWikiWatchers(
 		slug: string;
 		title: string;
 		action: "created" | "updated" | "deleted";
+		summary?: string;
 	}>
 ): Promise<void> {
 	const watcherIds = await findWatcherUserIds(ctx.db, opts.pageId, opts.parentId, ctx.workspaceId);
@@ -242,6 +243,7 @@ export async function notifyWikiWatchers(
 			slug: opts.slug,
 			title: opts.title,
 			action: opts.action,
+			summary: opts.summary,
 		}))
 	);
 }
@@ -295,6 +297,7 @@ async function insertNotifications(
 		slug: string;
 		title: string;
 		action: "created" | "updated" | "deleted";
+		summary?: string;
 	}[]
 ): Promise<void> {
 	if (entries.length === 0) return;
@@ -310,7 +313,7 @@ async function insertNotifications(
 		pageTitle: e.title,
 		action: e.action,
 		actorId: ctx.userId,
-		summary: `${ACTION_LABEL[e.action]}: ${e.title}`,
+		summary: e.summary ?? `${ACTION_LABEL[e.action]}: ${e.title}`,
 		createdAt: now,
 		readAt: null,
 	}));

@@ -8,7 +8,7 @@ import {
 import { slugify } from "../lib/slugify";
 import { safeDecodeURIComponent } from "../lib/urls";
 import { useAccessGate } from "../utils/access-gate";
-import { apiFetch, undeleteWikiPage } from "../utils/api-client";
+import { ApiError, apiFetch, undeleteWikiPage } from "../utils/api-client";
 import { getBrandName } from "../utils/brand";
 import { formatUnixDate } from "../utils/date-input";
 import { hydrateLinkCards } from "../utils/link-cards";
@@ -20,6 +20,7 @@ import {
 } from "../utils/markdown";
 import { usePublicViewer } from "../utils/public-viewer";
 import { readUrlProjectId } from "../utils/resolve-project-id";
+import { resolveWorkspaceSlug } from "../utils/workspace";
 import AccessPending from "./AccessPending";
 import type { ProjectLookup as ProjectOption } from "./board-utils";
 import MarkdownEditor from "./LazyMarkdownEditor";
@@ -1148,6 +1149,131 @@ function MovePageForm({
 	);
 }
 
+type WritableProject = ProjectOption & {
+	role?: "member" | "admin";
+	archivedAt?: number | null;
+};
+
+export function MoveToProjectForm({
+	page,
+	workspaceSlug,
+	onCancel,
+}: {
+	page: Pick<WikiPageData, "slug" | "project_id">;
+	workspaceSlug?: string;
+	onCancel: () => void;
+}) {
+	const [projects, setProjects] = useState<ProjectOption[] | null>(null);
+	const [source, setSource] = useState<WritableProject | null>(null);
+	const [canMoveOut, setCanMoveOut] = useState(false);
+	const [targetId, setTargetId] = useState("");
+	const [saving, setSaving] = useState(false);
+	const [error, setError] = useState<string | null>(null);
+
+	useEffect(() => {
+		const ws = encodeURIComponent(resolveWorkspaceSlug(workspaceSlug));
+		Promise.all([
+			apiFetch<WritableProject[]>(
+				`/api/workspaces/${ws}/projects?writable=true&includeArchived=true`,
+				{ workspaceSlug }
+			),
+			apiFetch<{ currentUserRole?: string }>(`/api/workspaces/${ws}`, { workspaceSlug }),
+		])
+			.then(([list, workspace]) => {
+				const rows = Array.isArray(list) ? list : [];
+				const from = rows.find((p) => p.id === page.project_id) ?? null;
+				const others = rows.filter((p) => p.id !== page.project_id && !p.archivedAt);
+				const wsRole = workspace?.currentUserRole;
+				setSource(from);
+				setCanMoveOut(wsRole === "owner" || wsRole === "admin" || from?.role === "admin");
+				setProjects(others);
+				setTargetId(others[0]?.id ?? "");
+			})
+			.catch((e) => {
+				setProjects([]);
+				setError(`Couldn't load projects: ${String(e)}`);
+			});
+	}, [workspaceSlug, page.project_id]);
+
+	async function submit() {
+		if (!targetId) return;
+		setSaving(true);
+		setError(null);
+		try {
+			const result = await apiFetch<{ url?: string }>(
+				`/api/wiki/${encodeURIComponent(page.slug)}`,
+				{
+					method: "PUT",
+					workspaceSlug,
+					body: { projectId: targetId },
+				}
+			);
+			const path = result?.url ?? `/wiki/${encodeURIComponent(page.slug)}`;
+			window.location.assign(`${path}?projectId=${encodeURIComponent(targetId)}`);
+		} catch (e) {
+			setError(`Move failed: ${e instanceof ApiError ? e.detail : String(e)}`);
+			setSaving(false);
+		}
+	}
+
+	const options: SelectOption[] = (projects ?? []).map((p) => ({
+		value: p.id,
+		label: `${p.key} — ${p.name}`,
+	}));
+
+	if (projects !== null && !error && !canMoveOut) {
+		return (
+			<div class="mb-4 p-3 border border-border rounded bg-surface">
+				<p class="m-0 mb-1 text-sm font-medium text-text-base">Move to another project</p>
+				<p class="m-0 mb-2 text-sm text-text-muted">
+					Moving a page out of {source?.name ?? "this project"} removes it from that project, so it
+					needs project admin rights there, the same as deleting it. Ask a project admin to move it.
+				</p>
+				<Button variant="outline" size="sm" onClick={onCancel}>
+					Close
+				</Button>
+			</div>
+		);
+	}
+
+	return (
+		<div class="mb-4 p-3 border border-border rounded bg-surface">
+			<p class="m-0 mb-1 text-sm font-medium text-text-base">Move to another project</p>
+			<p class="m-0 mb-2 text-[0.8rem] text-text-muted">
+				Its child pages move with it. It leaves its parent page.
+			</p>
+			{error && (
+				<p role="alert" class="text-danger-text mb-2 text-sm">
+					{error}
+				</p>
+			)}
+			{projects !== null && options.length === 0 && !error && (
+				<p class="m-0 mb-2 text-sm text-text-muted">
+					There's no other project you can add pages to.
+				</p>
+			)}
+			<div class="flex flex-wrap gap-2 items-center">
+				{options.length > 0 && (
+					<div class="min-w-[220px] max-w-full">
+						<Select
+							value={targetId}
+							options={options}
+							ariaLabel="Target project"
+							onChange={setTargetId}
+						/>
+					</div>
+				)}
+				<Button variant="primary" size="sm" onClick={submit} disabled={saving || !targetId}>
+					{saving ? "Moving…" : "Move"}
+				</Button>
+				<Button variant="outline" size="sm" onClick={onCancel} disabled={saving}>
+					Cancel
+				</Button>
+			</div>
+		</div>
+	);
+}
+
 const TOC_LINK_BASE_CLASS =
 	"block py-[0.2rem] no-underline border-l-2 transition-[color,border-color] duration-150";
 const TOC_LINK_ACTIVE_CLASS = "text-accent border-accent font-medium";
@@ -1191,11 +1317,13 @@ function PageActionOverflowMenu({
 	pageId,
 	onStartCreateChild,
 	onStartMove,
+	onStartMoveProject,
 	onDelete,
 }: {
 	pageId: string;
 	onStartCreateChild: (pageId: string) => void;
 	onStartMove: () => void;
+	onStartMoveProject: () => void;
 	onDelete: () => void;
 }) {
 	const [open, setOpen] = useState(false);
@@ -1316,6 +1444,15 @@ function PageActionOverflowMenu({
 						type="button"
 						role="menuitem"
 						tabIndex={-1}
+						class="page-action-menu-item"
+						onClick={() => runAndClose(onStartMoveProject)}
+					>
+						Move to project…
+					</button>
+					<button
+						type="button"
+						role="menuitem"
+						tabIndex={-1}
 						class="page-action-menu-item page-action-menu-item-danger"
 						onClick={() => runAndClose(onDelete)}
 					>
@@ -1369,6 +1506,7 @@ function PageHeader({
 	onStartEdit,
 	onStartCreateChild,
 	onStartMove,
+	onStartMoveProject,
 	onDelete,
 	isPublicViewer,
 	slug,
@@ -1387,6 +1525,7 @@ function PageHeader({
 	onStartEdit: () => void;
 	onStartCreateChild: (pageId: string) => void;
 	onStartMove: () => void;
+	onStartMoveProject: () => void;
 	onDelete: () => void;
 	isPublicViewer: boolean;
 }) {
@@ -1434,6 +1573,7 @@ function PageHeader({
 								pageId={pageId}
 								onStartCreateChild={onStartCreateChild}
 								onStartMove={onStartMove}
+								onStartMoveProject={onStartMoveProject}
 								onDelete={onDelete}
 							/>
 						</>
@@ -1926,6 +2066,7 @@ function PageArticleMeta(
 	>
 ) {
 	const isPublicViewer = usePublicViewer(props.workspaceSlug);
+	const [movingProject, setMovingProject] = useState(false);
 	return (
 		<>
 			<PageBreadcrumbs breadcrumbs={props.breadcrumbs} onNavigate={props.onNavigate} />
@@ -1955,6 +2096,7 @@ function PageArticleMeta(
 				onStartEdit={props.onStartEdit}
 				onStartCreateChild={props.onStartCreateChild}
 				onStartMove={props.onStartMove}
+				onStartMoveProject={() => setMovingProject(true)}
 				onDelete={props.onDelete}
 				isPublicViewer={isPublicViewer}
 			/>
@@ -1978,6 +2120,14 @@ function PageArticleMeta(
 					onChange={props.onMoveTargetChange}
 					onSubmit={props.onSubmitMove}
 					onCancel={props.onCancelMove}
+				/>
+			)}
+
+			{movingProject && (
+				<MoveToProjectForm
+					page={props.page}
+					workspaceSlug={props.workspaceSlug}
+					onCancel={() => setMovingProject(false)}
 				/>
 			)}
 

@@ -45,15 +45,17 @@ export const UpdatePageSchema = z
 		// PROJ-484: optional edit message/changelog note, stored on the revision
 		// created for this write (only recorded when `content` changes).
 		summary: z.string().max(2000).optional(),
+		projectId: z.string().uuid().optional(),
 	})
 	.refine(
 		(d) =>
 			d.title !== undefined ||
 			d.content !== undefined ||
 			d.parentId !== undefined ||
-			d.slug !== undefined,
+			d.slug !== undefined ||
+			d.projectId !== undefined,
 		{
-			message: "At least one of title, content, parentId, or slug must be provided",
+			message: "At least one of title, content, parentId, slug, or projectId must be provided",
 		}
 	);
 

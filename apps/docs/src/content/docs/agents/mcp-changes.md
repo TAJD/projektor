@@ -31,6 +31,23 @@ keep the full shape.
   `list_wiki_templates` with the page's `projectId` to get them. `create_wiki_page`'s
   `templateSlug` must name a template in that project; a template from another project is
   a validation error.
+- **`update_wiki_page` moves a page to another project.** Pass `projectId` to move the
+  page and all its descendants, live and trashed, in one write. You need the right to
+  delete pages in the source project (a project admin grant, or workspace owner/admin)
+  and write access to the target, which must not be archived. The page leaves its old
+  parent unless you also pass a `parentId` in the target project, and a `parentId` in
+  another project is a validation error. A moved template goes under the target
+  project's Templates page. A page that holds templates can't move; move each template on
+  its own. Passing the page's current project changes nothing. The result gains
+  `projectId` and `movedPageCount`, and watchers get a "Moved to <project>" notification.
+  Share links keep working only while their creator can read the page's new project.
+- **`create_wiki_page` refuses an archived project.** It used to create the page; it is
+  now a validation error. A create or reparent whose parent page moves to another project
+  or is deleted mid-request returns a conflict; re-read and retry. So does a
+  `delete_wiki_page` (without `cascade`) whose page or parent moves mid-request.
+- **`list_projects` takes `writable`.** `writable: true` returns only the projects you can
+  write to, and each row carries your `role` there (`member` or `admin`). Moving a page out
+  of a project needs `admin` there.
 
 ## v0.11.1
 

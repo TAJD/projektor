@@ -30,6 +30,10 @@ export const projectOperations = [
 				.boolean()
 				.optional()
 				.meta({ description: "Include archived projects in the results (default false)" }),
+			writable: z.boolean().optional().meta({
+				description:
+					"Only projects you can write to (default false). Each row then carries your role there: member or admin",
+			}),
 		}),
 		run: (ctx, input) => listProjects(ctx, input),
 	}),

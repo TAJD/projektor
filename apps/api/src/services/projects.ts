@@ -2,7 +2,12 @@ import { drizzle, schema } from "@projektor/db";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { IdSchema } from "../schemas/common";
 import { CreateProjectSchema, UpdateProjectSchema } from "../schemas/projects";
-import { effectiveProjectRole, isWorkspaceAdmin, visibleProjectPredicate } from "./access";
+import {
+	effectiveProjectRole,
+	isWorkspaceAdmin,
+	visibleProjectPredicate,
+	writableProjectPredicate,
+} from "./access";
 import { recordActivity } from "./activity";
 import * as cache from "./cache";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "./errors";
@@ -20,12 +25,16 @@ async function invalidateProjectsCache(ctx: ServiceCtx) {
 	localCache.invalidate(cacheKey);
 }
 
-export async function listProjects(ctx: ServiceCtx, opts: { includeArchived?: boolean } = {}) {
+export async function listProjects(
+	ctx: ServiceCtx,
+	opts: { includeArchived?: boolean; writable?: boolean } = {}
+) {
 	const orm = drizzle(ctx.db, { schema });
+	const includeArchived = opts.includeArchived ?? false;
+	if (opts.writable) return listWritableProjects(ctx, includeArchived);
 
 	// PROJ-311: owner/admin share the cached workspace list; others get an uncached per-user set.
 	const visible = visibleProjectPredicate(ctx, schema.projects.id);
-	const includeArchived = opts.includeArchived ?? false;
 	if (!visible) {
 		if (includeArchived) {
 			return orm
@@ -62,6 +71,28 @@ export async function listProjects(ctx: ServiceCtx, opts: { includeArchived?: bo
 		.from(schema.projects)
 		.where(and(...conditions))
 		.orderBy(asc(schema.projects.name));
+}
+
+async function listWritableProjects(ctx: ServiceCtx, includeArchived: boolean) {
+	const orm = drizzle(ctx.db, { schema });
+	const writable = writableProjectPredicate(ctx, schema.projects.id);
+	const conditions = [eq(schema.projects.workspaceId, ctx.workspaceId)];
+	if (writable) conditions.push(writable);
+	if (!includeArchived) conditions.push(isNull(schema.projects.archivedAt));
+	const role = isWorkspaceAdmin(ctx.role)
+		? sql<"admin" | "member">`'admin'`
+		: sql<"admin" | "member">`(
+			SELECT CASE WHEN MAX(gpg.role = 'admin') = 1 THEN 'admin' ELSE 'member' END
+			FROM user_group_members ugm
+			JOIN group_project_grants gpg ON gpg.group_id = ugm.group_id
+			WHERE ugm.user_id = ${ctx.userId} AND gpg.project_id = ${schema.projects.id}
+		)`;
+	const rows = await orm
+		.select({ project: schema.projects, role })
+		.from(schema.projects)
+		.where(and(...conditions))
+		.orderBy(asc(schema.projects.name));
+	return rows.map((r) => ({ ...r.project, role: r.role }));
 }
 
 export interface ProjectSummary {

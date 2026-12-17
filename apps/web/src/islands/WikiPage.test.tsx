@@ -3149,6 +3149,7 @@ describe("WikiPage — PROJ-806 a11y: closed drawer, menu, tree, breadcrumb", ()
 			fireEvent.click(screen.getByRole("button", { name: "More page actions" }));
 			const childItem = await screen.findByRole("menuitem", { name: "Child page" });
 			const moveItem = screen.getByRole("menuitem", { name: "Move" });
+			const moveProjectItem = screen.getByRole("menuitem", { name: "Move to project…" });
 			const deleteItem = screen.getByRole("menuitem", { name: "Delete" });
 
 			expect(document.activeElement).toBe(childItem);
@@ -3157,6 +3158,9 @@ describe("WikiPage — PROJ-806 a11y: closed drawer, menu, tree, breadcrumb", ()
 			expect(document.activeElement).toBe(moveItem);
 
 			fireEvent.keyDown(moveItem, { key: "ArrowDown" });
+			expect(document.activeElement).toBe(moveProjectItem);
+
+			fireEvent.keyDown(moveProjectItem, { key: "ArrowDown" });
 			expect(document.activeElement).toBe(deleteItem);
 
 			// Wraps back to the first item.
@@ -3180,7 +3184,7 @@ describe("WikiPage — PROJ-806 a11y: closed drawer, menu, tree, breadcrumb", ()
 
 			fireEvent.click(trigger);
 			const items = await screen.findAllByRole("menuitem");
-			expect(items.map((i) => i.getAttribute("tabindex"))).toEqual(["-1", "-1", "-1"]);
+			expect(items.map((i) => i.getAttribute("tabindex"))).toEqual(["-1", "-1", "-1", "-1"]);
 
 			// Tab closes the menu and lands back on ⋯ (not wherever the portal sits).
 			fireEvent.keyDown(document.activeElement ?? document.body, { key: "Tab" });
@@ -3444,5 +3448,153 @@ describe("WikiPage — PROJ-807 delete confirmation wording + undo toast", () =>
 		expect(screen.queryByRole("status")).toBeTruthy();
 		await vi.advanceTimersByTimeAsync(500);
 		expect(screen.queryByRole("status")).toBeNull();
+	});
+});
+
+describe("Move to project (PROJ-1158)", () => {
+	const assign = vi.fn();
+	let calls: Array<{ url: string; init?: RequestInit }> = [];
+
+	function stubMoveFetch(
+		putResponse: { ok: boolean; status?: number; body: unknown },
+		sourceRole: "member" | "admin" = "admin",
+		opts: { wsRole?: string; sourceArchived?: boolean; projectId?: string | null } = {}
+	) {
+		calls = [];
+		const page = { ...PAGE, project_id: opts.projectId === undefined ? "p1" : opts.projectId };
+		const projects = [
+			{
+				id: "p1",
+				key: "PROJ",
+				name: "Projektor",
+				role: sourceRole,
+				archivedAt: opts.sourceArchived ? 1 : null,
+			},
+			{ id: "p2", key: "OPS", name: "Operations", role: "member", archivedAt: null },
+			{ id: "p3", key: "OLD", name: "Old Stuff", role: "admin", archivedAt: 1 },
+		];
+		vi.stubGlobal(
+			"fetch",
+			vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+				const u = String(url);
+				calls.push({ url: u, init });
+				if (u.includes("/revisions") || u.includes("/tree")) {
+					return Promise.resolve({ ok: true, json: () => Promise.resolve([]) });
+				}
+				if (u.includes("/projects")) {
+					const withArchived = u.includes("includeArchived=true");
+					return Promise.resolve({
+						ok: true,
+						json: () =>
+							Promise.resolve(projects.filter((p) => withArchived || p.archivedAt === null)),
+					});
+				}
+				if (u.endsWith("/api/workspaces/ws")) {
+					return Promise.resolve({
+						ok: true,
+						json: () => Promise.resolve({ currentUserRole: opts.wsRole ?? "member" }),
+					});
+				}
+				if (init?.method === "PUT") {
+					return Promise.resolve({
+						ok: putResponse.ok,
+						status: putResponse.status ?? 200,
+						json: () => Promise.resolve(putResponse.body),
+					});
+				}
+				return Promise.resolve({ ok: true, json: () => Promise.resolve(page) });
+			})
+		);
+	}
+
+	async function openMoveMenu() {
+		render(<WikiPage slug="my-page" workspaceSlug="ws" />);
+		await screen.findByText("My Page");
+		fireEvent.click(screen.getByRole("button", { name: "More page actions" }));
+		fireEvent.click(await screen.findByRole("menuitem", { name: "Move to project…" }));
+	}
+
+	async function openMoveToProject() {
+		await openMoveMenu();
+		return screen.findByRole("combobox", { name: "Target project" });
+	}
+
+	const pickerLabels = async () => {
+		const picker = await screen.findByRole("combobox", { name: "Target project" });
+		fireEvent.click(picker);
+		return screen.getAllByRole("option").map((o) => o.textContent);
+	};
+
+	it("lets the workspace owner move a page out of an archived project, offering no archived target", async () => {
+		stubMoveFetch({ ok: true, body: {} }, "admin", { wsRole: "owner", sourceArchived: true });
+		await openMoveMenu();
+		expect(await pickerLabels()).toEqual(["OPS — Operations"]);
+		expect(screen.queryByText(/needs project admin rights there/)).toBeNull();
+	});
+
+	it("lets a workspace admin move a page that has no project", async () => {
+		stubMoveFetch({ ok: true, body: {} }, "member", { wsRole: "admin", projectId: null });
+		await openMoveMenu();
+		expect(await pickerLabels()).toEqual(["PROJ — Projektor", "OPS — Operations"]);
+	});
+
+	it("explains to a source-project member why they can't move the page, with no picker", async () => {
+		stubMoveFetch({ ok: true, body: {} }, "member");
+		await openMoveMenu();
+
+		expect(await screen.findByText(/needs project admin rights there/)).toBeTruthy();
+		expect(screen.getByText(/Moving a page out of Projektor/)).toBeTruthy();
+		expect(screen.queryByRole("combobox", { name: "Target project" })).toBeNull();
+		fireEvent.click(screen.getByRole("button", { name: "Close" }));
+		expect(screen.queryByText(/needs project admin rights there/)).toBeNull();
+		expect(calls.some((c) => c.init?.method === "PUT")).toBe(false);
+	});
+
+	beforeEach(() => {
+		assign.mockClear();
+		vi.stubGlobal("location", { ...window.location, assign });
+	});
+
+	afterEach(() => {
+		vi.unstubAllGlobals();
+	});
+
+	it("offers the other writable projects, moves the page and reloads it in the target project", async () => {
+		stubMoveFetch({ ok: true, body: { ok: true, url: "/wiki/my-page", projectId: "p2" } });
+		const picker = await openMoveToProject();
+
+		expect(calls.some((c) => c.url.includes("/api/workspaces/ws/projects?writable=true"))).toBe(
+			true
+		);
+		expect(picker.textContent).toMatch(/OPS — Operations/);
+		fireEvent.click(picker);
+		expect(screen.queryByRole("option", { name: /PROJ — Projektor/ })).toBeNull();
+		fireEvent.click(await screen.findByRole("option", { name: /OPS — Operations/ }));
+
+		const moveButtons = screen.getAllByRole("button", { name: "Move" });
+		fireEvent.click(moveButtons[moveButtons.length - 1]);
+
+		await waitFor(() => expect(assign).toHaveBeenCalledWith("/wiki/my-page?projectId=p2"));
+		const put = calls.find((c) => c.init?.method === "PUT");
+		expect(put?.url).toContain("/api/wiki/my-page");
+		expect(JSON.parse(String(put?.init?.body))).toEqual({ projectId: "p2" });
+	});
+
+	it("shows the server's refusal and stays on the page", async () => {
+		stubMoveFetch({
+			ok: false,
+			status: 400,
+			body: { error: "This page holds templates, so it can't move to another project" },
+		});
+		await openMoveToProject();
+		const moveButtons = screen.getAllByRole("button", { name: "Move" });
+		fireEvent.click(moveButtons[moveButtons.length - 1]);
+
+		expect((await screen.findByRole("alert")).textContent).toBe(
+			"Move failed: This page holds templates, so it can't move to another project"
+		);
+		expect(assign).not.toHaveBeenCalled();
+		fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+		expect(screen.queryByRole("combobox", { name: "Target project" })).toBeNull();
 	});
 });
