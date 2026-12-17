@@ -214,6 +214,20 @@ export function visibleProjectPredicate(
 	)`;
 }
 
+export function writableProjectPredicate(
+	ctx: ServiceCtx,
+	projectColumn: Column | SQL
+): SQL | undefined {
+	if (isWorkspaceAdmin(ctx.role)) return undefined;
+	if (ctx.auth?.method === "public") return sql`0`;
+	return sql`EXISTS (
+		SELECT 1 FROM user_group_members ugm
+		JOIN group_project_grants gpg ON gpg.group_id = ugm.group_id
+		WHERE ugm.user_id = ${ctx.userId} AND gpg.project_id = ${projectColumn}
+			AND gpg.role <> 'viewer'
+	)`;
+}
+
 /**
  * The raw-SQL twin of `visibleProjectPredicate`, for services that hand-write SQL
  * (FTS search, flow metrics, cross-table aggregates). Returns a SQL fragment plus

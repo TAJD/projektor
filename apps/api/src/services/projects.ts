@@ -2,7 +2,12 @@ import { drizzle, schema } from "@projektor/db";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { IdSchema } from "../schemas/common";
 import { CreateProjectSchema, UpdateProjectSchema } from "../schemas/projects";
-import { effectiveProjectRole, isWorkspaceAdmin, visibleProjectPredicate } from "./access";
+import {
+	effectiveProjectRole,
+	isWorkspaceAdmin,
+	visibleProjectPredicate,
+	writableProjectPredicate,
+} from "./access";
 import { recordActivity } from "./activity";
 import * as cache from "./cache";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "./errors";
@@ -20,11 +25,16 @@ async function invalidateProjectsCache(ctx: ServiceCtx) {
 	localCache.invalidate(cacheKey);
 }
 
-export async function listProjects(ctx: ServiceCtx, opts: { includeArchived?: boolean } = {}) {
+export async function listProjects(
+	ctx: ServiceCtx,
+	opts: { includeArchived?: boolean; writable?: boolean } = {}
+) {
 	const orm = drizzle(ctx.db, { schema });
 
 	// PROJ-311: owner/admin share the cached workspace list; others get an uncached per-user set.
-	const visible = visibleProjectPredicate(ctx, schema.projects.id);
+	const visible = opts.writable
+		? writableProjectPredicate(ctx, schema.projects.id)
+		: visibleProjectPredicate(ctx, schema.projects.id);
 	const includeArchived = opts.includeArchived ?? false;
 	if (!visible) {
 		if (includeArchived) {

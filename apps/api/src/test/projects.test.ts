@@ -803,3 +803,40 @@ describe("GET /api/projects cross-workspace", () => {
 		expect(proj!.open_issue_count).toBe(2);
 	});
 });
+
+describe("list_projects writable filter (PROJ-1158)", () => {
+	it("lists only projects the caller can write to, on REST and MCP", async () => {
+		const { seedProject } = await import("./helpers");
+		const roles = await seedWorkspaceRoles();
+		const slug = roles.workspace.slug;
+		const writable = await seedProject(roles.workspace.id, "WRT");
+		const readOnly = await seedProject(roles.workspace.id, "RDO");
+		await seedProject(roles.workspace.id, "HID");
+		await seedGroupGrant(roles.workspace.id, roles.member.user.id, writable.id, "member");
+		await seedGroupGrant(roles.workspace.id, roles.member.user.id, readOnly.id, "viewer");
+		await seedGroupGrant(roles.workspace.id, roles.viewer.user.id, writable.id, "member");
+
+		const rest = async (token: string, query: string) => {
+			await resetRateLimits();
+			const res = await SELF.fetch(`http://localhost/api/workspaces/${slug}/projects${query}`, {
+				headers: authHeaders(token, slug),
+			});
+			expect(res.status).toBe(200);
+			return ((await res.json()) as Array<{ key: string }>).map((p) => p.key).sort();
+		};
+		expect(await rest(roles.member.token, "")).toEqual(["RDO", "WRT"]);
+		expect(await rest(roles.member.token, "?writable=true")).toEqual(["WRT"]);
+		expect(await rest(roles.viewer.token, "?writable=true")).toEqual(["WRT"]);
+		expect(await rest(roles.owner.token, "?writable=true")).toEqual(["HID", "RDO", "WRT"]);
+
+		const mcp = (await mcpCall<{ content: Array<{ text: string }> }>(
+			roles.workspace.id,
+			"list_projects",
+			{ writable: true },
+			authHeaders(roles.member.token, slug)
+		)) as JsonRpcResult<{ content: Array<{ text: string }> }>;
+		expect(JSON.parse(mcp.result.content[0].text).map((p: { key: string }) => p.key)).toEqual([
+			"WRT",
+		]);
+	});
+});

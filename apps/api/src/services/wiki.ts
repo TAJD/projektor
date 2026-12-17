@@ -411,6 +411,7 @@ function buildWikiPageUpdateSet(
 		content?: string;
 		parentId?: string | null;
 		slug?: string;
+		projectId?: string;
 		meta?: WikiFrontmatterMeta;
 	}>
 ): Record<string, unknown> {
@@ -427,6 +428,7 @@ function buildWikiPageUpdateSet(
 	if (fields.content !== undefined) setData.content = fields.content;
 	if (fields.parentId !== undefined) setData.parentId = fields.parentId;
 	if (fields.slug !== undefined) setData.slug = fields.slug;
+	if (fields.projectId !== undefined) setData.projectId = fields.projectId;
 	// PROJ-488: only reparsed (and only overwritten) when content changes — a
 	// title/parent/slug-only update leaves the page's existing frontmatter metadata as-is.
 	if (fields.meta !== undefined) {
@@ -452,11 +454,17 @@ function buildWikiPageUpdateDiff(
 	fields: Readonly<{
 		title?: string;
 		content?: string;
+		move?: WikiPageMove;
 	}>
 ): Record<string, unknown> {
 	const diff: Record<string, unknown> = {};
 	if (fields.title !== undefined) diff.title = fields.title;
 	if (fields.content !== undefined) diff.contentChanged = true;
+	if (fields.move) {
+		diff.movedFromProjectId = fields.move.fromProjectId;
+		diff.movedToProjectId = fields.move.projectId;
+		diff.movedPageCount = fields.move.descendantCount + 1;
+	}
 	return diff;
 }
 
@@ -1523,10 +1531,11 @@ function buildUpdateWikiPageStatements(
 		parentId?: string | null;
 		slug?: string;
 		summary?: string;
+		projectId?: string;
 	}>
 ): D1PreparedStatement[] {
 	const { now, isRename, meta, revisionId } = opts;
-	const { title, content, parentId, slug, summary } = fields;
+	const { title, content, parentId, slug, summary, projectId } = fields;
 	const statements: D1PreparedStatement[] = [];
 
 	if (content !== undefined) {
@@ -1552,7 +1561,14 @@ function buildUpdateWikiPageStatements(
 		);
 	}
 
-	const setData = buildWikiPageUpdateSet(now, ctx.userId, { title, content, parentId, slug, meta });
+	const setData = buildWikiPageUpdateSet(now, ctx.userId, {
+		title,
+		content,
+		parentId,
+		slug,
+		projectId,
+		meta,
+	});
 	statements.push(
 		toD1Statement(
 			ctx,
@@ -1694,19 +1710,78 @@ async function finalizeWikiPageUpdate(
 	}
 }
 
+type WikiPageMove = Readonly<{
+	projectId: string;
+	fromProjectId: string | null;
+	descendantCount: number;
+}>;
+
+const DESCENDANTS_OF_PAGE = `WITH RECURSIVE subtree(id) AS (
+	SELECT id FROM wiki_pages WHERE parent_id = ?1 AND workspace_id = ?2
+	UNION
+	SELECT wp.id FROM wiki_pages wp JOIN subtree ON wp.parent_id = subtree.id
+	WHERE wp.workspace_id = ?2
+) SELECT id FROM subtree WHERE id <> ?1`;
+
+async function planWikiPageMove(
+	ctx: ServiceCtx,
+	page: Readonly<{ id: string; projectId: string | null }>,
+	projectId: string | undefined
+): Promise<WikiPageMove | undefined> {
+	if (projectId === undefined || projectId === page.projectId) return undefined;
+	await requireWikiWrite(ctx, projectId);
+	const row = await ctx.db
+		.prepare(
+			`SELECT COUNT(*) AS n,
+			        COALESCE(MAX(is_template = 1 AND deleted_at IS NULL), 0) AS holdsTemplates
+			 FROM wiki_pages WHERE workspace_id = ?2 AND id IN (${DESCENDANTS_OF_PAGE})`
+		)
+		.bind(page.id, ctx.workspaceId)
+		.first<{ n: number; holdsTemplates: number }>();
+	if (row?.holdsTemplates) {
+		throw new ValidationError({
+			formErrors: ["This page holds templates, so it can't move to another project"],
+			fieldErrors: { projectId: ["Move each template to the other project on its own"] },
+		});
+	}
+	return { projectId, fromProjectId: page.projectId, descendantCount: row?.n ?? 0 };
+}
+
+function buildMoveDescendantsStatement(
+	ctx: ServiceCtx,
+	pageId: string,
+	move: WikiPageMove
+): D1PreparedStatement {
+	return ctx.db
+		.prepare(
+			`UPDATE wiki_pages SET project_id = ?3, version = version + 1
+			 WHERE workspace_id = ?2 AND id IN (${DESCENDANTS_OF_PAGE})`
+		)
+		.bind(pageId, ctx.workspaceId, move.projectId);
+}
+
 export async function updateWikiPage(ctx: ServiceCtx, idOrSlug: string, input: unknown) {
 	const parsed = UpdatePageSchema.safeParse(input);
 	if (!parsed.success) throw new ValidationError(parsed.error.flatten());
-	const { title, content, parentId, slug, baseRevisionId, summary } = parsed.data;
+	const { title, content, slug, baseRevisionId, summary } = parsed.data;
 	const page = await resolvePageByIdOrSlug(ctx.db, idOrSlug, ctx.workspaceId);
 	await requireWikiWrite(ctx, page.projectId);
 	const now = Math.floor(Date.now() / 1000);
 	const orm = drizzle(ctx.db, { schema });
 
+	const move = await planWikiPageMove(ctx, page, parsed.data.projectId);
+	const parentId =
+		parsed.data.parentId === undefined && move && page.parentId !== null
+			? null
+			: parsed.data.parentId;
+
 	await assertNoUpdateConflict(ctx.db, page, baseRevisionId);
 
 	if (parentId !== undefined && parentId !== null) {
-		await validateUpdatedPageParent(ctx.db, parentId, ctx.workspaceId, page);
+		await validateUpdatedPageParent(ctx.db, parentId, ctx.workspaceId, {
+			id: page.id,
+			projectId: move ? move.projectId : page.projectId,
+		});
 	}
 
 	// PROJ-488 (R6): parse+validate frontmatter up front (before any write) when content
@@ -1748,8 +1823,9 @@ export async function updateWikiPage(ctx: ServiceCtx, idOrSlug: string, input: u
 		orm,
 		page,
 		{ now, isRename, meta, revisionId },
-		{ title, content, parentId, slug, summary }
+		{ title, content, parentId, slug, summary, projectId: move?.projectId }
 	);
+	if (move) statements.push(buildMoveDescendantsStatement(ctx, page.id, move));
 	statements.push(
 		...(await buildUpdateWikiPageReindexStatements(ctx, orm, page, { title, content, meta }))
 	);
@@ -1762,7 +1838,7 @@ export async function updateWikiPage(ctx: ServiceCtx, idOrSlug: string, input: u
 		buildWikiActivityStatement(ctx, orm, {
 			entityId: page.id,
 			action: "updated",
-			diff: buildWikiPageUpdateDiff({ title, content }),
+			diff: buildWikiPageUpdateDiff({ title, content, move }),
 		})
 	);
 	if (titleChanged || isRename) {
@@ -1788,7 +1864,12 @@ export async function updateWikiPage(ctx: ServiceCtx, idOrSlug: string, input: u
 			: baseRevisionId !== undefined
 				? baseRevisionId
 				: await getLatestRevisionId(ctx.db, page.id);
-	return { ok: true, url: wikiPagePath(slug ?? page.slug), revisionId: currentRevisionId };
+	return {
+		ok: true,
+		url: wikiPagePath(slug ?? page.slug),
+		revisionId: currentRevisionId,
+		...(move ? { projectId: move.projectId, movedPageCount: move.descendantCount + 1 } : {}),
+	};
 }
 
 // PROJ-489 (R7): stamps verified_at/verified_by using the CALLING user's identity —

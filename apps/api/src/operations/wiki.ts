@@ -655,7 +655,11 @@ export const wikiOperations = [
 			"frontmatter block (see create_wiki_page); it's re-parsed on every content edit, " +
 			"replacing the page's previously-stored metadata. Omitting `content` leaves the " +
 			"page's existing frontmatter metadata unchanged. Returns {ok, url, revisionId}; pass " +
-			"revisionId as the next edit's baseRevisionId.",
+			"revisionId as the next edit's baseRevisionId. `projectId` moves the page and all its " +
+			"descendants, live and trashed, to another project in one write; you need write access " +
+			"to both projects. The moved page leaves its old parent unless you pass a parentId in " +
+			"the target project. A page holding templates can't move; move each template on its " +
+			"own. A move adds {projectId, movedPageCount} to the result.",
 		input: z.object({
 			...ByIdOrSlug,
 			title: z.string().min(1).max(300).optional(),
@@ -664,6 +668,9 @@ export const wikiOperations = [
 			}),
 			parentId: z.string().nullable().optional().meta({
 				description: "Parent page ID (null to unset parent, omit to leave unchanged)",
+			}),
+			projectId: z.string().uuid().optional().meta({
+				description: "Move the page and its subtree to this project",
 			}),
 			newSlug: z.string().min(1).max(200).optional().meta({
 				description:

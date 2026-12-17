@@ -31,6 +31,15 @@ keep the full shape.
   `list_wiki_templates` with the page's `projectId` to get them. `create_wiki_page`'s
   `templateSlug` must name a template in that project; a template from another project is
   a validation error.
+- **`update_wiki_page` moves a page to another project.** Pass `projectId` to move the
+  page and all its descendants, live and trashed, in one write. You need write access to
+  both projects. The page leaves its old parent unless you also pass a `parentId` in the
+  target project, and a `parentId` in another project is a validation error. A page that
+  holds templates can't move; move each template on its own. The result gains
+  `projectId` and `movedPageCount`. Share links keep working only while their creator can
+  read the page's new project.
+- **`list_projects` takes `writable`.** `writable: true` returns only the projects you can
+  write to.
 
 ## v0.11.1
 
