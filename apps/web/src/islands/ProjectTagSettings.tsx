@@ -120,7 +120,7 @@ function ColorSwatches({
 						aria-pressed={selected}
 						disabled={disabled}
 						onClick={() => onPick(c.value)}
-						class="w-10.5 h-11 p-0 border-0 bg-transparent rounded-full cursor-pointer disabled:opacity-50 inline-flex items-center justify-center"
+						class="w-10 h-11 p-0 border-0 bg-transparent rounded-full cursor-pointer disabled:opacity-50 inline-flex items-center justify-center"
 					>
 						<span
 							aria-hidden="true"
