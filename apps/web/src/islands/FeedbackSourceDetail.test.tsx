@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/preact";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { __resetProjectStoreForTests, currentProject, projectReady } from "../lib/project-context";
 import FeedbackSourceDetail from "./FeedbackSourceDetail";
 
 const SOURCE_A = {
@@ -68,6 +69,43 @@ function stubFetch(sources = [SOURCE_A, SOURCE_B], sourceProjectId = "p1", role 
 		})
 	);
 }
+
+describe("FeedbackSourceDetail — a bare /feedback/<id> link (PROJ-1155)", () => {
+	beforeEach(() => {
+		__resetProjectStoreForTests();
+		history.replaceState(null, "", "/feedback/s1");
+	});
+
+	afterEach(() => {
+		__resetProjectStoreForTests();
+		history.replaceState(null, "", "/");
+	});
+
+	it("puts the source's own project in the store and the URL, over a stale one", async () => {
+		currentProject.value = { id: "p1", key: "PROJ", name: "Projektor", slug: null, color: null };
+		projectReady.value = true;
+		const projects = [
+			{ id: "p1", key: "PROJ", name: "Projektor", slug: null, color: null },
+			{ id: "p2", key: "ZULU", name: "Zulu", slug: null, color: null },
+		];
+		stubFetch(undefined, "p2");
+		const sourceFetch = globalThis.fetch;
+		vi.stubGlobal(
+			"fetch",
+			vi
+				.fn()
+				.mockImplementation((url: string) =>
+					String(url).endsWith("/api/projects")
+						? Promise.resolve({ ok: true, json: () => Promise.resolve(projects) })
+						: sourceFetch(url)
+				)
+		);
+		render(<FeedbackSourceDetail workspaceSlug="my-ws" />);
+		expect(await screen.findByRole("heading", { name: "Onboarding survey" })).toBeTruthy();
+		await waitFor(() => expect(currentProject.value?.id).toBe("p2"));
+		expect(new URLSearchParams(window.location.search).get("projectId")).toBe("p2");
+	});
+});
 
 describe("FeedbackSourceDetail", () => {
 	it("renders the source name, status, and a source-switch dropdown", async () => {

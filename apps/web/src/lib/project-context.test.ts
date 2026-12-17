@@ -39,9 +39,26 @@ describe("resolvedProjectId (PROJ-1151)", () => {
 		expect(resolvedProjectId(null)).toBe("p-alpha");
 	});
 
-	it("is null once resolution finished without a project", () => {
-		projectReady.value = true;
+	it("is null once resolution for that URL hint finished without a project", async () => {
+		vi.stubGlobal(
+			"fetch",
+			vi.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve([ALPHA]) })
+		);
+		await ensureProjectResolved(undefined, "p-zulu");
 		expect(resolvedProjectId("p-zulu")).toBeNull();
+		expect(projectError.value).toBe("Project not found");
+	});
+
+	it("is still resolving when the store's no-project result was for another URL (PROJ-1155)", async () => {
+		vi.stubGlobal(
+			"fetch",
+			vi.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve([ALPHA]) })
+		);
+		await ensureProjectResolved(undefined, null);
+		expect(resolvedProjectId(null)).toBeNull();
+		expect(resolvedProjectId("p-alpha")).toBeUndefined();
+		await ensureProjectResolved(undefined, "p-alpha");
+		expect(resolvedProjectId("p-alpha")).toBe("p-alpha");
 	});
 });
 
@@ -67,6 +84,7 @@ describe("ensureProjectResolved with no URL hint (PROJ-1155)", () => {
 		expect(projectError.value).toBeNull();
 		expect(resolvedProjectId(null)).toBeNull();
 		expect(window.location.search).toBe("");
+		expect(localStorage.getItem("projektor-last-project-id")).toBeNull();
 	});
 
 	it("keeps the in-memory project across an in-app navigation", async () => {

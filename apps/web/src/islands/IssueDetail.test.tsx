@@ -1181,6 +1181,17 @@ describe("IssueDetail — back button target", () => {
 		await waitFor(() => expect(backLinkHref()).toBe("/issues?project=ATLAS"));
 	});
 
+	it("links an epic back to its own project's Epics with no referrer (PROJ-1155)", async () => {
+		setupFetch({ ...EPIC_DATA, project_id: "p-proj" });
+		render(<IssueDetail issueId="epic-1" />);
+		await screen.findByText("Big Epic");
+		await waitFor(() =>
+			expect(screen.getByRole("link", { name: "Epics" }).getAttribute("href")).toBe(
+				"/epics?projectId=p-proj"
+			)
+		);
+	});
+
 	it("falls back to the issue's own project list with no referrer", async () => {
 		setupFetch(VODAFONE_ISSUE);
 		render(<IssueDetail issueId="plain-1" />);

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
+import { ensureProjectResolved } from "../lib/project-context";
 import { safeDecodeURIComponent } from "../lib/urls";
 import { apiFetch } from "../utils/api-client";
+import { readUrlProjectId } from "../utils/resolve-project-id";
 import { useIsWorkspaceAdmin } from "../utils/workspace-role";
 import FeedbackList from "./FeedbackList";
 import FeedbackSourceSettings, { type FeedbackSource } from "./FeedbackSourceSettings";
@@ -183,7 +185,9 @@ export default function FeedbackSourceDetail({
 		let cancelled = false;
 		apiFetch<{ projectId: string }>(`/api/feedback-sources/${sourceId}`, { workspaceSlug })
 			.then((r) => {
-				if (!cancelled) setProjectId(r.projectId);
+				if (cancelled) return;
+				setProjectId(r.projectId);
+				if (!readUrlProjectId()) ensureProjectResolved(workspaceSlug, r.projectId);
 			})
 			.catch((e) => {
 				if (!cancelled) {

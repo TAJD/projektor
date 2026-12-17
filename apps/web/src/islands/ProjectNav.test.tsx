@@ -400,6 +400,23 @@ describe("ProjectNav — Priority+ overflow menu", () => {
 		expect(screen.queryByRole("menu")).toBeNull();
 	});
 
+	it("collapses into More after an in-app navigation, when the store already holds the project (PROJ-1155)", async () => {
+		const { currentProject, projectReady, projectsList } = await import("../lib/project-context");
+		currentProject.value = { ...PROJECT };
+		projectsList.value = [{ ...PROJECT }];
+		projectReady.value = true;
+		const fetchMock = vi.fn();
+		vi.stubGlobal("fetch", fetchMock);
+		window.history.pushState({}, "", "/sprints?projectId=p1");
+		stubNavMeasurements(340, 90);
+		render(<ProjectNav />);
+		await screen.findByText("Projektor");
+
+		expect(await screen.findByRole("button", { name: /more/i })).toBeTruthy();
+		expect(screen.queryByRole("link", { name: "Feedback" })).toBeNull();
+		expect(fetchMock).not.toHaveBeenCalled();
+	});
+
 	it("highlights the More trigger when the active tab has overflowed into the menu", async () => {
 		window.history.pushState({}, "", "/feedback?id=p1");
 		mockFetchProject(PROJECT);

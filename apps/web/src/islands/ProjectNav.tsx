@@ -157,7 +157,12 @@ export default function ProjectNav({ workspaceSlug, pageLabel }: Props) {
 
 	const project = currentProject.value;
 	const error = projectError.value;
-	const navKey = project ? project.id : null;
+	const navShown =
+		search !== null &&
+		!issuesWithoutProject &&
+		!(isIssueDetail && !hint) &&
+		!(hint && project && !matchesHint(project, hint));
+	const navKey = project && navShown ? project.id : null;
 
 	useLayoutEffect(() => {
 		if (!navKey) return;

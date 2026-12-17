@@ -168,12 +168,12 @@ describe("FeedbackInbox", () => {
 		expect(sourcesSection().getByText("Revoked")).toBeTruthy();
 	});
 
-	it("links each card to its detail page", async () => {
+	it("links each card to its detail page, carrying the project (PROJ-1155)", async () => {
 		stubFetch();
 		render(<FeedbackInbox workspaceSlug="my-ws" projectId="p1" />);
 		await screen.findByRole("heading", { name: "Sources" });
 		const link = sourcesSection().getByText("Onboarding survey").closest("a");
-		expect(link?.getAttribute("href")).toBe("/feedback/s1");
+		expect(link?.getAttribute("href")).toBe("/feedback/s1?projectId=p1");
 	});
 
 	it("offers New source to an admin only", async () => {

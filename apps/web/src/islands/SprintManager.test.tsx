@@ -162,6 +162,19 @@ describe("SprintManager", () => {
 		expect(screen.queryByText(/No sprints yet/i)).toBeNull();
 	});
 
+	it("does not bounce a URL that names a project when the store last resolved to none (PROJ-1155)", async () => {
+		projectReady.value = true;
+		const loc = stubLocation("/sprints", "?projectId=p1");
+		mockFetchSprints([SPRINT]);
+		try {
+			render(<SprintManager />);
+			expect(await screen.findByText("Sprint 1")).toBeTruthy();
+			expect(loc.replace).not.toHaveBeenCalled();
+		} finally {
+			loc.restore();
+		}
+	});
+
 	it("shows a missing project as an error instead of redirecting", async () => {
 		history.replaceState(null, "", "?projectId=gone");
 		const loc = stubLocation("/sprints", "?projectId=gone");

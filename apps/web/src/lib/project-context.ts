@@ -21,10 +21,14 @@ export const projectError = signal<string | null>(null);
 export const projectReady = signal(false);
 
 let projectsPromise: Promise<ProjectSummary[]> | null = null;
+let resolvedForHint: string | null = null;
 
 function loadProjects(workspaceSlug: string | undefined): Promise<ProjectSummary[]> {
 	if (projectsList.value.length > 0) return Promise.resolve(projectsList.value);
 	if (!projectsPromise) {
+		try {
+			localStorage.removeItem("projektor-last-project-id");
+		} catch {}
 		projectsPromise = fetchProjects<ProjectSummary>(workspaceSlug).catch(() => {
 			projectsPromise = null;
 			throw new Error("Failed to load projects");
@@ -53,6 +57,7 @@ export async function ensureProjectResolved(
 	} catch {
 		projectError.value = "Failed to load projects";
 	}
+	resolvedForHint = urlHint;
 	projectReady.value = true;
 }
 
@@ -66,6 +71,7 @@ export function resolvedProjectId(
 	if (!projectReady.value) return undefined;
 	const project = currentProject.value;
 	if (project && urlHint && !projectMatchesHint(project, urlHint)) return undefined;
+	if (!project && urlHint && urlHint !== resolvedForHint) return undefined;
 	return project?.id ?? null;
 }
 
@@ -87,6 +93,7 @@ export function __resetProjectStoreForTests(): void {
 	projectError.value = null;
 	projectReady.value = false;
 	projectsPromise = null;
+	resolvedForHint = null;
 }
 
 export function useCurrentProject(
