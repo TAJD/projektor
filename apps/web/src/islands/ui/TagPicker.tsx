@@ -4,6 +4,10 @@ import { XMarkIcon } from "./icons";
 import MultiSelect from "./MultiSelect";
 import { TagChip, type TagChipData } from "./TagChips";
 
+/** The API's limits (apps/api/src/schemas/project-tags.ts: TAG_NAME_MAX, MAX_LABELS). */
+export const TAG_NAME_MAX = 50;
+export const MAX_TAGS = 20;
+
 interface Props {
 	ariaLabel: string;
 	/** Tag names on the issue, in display order. */
@@ -17,10 +21,17 @@ interface Props {
 
 const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
+function uniqueByName(names: readonly string[]): string[] {
+	const out: string[] = [];
+	for (const n of names) if (!out.some((o) => sameName(o, n))) out.push(n);
+	return out;
+}
+
 /**
  * PROJ-1165: the issue tag field. Selected tags show as coloured chips with a
  * remove button; the searchable MultiSelect adds, removes and creates them
- * (an unknown name is auto-created in the issue's project when saved).
+ * (an unknown name is auto-created in the issue's project when saved). Names
+ * match case-insensitively, as the API's do, and take a known tag's spelling.
  */
 export default function TagPicker({
 	ariaLabel,
@@ -32,13 +43,16 @@ export default function TagPicker({
 }: Props) {
 	const known: TagChipData[] = [];
 	for (const t of knownTags) if (!known.some((k) => sameName(k.name, t.name))) known.push(t);
+	const canonical = (name: string) => known.find((t) => sameName(t.name, name))?.name ?? name;
 	const colorOf = (name: string) => known.find((t) => sameName(t.name, name))?.color ?? null;
+	const selected = uniqueByName(values.map(canonical));
 	const options = [
 		...known.map((t) => ({ value: t.name, label: t.name })),
-		...values
+		...selected
 			.filter((v) => !known.some((t) => sameName(t.name, v)))
 			.map((v) => ({ value: v, label: v })),
 	];
+	const atLimit = selected.length >= MAX_TAGS;
 	const rootRef = useRef<HTMLDivElement>(null);
 	const focusAfterRemove = useRef<number | null>(null);
 
@@ -53,19 +67,25 @@ export default function TagPicker({
 		target?.focus();
 	}, [values]);
 
+	function commit(names: readonly string[]) {
+		const next = uniqueByName(names.map(canonical));
+		if (next.length > MAX_TAGS && next.length > selected.length) return;
+		onChange(next);
+	}
+
 	function remove(index: number) {
 		focusAfterRemove.current = index;
-		onChange(values.filter((_, i) => i !== index));
+		commit(selected.filter((_, i) => i !== index));
 	}
 
 	return (
 		<div ref={rootRef} class="flex flex-col items-start gap-1.5 min-w-0">
-			{values.length > 0 && (
+			{selected.length > 0 && (
 				<ul
 					aria-label={`Selected ${ariaLabel.toLowerCase()}`}
 					class="m-0 p-0 list-none flex flex-wrap gap-1.5 min-w-0"
 				>
-					{values.map((name, index) => (
+					{selected.map((name, index) => (
 						<li
 							key={name}
 							class={[
@@ -95,16 +115,18 @@ export default function TagPicker({
 			)}
 			<MultiSelect
 				ariaLabel={ariaLabel}
-				values={values}
+				values={selected}
 				options={options}
-				onChange={onChange}
+				onChange={commit}
 				disabled={disabled}
 				compact={compact}
-				triggerLabel={values.length > 0 ? "Edit tags" : "Add tags"}
+				triggerLabel={selected.length > 0 ? "Edit tags" : "Add tags"}
 				searchable
-				onCreate={(text) => {
-					if (!values.some((v) => sameName(v, text))) onChange([...values, text]);
-				}}
+				onCreate={(text) => commit([...selected, text])}
+				maxCreateLength={TAG_NAME_MAX}
+				notice={
+					atLimit ? `An issue can have at most ${MAX_TAGS} tags. Remove one to add another.` : null
+				}
 				renderOption={(opt) => <TagChip tag={{ name: opt.label, color: colorOf(opt.label) }} />}
 			/>
 		</div>

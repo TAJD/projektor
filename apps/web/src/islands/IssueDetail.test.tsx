@@ -1447,3 +1447,85 @@ describe("IssueDetail — tags in the sidebar (PROJ-1165)", () => {
 		expect(await screen.findByRole("button", { name: "Remove tag bug" })).toBeTruthy();
 	});
 });
+
+describe("IssueDetail — tags review fixes (PROJ-1165)", () => {
+	const TAGGED = {
+		...PLAIN_ISSUE_DATA,
+		project_id: "p1",
+		labels: ["bug"],
+		tags: [{ id: "t1", name: "bug", color: "#e5484d" }],
+	};
+	const BEFORE = [
+		{ id: "t1", name: "bug", color: "#e5484d", usageCount: 1 },
+		{ id: "t3", name: "docs", color: "#46a758", usageCount: 0 },
+	];
+	const AFTER = [...BEFORE, { id: "t9", name: "perf", color: "#8e4ec6", usageCount: 1 }];
+
+	function stub(
+		overrides: {
+			tagList?: (call: number) => Promise<unknown> | undefined;
+			me?: { id: string; email: string };
+		} = {}
+	) {
+		const respond = (body: unknown) =>
+			Promise.resolve({ ok: true, json: () => Promise.resolve(body) });
+		let tagCalls = 0;
+		const fetchMock = vi.fn().mockImplementation((url: string, opts?: RequestInit) => {
+			const u = String(url);
+			if (opts?.method === "PATCH") return respond({ ok: true });
+			if (u.includes("/api/projects/p1/tags")) {
+				return overrides.tagList?.(tagCalls++) ?? respond({ items: BEFORE });
+			}
+			if (u.includes("/auth/me") && overrides.me) return respond({ user: overrides.me });
+			if (u.includes("/api/workspaces/")) return respond({ members: [] });
+			if (u.includes("/api/sprints")) return respond({ items: [] });
+			if (u.includes("/comments") || u.includes("/links")) return respond([]);
+			if (u.includes("task-statuses") || u.includes("task-types")) return respond([]);
+			if (u.includes("?parentId=")) return respond({ items: [] });
+			return respond(TAGGED);
+		});
+		vi.stubGlobal("fetch", fetchMock);
+		return fetchMock;
+	}
+
+	it("keeps the option list while the project's tags reload after a create, then colours the new chip", async () => {
+		let releaseReload: (() => void) | undefined;
+		stub({
+			tagList: (call) =>
+				call === 0
+					? undefined
+					: new Promise((resolve) => {
+							releaseReload = () =>
+								resolve({ ok: true, json: () => Promise.resolve({ items: AFTER }) });
+						}),
+		});
+		render(<IssueDetail issueId="plain-1" workspaceSlug="my-ws" />);
+		fireEvent.click(await screen.findByRole("combobox", { name: "Tags" }));
+		await screen.findByRole("option", { name: "docs" });
+		fireEvent.input(screen.getByRole("combobox", { name: "Filter tags" }), {
+			target: { value: "perf" },
+		});
+		fireEvent.click(screen.getByRole("option", { name: 'Create "perf"' }));
+
+		await waitFor(() => expect(releaseReload).toBeDefined());
+		expect(screen.getByRole("option", { name: "docs" })).toBeTruthy();
+		expect(screen.getByRole("option", { name: "perf" }).getAttribute("aria-selected")).toBe("true");
+
+		releaseReload?.();
+		const chip = await screen.findByText("perf", { selector: "li > span" });
+		await waitFor(() =>
+			expect(chip.parentElement?.getAttribute("style")).toContain("rgb(142, 78, 198)")
+		);
+	});
+
+	it("shows the public viewer the tags as chips with no picker", async () => {
+		stub({ me: { id: "pv", email: "public-viewer@projektor.local" } });
+		render(<IssueDetail issueId="plain-1" workspaceSlug="my-ws" />);
+		const sidebar = await screen.findByTestId("issue-sidebar");
+		await waitFor(() =>
+			expect(within(sidebar).queryByRole("combobox", { name: "Tags" })).toBeNull()
+		);
+		expect(within(sidebar).getByText("bug")).toBeTruthy();
+		expect(within(sidebar).queryByRole("button", { name: "Remove tag bug" })).toBeNull();
+	});
+});

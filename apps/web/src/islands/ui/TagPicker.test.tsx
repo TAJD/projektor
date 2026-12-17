@@ -88,3 +88,53 @@ describe("TagPicker — focus after removing a chip (PROJ-1165)", () => {
 		);
 	});
 });
+
+describe("TagPicker — names match case-insensitively (PROJ-1165 review)", () => {
+	it("shows a tag selected under another case as checked, and deselecting removes it", () => {
+		const onChange = renderPicker(["bug"], [{ name: "BUG", color: "#e5484d" }]);
+		fireEvent.click(screen.getByRole("combobox", { name: "Tags" }));
+		const options = screen.getAllByRole("option");
+		expect(options.map((o) => o.textContent)).toEqual(["BUG"]);
+		expect(options[0].getAttribute("aria-selected")).toBe("true");
+		fireEvent.click(options[0]);
+		expect(onChange).toHaveBeenCalledWith([]);
+	});
+
+	it("a name typed before the tags loaded takes the project's spelling once they do", () => {
+		const onChange = renderPicker(["Bug", "ui"]);
+		const chips = within(screen.getByRole("list", { name: "Selected tags" })).getAllByRole(
+			"listitem"
+		);
+		expect(chips.map((c) => c.textContent)).toEqual(["bug", "ui"]);
+		fireEvent.click(screen.getByRole("button", { name: "Remove tag ui" }));
+		expect(onChange).toHaveBeenCalledWith(["bug"]);
+	});
+});
+
+describe("TagPicker — the API's limits (PROJ-1165 review)", () => {
+	it("offers no Create for a name over 50 characters and says why", () => {
+		renderPicker([]);
+		openAndFilter("x".repeat(51));
+		expect(screen.queryByRole("option", { name: /^Create/ })).toBeNull();
+		expect(screen.getByRole("status").textContent).toContain("at most 50 characters");
+		fireEvent.input(screen.getByRole("combobox", { name: "Filter tags" }), {
+			target: { value: "x".repeat(50) },
+		});
+		expect(screen.getByRole("option", { name: `Create "${"x".repeat(50)}"` })).toBeTruthy();
+	});
+
+	it("stops adding at 20 tags with a hint, but still lets one be removed", () => {
+		const twenty = Array.from({ length: 20 }, (_, i) => `t${i}`);
+		const onChange = renderPicker(twenty);
+		openAndFilter("bug");
+		expect(screen.getByRole("status").textContent).toContain("at most 20 tags");
+		fireEvent.click(screen.getByRole("option", { name: "bug" }));
+		fireEvent.input(screen.getByRole("combobox", { name: "Filter tags" }), {
+			target: { value: "brand-new" },
+		});
+		fireEvent.click(screen.getByRole("option", { name: 'Create "brand-new"' }));
+		expect(onChange).not.toHaveBeenCalled();
+		fireEvent.click(screen.getByRole("button", { name: "Remove tag t0" }));
+		expect(onChange).toHaveBeenCalledWith(twenty.slice(1));
+	});
+});

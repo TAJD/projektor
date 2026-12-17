@@ -38,8 +38,11 @@ export function useCreateIssueModal({
 	const [createAssigneeIds, setCreateAssigneeIds] = useState<string[]>([]);
 	const [createSprintId, setCreateSprintId] = useState("");
 	const [createTags, setCreateTags] = useState<string[]>([]);
-	const { tags: projectTags } = useProjectTags(createProjectId, workspaceSlug);
-	const pruneTagsOnLoad = useRef(false);
+	const { tags: projectTags, error: projectTagsError } = useProjectTags(
+		createProjectId,
+		workspaceSlug
+	);
+	const carriedTags = useRef<string[] | null>(null);
 	const [members, setMembers] = useState<Member[]>([]);
 	const [sprints, setSprints] = useState<SprintOption[]>([]);
 	const [submittingCreate, setSubmittingCreate] = useState(false);
@@ -87,12 +90,19 @@ export function useCreateIssueModal({
 	}, [workspaceSlug, createProjectId]);
 
 	useEffect(() => {
-		if (!projectTags || !pruneTagsOnLoad.current) return;
-		pruneTagsOnLoad.current = false;
-		setCreateTags((prev) =>
-			prev.filter((name) => projectTags.some((t) => t.name.toLowerCase() === name.toLowerCase()))
-		);
-	}, [projectTags]);
+		const carried = carriedTags.current;
+		if (!carried || !(projectTags || projectTagsError)) return;
+		carriedTags.current = null;
+		const kept = carried.flatMap((name) => {
+			const tag = projectTags?.find((t) => t.name.toLowerCase() === name.toLowerCase());
+			return tag ? [tag.name] : [];
+		});
+		if (kept.length === 0) return;
+		setCreateTags((prev) => [
+			...kept,
+			...prev.filter((name) => !kept.some((k) => k.toLowerCase() === name.toLowerCase())),
+		]);
+	}, [projectTags, projectTagsError]);
 
 	// Escape closes the create modal
 	useEffect(() => {
@@ -105,7 +115,10 @@ export function useCreateIssueModal({
 	}, [showCreateModal]);
 
 	function changeCreateProject(projectId: string) {
-		if (projectId !== createProjectId) pruneTagsOnLoad.current = true;
+		if (projectId !== createProjectId) {
+			carriedTags.current = [...(carriedTags.current ?? []), ...createTags];
+			setCreateTags([]);
+		}
 		setCreateProjectId(projectId);
 		setCreateSprintId("");
 	}
@@ -123,7 +136,7 @@ export function useCreateIssueModal({
 		setCreateAssigneeIds([]);
 		setCreateSprintId(activeSprint?.id ?? "");
 		setCreateTags([]);
-		pruneTagsOnLoad.current = false;
+		carriedTags.current = null;
 		setCreateError(null);
 		setShowCreateModal(true);
 	}

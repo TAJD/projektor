@@ -35,6 +35,10 @@ interface Props {
 	searchable?: boolean;
 	/** Offered as a "Create" row when the filter text matches no option's label exactly. */
 	onCreate?: (text: string) => void;
+	/** Longer filter text gets a hint instead of the "Create" row. */
+	maxCreateLength?: number;
+	/** A short message shown under the filter box, announced politely (e.g. a limit reached). */
+	notice?: string | null;
 	/** Renders an option's label (a coloured tag chip); defaults to the plain label. */
 	renderOption?: (opt: SelectOption) => ComponentChildren;
 }
@@ -54,6 +58,11 @@ function visibleRows(
 		rows.push({ kind: "create", text: query.trim() });
 	}
 	return rows;
+}
+
+function withinCreateLimit(rows: ReadonlyArray<Row>, max: number | undefined): ReadonlyArray<Row> {
+	if (max === undefined) return rows;
+	return rows.filter((r) => r.kind !== "create" || r.text.length <= max);
 }
 
 /**
@@ -78,6 +87,8 @@ export default function MultiSelect({
 	triggerLabel,
 	searchable = false,
 	onCreate,
+	maxCreateLength,
+	notice,
 	renderOption,
 }: Props) {
 	const [open, setOpen] = useState(false);
@@ -91,7 +102,11 @@ export default function MultiSelect({
 	const pointerStart = useRef<{ x: number; y: number } | null>(null);
 	const dragged = useRef(false);
 
-	const rows = visibleRows(options, searchable ? query : "", searchable && !!onCreate);
+	const allRows = visibleRows(options, searchable ? query : "", searchable && !!onCreate);
+	const rows = withinCreateLimit(allRows, maxCreateLength);
+	const status =
+		notice ??
+		(rows.length < allRows.length ? `Names can be at most ${maxCreateLength} characters.` : null);
 
 	// Selected options in the caller's order (for assignees: the position order
 	// the API returns), not the options list's order.
@@ -345,6 +360,9 @@ export default function MultiSelect({
 					</button>
 				)}
 			</div>
+			<p role="status" class="m-0 px-3 text-xs text-text-muted empty:hidden">
+				{status}
+			</p>
 			{listbox}
 		</div>
 	);
