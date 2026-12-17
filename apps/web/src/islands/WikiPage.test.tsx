@@ -3457,10 +3457,22 @@ describe("Move to project (PROJ-1158)", () => {
 
 	function stubMoveFetch(
 		putResponse: { ok: boolean; status?: number; body: unknown },
-		sourceRole: "member" | "admin" = "admin"
+		sourceRole: "member" | "admin" = "admin",
+		opts: { wsRole?: string; sourceArchived?: boolean; projectId?: string | null } = {}
 	) {
 		calls = [];
-		const page = { ...PAGE, project_id: "p1" };
+		const page = { ...PAGE, project_id: opts.projectId === undefined ? "p1" : opts.projectId };
+		const projects = [
+			{
+				id: "p1",
+				key: "PROJ",
+				name: "Projektor",
+				role: sourceRole,
+				archivedAt: opts.sourceArchived ? 1 : null,
+			},
+			{ id: "p2", key: "OPS", name: "Operations", role: "member", archivedAt: null },
+			{ id: "p3", key: "OLD", name: "Old Stuff", role: "admin", archivedAt: 1 },
+		];
 		vi.stubGlobal(
 			"fetch",
 			vi.fn().mockImplementation((url: string, init?: RequestInit) => {
@@ -3470,13 +3482,17 @@ describe("Move to project (PROJ-1158)", () => {
 					return Promise.resolve({ ok: true, json: () => Promise.resolve([]) });
 				}
 				if (u.includes("/projects")) {
+					const withArchived = u.includes("includeArchived=true");
 					return Promise.resolve({
 						ok: true,
 						json: () =>
-							Promise.resolve([
-								{ id: "p1", key: "PROJ", name: "Projektor", role: sourceRole },
-								{ id: "p2", key: "OPS", name: "Operations", role: "member" },
-							]),
+							Promise.resolve(projects.filter((p) => withArchived || p.archivedAt === null)),
+					});
+				}
+				if (u.endsWith("/api/workspaces/ws")) {
+					return Promise.resolve({
+						ok: true,
+						json: () => Promise.resolve({ currentUserRole: opts.wsRole ?? "member" }),
 					});
 				}
 				if (init?.method === "PUT") {
@@ -3502,6 +3518,25 @@ describe("Move to project (PROJ-1158)", () => {
 		await openMoveMenu();
 		return screen.findByRole("combobox", { name: "Target project" });
 	}
+
+	const pickerLabels = async () => {
+		const picker = await screen.findByRole("combobox", { name: "Target project" });
+		fireEvent.click(picker);
+		return screen.getAllByRole("option").map((o) => o.textContent);
+	};
+
+	it("lets the workspace owner move a page out of an archived project, offering no archived target", async () => {
+		stubMoveFetch({ ok: true, body: {} }, "admin", { wsRole: "owner", sourceArchived: true });
+		await openMoveMenu();
+		expect(await pickerLabels()).toEqual(["OPS — Operations"]);
+		expect(screen.queryByText(/needs project admin rights there/)).toBeNull();
+	});
+
+	it("lets a workspace admin move a page that has no project", async () => {
+		stubMoveFetch({ ok: true, body: {} }, "member", { wsRole: "admin", projectId: null });
+		await openMoveMenu();
+		expect(await pickerLabels()).toEqual(["PROJ — Projektor", "OPS — Operations"]);
+	});
 
 	it("explains to a source-project member why they can't move the page, with no picker", async () => {
 		stubMoveFetch({ ok: true, body: {} }, "member");

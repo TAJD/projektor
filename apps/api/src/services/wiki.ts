@@ -1019,7 +1019,7 @@ function buildWikiActivityStatement(
 	orm: ReturnType<typeof drizzle<typeof schema>>,
 	opts: Readonly<{
 		entityId: string;
-		action: "created" | "updated";
+		action: "created" | "updated" | "deleted";
 		diff?: Record<string, unknown>;
 	}>
 ): D1PreparedStatement {
@@ -2968,7 +2968,6 @@ export async function deleteWikiPage(ctx: ServiceCtx, idOrSlug: string, options?
 	try {
 		await ctx.db.batch([
 			pageUnmovedGuard(ctx, page),
-			...(page.parentId ? [parentInProjectGuard(ctx, page.parentId, page.projectId)] : []),
 			ctx.db
 				.prepare(
 					`UPDATE wiki_pages SET parent_id = ?, version = version + 1
@@ -2981,17 +2980,25 @@ export async function deleteWikiPage(ctx: ServiceCtx, idOrSlug: string, options?
 					 WHERE id = ? AND workspace_id = ?`
 				)
 				.bind(now, crypto.randomUUID(), page.id, ctx.workspaceId),
+			ctx.db
+				.prepare("DELETE FROM wiki_share_tokens WHERE workspace_id = ? AND wiki_page_id = ?")
+				.bind(ctx.workspaceId, page.id),
+			buildWikiActivityStatement(ctx, orm, {
+				entityId: page.id,
+				action: "deleted",
+				diff: deleteDiffBase,
+			}),
 		]);
 	} catch (e) {
 		if (isStaleWriteError(e)) {
 			throw new ConflictError(
-				"The page or its parent moved to another project or was deleted; re-read and retry"
+				"The page moved, changed parent or was deleted meanwhile; re-read and retry"
 			);
 		}
 		throw e;
 	}
 	if (!page.isTemplate) {
-		await notifyWikiWatchers(ctx, {
+		await notifyAfterCommit(ctx, {
 			pageId: page.id,
 			parentId: page.parentId,
 			slug: page.slug,
@@ -2999,13 +3006,6 @@ export async function deleteWikiPage(ctx: ServiceCtx, idOrSlug: string, options?
 			action: "deleted",
 		});
 	}
-	await deleteWikiShareTokensForPages(ctx, [page.id]);
-	await recordActivity(ctx, {
-		entityType: "wiki_page",
-		entityId: page.id,
-		action: "deleted",
-		diff: deleteDiffBase,
-	});
 	return { ok: true, deletedCount: 1, linkedByCount };
 }
 

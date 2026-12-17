@@ -1149,7 +1149,10 @@ function MovePageForm({
 	);
 }
 
-type WritableProject = ProjectOption & { role?: "member" | "admin" };
+type WritableProject = ProjectOption & {
+	role?: "member" | "admin";
+	archivedAt?: number | null;
+};
 
 export function MoveToProjectForm({
 	page,
@@ -1162,17 +1165,27 @@ export function MoveToProjectForm({
 }) {
 	const [projects, setProjects] = useState<ProjectOption[] | null>(null);
 	const [source, setSource] = useState<WritableProject | null>(null);
+	const [canMoveOut, setCanMoveOut] = useState(false);
 	const [targetId, setTargetId] = useState("");
 	const [saving, setSaving] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 
 	useEffect(() => {
 		const ws = encodeURIComponent(resolveWorkspaceSlug(workspaceSlug));
-		apiFetch<WritableProject[]>(`/api/workspaces/${ws}/projects?writable=true`, { workspaceSlug })
-			.then((list) => {
+		Promise.all([
+			apiFetch<WritableProject[]>(
+				`/api/workspaces/${ws}/projects?writable=true&includeArchived=true`,
+				{ workspaceSlug }
+			),
+			apiFetch<{ currentUserRole?: string }>(`/api/workspaces/${ws}`, { workspaceSlug }),
+		])
+			.then(([list, workspace]) => {
 				const rows = Array.isArray(list) ? list : [];
-				const others = rows.filter((p) => p.id !== page.project_id);
-				setSource(rows.find((p) => p.id === page.project_id) ?? null);
+				const from = rows.find((p) => p.id === page.project_id) ?? null;
+				const others = rows.filter((p) => p.id !== page.project_id && !p.archivedAt);
+				const wsRole = workspace?.currentUserRole;
+				setSource(from);
+				setCanMoveOut(wsRole === "owner" || wsRole === "admin" || from?.role === "admin");
 				setProjects(others);
 				setTargetId(others[0]?.id ?? "");
 			})
@@ -1208,7 +1221,7 @@ export function MoveToProjectForm({
 		label: `${p.key} — ${p.name}`,
 	}));
 
-	if (projects !== null && !error && source?.role !== "admin") {
+	if (projects !== null && !error && !canMoveOut) {
 		return (
 			<div class="mb-4 p-3 border border-border rounded bg-surface">
 				<p class="m-0 mb-1 text-sm font-medium text-text-base">Move to another project</p>

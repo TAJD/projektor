@@ -542,6 +542,54 @@ describe("moving a wiki page to another project (PROJ-1158)", () => {
 			expect(await rowOf(child.id)).toMatchObject({ project_id: projectA, parent_id: parent.id });
 		});
 
+		it("a live page under a trashed parent can still be deleted without cascade", async () => {
+			const middle = await createPage("Trashed Middle");
+			const child = await createPage("Restored Child", { parentId: middle.id });
+			const cascade = await api(roles.owner, `/api/wiki/${middle.slug}?cascade=true`, "DELETE");
+			expect(cascade.status).toBe(200);
+			const undelete = await api(roles.owner, `/api/wiki/trash/${child.id}/undelete`, "POST");
+			expect(undelete.status).toBe(200);
+			expect(await rowOf(child.id)).toMatchObject({ parent_id: middle.id, deleted_at: null });
+
+			expect((await api(roles.owner, `/api/wiki/${child.slug}`, "DELETE")).status).toBe(200);
+			expect((await rowOf(child.id))?.deleted_at).not.toBeNull();
+		});
+
+		it("a failed watcher notification after a delete leaves the trash, share links and activity consistent", async () => {
+			const page = await createPage("Notify Fails");
+			const link = (await (
+				await api(roles.owner, `/api/wiki/${page.slug}/share`, "POST")
+			).json()) as {
+				token: string;
+			};
+			const watchersDown = new Proxy(env.DB, {
+				get(target, prop) {
+					if (prop === "prepare") {
+						return (query: string) => {
+							if (/wiki_watchers/i.test(query)) throw new Error("watchers unavailable");
+							return target.prepare(query);
+						};
+					}
+					return ownProp(target, prop);
+				},
+			});
+
+			await expect(
+				deleteWikiPage({ ...ownerCtx(), db: watchersDown }, page.id)
+			).resolves.toMatchObject({
+				ok: true,
+			});
+			expect((await rowOf(page.id))?.deleted_at).not.toBeNull();
+			expect((await SELF.fetch(`http://localhost/api/share/${link.token}`)).status).toBe(404);
+			const left = await env.DB.prepare(
+				`SELECT (SELECT COUNT(*) FROM wiki_share_tokens WHERE wiki_page_id = ?1) AS tokens,
+				        (SELECT COUNT(*) FROM activity WHERE entity_id = ?1 AND action = 'deleted') AS deletes`
+			)
+				.bind(page.id)
+				.first();
+			expect(left).toEqual({ tokens: 0, deletes: 1 });
+		});
+
 		it("a page created under the subtree while it moves is refused, not left behind", async () => {
 			const root = await createPage("Race Root");
 			const fired = interleaveBeforeNextBatch(() =>
