@@ -1,12 +1,9 @@
 import { useEffect, useRef } from "preact/hooks";
+import { foldTagName, MAX_LABELS, TAG_NAME_MAX, trimTagName } from "../../lib/project-tags";
 import { projectBadgeStyle } from "../../utils/project-color";
 import { XMarkIcon } from "./icons";
 import MultiSelect from "./MultiSelect";
 import { TagChip, type TagChipData } from "./TagChips";
-
-/** The API's limits (apps/api/src/schemas/project-tags.ts: TAG_NAME_MAX, MAX_LABELS). */
-export const TAG_NAME_MAX = 50;
-export const MAX_TAGS = 20;
 
 interface Props {
 	ariaLabel: string;
@@ -19,7 +16,7 @@ interface Props {
 	compact?: boolean;
 }
 
-const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+const sameName = (a: string, b: string) => foldTagName(a) === foldTagName(b);
 
 function uniqueByName(names: readonly string[]): string[] {
 	const out: string[] = [];
@@ -31,7 +28,8 @@ function uniqueByName(names: readonly string[]): string[] {
  * PROJ-1165: the issue tag field. Selected tags show as coloured chips with a
  * remove button; the searchable MultiSelect adds, removes and creates them
  * (an unknown name is auto-created in the issue's project when saved). Names
- * match case-insensitively, as the API's do, and take a known tag's spelling.
+ * match and trim by the API's rules (foldTagName, trimTagName) and take a known
+ * tag's spelling.
  */
 export default function TagPicker({
 	ariaLabel,
@@ -52,7 +50,7 @@ export default function TagPicker({
 			.filter((v) => !known.some((t) => sameName(t.name, v)))
 			.map((v) => ({ value: v, label: v })),
 	];
-	const atLimit = selected.length >= MAX_TAGS;
+	const atLimit = selected.length >= MAX_LABELS;
 	const rootRef = useRef<HTMLDivElement>(null);
 	const focusAfterRemove = useRef<number | null>(null);
 
@@ -69,7 +67,7 @@ export default function TagPicker({
 
 	function commit(names: readonly string[]) {
 		const next = uniqueByName(names.map(canonical));
-		if (next.length > MAX_TAGS && next.length > selected.length) return;
+		if (next.length > MAX_LABELS && next.length > selected.length) return;
 		onChange(next);
 	}
 
@@ -123,9 +121,13 @@ export default function TagPicker({
 				triggerLabel={selected.length > 0 ? "Edit tags" : "Add tags"}
 				searchable
 				onCreate={(text) => commit([...selected, text])}
+				normalizeCreate={trimTagName}
+				foldName={foldTagName}
 				maxCreateLength={TAG_NAME_MAX}
 				notice={
-					atLimit ? `An issue can have at most ${MAX_TAGS} tags. Remove one to add another.` : null
+					atLimit
+						? `An issue can have at most ${MAX_LABELS} tags. Remove one to add another.`
+						: null
 				}
 				renderOption={(opt) => <TagChip tag={{ name: opt.label, color: colorOf(opt.label) }} />}
 			/>

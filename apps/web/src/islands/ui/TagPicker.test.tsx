@@ -138,3 +138,33 @@ describe("TagPicker — the API's limits (PROJ-1165 review)", () => {
 		expect(onChange).toHaveBeenCalledWith(twenty.slice(1));
 	});
 });
+
+describe("TagPicker — the API's name rules (PROJ-1165 review)", () => {
+	const UMLAUT = [{ name: "Ärger", color: "#e5484d" }];
+
+	it("folds only A-Z, so a selected ärger stays apart from the project's Ärger", () => {
+		const onChange = renderPicker(["ärger"], UMLAUT);
+		const chips = within(screen.getByRole("list", { name: "Selected tags" })).getAllByRole(
+			"listitem"
+		);
+		expect(chips.map((c) => c.textContent)).toEqual(["ärger"]);
+		fireEvent.click(screen.getByRole("combobox", { name: "Tags" }));
+		const known = screen.getByRole("option", { name: "Ärger" });
+		expect(known.getAttribute("aria-selected")).toBe("false");
+		fireEvent.click(known);
+		expect(onChange).toHaveBeenCalledWith(["ärger", "Ärger"]);
+	});
+
+	it("offers to create ärger when only Ärger exists", () => {
+		renderPicker([], UMLAUT);
+		openAndFilter("ärger");
+		expect(screen.getByRole("option", { name: 'Create "ärger"' })).toBeTruthy();
+	});
+
+	it("trims the name to create as the server does: spaces, tabs and line breaks only", () => {
+		const onChange = renderPicker([]);
+		openAndFilter(" \tperf\u00a0\n");
+		fireEvent.click(screen.getByRole("option", { name: /^Create/ }));
+		expect(onChange).toHaveBeenCalledWith(["perf\u00a0"]);
+	});
+});

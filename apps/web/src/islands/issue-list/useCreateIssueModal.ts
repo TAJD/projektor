@@ -1,6 +1,6 @@
 import type { Dispatch, StateUpdater } from "preact/hooks";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { useProjectTags } from "../../lib/project-tags";
+import { foldTagName, useProjectTags } from "../../lib/project-tags";
 import { ApiOfflineError, apiFetch } from "../../utils/api-client";
 import { resolveWorkspaceSlug } from "../../utils/workspace";
 import type { Issue, TaskStatus } from "../board-utils";
@@ -94,13 +94,13 @@ export function useCreateIssueModal({
 		if (!carried || !(projectTags || projectTagsError)) return;
 		carriedTags.current = null;
 		const kept = carried.flatMap((name) => {
-			const tag = projectTags?.find((t) => t.name.toLowerCase() === name.toLowerCase());
+			const tag = projectTags?.find((t) => foldTagName(t.name) === foldTagName(name));
 			return tag ? [tag.name] : [];
 		});
 		if (kept.length === 0) return;
 		setCreateTags((prev) => [
 			...kept,
-			...prev.filter((name) => !kept.some((k) => k.toLowerCase() === name.toLowerCase())),
+			...prev.filter((name) => !kept.some((k) => foldTagName(k) === foldTagName(name))),
 		]);
 	}, [projectTags, projectTagsError]);
 

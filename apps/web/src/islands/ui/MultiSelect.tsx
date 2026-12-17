@@ -35,6 +35,10 @@ interface Props {
 	searchable?: boolean;
 	/** Offered as a "Create" row when the filter text matches no option's label exactly. */
 	onCreate?: (text: string) => void;
+	/** Turns the filter text into the name offered for "Create"; defaults to trimming whitespace. */
+	normalizeCreate?: (text: string) => string;
+	/** The key two labels share when they are the same name; defaults to lower case. */
+	foldName?: (label: string) => string;
 	/** Longer filter text gets a hint instead of the "Create" row. */
 	maxCreateLength?: number;
 	/** A short message shown under the filter box, announced politely (e.g. a limit reached). */
@@ -45,17 +49,22 @@ interface Props {
 
 type Row = { kind: "option"; opt: SelectOption } | { kind: "create"; text: string };
 
+const lowerCase = (s: string) => s.toLowerCase();
+const trimWhitespace = (s: string) => s.trim();
+
 function visibleRows(
 	options: SelectOption[],
 	query: string,
-	canCreate: boolean
+	create: { normalize: (text: string) => string; fold: (label: string) => string } | null
 ): ReadonlyArray<Row> {
 	const q = query.trim().toLowerCase();
 	const rows: Row[] = options
 		.filter((o) => q === "" || o.label.toLowerCase().includes(q))
 		.map((opt) => ({ kind: "option", opt }));
-	if (canCreate && q !== "" && !options.some((o) => o.label.toLowerCase() === q)) {
-		rows.push({ kind: "create", text: query.trim() });
+	const text = create ? create.normalize(query) : "";
+	if (create && text !== "") {
+		const key = create.fold(text);
+		if (!options.some((o) => create.fold(o.label) === key)) rows.push({ kind: "create", text });
 	}
 	return rows;
 }
@@ -87,6 +96,8 @@ export default function MultiSelect({
 	triggerLabel,
 	searchable = false,
 	onCreate,
+	normalizeCreate = trimWhitespace,
+	foldName = lowerCase,
 	maxCreateLength,
 	notice,
 	renderOption,
@@ -102,7 +113,11 @@ export default function MultiSelect({
 	const pointerStart = useRef<{ x: number; y: number } | null>(null);
 	const dragged = useRef(false);
 
-	const allRows = visibleRows(options, searchable ? query : "", searchable && !!onCreate);
+	const allRows = visibleRows(
+		options,
+		searchable ? query : "",
+		searchable && onCreate ? { normalize: normalizeCreate, fold: foldName } : null
+	);
 	const rows = withinCreateLimit(allRows, maxCreateLength);
 	const status =
 		notice ??

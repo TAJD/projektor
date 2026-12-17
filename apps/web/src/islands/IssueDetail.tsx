@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { formatIssueRef } from "../lib/issue-ref";
 import { currentProject } from "../lib/project-context";
-import { type ProjectTag, useProjectTags } from "../lib/project-tags";
+import { foldTagName, type ProjectTag, useProjectTags } from "../lib/project-tags";
 import { ApiError, apiFetch } from "../utils/api-client";
 import { claimPrefetchedIssue } from "../utils/issue-prefetch";
 import { issueUrl } from "../utils/issue-url";
@@ -667,7 +667,7 @@ function useIssueTags(
 		const known = [...(projectTags ?? []), ...(issue.tags ?? [])];
 		const found = names.map((name) => ({
 			name,
-			tag: known.find((k) => k.name.toLowerCase() === name.toLowerCase()),
+			tag: known.find((k) => foldTagName(k.name) === foldTagName(name)),
 		}));
 		const tags = found.map(({ name, tag }) =>
 			tag
