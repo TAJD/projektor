@@ -1,4 +1,4 @@
-import { appendFileSync, existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { type CoverageSummary, renderReport, type SuiteKey, type VitestJson } from './ci-report-lib.ts';
@@ -51,6 +51,4 @@ const markdown = renderReport({
   bundleMarkdown: existsSync(bundlePath) ? readFileSync(bundlePath, 'utf8') : undefined,
 });
 
-const summaryPath = process.env.GITHUB_STEP_SUMMARY;
-if (summaryPath) appendFileSync(summaryPath, markdown);
-else process.stdout.write(markdown);
+process.stdout.write(markdown);

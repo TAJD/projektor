@@ -77,7 +77,7 @@ jobs:
         if: always()
         env:
           STEPS_JSON: ${{ toJSON(steps) }}
-        run: pnpm exec tsx scripts/ci-report.ts
+        run: pnpm exec tsx scripts/ci-report.ts | tee -a "$GITHUB_STEP_SUMMARY"
 # E2E tests: run manually with 'pnpm --filter @projektor/web test:e2e'
 # Long-running freeze regression tests (PROJ-310): 'pnpm --filter @projektor/web test:e2e:long'
 # Requires: E2E_BASE_URL pointing at a dev deployment with ENVIRONMENT=development and DEV_USER_EMAIL set.
