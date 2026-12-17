@@ -886,7 +886,11 @@ export { backfillWikiLinks, listBrokenWikiLinks } from "./wiki-links";
 // must exist and carry frontmatter `template: true`, or this throws a ValidationError
 // rather than silently falling back to blank content. Strips the `template` flag itself
 // out of the seeded content (a page created from a template isn't itself a template).
-async function resolveTemplateContent(ctx: ServiceCtx, templateSlug: string): Promise<string> {
+async function resolveTemplateContent(
+	ctx: ServiceCtx,
+	templateSlug: string,
+	projectId: string
+): Promise<string> {
 	let template: Awaited<ReturnType<typeof resolvePageByIdOrSlug>>;
 	try {
 		template = await resolvePageByIdOrSlug(ctx.db, templateSlug, ctx.workspaceId);
@@ -900,6 +904,14 @@ async function resolveTemplateContent(ctx: ServiceCtx, templateSlug: string): Pr
 		throw e;
 	}
 	await assertWikiPageVisible(ctx, template.projectId);
+	if (template.projectId !== projectId) {
+		throw new ValidationError({
+			formErrors: [
+				`templateSlug '${templateSlug}' is a template in another project; use one from list_wiki_templates for this project`,
+			],
+			fieldErrors: {},
+		});
+	}
 	const meta = parseWikiFrontmatter(template.content);
 	if (!meta.isTemplate) {
 		throw new ValidationError({
@@ -1056,7 +1068,7 @@ export async function createWikiPage(ctx: ServiceCtx, input: unknown) {
 	if (parentId) await validateNewPageParent(ctx.db, parentId, ctx.workspaceId, projectId);
 
 	const content = templateSlug
-		? await resolveTemplateContent(ctx, templateSlug)
+		? await resolveTemplateContent(ctx, templateSlug, projectId)
 		: (parsed.data.content ?? "");
 
 	const orm = drizzle(ctx.db, { schema });
@@ -2402,23 +2414,31 @@ const DEFAULT_WIKI_TEMPLATES: Array<{ slug: string; title: string; type: string;
 	},
 ];
 
-// PROJ-491 (R9): seeds the built-in templates (runbook, adr, spec) under a "Templates"
-// page (slugged "page-templates", see RESERVED_WIKI_SLUGS), in a workspace's first project.
+// PROJ-491 (R9), PROJ-309: seeds every project's own built-in templates under a "Templates" page.
 export function defaultWikiTemplateStatements(
 	db: D1Database,
 	workspaceId: string,
-	projectId: string,
+	project: Readonly<{ id: string; key: string }>,
 	userId: string
 ): D1PreparedStatement[] {
 	const now = Math.floor(Date.now() / 1000);
-	const seedable = `(SELECT COUNT(*) FROM projects WHERE workspace_id = ?) = 1
-		AND NOT EXISTS (SELECT 1 FROM wiki_pages WHERE workspace_id = ? AND slug = ? AND deleted_at IS NULL)`;
-	const insertPage = `INSERT INTO wiki_pages (id, search_rowid, workspace_id, project_id, slug, title, title_fold,
+	const keyed = `-${project.key.toLowerCase()}`;
+	const fallback = `${keyed}-${project.id.slice(0, 8).toLowerCase()}`;
+	const familyTaken = (sfx: string) =>
+		`EXISTS (SELECT 1 FROM wiki_pages WHERE workspace_id = ?1 AND deleted_at IS NULL AND project_id IS NOT ?2
+			AND slug IN ('page-templates' || ${sfx}, 'templates-runbook' || ${sfx}, 'templates-adr' || ${sfx}, 'templates-spec' || ${sfx}))`;
+	const insertPage = `WITH fam(sfx) AS (SELECT CASE
+			WHEN NOT ${familyTaken("''")} THEN ''
+			WHEN NOT ${familyTaken("?14")} THEN ?14
+			ELSE ?15 END)
+		INSERT INTO wiki_pages (id, search_rowid, workspace_id, project_id, slug, title, title_fold,
 			content, parent_id, created_by_id, updated_by_id, created_at, updated_at, tags, owners, type, status, is_template)
-		SELECT ?, ?, ?, ?, ?, ?, ?, ?,
-			(SELECT id FROM wiki_pages WHERE workspace_id = ? AND slug = 'page-templates' AND deleted_at IS NULL),
-			?, ?, ?, ?, '[]', '[]', ?, ?, ?
-		WHERE ${seedable}`;
+		SELECT ?3, ?4, ?1, ?2, ?5 || fam.sfx, ?6, ?7, ?8,
+			(SELECT id FROM wiki_pages WHERE workspace_id = ?1 AND project_id = ?2 AND deleted_at IS NULL
+				AND slug = 'page-templates' || fam.sfx),
+			?9, ?9, ?10, ?10, '[]', '[]', ?11, ?12, ?13
+		FROM fam
+		WHERE NOT EXISTS (SELECT 1 FROM wiki_pages WHERE workspace_id = ?1 AND slug = ?5 || fam.sfx AND deleted_at IS NULL)`;
 	const page = (
 		id: string,
 		slug: string,
@@ -2430,25 +2450,21 @@ export function defaultWikiTemplateStatements(
 		db
 			.prepare(insertPage)
 			.bind(
+				workspaceId,
+				project.id,
 				id,
 				newSearchRowid(),
-				workspaceId,
-				projectId,
 				slug,
 				title,
 				foldWikiTitle(title),
 				content,
-				workspaceId,
 				userId,
-				userId,
-				now,
 				now,
 				type,
 				type ? "draft" : null,
 				isTemplate ? 1 : 0,
-				workspaceId,
-				workspaceId,
-				slug
+				keyed,
+				fallback
 			);
 
 	const parentId = crypto.randomUUID();

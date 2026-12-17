@@ -244,9 +244,10 @@ export const wikiOperations = [
 		tier: "read",
 		summary:
 			"List pages flagged as templates (frontmatter `template: true`) — the picker " +
-			"create_wiki_page's `templateSlug` draws from. Templates live in projects like any " +
-			"other page; without projectId this lists the templates in every project you can " +
-			"see, and any of them can seed a page in any project.",
+			"create_wiki_page's `templateSlug` draws from. Every project has its own copy of the " +
+			"built-in templates; a template seeds pages only in its own project, so pass the " +
+			"projectId you are creating in. Without projectId this lists the templates in every " +
+			"project you can see.",
 		input: z.object({
 			projectId: z
 				.string()
@@ -494,7 +495,8 @@ export const wikiOperations = [
 				.meta({
 					description:
 						"Seed this page's content from the template page at this slug/id (see " +
-						"list_wiki_templates). Mutually exclusive with content.",
+						"list_wiki_templates). The template must be in projectId. Mutually exclusive " +
+						"with content.",
 				}),
 			parentId: z.string().optional().meta({ description: "Parent page ID for nested pages" }),
 			projectId: z.string().meta({

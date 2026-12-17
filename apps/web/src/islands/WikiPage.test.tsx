@@ -1667,6 +1667,19 @@ describe("WikiPage — create page template picker (PROJ-491)", () => {
 		expect(await screen.findByRole("option", { name: "Runbook Template" })).toBeTruthy();
 	});
 
+	it("asks for the current project's templates, not every project's (PROJ-309)", async () => {
+		const fetchMock = mockFetchWithTemplates();
+		vi.stubGlobal("fetch", fetchMock);
+		render(<WikiPage />);
+		fireEvent.click(await screen.findByRole("button", { name: "New page" }));
+
+		await screen.findByRole("combobox", { name: /Seed content from template/i });
+		const templateUrls = fetchMock.mock.calls
+			.map(([url]) => String(url))
+			.filter((u) => u.includes("/api/wiki/templates"));
+		expect(templateUrls).toEqual(["/api/wiki/templates?projectId=p1"]);
+	});
+
 	it("selecting a template hides the content editor and sends templateSlug instead of content", async () => {
 		const postSpy = vi.fn();
 		vi.stubGlobal("fetch", mockFetchWithTemplates(postSpy));

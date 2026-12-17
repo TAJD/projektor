@@ -269,7 +269,7 @@ export async function createProject(ctx: ServiceCtx, input: unknown) {
 		ctx.db
 			.prepare("UPDATE wiki_pages SET project_id = ? WHERE workspace_id = ? AND project_id IS NULL")
 			.bind(id, ctx.workspaceId),
-		...defaultWikiTemplateStatements(ctx.db, ctx.workspaceId, id, ctx.userId),
+		...defaultWikiTemplateStatements(ctx.db, ctx.workspaceId, { id, key }, ctx.userId),
 	]);
 
 	await recordActivity(ctx, { entityType: "project", entityId: id, action: "created" });

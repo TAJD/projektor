@@ -94,7 +94,7 @@ async function seedProject(spec, groupId) {
 async function seedWiki(projectId) {
 	const existing = rows(await api("GET", "/api/wiki?limit=500"), "pages", "items");
 	const bySlug = new Map(existing.map((p) => [p.slug, p]));
-	const wanted = new Set(["page-templates"]);
+	const wanted = new Set();
 	for (const page of WIKI_PAGES) {
 		wanted.add(page.slug);
 		if (bySlug.has(page.slug)) {
@@ -111,7 +111,7 @@ async function seedWiki(projectId) {
 		}
 	}
 	for (const page of existing) {
-		if (!wanted.has(page.slug)) {
+		if (!wanted.has(page.slug) && !page.slug.startsWith("page-templates")) {
 			await api("DELETE", `/api/wiki/${page.slug}`);
 			console.log(`deleted wiki page ${page.slug}`);
 		}

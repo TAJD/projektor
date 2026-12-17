@@ -5252,7 +5252,7 @@ describe("Wiki built-in template seeding on first project creation (PROJ-491)", 
 		expect(results.map((r) => r.title)).toContain("Templates");
 	});
 
-	it("seeds nothing at workspace creation, then once into the first project only (PROJ-309)", async () => {
+	it("seeds nothing at workspace creation, then a full set into every project (PROJ-309)", async () => {
 		const fixture = await seedWikiFixture({ role: "owner" });
 		const created = mcpData<{ id: string; slug: string }>(
 			await mcpCall(
@@ -5263,24 +5263,126 @@ describe("Wiki built-in template seeding on first project creation (PROJ-491)", 
 			)
 		);
 		const newHeaders = authHeaders(await seedToken(created.id, fixture.user.id), created.slug);
-		const pagesInWorkspace = async () =>
-			(
-				await env.DB.prepare("SELECT project_id FROM wiki_pages WHERE workspace_id = ?")
-					.bind(created.id)
-					.all<{ project_id: string | null }>()
-			).results;
-
-		expect(await pagesInWorkspace()).toEqual([]);
+		expect(await pagesOf(created.id)).toEqual([]);
 
 		const first = mcpData<{ id: string }>(
 			await mcpCall(created.id, "create_project", { name: "First", key: "FIRST" }, newHeaders)
 		);
-		const seeded = await pagesInWorkspace();
-		expect(seeded).toHaveLength(4);
-		expect(new Set(seeded.map((p) => p.project_id))).toEqual(new Set([first.id]));
+		const second = mcpData<{ id: string }>(
+			await mcpCall(created.id, "create_project", { name: "Second", key: "SECOND" }, newHeaders)
+		);
 
-		await mcpCall(created.id, "create_project", { name: "Second", key: "SECOND" }, newHeaders);
-		expect(await pagesInWorkspace()).toHaveLength(4);
+		const pages = await pagesOf(created.id);
+		const setOf = (projectId: string) => {
+			const own = pages.filter((p) => p.project_id === projectId);
+			const parent = own.find((p) => p.slug.startsWith("page-templates"));
+			return {
+				slugs: own.map((p) => p.slug),
+				parented: own.filter((p) => p !== parent).every((p) => p.parent_id === parent?.id),
+			};
+		};
+		expect(setOf(first.id)).toEqual({
+			slugs: ["page-templates", "templates-adr", "templates-runbook", "templates-spec"],
+			parented: true,
+		});
+		expect(setOf(second.id)).toEqual({
+			slugs: [
+				"page-templates-second",
+				"templates-adr-second",
+				"templates-runbook-second",
+				"templates-spec-second",
+			],
+			parented: true,
+		});
+	});
+
+	it("suffixes a project's templates with key and id prefix when its key's slugs are taken (PROJ-309)", async () => {
+		const { workspaceId, headers } = await emptyWorkspace();
+		const first = mcpData<{ id: string }>(
+			await mcpCall(workspaceId, "create_project", { name: "First", key: "FIRST" }, headers)
+		);
+		await mcpCall(
+			workspaceId,
+			"create_wiki_page",
+			{ projectId: first.id, title: "Taken", slug: "templates-adr-shop" },
+			headers
+		);
+
+		const shop = mcpData<{ id: string }>(
+			await mcpCall(workspaceId, "create_project", { name: "Shop", key: "SHOP" }, headers)
+		);
+
+		const sfx = `-shop-${shop.id.slice(0, 8)}`;
+		expect(
+			(await pagesOf(workspaceId)).filter((p) => p.project_id === shop.id).map((p) => p.slug)
+		).toEqual([
+			`page-templates${sfx}`,
+			`templates-adr${sfx}`,
+			`templates-runbook${sfx}`,
+			`templates-spec${sfx}`,
+		]);
+	});
+
+	it("a member granted only the second project lists and uses that project's templates, not another project's (PROJ-309)", async () => {
+		const { workspaceId, headers } = await emptyWorkspace();
+		await mcpCall(workspaceId, "create_project", { name: "First", key: "FIRST" }, headers);
+		const second = mcpData<{ id: string }>(
+			await mcpCall(workspaceId, "create_project", { name: "Second", key: "SECOND" }, headers)
+		);
+		const member = await seedUser(`tpl-${crypto.randomUUID().slice(0, 8)}@example.com`);
+		await seedMember(workspaceId, member.id, "member");
+		await seedGroupGrant(workspaceId, member.id, second.id);
+		const slug = (
+			await env.DB.prepare("SELECT slug FROM workspaces WHERE id = ?")
+				.bind(workspaceId)
+				.first<{ slug: string }>()
+		)?.slug as string;
+		const memberHeaders = authHeaders(await seedToken(workspaceId, member.id), slug);
+
+		const listed = async (query: string) => {
+			const res = await SELF.fetch(`http://localhost/api/wiki/templates${query}`, {
+				headers: memberHeaders,
+			});
+			expect(res.status).toBe(200);
+			return ((await res.json()) as Array<{ slug: string }>).map((t) => t.slug).sort();
+		};
+		const secondTemplates = [
+			"templates-adr-second",
+			"templates-runbook-second",
+			"templates-spec-second",
+		];
+		expect(await listed(`?projectId=${second.id}`)).toEqual(secondTemplates);
+		expect(await listed("")).toEqual(secondTemplates);
+		expect(
+			mcpData<Array<{ slug: string }>>(
+				await mcpCall(workspaceId, "list_wiki_templates", { projectId: second.id }, memberHeaders)
+			)
+				.map((t) => t.slug)
+				.sort()
+		).toEqual(secondTemplates);
+
+		const create = (projectId: string, templateSlug: string, headersFor = memberHeaders) =>
+			SELF.fetch("http://localhost/api/wiki", {
+				method: "POST",
+				headers: { ...headersFor, "Content-Type": "application/json" },
+				body: JSON.stringify({ projectId, title: `From ${templateSlug}`, templateSlug }),
+			});
+		const made = await create(second.id, "templates-adr-second");
+		expect(made.status).toBe(201);
+		const page = (await (
+			await SELF.fetch(
+				`http://localhost/api/wiki/${((await made.json()) as { slug: string }).slug}`,
+				{
+					headers: memberHeaders,
+				}
+			)
+		).json()) as { content: string; project_id: string };
+		expect(page.project_id).toBe(second.id);
+		expect(page.content).toMatch(/# ADR NNNN/);
+
+		const crossProject = await create(second.id, "templates-adr", headers);
+		expect(crossProject.status).toBe(400);
+		expect(JSON.stringify(await crossProject.json())).toMatch(/another project/);
 	});
 
 	async function emptyWorkspace() {
@@ -5343,7 +5445,7 @@ describe("Wiki built-in template seeding on first project creation (PROJ-491)", 
 		expect(pages.find((p) => p.slug === "templates-adr")?.parent_id).toBe(parentId);
 	});
 
-	it("a second project created right after the first one's insert seeds no second set of templates, and the first set survives (PROJ-309)", async () => {
+	it("a project that commits just before another's batch still leaves both with a full set of templates (PROJ-309)", async () => {
 		const { workspaceId, userId } = await emptyWorkspace();
 		const ctx = (db: D1Database) => ({
 			db,
@@ -5363,33 +5465,8 @@ describe("Wiki built-in template seeding on first project creation (PROJ-491)", 
 			get(target, prop) {
 				if (prop === "batch") {
 					return async (stmts: D1PreparedStatement[]) => {
-						const result = await target.batch(stmts);
 						await race();
-						return result;
-					};
-				}
-				if (prop === "prepare") {
-					return (query: string) => {
-						const stmt = target.prepare(query);
-						if (!/^insert into "projects"/i.test(query)) return stmt;
-						return {
-							bind: (...args: unknown[]) => {
-								const bound = stmt.bind(...args);
-								const then =
-									(m: "raw" | "all" | "first" | "run") =>
-									async (...a: unknown[]) => {
-										const result = await (bound[m] as (...x: unknown[]) => unknown).apply(bound, a);
-										await race();
-										return result;
-									};
-								return {
-									raw: then("raw"),
-									all: then("all"),
-									first: then("first"),
-									run: then("run"),
-								};
-							},
-						};
+						return target.batch(stmts);
 					};
 				}
 				const value = Reflect.get(target, prop);
@@ -5397,11 +5474,17 @@ describe("Wiki built-in template seeding on first project creation (PROJ-491)", 
 			},
 		});
 
-		await createProject(ctx(racingDb), { name: "One", key: "ONE" });
+		const one = await createProject(ctx(racingDb), { name: "One", key: "ONE" });
 
 		expect(raced).toBe(true);
-
-		expect((await pagesOf(workspaceId)).map((p) => p.slug)).toEqual([
+		const pages = await pagesOf(workspaceId);
+		expect(pages.filter((p) => p.project_id === one.id).map((p) => p.slug)).toEqual([
+			"page-templates-one",
+			"templates-adr-one",
+			"templates-runbook-one",
+			"templates-spec-one",
+		]);
+		expect(pages.filter((p) => p.project_id !== one.id).map((p) => p.slug)).toEqual([
 			"page-templates",
 			"templates-adr",
 			"templates-runbook",
