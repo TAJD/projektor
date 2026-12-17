@@ -62,6 +62,45 @@ describe("useProjectTags", () => {
 		expect(await screen.findByText("bug,ui")).toBeTruthy();
 	});
 
+	it("keeps showing the current tags while a reload is in flight", async () => {
+		render(<Harness projectId="p1" />);
+		await screen.findByText("bug");
+		let release: () => void = () => {};
+		vi.stubGlobal(
+			"fetch",
+			vi.fn().mockImplementation(
+				() =>
+					new Promise((resolve) => {
+						release = () =>
+							resolve({
+								ok: true,
+								status: 200,
+								json: async () => ({
+									items: [...items, { id: "t2", name: "ui", color: "#0090ff", usageCount: 0 }],
+								}),
+							});
+					})
+			)
+		);
+		await act(async () => {
+			screen.getByRole("button", { name: "reload" }).click();
+		});
+		expect(screen.getByTestId("tags").textContent).toBe("bug");
+		await act(async () => release());
+		expect(await screen.findByText("bug,ui")).toBeTruthy();
+	});
+
+	it("clears the list when the project changes", async () => {
+		const { rerender } = render(<Harness projectId="p1" />);
+		await screen.findByText("bug");
+		vi.stubGlobal(
+			"fetch",
+			vi.fn().mockImplementation(() => new Promise(() => {}))
+		);
+		rerender(<Harness projectId="p2" />);
+		expect(screen.getByTestId("tags").textContent).toBe("loading");
+	});
+
 	it("reports a failed load", async () => {
 		vi.stubGlobal(
 			"fetch",

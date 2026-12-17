@@ -9,12 +9,11 @@ export interface ProjectTag {
 }
 
 export function useProjectTags(projectId: string | null | undefined, workspaceSlug?: string) {
-	const [tags, setTags] = useState<ProjectTag[] | null>(null);
+	const [loaded, setLoaded] = useState<{ projectId: string; tags: ProjectTag[] } | null>(null);
 	const [error, setError] = useState<string | null>(null);
 	const [version, setVersion] = useState(0);
 
 	useEffect(() => {
-		setTags(null);
 		setError(null);
 		if (!projectId) return;
 		let cancelled = false;
@@ -22,7 +21,7 @@ export function useProjectTags(projectId: string | null | undefined, workspaceSl
 			workspaceSlug,
 		})
 			.then((res) => {
-				if (!cancelled) setTags(Array.isArray(res?.items) ? res.items : []);
+				if (!cancelled) setLoaded({ projectId, tags: Array.isArray(res?.items) ? res.items : [] });
 			})
 			.catch((e: unknown) => {
 				if (!cancelled) setError(e instanceof Error ? e.message : "Failed to load tags");
@@ -33,5 +32,6 @@ export function useProjectTags(projectId: string | null | undefined, workspaceSl
 	}, [projectId, workspaceSlug, version]);
 
 	const reload = useCallback(() => setVersion((v) => v + 1), []);
+	const tags = projectId && loaded?.projectId === projectId ? loaded.tags : null;
 	return { tags, error, reload };
 }
