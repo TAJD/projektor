@@ -580,7 +580,7 @@ export default function ProjectTagSettings({
 					</Button>
 				</div>
 			)}
-			<p role="status" class="m-0 text-xs text-text-muted empty:hidden">
+			<p role="status" class="m-0 text-xs text-text-muted">
 				{notice}
 			</p>
 			{error && (
