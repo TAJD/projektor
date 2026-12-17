@@ -10,6 +10,8 @@ let tags: Tag[];
 let role: "admin" | "member" | null;
 let calls: Call[];
 let failWith: { status: number; error: string } | null;
+let roleFails: boolean;
+let respond: ((call: Call) => Promise<unknown> | undefined) | null;
 
 function json(status: number, body: unknown) {
 	return Promise.resolve({ ok: status < 400, status, json: async () => body });
@@ -24,18 +26,24 @@ beforeEach(() => {
 	role = "admin";
 	calls = [];
 	failWith = null;
+	roleFails = false;
+	respond = null;
 	vi.stubGlobal(
 		"fetch",
 		vi.fn().mockImplementation((url: unknown, opts?: RequestInit) => {
 			const u = String(url);
 			const method = opts?.method ?? "GET";
 			if (u.includes("/projects?writable=true")) {
+				if (roleFails) return json(500, { error: "boom" });
 				return json(200, role ? [{ id: "p1", role }] : []);
 			}
 			if (method === "GET" && u.endsWith("/api/projects/p1/tags")) {
 				return json(200, { items: tags.map((t) => ({ ...t })) });
 			}
-			calls.push({ method, url: u, body: opts?.body ? JSON.parse(String(opts.body)) : undefined });
+			const call = { method, url: u, body: opts?.body ? JSON.parse(String(opts.body)) : undefined };
+			calls.push(call);
+			const custom = respond?.(call);
+			if (custom) return custom;
 			if (failWith) return json(failWith.status, { error: failWith.error });
 			return json(200, { ok: true });
 		})
@@ -223,5 +231,271 @@ describe("ProjectTagSettings", () => {
 		} finally {
 			document.removeEventListener("keydown", onKey);
 		}
+	});
+
+	it("shows a viewer whose role lookup finds no grant the list read-only", async () => {
+		role = null;
+		render(<ProjectTagSettings projectId="p1" workspaceSlug="ws" />);
+		expect(await screen.findByText("Only project admins can change tags.")).toBeTruthy();
+		expect(screen.getByText("bug")).toBeTruthy();
+		expect(screen.queryByRole("button", { name: /Edit tag/ })).toBeNull();
+	});
+
+	it("reports a failed role lookup with a retry instead of calling the admin a non-admin", async () => {
+		roleFails = true;
+		render(<ProjectTagSettings projectId="p1" workspaceSlug="ws" />);
+		expect(
+			(await screen.findByRole("alert")).textContent?.includes(
+				"Couldn't check whether you can change tags."
+			)
+		).toBe(true);
+		expect(screen.queryByText("Only project admins can change tags.")).toBeNull();
+		roleFails = false;
+		fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+		expect(await screen.findByRole("button", { name: "Edit tag bug" })).toBeTruthy();
+		expect(screen.queryByRole("alert")).toBeNull();
+	});
+});
+
+describe("ProjectTagSettings against a list that changed elsewhere", () => {
+	it("asks before merging into a tag created after the list loaded", async () => {
+		await renderAdmin();
+		tags.push({ id: "t9", name: "defect", color: "#46a758", usageCount: 2 });
+		tags[0] = { ...tags[0], usageCount: 4 };
+		fireEvent.click(screen.getByRole("button", { name: "Edit tag bug" }));
+		fireEvent.input(screen.getByRole("textbox", { name: "Tag name" }), {
+			target: { value: "defect" },
+		});
+		fireEvent.click(screen.getByRole("button", { name: "Save" }));
+		expect(
+			await screen.findByText(
+				"“defect” already exists. Merging moves 4 issues from “bug” to “defect” and deletes “bug”."
+			)
+		).toBeTruthy();
+		expect(calls).toEqual([]);
+		expect(await screen.findByText("defect", { selector: "li span[title]" })).toBeTruthy();
+	});
+
+	it("re-checks for a merge when the server answers a rename with 409", async () => {
+		await renderAdmin();
+		respond = (call) => {
+			if (call.method !== "PATCH") return undefined;
+			respond = null;
+			tags.push({ id: "t9", name: "defect", color: "#46a758", usageCount: 2 });
+			return json(409, {
+				error: 'A tag "defect" was just created in this project; retry to merge',
+			});
+		};
+		fireEvent.click(screen.getByRole("button", { name: "Edit tag bug" }));
+		fireEvent.input(screen.getByRole("textbox", { name: "Tag name" }), {
+			target: { value: "defect" },
+		});
+		fireEvent.click(screen.getByRole("button", { name: "Save" }));
+		expect(
+			await screen.findByText(/“defect” already exists\. Merging moves 3 issues/)
+		).toBeTruthy();
+		expect(calls).toHaveLength(1);
+
+		fireEvent.click(screen.getByRole("button", { name: "Merge into “defect”" }));
+		await waitFor(() => expect(calls).toHaveLength(2));
+		expect(calls[1]).toEqual({
+			method: "PATCH",
+			url: "/api/projects/p1/tags/t1",
+			body: { name: "defect" },
+		});
+	});
+
+	it("calls a rename the server merged a merge", async () => {
+		await renderAdmin();
+		respond = (call) =>
+			call.method === "PATCH"
+				? json(200, { id: "t9", name: "defect", color: "#46a758", usageCount: 5, mergedFrom: "t1" })
+				: undefined;
+		fireEvent.click(screen.getByRole("button", { name: "Edit tag bug" }));
+		fireEvent.input(screen.getByRole("textbox", { name: "Tag name" }), {
+			target: { value: "defect" },
+		});
+		fireEvent.click(screen.getByRole("button", { name: "Save" }));
+		await waitFor(() =>
+			expect(screen.getByRole("status").textContent).toBe("Merged “bug” into “defect”.")
+		);
+	});
+
+	it("drops a tag deleted elsewhere when its delete comes back 404", async () => {
+		await renderAdmin();
+		failWith = { status: 404, error: "Tag not found" };
+		fireEvent.click(screen.getByRole("button", { name: "Delete tag bug" }));
+		tags = tags.filter((t) => t.id !== "t1");
+		fireEvent.click(screen.getByRole("button", { name: "Delete tag" }));
+		await waitFor(() =>
+			expect(screen.getByRole("status").textContent).toBe("“bug” was already deleted.")
+		);
+		await waitFor(() =>
+			expect(screen.queryByText("bug", { selector: "li span[title]" })).toBeNull()
+		);
+		expect(screen.queryByRole("button", { name: "Edit tag bug" })).toBeNull();
+		expect(screen.queryByRole("alert")).toBeNull();
+	});
+
+	it("drops a tag deleted elsewhere when its edit comes back 404", async () => {
+		await renderAdmin();
+		failWith = { status: 404, error: "Tag not found" };
+		fireEvent.click(screen.getByRole("button", { name: "Edit tag bug" }));
+		fireEvent.click(screen.getByRole("button", { name: "Colour Purple" }));
+		tags = tags.filter((t) => t.id !== "t1");
+		fireEvent.click(screen.getByRole("button", { name: "Save" }));
+		await waitFor(() =>
+			expect(screen.getByRole("status").textContent).toBe("“bug” no longer exists.")
+		);
+		await waitFor(() =>
+			expect(screen.queryByText("bug", { selector: "li span[title]" })).toBeNull()
+		);
+		expect(screen.queryByRole("button", { name: "Edit tag bug" })).toBeNull();
+	});
+
+	it("reloads the list when an add is refused as a duplicate", async () => {
+		await renderAdmin();
+		failWith = { status: 409, error: 'The project already has a tag "docs"' };
+		tags.push({ id: "t9", name: "docs", color: "#46a758", usageCount: 0 });
+		fireEvent.input(screen.getByRole("textbox", { name: "New tag name" }), {
+			target: { value: "docs" },
+		});
+		fireEvent.click(screen.getByRole("button", { name: "Add tag" }));
+		expect(await screen.findByText("docs", { selector: "li span[title]" })).toBeTruthy();
+	});
+});
+
+describe("ProjectTagSettings focus and Escape", () => {
+	function holdNext(method: string) {
+		let release: () => void = () => {};
+		respond = (call) => {
+			if (call.method !== method) return undefined;
+			respond = null;
+			return new Promise((resolve) => {
+				release = () =>
+					resolve({
+						ok: false,
+						status: 403,
+						json: async () => ({ error: "Managing a project's tags needs admin on the project" }),
+					});
+			});
+		};
+		return () => release();
+	}
+
+	function dropFocusLikeABrowser() {
+		const heading = screen.getByRole("heading", { name: "Tags" });
+		heading.focus();
+		heading.blur();
+		expect(document.activeElement).toBe(document.body);
+	}
+
+	it("puts focus back in the name field after a failed save", async () => {
+		await renderAdmin();
+		const release = holdNext("PATCH");
+		fireEvent.click(screen.getByRole("button", { name: "Edit tag bug" }));
+		fireEvent.click(screen.getByRole("button", { name: "Colour Purple" }));
+		fireEvent.click(screen.getByRole("button", { name: "Save" }));
+		await screen.findByRole("button", { name: "Saving…" });
+		dropFocusLikeABrowser();
+		release();
+		await screen.findByRole("alert");
+		await waitFor(() =>
+			expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Tag name" }))
+		);
+	});
+
+	it("puts focus back on the delete prompt after a failed delete", async () => {
+		await renderAdmin();
+		const release = holdNext("DELETE");
+		fireEvent.click(screen.getByRole("button", { name: "Delete tag bug" }));
+		fireEvent.click(screen.getByRole("button", { name: "Delete tag" }));
+		await screen.findByRole("button", { name: "Deleting…" });
+		dropFocusLikeABrowser();
+		release();
+		await screen.findByRole("alert");
+		const group = screen.getByRole("group", { name: "Delete tag bug" });
+		await waitFor(() => expect(group.contains(document.activeElement)).toBe(true));
+	});
+
+	it("keeps Escape from closing the dialog while a delete is in flight", async () => {
+		await renderAdmin();
+		let finish: (value: unknown) => void = () => {};
+		respond = (call) =>
+			call.method === "DELETE"
+				? new Promise((resolve) => {
+						finish = resolve;
+					})
+				: undefined;
+		const dialogEscape = vi.fn();
+		const onKey = (e: KeyboardEvent) => {
+			if (e.key === "Escape" && !e.defaultPrevented) dialogEscape();
+		};
+		document.addEventListener("keydown", onKey);
+		try {
+			fireEvent.click(screen.getByRole("button", { name: "Delete tag bug" }));
+			fireEvent.click(screen.getByRole("button", { name: "Delete tag" }));
+			await screen.findByRole("button", { name: "Deleting…" });
+			fireEvent.keyDown(document.body, { key: "Escape" });
+			expect(dialogEscape).not.toHaveBeenCalled();
+			tags = tags.filter((t) => t.id !== "t1");
+			finish({ ok: true, status: 200, json: async () => ({ ok: true }) });
+			await waitFor(() => expect(screen.queryByText("bug")).toBeNull());
+		} finally {
+			document.removeEventListener("keydown", onKey);
+		}
+	});
+});
+
+describe("ProjectTagSettings across reloads", () => {
+	it("keeps an edit in progress in one row when another tag is added", async () => {
+		await renderAdmin();
+		fireEvent.click(screen.getByRole("button", { name: "Edit tag Frontend" }));
+		fireEvent.input(screen.getByRole("textbox", { name: "Tag name" }), {
+			target: { value: "Front end" },
+		});
+		fireEvent.input(screen.getByRole("textbox", { name: "New tag name" }), {
+			target: { value: "urgent" },
+		});
+		tags.push({ id: "t3", name: "urgent", color: "#46a758", usageCount: 0 });
+		fireEvent.click(screen.getByRole("button", { name: "Add tag" }));
+		expect(await screen.findByText("urgent", { selector: "li span[title]" })).toBeTruthy();
+		expect((screen.getByRole("textbox", { name: "Tag name" }) as HTMLInputElement).value).toBe(
+			"Front end"
+		);
+	});
+
+	it("clears the last notice when the next action starts", async () => {
+		await renderAdmin();
+		fireEvent.input(screen.getByRole("textbox", { name: "New tag name" }), {
+			target: { value: "urgent" },
+		});
+		tags.push({ id: "t3", name: "urgent", color: "#46a758", usageCount: 0 });
+		fireEvent.click(screen.getByRole("button", { name: "Add tag" }));
+		await waitFor(() => expect(screen.getByRole("status").textContent).toBe("Added “urgent”."));
+		fireEvent.click(await screen.findByRole("button", { name: "Edit tag bug" }));
+		expect(screen.getByRole("status").textContent).toBe("");
+	});
+
+	it("says in the merge prompt that the kept tag takes the new colour", async () => {
+		await renderAdmin();
+		fireEvent.click(screen.getByRole("button", { name: "Edit tag bug" }));
+		fireEvent.input(screen.getByRole("textbox", { name: "Tag name" }), {
+			target: { value: "Frontend" },
+		});
+		fireEvent.click(screen.getByRole("button", { name: "Colour Purple" }));
+		fireEvent.click(screen.getByRole("button", { name: "Save" }));
+		expect(
+			await screen.findByText(
+				"“Frontend” already exists. Merging moves 3 issues from “bug” to “Frontend”, sets its colour to Purple and deletes “bug”."
+			)
+		).toBeTruthy();
+	});
+
+	it("gives each colour swatch a phone-sized tap target", async () => {
+		await renderAdmin();
+		fireEvent.click(screen.getByRole("button", { name: "Edit tag bug" }));
+		const swatch = screen.getByRole("button", { name: "Colour Red" });
+		expect(swatch.classList.contains("h-11")).toBe(true);
 	});
 });

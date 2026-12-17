@@ -17,28 +17,71 @@ const ALERT_CLASS = "m-0 mt-1 text-xs text-danger-text";
 const foldTagName = (name: string) => name.replace(/[A-Z]/g, (c) => c.toLowerCase());
 const trimTagName = (name: string) => name.replace(/^[ \t\n\r]+|[ \t\n\r]+$/g, "");
 const issueCount = (n: number) => `${n} issue${n === 1 ? "" : "s"}`;
+const colorName = (value: string) =>
+	PROJECT_COLORS.find((c) => c.value === value.toLowerCase())?.name ?? value;
 
 function errorText(e: unknown): string {
 	if (e instanceof ApiError && e.detail && e.detail !== String(e.status)) return e.detail;
 	return e instanceof Error ? e.message : String(e);
 }
 
-function mergeMessage(tag: ProjectTag, target: ProjectTag, newName: string): string {
-	const rename = newName === target.name ? "" : `, renames it “${newName}”`;
-	return (
-		`“${target.name}” already exists. Merging moves ${issueCount(tag.usageCount)} from ` +
-		`“${tag.name}” to “${target.name}”${rename} and deletes “${tag.name}”.`
-	);
-}
+const errorStatus = (e: unknown) => (e instanceof ApiError ? e.status : null);
 
 function focusFirstButton(el: HTMLElement | null) {
 	el?.querySelector<HTMLButtonElement>("button:not([disabled])")?.focus();
 }
 
-function useCanManageTags(projectId: string, workspaceSlug: string | undefined): boolean | null {
-	const [canManage, setCanManage] = useState<boolean | null>(null);
+function findMergeTarget(
+	list: readonly ProjectTag[],
+	tag: ProjectTag,
+	newName: string
+): ProjectTag | undefined {
+	const fold = foldTagName(newName);
+	if (fold === foldTagName(tag.name)) return undefined;
+	return list.find((t) => t.id !== tag.id && foldTagName(t.name) === fold);
+}
+
+interface MergePlan {
+	target: ProjectTag;
+	count: number;
+}
+
+function mergeMessage(
+	tag: ProjectTag,
+	plan: MergePlan,
+	newName: string,
+	color: string | undefined
+): string {
+	const { target } = plan;
+	const rename = newName === target.name ? "" : `, renames it “${newName}”`;
+	const recolour =
+		color && color.toLowerCase() !== target.color.toLowerCase()
+			? `, sets its colour to ${colorName(color)}`
+			: "";
+	return (
+		`“${target.name}” already exists. Merging moves ${issueCount(plan.count)} from ` +
+		`“${tag.name}” to “${target.name}”${rename}${recolour} and deletes “${tag.name}”.`
+	);
+}
+
+function useSwallowEscape(active: boolean) {
 	useEffect(() => {
-		setCanManage(null);
+		if (!active) return;
+		const onKeyDown = (e: KeyboardEvent) => {
+			if (e.key === "Escape") e.preventDefault();
+		};
+		document.addEventListener("keydown", onKeyDown, true);
+		return () => document.removeEventListener("keydown", onKeyDown, true);
+	}, [active]);
+}
+
+type Permission = "loading" | "admin" | "member" | "error";
+
+function useTagPermission(projectId: string, workspaceSlug: string | undefined) {
+	const [permission, setPermission] = useState<Permission>("loading");
+	const [attempt, setAttempt] = useState(0);
+	useEffect(() => {
+		setPermission("loading");
 		let cancelled = false;
 		const ws = encodeURIComponent(resolveWorkspaceSlug(workspaceSlug));
 		apiFetch<Array<{ id: string; role?: string }>>(
@@ -47,16 +90,16 @@ function useCanManageTags(projectId: string, workspaceSlug: string | undefined):
 		)
 			.then((rows) => {
 				const row = Array.isArray(rows) ? rows.find((p) => p.id === projectId) : undefined;
-				if (!cancelled) setCanManage(row?.role === "admin");
+				if (!cancelled) setPermission(row?.role === "admin" ? "admin" : "member");
 			})
 			.catch(() => {
-				if (!cancelled) setCanManage(false);
+				if (!cancelled) setPermission("error");
 			});
 		return () => {
 			cancelled = true;
 		};
-	}, [projectId, workspaceSlug]);
-	return canManage;
+	}, [projectId, workspaceSlug, attempt]);
+	return { permission, retry: () => setAttempt((a) => a + 1) };
 }
 
 function ColorSwatches({
@@ -65,7 +108,7 @@ function ColorSwatches({
 	onPick,
 }: Readonly<{ value: string; disabled: boolean; onPick: (color: string) => void }>) {
 	return (
-		<fieldset class="border-0 p-0 m-0 flex items-center gap-2 flex-wrap" aria-label="Tag colour">
+		<fieldset class="border-0 p-0 m-0 flex items-center flex-wrap" aria-label="Tag colour">
 			{PROJECT_COLORS.map((c) => {
 				const selected = value.toLowerCase() === c.value;
 				return (
@@ -77,15 +120,20 @@ function ColorSwatches({
 						aria-pressed={selected}
 						disabled={disabled}
 						onClick={() => onPick(c.value)}
-						class="w-7 h-7 rounded-full border-2 cursor-pointer disabled:opacity-50 inline-flex items-center justify-center"
-						style={{
-							backgroundColor: c.value,
-							borderColor: selected ? "var(--text-base)" : "transparent",
-							color: "#fff",
-							textShadow: "0 1px 2px rgba(0,0,0,0.55)",
-						}}
+						class="w-10.5 h-11 p-0 border-0 bg-transparent rounded-full cursor-pointer disabled:opacity-50 inline-flex items-center justify-center"
 					>
-						{selected ? <CheckIcon className="h-3 w-3" aria-hidden="true" /> : null}
+						<span
+							aria-hidden="true"
+							class="w-7 h-7 rounded-full border-2 inline-flex items-center justify-center"
+							style={{
+								backgroundColor: c.value,
+								borderColor: selected ? "var(--text-base)" : "transparent",
+								color: "#fff",
+								textShadow: "0 1px 2px rgba(0,0,0,0.55)",
+							}}
+						>
+							{selected ? <CheckIcon className="h-3 w-3" aria-hidden="true" /> : null}
+						</span>
 					</button>
 				);
 			})}
@@ -93,29 +141,50 @@ function ColorSwatches({
 	);
 }
 
-type TagApi = (method: "PATCH" | "DELETE", tagId: string, body?: unknown) => Promise<void>;
+type TagApi = (
+	method: "PATCH" | "DELETE",
+	tagId: string,
+	body?: unknown
+) => Promise<{ mergedFrom?: string } | null>;
+
+interface TagActions {
+	api: TagApi;
+	fetchTags: () => Promise<ProjectTag[]>;
+	reload: () => void;
+}
+
 type Done = (notice: string | null) => void;
 
 function TagEditForm({
 	tag,
-	tags,
-	api,
+	actions,
 	onDone,
-}: Readonly<{ tag: ProjectTag; tags: readonly ProjectTag[]; api: TagApi; onDone: Done }>) {
+}: Readonly<{ tag: ProjectTag; actions: TagActions; onDone: Done }>) {
 	const [name, setName] = useState(tag.name);
 	const [color, setColor] = useState(tag.color);
-	const [mergeInto, setMergeInto] = useState<ProjectTag | null>(null);
+	const [merge, setMerge] = useState<MergePlan | null>(null);
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const inputRef = useRef<HTMLInputElement>(null);
 	const confirmRef = useRef<HTMLDivElement>(null);
+	useSwallowEscape(busy);
 
 	useEffect(() => {
-		if (mergeInto) focusFirstButton(confirmRef.current);
+		if (busy) return;
+		if (merge) focusFirstButton(confirmRef.current);
 		else inputRef.current?.focus();
-	}, [mergeInto]);
+	}, [merge, busy, error]);
 
-	async function submit(target: ProjectTag | null) {
+	async function planMerge(newName: string): Promise<MergePlan | null> {
+		const fresh = await actions.fetchTags();
+		const target = findMergeTarget(fresh, tag, newName);
+		if (!target) return null;
+		actions.reload();
+		const self = fresh.find((t) => t.id === tag.id);
+		return { target, count: self?.usageCount ?? tag.usageCount };
+	}
+
+	async function submit(confirmed: MergePlan | null) {
 		const trimmed = trimTagName(name);
 		if (!trimmed) {
 			setError("A tag needs a name");
@@ -125,37 +194,45 @@ function TagEditForm({
 		if (trimmed !== tag.name) body.name = trimmed;
 		if (color !== tag.color) body.color = color;
 		if (body.name === undefined && body.color === undefined) return onDone(null);
-		if (body.name !== undefined && !target) {
-			const fold = foldTagName(trimmed);
-			const existing =
-				fold === foldTagName(tag.name)
-					? undefined
-					: tags.find((t) => t.id !== tag.id && foldTagName(t.name) === fold);
-			if (existing) {
-				setError(null);
-				setMergeInto(existing);
-				return;
-			}
-		}
 		setBusy(true);
 		setError(null);
 		try {
-			await api("PATCH", tag.id, body);
-			onDone(target ? `Merged “${tag.name}” into “${trimmed}”.` : `Saved “${trimmed}”.`);
+			if (body.name !== undefined && !confirmed) {
+				const plan = await planMerge(trimmed);
+				if (plan) {
+					setMerge(plan);
+					setBusy(false);
+					return;
+				}
+			}
+			const res = await actions.api("PATCH", tag.id, body);
+			const merged = confirmed !== null || Boolean(res?.mergedFrom);
+			onDone(merged ? `Merged “${tag.name}” into “${trimmed}”.` : `Saved “${trimmed}”.`);
 		} catch (e) {
+			const status = errorStatus(e);
+			if (status === 404) return onDone(`“${tag.name}” no longer exists.`);
+			if (status === 409 && body.name !== undefined && !confirmed) {
+				const plan = await planMerge(trimmed).catch(() => null);
+				if (plan) {
+					setMerge(plan);
+					setBusy(false);
+					return;
+				}
+			}
+			if (status === 409) actions.reload();
 			setError(errorText(e));
-			setMergeInto(null);
+			setMerge(null);
 			setBusy(false);
 		}
 	}
 
 	function cancel() {
 		if (busy) return;
-		if (mergeInto) setMergeInto(null);
+		if (merge) setMerge(null);
 		else onDone(null);
 	}
 
-	const locked = busy || mergeInto !== null;
+	const locked = busy || merge !== null;
 	return (
 		<form
 			class="flex flex-col gap-2 w-full"
@@ -181,10 +258,10 @@ function TagEditForm({
 				onInput={(e) => setName((e.target as HTMLInputElement).value)}
 			/>
 			<ColorSwatches value={color} disabled={locked} onPick={setColor} />
-			{mergeInto ? (
+			{merge ? (
 				<div ref={confirmRef} class="flex flex-col gap-2">
 					<p class="m-0 text-sm text-text-base">
-						{mergeMessage(tag, mergeInto, trimTagName(name))}
+						{mergeMessage(tag, merge, trimTagName(name), color !== tag.color ? color : undefined)}
 					</p>
 					<div class="flex gap-2 flex-wrap">
 						<Button
@@ -192,9 +269,9 @@ function TagEditForm({
 							variant="danger"
 							size="sm"
 							disabled={busy}
-							onClick={() => submit(mergeInto)}
+							onClick={() => submit(merge)}
 						>
-							{busy ? "Merging…" : `Merge into “${mergeInto.name}”`}
+							{busy ? "Merging…" : `Merge into “${merge.target.name}”`}
 						</Button>
 						<Button type="button" variant="outline" size="sm" disabled={busy} onClick={cancel}>
 							Back
@@ -222,21 +299,27 @@ function TagEditForm({
 
 function TagDeleteConfirm({
 	tag,
-	api,
+	actions,
 	onDone,
-}: Readonly<{ tag: ProjectTag; api: TagApi; onDone: Done }>) {
+}: Readonly<{ tag: ProjectTag; actions: TagActions; onDone: Done }>) {
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const ref = useRef<HTMLFieldSetElement>(null);
-	useEffect(() => focusFirstButton(ref.current), []);
+	useSwallowEscape(busy);
+
+	useEffect(() => {
+		if (!busy) focusFirstButton(ref.current);
+	}, [busy, error]);
 
 	async function confirm() {
 		setBusy(true);
 		setError(null);
 		try {
-			await api("DELETE", tag.id);
+			await actions.api("DELETE", tag.id);
 			onDone(`Deleted “${tag.name}”.`);
 		} catch (e) {
+			if (errorStatus(e) === 404) return onDone(`“${tag.name}” was already deleted.`);
+			if (errorStatus(e) === 409) actions.reload();
 			setError(errorText(e));
 			setBusy(false);
 		}
@@ -248,9 +331,9 @@ function TagDeleteConfirm({
 			class="flex flex-col gap-2 w-full min-w-0 border-0 p-0 m-0"
 			aria-label={`Delete tag ${tag.name}`}
 			onKeyDown={(e) => {
-				if (e.key === "Escape" && !busy) {
+				if (e.key === "Escape") {
 					e.preventDefault();
-					onDone(null);
+					if (!busy) onDone(null);
 				}
 			}}
 		>
@@ -285,15 +368,15 @@ function TagDeleteConfirm({
 
 function TagRow({
 	tag,
-	tags,
 	canManage,
-	api,
+	actions,
+	onStart,
 	onChanged,
 }: Readonly<{
 	tag: ProjectTag;
-	tags: readonly ProjectTag[];
 	canManage: boolean;
-	api: TagApi;
+	actions: TagActions;
+	onStart: () => void;
 	onChanged: (notice: string) => void;
 }>) {
 	const [mode, setMode] = useState<"view" | "edit" | "delete">("view");
@@ -307,6 +390,11 @@ function TagRow({
 		}
 	}, [mode]);
 
+	function start(next: "edit" | "delete") {
+		onStart();
+		setMode(next);
+	}
+
 	function done(notice: string | null) {
 		returnFocus.current = notice === null;
 		setMode("view");
@@ -315,8 +403,8 @@ function TagRow({
 
 	return (
 		<li ref={rowRef} class="flex items-center gap-2 py-2 border-b border-border last:border-b-0">
-			{mode === "edit" && <TagEditForm tag={tag} tags={tags} api={api} onDone={done} />}
-			{mode === "delete" && <TagDeleteConfirm tag={tag} api={api} onDone={done} />}
+			{mode === "edit" && <TagEditForm tag={tag} actions={actions} onDone={done} />}
+			{mode === "delete" && <TagDeleteConfirm tag={tag} actions={actions} onDone={done} />}
 			{mode === "view" && (
 				<>
 					<span class="flex-1 min-w-0 flex">
@@ -330,7 +418,7 @@ function TagRow({
 								variant="outline"
 								size="sm"
 								aria-label={`Edit tag ${tag.name}`}
-								onClick={() => setMode("edit")}
+								onClick={() => start("edit")}
 							>
 								Edit
 							</Button>
@@ -339,7 +427,7 @@ function TagRow({
 								variant="outline"
 								size="sm"
 								aria-label={`Delete tag ${tag.name}`}
-								onClick={() => setMode("delete")}
+								onClick={() => start("delete")}
 							>
 								Delete
 							</Button>
@@ -354,11 +442,15 @@ function TagRow({
 function AddTagForm({
 	projectId,
 	workspaceSlug,
+	onStart,
 	onAdded,
+	reload,
 }: Readonly<{
 	projectId: string;
 	workspaceSlug: string | undefined;
+	onStart: () => void;
 	onAdded: (notice: string) => void;
+	reload: () => void;
 }>) {
 	const [name, setName] = useState("");
 	const [busy, setBusy] = useState(false);
@@ -368,6 +460,7 @@ function AddTagForm({
 	async function add() {
 		const trimmed = trimTagName(name);
 		if (!trimmed || busy) return;
+		onStart();
 		setBusy(true);
 		setError(null);
 		try {
@@ -379,6 +472,7 @@ function AddTagForm({
 			setName("");
 			onAdded(`Added “${trimmed}”.`);
 		} catch (e) {
+			if (errorStatus(e) === 409) reload();
 			setError(errorText(e));
 		} finally {
 			setBusy(false);
@@ -424,16 +518,26 @@ export default function ProjectTagSettings({
 	workspaceSlug,
 }: Readonly<{ projectId: string; workspaceSlug?: string }>) {
 	const { tags, error, reload } = useProjectTags(projectId, workspaceSlug);
-	const canManage = useCanManageTags(projectId, workspaceSlug);
+	const { permission, retry } = useTagPermission(projectId, workspaceSlug);
 	const [notice, setNotice] = useState("");
 	const headingRef = useRef<HTMLHeadingElement>(null);
+	const tagsPath = `/api/projects/${encodeURIComponent(projectId)}/tags`;
 
-	const api: TagApi = async (method, tagId, body) => {
-		await apiFetch(
-			`/api/projects/${encodeURIComponent(projectId)}/tags/${encodeURIComponent(tagId)}`,
-			{ method, workspaceSlug, body }
-		);
+	const actions: TagActions = {
+		api: (method, tagId, body) =>
+			apiFetch<{ mergedFrom?: string } | null>(`${tagsPath}/${encodeURIComponent(tagId)}`, {
+				method,
+				workspaceSlug,
+				body,
+			}),
+		fetchTags: () =>
+			apiFetch<{ items: ProjectTag[] }>(tagsPath, { workspaceSlug }).then((res) =>
+				Array.isArray(res?.items) ? res.items : []
+			),
+		reload,
 	};
+
+	const clearNotice = () => setNotice("");
 
 	function rowChanged(message: string) {
 		setNotice(message);
@@ -451,11 +555,27 @@ export default function ProjectTagSettings({
 			<h3 id="project-tags-heading" ref={headingRef} tabIndex={-1} class={HEADING_CLASS}>
 				Tags
 			</h3>
-			{canManage === true && (
-				<AddTagForm projectId={projectId} workspaceSlug={workspaceSlug} onAdded={added} />
+			{permission === "admin" && (
+				<AddTagForm
+					projectId={projectId}
+					workspaceSlug={workspaceSlug}
+					onStart={clearNotice}
+					onAdded={added}
+					reload={reload}
+				/>
 			)}
-			{canManage === false && (
+			{permission === "member" && (
 				<p class="m-0 mb-2 text-xs text-text-muted">Only project admins can change tags.</p>
+			)}
+			{permission === "error" && (
+				<div class="flex items-center gap-2 mb-2 flex-wrap">
+					<p role="alert" class="m-0 text-xs text-danger-text">
+						Couldn't check whether you can change tags.
+					</p>
+					<Button type="button" variant="outline" size="sm" onClick={retry}>
+						Retry
+					</Button>
+				</div>
 			)}
 			<p role="status" class="m-0 text-xs text-text-muted empty:hidden">
 				{notice}
@@ -466,16 +586,16 @@ export default function ProjectTagSettings({
 				</p>
 			)}
 			{!error && tags === null && <p class="m-0 text-sm text-text-muted">Loading tags…</p>}
-			{!error && tags?.length === 0 && <p class="m-0 text-sm text-text-muted">No tags yet.</p>}
-			{!error && tags && tags.length > 0 && (
+			{tags?.length === 0 && <p class="m-0 text-sm text-text-muted">No tags yet.</p>}
+			{tags && tags.length > 0 && (
 				<ul class="list-none m-0 p-0">
 					{tags.map((t) => (
 						<TagRow
 							key={t.id}
 							tag={t}
-							tags={tags}
-							canManage={canManage === true}
-							api={api}
+							canManage={permission === "admin"}
+							actions={actions}
+							onStart={clearNotice}
 							onChanged={rowChanged}
 						/>
 					))}
