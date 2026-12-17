@@ -13,6 +13,7 @@ import {
 	SearchIssuesInputSchema,
 	UpdateIssueSchema,
 } from "../schemas/issues";
+import { TAG_NAME_MAX, trimTagName } from "../schemas/project-tags";
 import {
 	canWriteProject,
 	effectiveProjectRole,
@@ -61,6 +62,7 @@ import {
 	resolveVisibleIssueIdParam,
 	workspaceScopeNoIndex,
 } from "./issue-ref";
+import { buildIssueTagStatements, foldTagName, loadTagsByIssue, type TagRef } from "./project-tags";
 import { resolveProjectIdParam, resolveVisibleProjectIdParam } from "./projects";
 import { broadcastWorkspaceEvent } from "./realtime";
 import { inChunks, sanitizeFtsQuery } from "./sql";
@@ -170,17 +172,14 @@ async function validateParent(
 
 type ListIssuesFilters = z.infer<typeof ListIssuesSchema>;
 
-// Mirrors the per-label cap in schemas/issues.ts (z.string().max(50)).
-const MAX_LABEL_LENGTH = 50;
-
 type LabelFilter = Readonly<{ labels?: string[]; labelsMode?: "all" | "any" }>;
 
-function labelMatch(filter: LabelFilter): { labels: string[]; having: string } | null {
-	const labels = [...new Set(filter.labels ?? [])];
-	if (labels.length === 0) return null;
+function labelMatch(filter: LabelFilter): { folds: string[]; having: string } | null {
+	const folds = [...new Set((filter.labels ?? []).map(foldTagName))];
+	if (folds.length === 0) return null;
 	const having =
-		filter.labelsMode === "any" ? "" : ` GROUP BY issue_id HAVING COUNT(*) = ${labels.length}`;
-	return { labels, having };
+		filter.labelsMode === "any" ? "" : ` GROUP BY it.issue_id HAVING COUNT(*) = ${folds.length}`;
+	return { folds, having };
 }
 
 function labelFilterSql(
@@ -190,10 +189,12 @@ function labelFilterSql(
 ): { sql: string; params: string[] } {
 	const match = labelMatch(filter);
 	if (!match) return { sql: "", params: [] };
-	const marks = match.labels.map(() => "?").join(", ");
+	const marks = match.folds.map(() => "?").join(", ");
 	return {
-		sql: ` AND ${idCol} IN (SELECT issue_id FROM issue_labels WHERE workspace_id = ? AND label IN (${marks})${match.having})`,
-		params: [workspaceId, ...match.labels],
+		sql: ` AND ${idCol} IN (SELECT it.issue_id FROM project_tags t
+			CROSS JOIN issue_tags it ON it.workspace_id = t.workspace_id AND it.tag_id = t.id
+			WHERE t.workspace_id = ? AND t.name_fold IN (${marks})${match.having})`,
+		params: [workspaceId, ...match.folds],
 	};
 }
 
@@ -201,38 +202,14 @@ function addLabelFilter(conditions: Condition[], workspaceId: string, filters: L
 	const match = labelMatch(filters);
 	if (!match) return;
 	const values = sql.join(
-		match.labels.map((l) => sql`${l}`),
+		match.folds.map((f) => sql`${f}`),
 		sql`, `
 	);
 	conditions.push(
-		sql`${schema.issues.id} IN (SELECT issue_id FROM issue_labels WHERE workspace_id = ${workspaceId} AND label IN (${values})${sql.raw(match.having)})`
+		sql`${schema.issues.id} IN (SELECT it.issue_id FROM project_tags t
+			CROSS JOIN issue_tags it ON it.workspace_id = t.workspace_id AND it.tag_id = t.id
+			WHERE t.workspace_id = ${workspaceId} AND t.name_fold IN (${values})${sql.raw(match.having)})`
 	);
-}
-
-function buildLabelIndexStatements(
-	ctx: ServiceCtx,
-	id: string,
-	labels: readonly string[],
-	replace: boolean
-): D1PreparedStatement[] {
-	const statements: D1PreparedStatement[] = [];
-	if (replace) {
-		statements.push(
-			ctx.db
-				.prepare("DELETE FROM issue_labels WHERE issue_id = ? AND workspace_id = ?")
-				.bind(id, ctx.workspaceId)
-		);
-	}
-	if (labels.length > 0) {
-		statements.push(
-			ctx.db
-				.prepare(
-					"INSERT OR IGNORE INTO issue_labels (issue_id, workspace_id, label) SELECT ?, ?, value FROM json_each(?) WHERE type = 'text'"
-				)
-				.bind(id, ctx.workspaceId, JSON.stringify(labels))
-		);
-	}
-	return statements;
 }
 
 const MAX_STATUS_IDS_FILTER = 50;
@@ -452,7 +429,6 @@ export async function listIssues(
 			status: schema.issues.status,
 			priority: schema.issues.priority,
 			assignee_id: schema.issues.assigneeId,
-			labels: sql<string>`${schema.issues.labels}`,
 			parent_id: schema.issues.parentId,
 			type_id: schema.issues.typeId,
 			status_id: schema.issues.statusId,
@@ -489,6 +465,7 @@ export async function listIssues(
 	const nextCursor = hasMore && lastItem ? `${lastItem.created_at}:${lastItem.id}` : null;
 
 	const issueIds = (items as Array<{ id: string }>).map((i) => i.id);
+	const tagsRead = startedEarly(loadTagsByIssue(ctx, issueIds));
 	const [customFieldsByIssue, rollupsByParent, joined, assigneesByIssue] = await Promise.all([
 		opts.customFields === false ? null : batchLoadCustomFields(ctx.db, ctx.workspaceId, issueIds),
 		// PROJ-441: computed in one grouped query for the whole page, rather than the
@@ -497,6 +474,7 @@ export async function listIssues(
 		loadPageLookups(ctx, orm, items),
 		loadAssigneesByIssue(ctx, orm, issueIds),
 	]);
+	const tagsByIssue = await tagsRead;
 
 	const itemsWithFields = (items as Array<Record<string, unknown>>).map((i) => {
 		// PROJ-442: body is omitted by default — callers that need it pass includeBody=1.
@@ -510,6 +488,7 @@ export async function listIssues(
 			// Multiple assignees (Dec 2026): the full set, in display order.
 			// assignee_id/assignee_name stay as the first assignee for old readers.
 			assignees: assigneesByIssue.get(i.id as string) ?? [],
+			...tagFields(tagsByIssue.get(i.id as string)),
 			project_key: project?.key ?? null,
 			project_name: project?.name ?? null,
 			type_key: type?.key ?? null,
@@ -671,6 +650,43 @@ async function loadPageLookups(
 // the caller chose. Serialized as-is on issue rows (list/get/batch).
 export type AssigneeRef = { id: string; name: string | null };
 
+function issueTagsJsonColumn(ctx: ServiceCtx) {
+	return sql<string>`(SELECT json_group_array(json_object('id', t.id, 'name', t.name, 'color', t.color))
+		FROM issue_tags it JOIN project_tags t ON t.id = it.tag_id AND +t.workspace_id = it.workspace_id
+		WHERE it.issue_id = ${schema.issues.id} AND +it.workspace_id = ${ctx.workspaceId})`;
+}
+
+function parseTagsJson(json: unknown): TagRef[] {
+	const tags = JSON.parse(typeof json === "string" ? json : "[]") as TagRef[];
+	return tags
+		.map((t) => ({ tag: t, fold: foldTagName(t.name) }))
+		.sort((a, b) => (a.fold < b.fold ? -1 : a.fold > b.fold ? 1 : 0))
+		.map((x) => x.tag);
+}
+
+function resolvedLabelsIntoActivityStatement(
+	ctx: ServiceCtx,
+	activityId: string,
+	issueId: string
+): D1PreparedStatement {
+	return ctx.db
+		.prepare(
+			`UPDATE activity SET diff = json_set(diff, '$.labels', json((
+			   SELECT json_group_array(name) FROM (
+			     SELECT t.name FROM issue_tags it
+			     JOIN project_tags t ON t.id = it.tag_id AND +t.workspace_id = it.workspace_id
+			     WHERE it.issue_id = ? AND +it.workspace_id = ? ORDER BY t.name_fold))))
+			 WHERE id = ? AND workspace_id = ?
+			 RETURNING json_extract(diff, '$.labels') AS labels`
+		)
+		.bind(issueId, ctx.workspaceId, activityId, ctx.workspaceId);
+}
+
+function tagFields(tags: readonly TagRef[] | undefined): { labels: string[]; tags: TagRef[] } {
+	const list = [...(tags ?? [])];
+	return { labels: list.map((t) => t.name), tags: list };
+}
+
 // Normalize the two accepted assignee inputs into one ordered set.
 // assigneeIds governs when present; a lone assigneeId is a one-element set;
 // neither key means "not provided" (undefined) — distinct from an empty set,
@@ -781,8 +797,6 @@ function buildAssigneeSetStatements(
 	return statements;
 }
 
-// Snake-case aliases preserve the existing response contract. The labels raw expression
-// bypasses mode:'json' deserialization so callers receive the stored JSON string as before.
 function parentRefColumn(ctx: ServiceCtx) {
 	const visible = visibleProjectPredicate(ctx, sql.raw("pi.project_id"));
 	return sql<string | null>`(SELECT pp.key || '-' || pi.number FROM issues pi
@@ -802,7 +816,6 @@ const issueColumns = (ctx: ServiceCtx) => ({
 	status: schema.issues.status,
 	priority: schema.issues.priority,
 	assignee_id: schema.issues.assigneeId,
-	labels: sql<string>`${schema.issues.labels}`,
 	parent_id: schema.issues.parentId,
 	type_id: schema.issues.typeId,
 	status_id: schema.issues.statusId,
@@ -832,7 +845,7 @@ async function fetchIssueById(
 ) {
 	return (
 		(await orm
-			.select(issueColumns(ctx))
+			.select({ ...issueColumns(ctx), tags_json: issueTagsJsonColumn(ctx) })
 			.from(schema.issues)
 			.leftJoin(schema.projects, eq(schema.issues.projectId, schema.projects.id))
 			.leftJoin(schema.taskTypes, eq(schema.issues.typeId, schema.taskTypes.id))
@@ -867,7 +880,7 @@ async function fetchIssueByRef(
 		});
 	return (
 		(await orm
-			.select(issueColumns(ctx))
+			.select({ ...issueColumns(ctx), tags_json: issueTagsJsonColumn(ctx) })
 			.from(schema.issues)
 			.innerJoin(schema.projects, eq(schema.issues.projectId, schema.projects.id))
 			.leftJoin(schema.taskTypes, eq(schema.issues.typeId, schema.taskTypes.id))
@@ -936,7 +949,7 @@ export async function getIssue(ctx: ServiceCtx, raw: unknown) {
 	const issue = await fetchIssueByIdOrRef(orm, ctx, id, ref, { visibleOnly: true });
 	if (!issue) throw new NotFoundError("Issue not found");
 
-	const issueRecord = issue as Record<string, unknown>;
+	const { tags_json, ...issueRecord } = issue as Record<string, unknown>;
 	const issueId = issueRecord.id as string;
 
 	const childVisible = visibleProjectSqlFragment(ctx, "c.project_id");
@@ -973,6 +986,7 @@ export async function getIssue(ctx: ServiceCtx, raw: unknown) {
 
 	return {
 		...issueRecord,
+		...tagFields(parseTagsJson(tags_json)),
 		rollup: computeChildRollup(childResult.results as Array<{ status: string; count: number }>),
 		links: mapLinksForIssue(issueId, linkResult.results as Parameters<typeof mapLinksForIssue>[1]),
 		customFields: customFieldResult.results,
@@ -1065,9 +1079,10 @@ export async function getIssuesBatch(ctx: ServiceCtx, raw: unknown) {
 		});
 
 		const issueIds = (rows as Array<{ id: string }>).map((r) => r.id);
-		const [customFieldsByIssue, assigneesByIssue] = await Promise.all([
+		const [customFieldsByIssue, assigneesByIssue, tagsByIssue] = await Promise.all([
 			batchLoadCustomFields(ctx.db, ctx.workspaceId, issueIds),
 			loadAssigneesByIssue(ctx, orm, issueIds),
+			loadTagsByIssue(ctx, issueIds),
 		]);
 		rowsById = new Map(
 			(rows as Array<Record<string, unknown>>).map((r) => {
@@ -1082,6 +1097,7 @@ export async function getIssuesBatch(ctx: ServiceCtx, raw: unknown) {
 						customFields: customFieldsByIssue[r.id as string] ?? [],
 						// Multiple assignees (Dec 2026): the full set, in display order.
 						assignees: assigneesByIssue.get(r.id as string) ?? [],
+						...tagFields(tagsByIssue.get(r.id as string)),
 						url: buildIssueUrl(r),
 					},
 				];
@@ -1161,7 +1177,6 @@ function buildInsertIssueStatement(
 		priority: CreateIssueData["priority"];
 		assigneeId: string | null;
 		sprintId: string | null;
-		labels: string[];
 		parentId: string | null;
 		resolvedTypeId: string | null;
 		// PROJ-921: set when the issue is created straight into a ready status.
@@ -1181,7 +1196,7 @@ function buildInsertIssueStatement(
 			    created_by_id, author_kind, created_at, updated_at, dor_ready, dor_missing, ready_at)
 			 VALUES
 			   (?, ?, ?, (SELECT COALESCE(MAX(number), 0) + 1 FROM issues WHERE project_id = ?),
-			    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			    ?, ?, ?, ?, ?, ?, ?, ?, '[]', ?, ?, ?, ?, ?, ?, ?, ?, ?)
 			 RETURNING number`
 		)
 		.bind(
@@ -1197,7 +1212,6 @@ function buildInsertIssueStatement(
 			params.priority ?? "none",
 			params.assigneeId ?? null,
 			params.sprintId ?? null,
-			JSON.stringify(params.labels ?? []),
 			params.parentId ?? null,
 			params.resolvedTypeId,
 			ctx.userId,
@@ -1246,12 +1260,13 @@ function buildActivityInsertStatement(
 		entityId: string;
 		action: "created" | "updated";
 		diff?: Record<string, unknown>;
+		id?: string;
 	}>
 ): D1PreparedStatement {
 	const query = orm
 		.insert(schema.activity)
 		.values({
-			id: crypto.randomUUID(),
+			id: opts.id ?? crypto.randomUUID(),
 			workspaceId: ctx.workspaceId,
 			entityType: opts.entityType,
 			entityId: opts.entityId,
@@ -1519,14 +1534,18 @@ async function prepareCreateIssue(
 			priority,
 			assigneeId: assigneeIds?.[0] ?? null,
 			sprintId: data.sprintId ?? null,
-			labels: labels ?? [],
 			parentId: parentId ?? null,
 			resolvedTypeId,
 			readyAt,
 			now: nowTs,
 		}),
 		...buildFtsInsertStatements(ctx, id, title, resolvedBody),
-		...buildLabelIndexStatements(ctx, id, labels ?? [], false),
+		...buildIssueTagStatements(ctx, {
+			issueId: id,
+			projectId,
+			names: labels ?? [],
+			replace: false,
+		}),
 		...(assigneeIds !== undefined ? buildAssigneeSetStatements(ctx, id, assigneeIds) : []),
 		...buildCustomFieldUpsertStatements(ctx.db, id, cfWrites),
 		buildActivityInsertStatement(ctx, orm, {
@@ -1660,9 +1679,9 @@ function buildSimpleFields(data: UpdateIssueData): SetValues {
 		setValues.dorMissing = dorMissing;
 	}
 	if (data.priority !== undefined) setValues.priority = data.priority;
+	if (data.labels !== undefined) setValues.labels = [];
 	if ("assigneeId" in data) setValues.assigneeId = data.assigneeId ?? null;
 	if ("sprintId" in data) setValues.sprintId = data.sprintId ?? null;
-	if (data.labels !== undefined) setValues.labels = data.labels;
 	if ("parentId" in data) setValues.parentId = data.parentId ?? null;
 	return setValues;
 }
@@ -2472,7 +2491,14 @@ export async function updateIssue(ctx: ServiceCtx, rawId: string, raw: unknown) 
 	}
 
 	if (data.labels !== undefined) {
-		statements.push(...buildLabelIndexStatements(ctx, id, data.labels, true));
+		statements.push(
+			...buildIssueTagStatements(ctx, {
+				issueId: id,
+				projectId: existing.projectId,
+				names: data.labels,
+				replace: true,
+			})
+		);
 	}
 
 	// Multiple assignees (Dec 2026): the join rows are rewritten in the same
@@ -2510,14 +2536,20 @@ export async function updateIssue(ctx: ServiceCtx, rawId: string, raw: unknown) 
 
 	if (gateRejectionStatement) statements.push(gateRejectionStatement);
 
+	const activityId = crypto.randomUUID();
 	statements.push(
 		buildActivityInsertStatement(ctx, orm, {
 			entityType: "issue",
 			entityId: id,
 			action: "updated",
 			diff,
+			id: activityId,
 		})
 	);
+	const resolvedLabelsAt =
+		data.labels !== undefined
+			? statements.push(resolvedLabelsIntoActivityStatement(ctx, activityId, id)) - 1
+			: -1;
 
 	// PROJ-928: an issue moving to done/cancelled releases its lease and file claims so
 	// they don't keep blocking the fleet after the work they were guarding is over — folded
@@ -2539,7 +2571,16 @@ export async function updateIssue(ctx: ServiceCtx, rawId: string, raw: unknown) 
 		statements.push(buildTouchAgentHeartbeatStatement(ctx, data.agentSessionId));
 	}
 
-	await runIssueWriteBatch(ctx, statements, editingBody);
+	const written = await runIssueWriteBatch(ctx, statements, editingBody);
+	const updates =
+		resolvedLabelsAt >= 0
+			? {
+					...data,
+					labels: JSON.parse(
+						(written[resolvedLabelsAt].results[0] as { labels: string } | undefined)?.labels ?? "[]"
+					) as string[],
+				}
+			: data;
 
 	if ((recordCompletionReport || reviseCompletionReport) && data.completionReport) {
 		await broadcastWorkspaceEvent(ctx, {
@@ -2560,7 +2601,7 @@ export async function updateIssue(ctx: ServiceCtx, rawId: string, raw: unknown) 
 	await broadcastWorkspaceEvent(ctx, {
 		type: isStatusChange ? "issue.status_changed" : "issue.updated",
 		projectId: existing.projectId ?? undefined,
-		data: { id, updates: data },
+		data: { id, updates },
 	});
 
 	// PROJ-961: a done-transition that reports a remainder spawns the follow-up.
@@ -2678,22 +2719,21 @@ async function createRemainderFollowUp(
 	existing: ExistingIssue & { projectId: string },
 	remainder: string
 ): Promise<{ id: string; ref: string }> {
-	const row = await orm
-		.select({
-			labels: schema.issues.labels,
-			number: schema.issues.number,
-			projectKey: schema.projects.key,
-		})
-		.from(schema.issues)
-		.innerJoin(schema.projects, eq(schema.issues.projectId, schema.projects.id))
-		.where(and(eq(schema.issues.id, existing.id), eq(schema.issues.workspaceId, ctx.workspaceId)))
-		.get();
+	const [row, tagsByIssue] = await Promise.all([
+		orm
+			.select({ number: schema.issues.number, projectKey: schema.projects.key })
+			.from(schema.issues)
+			.innerJoin(schema.projects, eq(schema.issues.projectId, schema.projects.id))
+			.where(and(eq(schema.issues.id, existing.id), eq(schema.issues.workspaceId, ctx.workspaceId)))
+			.get(),
+		loadTagsByIssue(ctx, [existing.id]),
+	]);
 	const originalRef = row ? `${row.projectKey}-${row.number}` : existing.id;
 	const created = await createIssue(ctx, {
 		projectId: existing.projectId,
 		title: `Follow-up: ${existing.title}`.slice(0, 500),
 		body: `Remainder from ${originalRef} (marked done):\n\n${remainder}`,
-		labels: Array.isArray(row?.labels) ? row.labels : [],
+		labels: tagFields(tagsByIssue.get(existing.id)).labels,
 		...(existing.parentId ? { parentId: existing.parentId } : {}),
 	});
 	await createLink(ctx, {
@@ -2754,6 +2794,9 @@ export async function deleteIssue(ctx: ServiceCtx, rawId: string) {
 	const deleteStatements: D1PreparedStatement[] = [
 		ctx.db
 			.prepare(`DELETE FROM issues_fts WHERE rowid = ${FTS_ROWID_OF_ISSUE}`)
+			.bind(id, ctx.workspaceId),
+		ctx.db
+			.prepare("DELETE FROM issue_tags WHERE issue_id = ? AND +workspace_id = ?")
 			.bind(id, ctx.workspaceId),
 		ctx.db
 			.prepare("DELETE FROM issue_labels WHERE issue_id = ? AND workspace_id = ?")
@@ -3201,15 +3244,13 @@ export async function searchIssues(ctx: ServiceCtx, raw: unknown) {
 	// PROJ-960: the FTS index covers title and body only, so searching for a label's text
 	// found nothing even when dozens of issues carried it. An issue whose label equals the
 	// whole query (case-insensitive) is an exact hit, so those lead the results.
-	const trimmed = query.trim();
-	const mayBeLabel = trimmed.length > 0 && trimmed.length <= MAX_LABEL_LENGTH;
+	const trimmed = trimTagName(query);
+	const mayBeLabel = trimmed.length > 0 && trimmed.length <= TAG_NAME_MAX;
 	const ftsQuery = sanitizeFtsQuery(query);
 
 	const statements: D1PreparedStatement[] = [];
-	// PROJ-1100: `+i.workspace_id` (scoped, not index-driving) makes the label query start
-	// from idx_issue_labels_ws_label_lower and look issues up by id. Without it SQLite walks
-	// every issue in the workspace by created_at and probes the label list for each, about
-	// one row per issue on every search, even for a label nobody uses.
+	// PROJ-1100: `+i.workspace_id` keeps the label query driven from the tag index, not a
+	// walk of every issue in the workspace.
 	if (mayBeLabel) {
 		statements.push(
 			ctx.db
@@ -3218,11 +3259,13 @@ export async function searchIssues(ctx: ServiceCtx, raw: unknown) {
 				 FROM issues i
 				 LEFT JOIN projects p ON p.id = i.project_id
 				 WHERE +i.workspace_id = ?
-				   AND i.id IN (SELECT issue_id FROM issue_labels WHERE workspace_id = ? AND lower(label) = lower(?))
+				   AND i.id IN (SELECT it.issue_id FROM project_tags t
+				     CROSS JOIN issue_tags it ON it.workspace_id = t.workspace_id AND it.tag_id = t.id
+				     WHERE t.workspace_id = ? AND t.name_fold = ?)
 				   ${scope}
 				 ORDER BY i.created_at DESC, i.id DESC LIMIT ?`
 				)
-				.bind(ctx.workspaceId, ctx.workspaceId, trimmed, ...scopeParams, limit)
+				.bind(ctx.workspaceId, ctx.workspaceId, foldTagName(trimmed), ...scopeParams, limit)
 		);
 	}
 	if (ftsQuery) {

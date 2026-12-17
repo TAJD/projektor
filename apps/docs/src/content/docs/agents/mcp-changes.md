@@ -13,6 +13,35 @@ keep the full shape.
 
 ## Unreleased
 
+- **Labels are project tags.** Each project has its own tag list with a colour per tag.
+  `create_issue`, `create_issues` and `update_issue` still take `labels` as names. A name
+  matches the project's tag regardless of case and keeps the tag's spelling, so `"BUG"`
+  on an issue in a project with a `bug` tag is stored and returned as `bug`. A name the
+  project doesn't have yet becomes a new tag, so existing calls keep working. Every
+  existing label was converted to a tag in its issue's project.
+- **`labels` may be a JSON-array string, and a label can't hold one** (PROJ-1109).
+  `labels: "[\"a\",\"b\"]"` is read as two labels, and a lone string is read as one
+  label. A label whose text is itself a JSON array is a validation error. Labels that
+  had been stored as a JSON array string were split into their names. Leading and
+  trailing spaces are trimmed, and blank labels are dropped.
+- **Label filters and the exact-label search hit ignore case.** `list_issues` and
+  `search_issues` with `labels: ["Bug"]` match issues tagged `bug`. They used to match
+  exact case only.
+- **Issues carry `tags`.** The full view (and REST) adds `tags: [{id, name, color}]`
+  next to `labels`.
+- **`labels` come back sorted by name, ignoring case,** not in the order they were given
+  or stored. `tags` uses the same order. Don't rely on a label's position.
+- **`labels: ""` is still a validation error.** Pass `[]` to clear an issue's labels.
+- **Labels keep their inner spaces.** Only leading and trailing spaces, tabs and line
+  breaks are trimmed; other whitespace, such as a non-breaking space, is part of the
+  name. Existing labels longer than 50 characters were cut to 50.
+- **REST returns `labels` as an array.** `GET /api/issues` and `GET /api/issues/:id`
+  used to return `labels` as a JSON string. Scripts that `JSON.parse` it must stop.
+- **New tools:** `list_project_tags` (with usage counts), `create_project_tag`,
+  `update_project_tag` (rename or recolour; renaming onto another tag's name merges the
+  two) and `delete_project_tag` (removes the tag from its issues). Listing needs read
+  access to the project. Managing tags needs admin on the project: a workspace owner or
+  admin, or a group grant with the admin role.
 - **`create_wiki_page` requires `projectId`.** Every wiki page now belongs to a project.
   Leaving `projectId` out is a validation error. Existing workspace-level pages were
   moved into each workspace's oldest live project (or a new project named "Wiki"), so

@@ -51,13 +51,13 @@ describe("MCP tool annotations (PROJ-887)", () => {
 		expect(missing.map((t) => t.name)).toEqual([]);
 	});
 
-	it("the destructive set matches exactly the 22 tools from the ticket/wiki", () => {
+	it("the destructive set matches exactly the 23 tools from the ticket/wiki", () => {
 		const actualDestructive = coreMCPTools
 			.filter((t) => t.annotations?.destructiveHint === true)
 			.map((t) => t.name)
 			.sort();
 		expect(actualDestructive).toEqual([...DESTRUCTIVE_TOOLS].sort());
-		expect(actualDestructive.length).toBe(22);
+		expect(actualDestructive.length).toBe(23);
 	});
 
 	it("no non-destructive tool is marked destructiveHint: true, and vice versa", () => {

@@ -1,6 +1,6 @@
 import { env, SELF } from "cloudflare:test";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { authHeaders, seedIssue, seedProjectFixture, toolError } from "./helpers";
+import { authHeaders, seedIssue, seedIssueTags, seedProjectFixture, toolError } from "./helpers";
 
 // PROJ-961: completionReport.remainder on a done transition creates a linked follow-up.
 
@@ -65,9 +65,7 @@ describe("PROJ-961: completionReport.remainder", () => {
 		});
 		issueId = issue.id;
 		ref = `PROJ-${issue.number}`;
-		await env.DB.prepare("UPDATE issues SET labels = ? WHERE id = ?")
-			.bind(JSON.stringify(["found-in-run", "tech-debt"]), issueId)
-			.run();
+		await seedIssueTags(workspaceId, projectId, issueId, ["found-in-run", "tech-debt"]);
 	});
 
 	it("update_issue → done with a remainder creates a follow-up under the same parent and labels", async () => {
@@ -80,18 +78,31 @@ describe("PROJ-961: completionReport.remainder", () => {
 		expect(data.followUp.ref).toMatch(/^PROJ-\d+$/);
 
 		const row = await env.DB.prepare(
-			"SELECT id, title, body, labels, parent_id, status_category FROM issues WHERE id = ?"
+			"SELECT id, title, body, parent_id, status_category FROM issues WHERE id = ?"
 		)
 			.bind(data.followUp.id)
 			.first<{
 				title: string;
 				body: string;
-				labels: string;
 				parent_id: string;
 				status_category: string;
 			}>();
 		expect(row?.parent_id).toBe(epicId);
-		expect(JSON.parse(row?.labels ?? "[]")).toEqual(["found-in-run", "tech-debt"]);
+		const tags = await env.DB.prepare(
+			`SELECT t.name, t.id AS tag_id FROM issue_tags it JOIN project_tags t ON t.id = it.tag_id
+			 WHERE it.issue_id = ? ORDER BY t.name_fold`
+		)
+			.bind(data.followUp.id)
+			.all<{ name: string; tag_id: string }>();
+		expect(tags.results.map((t) => t.name)).toEqual(["found-in-run", "tech-debt"]);
+		const originalTagIds = await env.DB.prepare(
+			"SELECT tag_id FROM issue_tags WHERE issue_id = ? ORDER BY tag_id"
+		)
+			.bind(issueId)
+			.all<{ tag_id: string }>();
+		expect(tags.results.map((t) => t.tag_id).sort()).toEqual(
+			originalTagIds.results.map((t) => t.tag_id)
+		);
 		expect(row?.title).toContain("Big task");
 		expect(row?.body).toContain("Migrate the other 3 callers");
 		expect(row?.body).toContain(ref);

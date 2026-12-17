@@ -38,6 +38,7 @@ export const ISSUE_FIELD_NAMES = [
 	// Multiple assignees (Dec 2026): the full set as [{id, name}] in display order.
 	"assignees",
 	"labels",
+	"tags",
 	"parent_id",
 	"parent_ref",
 	"type_id",
@@ -247,6 +248,7 @@ export function shapeIssue(
 	const labels = parseLabels(out.labels);
 	if (labels && labels.length > 0) out.labels = labels;
 	else delete out.labels;
+	if (isEmptyArray(out.tags)) delete out.tags;
 	if (isEmptyArray(out.links)) delete out.links;
 	else if (Array.isArray(out.links)) out.links = out.links.map(slimLink);
 	if (isZeroRollup(out.rollup)) delete out.rollup;

@@ -436,15 +436,19 @@ commit, and push.
 - **One-off index repairs after an upgrade:** migrations apply before the new Worker goes
   live, so for a few minutes the old Worker keeps writing issues without updating the
   search and label indexes those migrations added. Issues it creates or edits in that
-  window may be missing from search or label filters. The next nightly run repairs them.
-  Each repair runs once, and its KV key records that it has run. To run one again, delete
-  its key from the `KV` namespace and wait for the next run:
+  window may be missing from search, or may lose labels. The next nightly run repairs
+  them. For labels it adds the ones set in that window to the issues' tags. A label
+  removed in that window can't be recovered: the issue keeps it, and someone has to take
+  it off again. A tag deleted or renamed after the upgrade but before that nightly run
+  comes back under its old name on any issue the old Worker labelled with it during the
+  window. Each repair runs once, and its KV key records that it has run. To run one
+  again, delete its key from the `KV` namespace and wait for the next run:
 
   | KV key | Added in | Repairs |
   |---|---|---|
   | `maint:fts-dedupe-0065` | migration 0065 | wiki search index |
   | `maint:issues-fts-adopt-0077` | migration 0077 | issue keyword search |
-  | `maint:issue-labels-resync-0079` | migration 0079 | issue label search and filters (rebuilt from each issue's labels) |
+  | `maint:project-tags-backfill-0088` | migration 0088 | issue labels (project tags) set by the old Worker during the upgrade |
 
 - **Data retention (PROJ-869):** a daily cron (`scheduled` in `apps/api/src/index.ts`)
   prunes tables that would otherwise grow forever, in small bounded batches per run so a

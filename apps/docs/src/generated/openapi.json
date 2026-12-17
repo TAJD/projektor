@@ -2157,7 +2157,7 @@
 						"name": "labels",
 						"in": "query",
 						"required": false,
-						"description": "Only issues carrying these labels (exact match, case-sensitive; max 20). All of them by default — set labelsMode:\"any\" for at least one. Paginates like any other filter.",
+						"description": "Only issues carrying these labels (whole name, ASCII case ignored; max 20). All of them by default — set labelsMode:\"any\" for at least one. Paginates like any other filter.",
 						"schema": {
 							"anyOf": [
 								{
@@ -2499,12 +2499,18 @@
 										"minLength": 1
 									},
 									"labels": {
-										"maxItems": 20,
-										"type": "array",
-										"items": {
-											"type": "string",
-											"maxLength": 50
-										}
+										"description": "Tag names (max 20, 50 chars each), matched case-insensitively against the issue's project tags. A name the project doesn't have yet becomes a new tag. A string holding a JSON array is parsed",
+										"anyOf": [
+											{
+												"type": "array",
+												"items": {
+													"type": "string"
+												}
+											},
+											{
+												"type": "string"
+											}
+										]
 									},
 									"parentId": {
 										"description": "UUID of the parent issue, or a ref like PROJ-42 (optional; max depth 5)",
@@ -2914,12 +2920,18 @@
 													"minLength": 1
 												},
 												"labels": {
-													"maxItems": 20,
-													"type": "array",
-													"items": {
-														"type": "string",
-														"maxLength": 50
-													}
+													"description": "Tag names (max 20, 50 chars each), matched case-insensitively against the issue's project tags. A name the project doesn't have yet becomes a new tag. A string holding a JSON array is parsed",
+													"anyOf": [
+														{
+															"type": "array",
+															"items": {
+																"type": "string"
+															}
+														},
+														{
+															"type": "string"
+														}
+													]
 												},
 												"parentId": {
 													"description": "UUID of the parent issue, or a ref like PROJ-42 (optional; max depth 5)",
@@ -3334,7 +3346,7 @@
 						"name": "labels",
 						"in": "query",
 						"required": false,
-						"description": "Only issues carrying these labels (exact match, case-sensitive; max 20). All of them by default — set labelsMode:\"any\" for at least one.",
+						"description": "Only issues carrying these labels (whole name, ASCII case ignored; max 20). All of them by default — set labelsMode:\"any\" for at least one.",
 						"schema": {
 							"anyOf": [
 								{
@@ -3724,12 +3736,18 @@
 										"format": "uuid"
 									},
 									"labels": {
-										"maxItems": 20,
-										"type": "array",
-										"items": {
-											"type": "string",
-											"maxLength": 50
-										}
+										"description": "Tag names (max 20, 50 chars each), matched case-insensitively against the issue's project tags. A name the project doesn't have yet becomes a new tag. A string holding a JSON array is parsed",
+										"anyOf": [
+											{
+												"type": "array",
+												"items": {
+													"type": "string"
+												}
+											},
+											{
+												"type": "string"
+											}
+										]
 									},
 									"parentId": {
 										"description": "Set or clear the parent issue — UUID or ref like PROJ-42 (null to remove)",
@@ -6138,6 +6156,298 @@
 					"dora",
 					"velocity",
 					"aging"
+				]
+			}
+		},
+		"/api/projects/{projectId}/tags": {
+			"get": {
+				"operationId": "list_project_tags",
+				"tags": [
+					"project-tags"
+				],
+				"summary": "List a project's tags as {items",
+				"description": "List a project's tags as {items: [{id, name, color, usageCount}]}, sorted by name. Issue `labels` are these tags' names.",
+				"parameters": [
+					{
+						"name": "projectId",
+						"in": "path",
+						"required": true,
+						"description": "Project UUID or key (e.g. PROJ)",
+						"schema": {
+							"type": "string",
+							"minLength": 1
+						}
+					},
+					{
+						"$ref": "#/components/parameters/WorkspaceSlug"
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "OK",
+						"content": {
+							"application/json": {
+								"schema": {}
+							}
+						}
+					},
+					"400": {
+						"$ref": "#/components/responses/Error"
+					},
+					"401": {
+						"$ref": "#/components/responses/Error"
+					},
+					"403": {
+						"$ref": "#/components/responses/Error"
+					},
+					"404": {
+						"$ref": "#/components/responses/Error"
+					},
+					"409": {
+						"$ref": "#/components/responses/Error"
+					}
+				},
+				"x-tier": "read",
+				"x-keywords": [
+					"tags",
+					"labels",
+					"project tags",
+					"categories"
+				]
+			},
+			"post": {
+				"operationId": "create_project_tag",
+				"tags": [
+					"project-tags"
+				],
+				"summary": "Create a tag in a project (project admin)",
+				"description": "Create a tag in a project (project admin). Names are unique per project, ignoring case. Issues also create tags just by using a new label.",
+				"parameters": [
+					{
+						"name": "projectId",
+						"in": "path",
+						"required": true,
+						"description": "Project UUID or key (e.g. PROJ)",
+						"schema": {
+							"type": "string",
+							"minLength": 1
+						}
+					},
+					{
+						"$ref": "#/components/parameters/WorkspaceSlug"
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"name": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 50
+									},
+									"color": {
+										"description": "Hex colour like #0090ff; omitted picks the next palette colour",
+										"type": "string",
+										"pattern": "^#[0-9a-fA-F]{6}$"
+									}
+								},
+								"required": [
+									"name"
+								],
+								"additionalProperties": false
+							}
+						}
+					}
+				},
+				"responses": {
+					"201": {
+						"description": "OK",
+						"content": {
+							"application/json": {
+								"schema": {}
+							}
+						}
+					},
+					"400": {
+						"$ref": "#/components/responses/Error"
+					},
+					"401": {
+						"$ref": "#/components/responses/Error"
+					},
+					"403": {
+						"$ref": "#/components/responses/Error"
+					},
+					"404": {
+						"$ref": "#/components/responses/Error"
+					},
+					"409": {
+						"$ref": "#/components/responses/Error"
+					}
+				},
+				"x-tier": "write",
+				"x-keywords": [
+					"tags",
+					"labels",
+					"project tags",
+					"categories"
+				]
+			}
+		},
+		"/api/projects/{projectId}/tags/{tagId}": {
+			"patch": {
+				"operationId": "update_project_tag",
+				"tags": [
+					"project-tags"
+				],
+				"summary": "Rename or recolour a project tag (project admin)",
+				"description": "Rename or recolour a project tag (project admin); its issues show the change at once. Renaming onto another tag's name merges this tag into that one and returns it with `mergedFrom`.\n\nConstraints: Pass name or color.",
+				"parameters": [
+					{
+						"name": "projectId",
+						"in": "path",
+						"required": true,
+						"description": "Project UUID or key (e.g. PROJ)",
+						"schema": {
+							"type": "string",
+							"minLength": 1
+						}
+					},
+					{
+						"name": "tagId",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"minLength": 1
+						}
+					},
+					{
+						"$ref": "#/components/parameters/WorkspaceSlug"
+					}
+				],
+				"requestBody": {
+					"required": false,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"name": {
+										"description": "New name. Renaming onto another tag's name merges this tag into that one",
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 50
+									},
+									"color": {
+										"type": "string",
+										"pattern": "^#[0-9a-fA-F]{6}$",
+										"description": "Hex colour like #0090ff"
+									}
+								},
+								"additionalProperties": false
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "OK",
+						"content": {
+							"application/json": {
+								"schema": {}
+							}
+						}
+					},
+					"400": {
+						"$ref": "#/components/responses/Error"
+					},
+					"401": {
+						"$ref": "#/components/responses/Error"
+					},
+					"403": {
+						"$ref": "#/components/responses/Error"
+					},
+					"404": {
+						"$ref": "#/components/responses/Error"
+					},
+					"409": {
+						"$ref": "#/components/responses/Error"
+					}
+				},
+				"x-tier": "write",
+				"x-keywords": [
+					"tags",
+					"labels",
+					"project tags",
+					"categories"
+				]
+			},
+			"delete": {
+				"operationId": "delete_project_tag",
+				"tags": [
+					"project-tags"
+				],
+				"summary": "Delete a project tag and remove it from every issue that carries it (project admin)",
+				"description": "Delete a project tag and remove it from every issue that carries it (project admin). Returns how many issues it was removed from as `removedFromIssues`.",
+				"parameters": [
+					{
+						"name": "projectId",
+						"in": "path",
+						"required": true,
+						"description": "Project UUID or key (e.g. PROJ)",
+						"schema": {
+							"type": "string",
+							"minLength": 1
+						}
+					},
+					{
+						"name": "tagId",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"minLength": 1
+						}
+					},
+					{
+						"$ref": "#/components/parameters/WorkspaceSlug"
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "OK",
+						"content": {
+							"application/json": {
+								"schema": {}
+							}
+						}
+					},
+					"400": {
+						"$ref": "#/components/responses/Error"
+					},
+					"401": {
+						"$ref": "#/components/responses/Error"
+					},
+					"403": {
+						"$ref": "#/components/responses/Error"
+					},
+					"404": {
+						"$ref": "#/components/responses/Error"
+					},
+					"409": {
+						"$ref": "#/components/responses/Error"
+					}
+				},
+				"x-tier": "destructive",
+				"x-keywords": [
+					"tags",
+					"labels",
+					"project tags",
+					"categories"
 				]
 			}
 		},

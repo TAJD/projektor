@@ -64,7 +64,7 @@ const ProjectIdOrKey = d(z.string().optional(), "UUID of the project, or a proje
 const LabelsFilter = (paging: string) =>
 	d(
 		ListIssuesSchema.shape.labels,
-		"Only issues carrying these labels (exact match, case-sensitive; max 20). All of them " +
+		"Only issues carrying these labels (whole name, ASCII case ignored; max 20). All of them " +
 			`by default — set labelsMode:"any" for at least one.${paging}`
 	);
 

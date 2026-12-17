@@ -320,9 +320,9 @@ describe("MCP endpoint", () => {
 		expect(created.id).toBeTruthy();
 
 		const getRes = await SELF.fetch(`http://localhost/api/issues/${created.id}`, { headers });
-		const issue = (await getRes.json()) as { assignee_id: string; labels: string };
+		const issue = (await getRes.json()) as { assignee_id: string; labels: string[] };
 		expect(issue.assignee_id).toBe(assignee.id);
-		expect(JSON.parse(issue.labels)).toEqual(["mcp", "test"]);
+		expect(issue.labels).toEqual(["mcp", "test"]);
 	});
 
 	it("MCP update_issue with assigneeId and labels updates them", async () => {
@@ -348,9 +348,9 @@ describe("MCP endpoint", () => {
 		);
 
 		const getRes = await SELF.fetch(`http://localhost/api/issues/${id}`, { headers });
-		const issue = (await getRes.json()) as { assignee_id: string; labels: string };
+		const issue = (await getRes.json()) as { assignee_id: string; labels: string[] };
 		expect(issue.assignee_id).toBe(assignee.id);
-		expect(JSON.parse(issue.labels)).toEqual(["updated"]);
+		expect(issue.labels).toEqual(["updated"]);
 	});
 
 	it("MCP list_issues with assignee filter returns same subset as REST", async () => {

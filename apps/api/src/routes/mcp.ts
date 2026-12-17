@@ -22,6 +22,7 @@ import { issuesTools } from "../mcp/issues";
 import { linkPreviewsTools } from "../mcp/link-previews";
 import { playbooksTools } from "../mcp/playbooks";
 import { projectActivityTools } from "../mcp/project-activity";
+import { projectTagsTools } from "../mcp/project-tags";
 import { projectsTools } from "../mcp/projects";
 import { getPrompt, listPrompts } from "../mcp/prompts";
 import { resourceLimitsTools } from "../mcp/resource-limits";
@@ -387,6 +388,7 @@ export const coreMCPTools: MCPTool[] = [
 	...groupsTools,
 	...projectsTools,
 	...projectActivityTools,
+	...projectTagsTools,
 	...issuesTools,
 	...issueLinksTools,
 	...commentsTools,
