@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { issueUrl } from "./issue-url";
+import { issueUrl, sprintBoardUrl } from "./issue-url";
+
+describe("sprintBoardUrl", () => {
+	it("carries the sprint's project key so the board scopes to it (PROJ-1155)", () => {
+		expect(sprintBoardUrl("WEB", "s 1")).toBe("/issues?project=WEB&sprintId=s%201");
+	});
+});
 
 describe("issueUrl", () => {
 	it("builds the pretty project/issue URL when a project slug is given", () => {

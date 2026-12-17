@@ -638,7 +638,10 @@ function IssueBreadcrumb({ issue, backHref }: { issue: IssueData; backHref: stri
 		<nav class="text-sm text-text-muted mb-5">
 			{issue.type_key === "epic" ? (
 				<a
-					href={backHref ?? "/epics"}
+					href={
+						backHref ??
+						`/epics${issue.project_id ? `?projectId=${encodeURIComponent(issue.project_id)}` : ""}`
+					}
 					class="text-text-muted no-underline inline-flex items-center gap-1"
 				>
 					<ArrowLeftIcon className="h-4 w-4" aria-hidden="true" /> Epics

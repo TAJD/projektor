@@ -3,11 +3,11 @@ import { useEffect, useMemo, useState } from "preact/hooks";
 import type uPlot from "uplot";
 import {
 	ensureProjectResolved,
+	resolvedProjectError,
 	resolvedProjectId,
-	projectError as storeProjectError,
+	useProjectPickerRedirect,
 } from "../lib/project-context";
 import { apiFetch } from "../utils/api-client";
-import { readUrlProjectId } from "../utils/resolve-project-id";
 import CodeHeatmap from "./charts/CodeHeatmap";
 import UplotChart, { createTooltipPlugin } from "./charts/UplotChart";
 import { MetricHelp, SectionHeading } from "./MetricHelp";
@@ -171,35 +171,15 @@ function useFlowMetrics(workspaceSlug: string | undefined, range: RangeState) {
 	const [loading, setLoading] = useState(true);
 	const [fetchError, setFetchError] = useState<string | null>(null);
 
-	// Global mode: no project hint in the URL (the All Projects context). The
-	// page aggregates flow metrics across every visible project and never
-	// resolves a fallback project — ensureProjectResolved (and its
-	// localStorage/first-project fallback) is skipped entirely here. Scoped
-	// mode below is unchanged.
-	const isGlobal = readUrlProjectId() === null;
-
 	useEffect(() => {
-		if (!isGlobal) ensureProjectResolved(workspaceSlug);
-	}, [workspaceSlug, isGlobal]);
+		ensureProjectResolved(workspaceSlug);
+	}, [workspaceSlug]);
 
 	const projectId = resolvedProjectId();
-	const error = isGlobal ? fetchError : (storeProjectError.value ?? fetchError);
+	const redirecting = useProjectPickerRedirect(projectId);
+	const error = resolvedProjectError() ?? fetchError;
 
 	useEffect(() => {
-		if (isGlobal) {
-			setLoading(true);
-			setFetchError(null);
-			const query = new URLSearchParams({
-				since: String(dateStrToEpochStart(range.since)),
-				until: String(dateStrToEpochEnd(range.until)),
-				granularity: range.granularity,
-			});
-			apiFetch<FlowMetrics>(`/api/flow-metrics?${query}`, { workspaceSlug })
-				.then((data) => setMetrics(data))
-				.catch((e) => setFetchError(String(e)))
-				.finally(() => setLoading(false));
-			return;
-		}
 		if (projectId === undefined) return;
 		if (!projectId) {
 			setLoading(false);
@@ -218,9 +198,9 @@ function useFlowMetrics(workspaceSlug: string | undefined, range: RangeState) {
 			.then((data) => setMetrics(data))
 			.catch((e) => setFetchError(String(e)))
 			.finally(() => setLoading(false));
-	}, [isGlobal, projectId, workspaceSlug, range.since, range.until, range.granularity]);
+	}, [projectId, workspaceSlug, range.since, range.until, range.granularity]);
 
-	return { isGlobal, projectId, metrics, loading, error };
+	return { redirecting, projectId, metrics, loading, error };
 }
 
 function RangeControls({
@@ -901,13 +881,9 @@ function FactoryHealthBand({ factoryHealth }: { factoryHealth: FlowMetrics["fact
 
 export default function MetricsDashboard({ workspaceSlug }: Props) {
 	const [range, setRange] = useRangeUrlSync();
-	const { isGlobal, projectId, metrics, loading, error } = useFlowMetrics(workspaceSlug, range);
+	const { redirecting, projectId, metrics, loading, error } = useFlowMetrics(workspaceSlug, range);
 
-	// "No project specified" is the scoped-mode gate only: in global mode a
-	// null projectId is expected (the page aggregates the whole workspace).
-	if (!isGlobal && !projectId && !loading) {
-		return <p class="text-text-muted">No project specified. Add ?projectId= to the URL.</p>;
-	}
+	if (redirecting) return null;
 
 	return (
 		<div>
@@ -926,25 +902,20 @@ export default function MetricsDashboard({ workspaceSlug }: Props) {
 					<FlowBand metrics={metrics} />
 					<EfficiencyBand metrics={metrics} />
 
-					{/* Code hotspots is per-project (its API takes one project), so
-					    the section is hidden in global mode rather than faked
-					    with a fallback project. */}
-					{!isGlobal && (
-						<SectionBand
-							title="Code hotspots"
-							collapsible
-							summary="Which parts of the codebase agents are working in."
-						>
-							{projectId && (
-								<CodeHeatmap
-									workspaceSlug={workspaceSlug}
-									projectId={projectId}
-									since={dateStrToEpochStart(range.since)}
-									until={dateStrToEpochEnd(range.until)}
-								/>
-							)}
-						</SectionBand>
-					)}
+					<SectionBand
+						title="Code hotspots"
+						collapsible
+						summary="Which parts of the codebase agents are working in."
+					>
+						{projectId && (
+							<CodeHeatmap
+								workspaceSlug={workspaceSlug}
+								projectId={projectId}
+								since={dateStrToEpochStart(range.since)}
+								until={dateStrToEpochEnd(range.until)}
+							/>
+						)}
+					</SectionBand>
 
 					<FactoryHealthBand factoryHealth={metrics.factoryHealth} />
 				</>

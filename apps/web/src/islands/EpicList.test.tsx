@@ -4,9 +4,10 @@
 // type ID) and issues (filtered client-side by type_key === "epic") via apiFetch.
 // Without a projectId, fetchEpics returns early after setting loading=false.
 // The pattern: set the URL, override the stub, await findBy*.
-import { fireEvent, render, screen } from "@testing-library/preact";
+import { fireEvent, render, screen, waitFor } from "@testing-library/preact";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { __resetProjectStoreForTests } from "../lib/project-context";
+import { __resetProjectStoreForTests, currentProject, projectReady } from "../lib/project-context";
+import { stubLocation } from "../test/stub-location";
 import EpicList from "./EpicList";
 
 interface Issue {
@@ -126,74 +127,39 @@ describe("EpicList", () => {
 		expect(screen.getByText(/Loading/i)).toBeTruthy();
 	});
 
-	it("shows empty state in global mode when there is no projectId in the URL", async () => {
-		mockFetchEpics([]);
-		render(<EpicList />);
-		// No projectId → global mode: the workspace-wide issues fetch runs and
-		// returns no epics → empty state
-		expect(await screen.findByText(/No epics yet/i)).toBeTruthy();
+	it("with no project in the URL or the store, sends the user to the project picker (PROJ-1155)", async () => {
+		localStorage.setItem("projektor-last-project-id", "p1");
+		const loc = stubLocation("/epics");
+		mockFetchEpics([EPIC_ISSUE]);
+		try {
+			const { container } = render(<EpicList />);
+			await waitFor(() => expect(loc.replace).toHaveBeenCalledWith("/"));
+			expect(container.textContent).toBe("");
+			const fetchMock = fetch as unknown as ReturnType<typeof vi.fn>;
+			expect(fetchMock.mock.calls.some(([u]) => String(u).includes("/api/issues"))).toBe(false);
+		} finally {
+			loc.restore();
+		}
 	});
 
-	it("ignores a stale localStorage project id in global mode — no fallback, no project filter", async () => {
-		// No projectId in the URL; localStorage points at a project that no longer exists.
-		localStorage.setItem("projektor-last-project-id", "stale-deleted-project");
-		const calledUrls: string[] = [];
-		vi.stubGlobal(
-			"fetch",
-			vi.fn().mockImplementation((url: string) => {
-				const u = String(url);
-				calledUrls.push(u);
-				if (u.includes("/api/task-types")) {
-					return Promise.resolve({
-						ok: true,
-						json: () => Promise.resolve([{ id: "tt1", key: "epic", name: "Epic" }]),
-					});
-				}
-				if (u.includes("/api/projects")) {
-					return Promise.resolve({
-						ok: true,
-						json: () => Promise.resolve([{ id: "p1", key: "PROJ", name: "Projektor" }]),
-					});
-				}
-				if (u.includes("/api/issues")) {
-					return Promise.resolve({
-						ok: true,
-						json: () => Promise.resolve({ items: [EPIC_ISSUE] }),
-					});
-				}
-				return Promise.resolve({ ok: true, json: () => Promise.resolve({}) });
-			})
-		);
-
-		render(<EpicList />);
-
-		// Global mode renders the epic without scoping to any project.
-		expect((await screen.findAllByText("Big Epic")).length).toBeGreaterThan(0);
-
-		// The stale id never reached an API call, and the issues fetch carries
-		// no project filter at all.
-		expect(calledUrls.some((u) => u.includes("stale-deleted-project"))).toBe(false);
-		expect(calledUrls.some((u) => u.includes("/api/issues") && u.includes("project="))).toBe(false);
-		expect(localStorage.getItem("projektor-last-project-id")).toBe("stale-deleted-project");
-	});
-
-	it("lists epics from every project with a Project column in global mode", async () => {
-		const otherEpic: Issue = {
-			...EPIC_ISSUE,
-			id: "e2",
-			number: 11,
-			title: "Other Epic",
-			project_key: "OTH",
-			project_name: "Other",
+	it("uses the in-memory project when the URL names none", async () => {
+		currentProject.value = {
+			id: "p1",
+			key: "PROJ",
+			name: "Projektor",
+			slug: "projektor",
+			color: null,
 		};
-		mockFetchEpics([EPIC_ISSUE, otherEpic]);
+		projectReady.value = true;
+		mockFetchEpics([EPIC_ISSUE]);
 		render(<EpicList />);
-		// Desktop table + mobile card both render the title; assert on the set.
 		expect((await screen.findAllByText("Big Epic")).length).toBeGreaterThan(0);
-		expect(screen.getAllByText("Other Epic").length).toBeGreaterThan(0);
-		expect(screen.getByRole("columnheader", { name: "Project" })).toBeTruthy();
-		expect(screen.getAllByText("Projektor").length).toBeGreaterThan(0);
-		expect(screen.getAllByText("Other").length).toBeGreaterThan(0);
+		const fetchMock = fetch as unknown as ReturnType<typeof vi.fn>;
+		expect(
+			fetchMock.mock.calls.some(
+				([u]) => String(u).includes("/api/issues") && String(u).includes("project=p1")
+			)
+		).toBe(true);
 	});
 
 	it("shows no Project column when scoped to one project", async () => {

@@ -1,7 +1,7 @@
 // ProjectNav island — canonical mock-fetch test. ProjectNav reads the URL on mount and,
 // if a project id/key is in the query, fetches it — set the URL with history.pushState
 // first, stub fetch with vi.stubGlobal per case, then await findByText for the async update.
-import { fireEvent, render, screen } from "@testing-library/preact";
+import { fireEvent, render, screen, waitFor } from "@testing-library/preact";
 import { render as preactRender } from "preact";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { __resetProjectStoreForTests } from "../lib/project-context";
@@ -67,61 +67,61 @@ function stubNavMeasurements(containerWidth: number, tabWidth: number) {
 }
 
 describe("ProjectNav", () => {
-	it("renders an All Projects header with global tab links when no project is in the URL", () => {
-		window.history.pushState({}, "", "/issues");
-		// The global view needs no project resolution at all.
-		const fetchMock = vi.fn().mockRejectedValue(new Error("must not fetch"));
-		vi.stubGlobal("fetch", fetchMock);
-		try {
-			render(<ProjectNav />);
-			expect(screen.getByText("All Projects")).toBeTruthy();
-			expect(fetchMock).not.toHaveBeenCalled();
-			// No project badge in the global view; the heading links to the projects list.
-			expect(screen.getByText("All Projects").closest("a")?.getAttribute("href")).toBe("/");
-			expect(screen.getByRole("link", { name: "Overview" }).getAttribute("href")).toBe("/");
-			expect(screen.getByRole("link", { name: "Issues" }).getAttribute("href")).toBe("/issues");
-			expect(screen.getByRole("link", { name: "Wiki" }).getAttribute("href")).toBe(
-				"/wiki?scope=workspace"
-			);
-			for (const label of ["Sprints", "Epics", "Metrics", "Feedback"]) {
-				expect(screen.getByRole("link", { name: label }).getAttribute("href")).toBe(
-					`/${label.toLowerCase()}`
-				);
-			}
-		} finally {
-			vi.unstubAllGlobals();
-		}
-	});
-
-	it("sets the document title to '<pageLabel> — All Projects' in the unfiltered view", () => {
-		window.history.pushState({}, "", "/issues");
-		render(<ProjectNav pageLabel="Issues" />);
-		expect(screen.getByText("All Projects")).toBeTruthy();
-		expect(document.title).toBe("Issues — All Projects");
-	});
-
-	it("shows All Projects on any global list page with no project param", () => {
+	it("has no All Projects mode: a list page with no project anywhere renders nothing (PROJ-1155)", async () => {
 		window.history.pushState({}, "", "/sprints");
-		render(<ProjectNav />);
-		expect(screen.getByText("All Projects")).toBeTruthy();
-		expect(screen.getByRole("link", { name: "Sprints" }).getAttribute("href")).toBe("/sprints");
+		mockFetchProject(PROJECT);
+		const { container } = render(<ProjectNav pageLabel="Sprints" />);
+		const { projectReady } = await import("../lib/project-context");
+		await waitFor(() => expect(projectReady.value).toBe(true));
+		expect(container.textContent).toBe("");
+		expect(screen.queryByText("All Projects")).toBeNull();
+		expect(screen.queryByText("Projektor")).toBeNull();
 	});
 
-	it("still resolves a project on a feedback detail page whose path carries no project key", async () => {
-		// /feedback/<sourceId> is a detail page whose path carries no project
-		// key (unlike the issue pretty path /projects/<KEY>/issues/<N>/…,
-		// which resolves from the path): the nav keeps the old resolution
-		// (last-visited / first project) there.
+	it("carries the in-memory project onto a page with no project in the URL", async () => {
+		const { currentProject, projectReady } = await import("../lib/project-context");
+		currentProject.value = { ...PROJECT };
+		projectReady.value = true;
 		window.history.pushState({}, "", "/feedback/src-1");
-		mockFetchProject(PROJECT);
 		render(<ProjectNav />);
+		expect(await screen.findByText("Projektor")).toBeTruthy();
+		expect(screen.getByRole("link", { name: "Sprints" }).getAttribute("href")).toBe(
+			"/sprints?projectId=p1"
+		);
+	});
+
+	it("never shows the previous page's Project not found while resolving a project that exists (PROJ-1155)", async () => {
+		const { ensureProjectResolved, projectError } = await import("../lib/project-context");
+		mockFetchProject(PROJECT);
+		await ensureProjectResolved(undefined, "gone", undefined, false);
+		expect(projectError.value).toBe("Project not found");
+		window.history.pushState({}, "", "/sprints?projectId=p1");
+		render(<ProjectNav />);
+		expect(screen.queryByRole("alert")).toBeNull();
 		expect(await screen.findByText("Projektor")).toBeTruthy();
 	});
 
-	// Detail-page header resolves from the pretty path key (custom.11):
-	// opening an issue from All Projects must show the issue's own
-	// project, never the sticky last-visited one.
-	it("resolves the project from a /projects/<KEY>/issues/<N>/… path, not the last-visited project", async () => {
+	it("renders nothing on /issues without ?project=, which IssueList redirects", async () => {
+		const { currentProject, projectReady } = await import("../lib/project-context");
+		currentProject.value = { ...PROJECT };
+		projectReady.value = true;
+		window.history.pushState({}, "", "/issues?sprintId=s1");
+		const { container } = render(<ProjectNav />);
+		expect(container.textContent).toBe("");
+	});
+
+	it("renders nothing until mounted, even with a project in the store (PROJ-1130 hydration)", async () => {
+		const { currentProject, projectReady } = await import("../lib/project-context");
+		currentProject.value = { ...PROJECT };
+		projectReady.value = true;
+		window.history.pushState({}, "", "/sprints?projectId=p1");
+		const host = document.createElement("div");
+		preactRender(<ProjectNav />, host);
+		expect(host.innerHTML).toBe("");
+		preactRender(null, host);
+	});
+
+	it("resolves the project from a /projects/<KEY>/issues/<N>/… path", async () => {
 		const ATLAS = {
 			id: "p-atlas",
 			key: "ATLAS",
@@ -130,8 +130,6 @@ describe("ProjectNav", () => {
 			color: null,
 		};
 		const VODA = { id: "p-voda", key: "VODAFONE", name: "Vodafone", slug: "vodafone", color: null };
-		// Last-visited project is Vodafone — the sticky fallback would show it.
-		localStorage.setItem("projektor-last-project-id", "p-voda");
 		vi.stubGlobal(
 			"fetch",
 			vi.fn().mockImplementation((url: string) => {
@@ -152,7 +150,6 @@ describe("ProjectNav", () => {
 			);
 		} finally {
 			vi.unstubAllGlobals();
-			localStorage.removeItem("projektor-last-project-id");
 		}
 	});
 
@@ -262,7 +259,7 @@ describe("ProjectNav", () => {
 	});
 
 	it("keeps the Feedback tab active on a source's page", async () => {
-		window.history.pushState({}, "", "/feedback/view?sourceId=s1");
+		window.history.pushState({}, "", "/feedback/view?sourceId=s1&projectId=p1");
 		mockFetchProject(PROJECT);
 		render(<ProjectNav />);
 		await screen.findByText("Projektor");
@@ -412,6 +409,23 @@ describe("ProjectNav — Priority+ overflow menu", () => {
 		expect(more.getAttribute("aria-haspopup")).toBe("menu");
 		expect(more.getAttribute("aria-expanded")).toBe("false");
 		expect(screen.queryByRole("menu")).toBeNull();
+	});
+
+	it("collapses into More after an in-app navigation, when the store already holds the project (PROJ-1155)", async () => {
+		const { currentProject, projectReady, projectsList } = await import("../lib/project-context");
+		currentProject.value = { ...PROJECT };
+		projectsList.value = [{ ...PROJECT }];
+		projectReady.value = true;
+		const fetchMock = vi.fn();
+		vi.stubGlobal("fetch", fetchMock);
+		window.history.pushState({}, "", "/sprints?projectId=p1");
+		stubNavMeasurements(340, 90);
+		render(<ProjectNav />);
+		await screen.findByText("Projektor");
+
+		expect(await screen.findByRole("button", { name: /more/i })).toBeTruthy();
+		expect(screen.queryByRole("link", { name: "Feedback" })).toBeNull();
+		expect(fetchMock).not.toHaveBeenCalled();
 	});
 
 	it("highlights the More trigger when the active tab has overflowed into the menu", async () => {

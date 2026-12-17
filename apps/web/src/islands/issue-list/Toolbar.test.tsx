@@ -33,9 +33,6 @@ function renderToolbar(overrides: Partial<ToolbarProps> = {}) {
 		setSortBy: noop,
 		sortDir: "desc",
 		setSortDir: noop,
-		uniqueProjects: [{ key: "WEB", name: "Website" }],
-		filterProject: "",
-		setFilterProject: noop,
 		setFilterSprintId: noop,
 		sprints: [],
 		filterSprintId: "",
@@ -53,31 +50,36 @@ function renderToolbar(overrides: Partial<ToolbarProps> = {}) {
 }
 
 describe("Toolbar — single-choice pickers are hidden", () => {
-	it("hides the project and type pickers when there is only one of each", () => {
+	it("hides the type picker when there is only one type", () => {
 		renderToolbar();
-		expect(screen.queryByRole("combobox", { name: "Filter by project" })).toBeNull();
 		expect(screen.queryByRole("combobox", { name: "Filter by type" })).toBeNull();
 	});
 
-	it("shows them when there is a real choice", () => {
+	it("shows it when there is a real choice", () => {
 		renderToolbar({
-			uniqueProjects: [
-				{ key: "WEB", name: "Website" },
-				{ key: "API", name: "API" },
-			],
 			uniqueTypes: [
 				["task", "Task"],
 				["bug", "Bug"],
 			],
 		});
-		expect(screen.getByRole("combobox", { name: "Filter by project" })).toBeTruthy();
 		expect(screen.getByRole("combobox", { name: "Filter by type" })).toBeTruthy();
 	});
 
-	it("keeps a picker visible while its filter is set, so it can be cleared", () => {
-		renderToolbar({ filterProject: "WEB", filterType: "task" });
-		expect(screen.getByRole("combobox", { name: "Filter by project" })).toBeTruthy();
+	it("keeps the type picker visible while its filter is set, so it can be cleared", () => {
+		renderToolbar({ filterType: "task" });
 		expect(screen.getByRole("combobox", { name: "Filter by type" })).toBeTruthy();
+	});
+
+	it("has no project picker: the list is always one project (PROJ-1155)", () => {
+		renderToolbar({
+			uniqueProjects: [
+				{ key: "WEB", name: "Website" },
+				{ key: "API", name: "API" },
+			],
+			filterProject: "WEB",
+		} as unknown as Partial<ToolbarProps>);
+		expect(screen.queryByRole("combobox", { name: "Filter by project" })).toBeNull();
+		expect(screen.queryByRole("option", { name: "All projects" })).toBeNull();
 	});
 });
 

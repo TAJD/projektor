@@ -12,10 +12,10 @@
  */
 
 import { type Page } from "@playwright/test";
-import { expect, test } from "./fixtures";
+import { expect, readCtx, test } from "./fixtures";
 
 async function openIssues(page: Page) {
-	await page.goto("/issues");
+	await page.goto(`/issues?project=${readCtx().grantedProjectKey}`);
 }
 
 // Opens /issues and the "New issue" modal, returning the dialog locator.

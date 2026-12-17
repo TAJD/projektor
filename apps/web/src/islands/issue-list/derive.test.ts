@@ -1,11 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Issue, TaskStatus } from "../board-utils";
-import {
-	deriveProjectDescription,
-	deriveProjectOptions,
-	deriveStatusOptions,
-	deriveTypeOptions,
-} from "./derive";
+import { deriveProjectDescription, deriveStatusOptions, deriveTypeOptions } from "./derive";
 import type { ProjectMeta } from "./types";
 
 // ─── Fixtures ────────────────────────────────────────────────────────────────
@@ -93,32 +88,6 @@ describe("deriveStatusOptions", () => {
 	it("skips issues with no status_id", () => {
 		const issues = [makeIssue({ status_id: null })];
 		expect(deriveStatusOptions(issues, [])).toEqual([]);
-	});
-});
-
-// ─── deriveProjectOptions ───────────────────────────────────────────────────
-
-describe("deriveProjectOptions", () => {
-	it("derives unique project options from issues", () => {
-		const issues = [
-			makeIssue({ project_key: "A", project_name: "Alpha" }),
-			makeIssue({ project_key: "A", project_name: "Alpha" }),
-			makeIssue({ project_key: "B", project_name: "Beta" }),
-		];
-		expect(deriveProjectOptions(issues)).toEqual([
-			{ key: "A", name: "Alpha" },
-			{ key: "B", name: "Beta" },
-		]);
-	});
-
-	it("falls back to the key as the name when project_name is missing", () => {
-		expect(deriveProjectOptions([makeIssue({ project_key: "A", project_name: null })])).toEqual([
-			{ key: "A", name: "A" },
-		]);
-	});
-
-	it("skips issues with no project_key", () => {
-		expect(deriveProjectOptions([makeIssue({ project_key: null })])).toEqual([]);
 	});
 });
 

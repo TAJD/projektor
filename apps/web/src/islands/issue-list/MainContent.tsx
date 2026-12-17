@@ -17,6 +17,7 @@ interface MainContentProps {
 	view: ViewMode;
 	issues: Issue[];
 	sprints: BacklogSprint[] | null;
+	projectKey: string;
 	/** Projects for the ref tint — a row's ref takes its project's colour. */
 	projects: ProjectMeta[];
 	statuses: TaskStatus[];
@@ -46,6 +47,7 @@ export default function MainContent({
 	view,
 	issues,
 	sprints,
+	projectKey,
 	projects,
 	statuses,
 	members,
@@ -92,6 +94,7 @@ export default function MainContent({
 			<BacklogView
 				issues={issues}
 				sprints={sprints}
+				projectKey={projectKey}
 				projects={projects}
 				statuses={statuses}
 				members={members}

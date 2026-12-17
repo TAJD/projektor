@@ -21,10 +21,14 @@ export const projectError = signal<string | null>(null);
 export const projectReady = signal(false);
 
 let projectsPromise: Promise<ProjectSummary[]> | null = null;
+const resolvedForHint = signal<string | null>(null);
 
 function loadProjects(workspaceSlug: string | undefined): Promise<ProjectSummary[]> {
 	if (projectsList.value.length > 0) return Promise.resolve(projectsList.value);
 	if (!projectsPromise) {
+		try {
+			localStorage.removeItem("projektor-last-project-id");
+		} catch {}
 		projectsPromise = fetchProjects<ProjectSummary>(workspaceSlug).catch(() => {
 			projectsPromise = null;
 			throw new Error("Failed to load projects");
@@ -53,6 +57,7 @@ export async function ensureProjectResolved(
 	} catch {
 		projectError.value = "Failed to load projects";
 	}
+	resolvedForHint.value = urlHint;
 	projectReady.value = true;
 }
 
@@ -66,7 +71,24 @@ export function resolvedProjectId(
 	if (!projectReady.value) return undefined;
 	const project = currentProject.value;
 	if (project && urlHint && !projectMatchesHint(project, urlHint)) return undefined;
+	if (!project && urlHint !== resolvedForHint.value) return undefined;
 	return project?.id ?? null;
+}
+
+export function resolvedProjectError(urlHint: string | null = readUrlProjectId()): string | null {
+	return urlHint === resolvedForHint.value ? projectError.value : null;
+}
+
+export function redirectToProjectPicker(): void {
+	window.location.replace("/");
+}
+
+export function useProjectPickerRedirect(projectId: string | null | undefined): boolean {
+	const redirecting = projectId === null && !projectError.value;
+	useEffect(() => {
+		if (redirecting) redirectToProjectPicker();
+	}, [redirecting]);
+	return redirecting;
 }
 
 export function __resetProjectStoreForTests(): void {
@@ -75,6 +97,7 @@ export function __resetProjectStoreForTests(): void {
 	projectError.value = null;
 	projectReady.value = false;
 	projectsPromise = null;
+	resolvedForHint.value = null;
 }
 
 export function useCurrentProject(

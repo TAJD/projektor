@@ -368,6 +368,7 @@ function sprintDates(sprint: BacklogSprint): string | null {
 interface BacklogViewProps extends EditProps {
 	issues: Issue[];
 	sprints: BacklogSprint[] | null;
+	projectKey: string;
 	sortBy: SortKey;
 	sortDir: "asc" | "desc";
 	onSort: (key: SortKey) => void;
@@ -376,6 +377,7 @@ interface BacklogViewProps extends EditProps {
 export default function BacklogView({
 	issues,
 	sprints,
+	projectKey,
 	sortBy,
 	sortDir,
 	onSort,
@@ -461,13 +463,13 @@ export default function BacklogView({
 					actions={
 						<>
 							<a
-								href={sprintBoardUrl(sprint.id)}
+								href={sprintBoardUrl(projectKey, sprint.id)}
 								class="inline-flex items-center text-sm text-accent underline min-h-[2rem] max-sm:min-h-[44px]"
 							>
 								Open board
 							</a>
 							<CopyButton
-								text={window.location.origin + sprintBoardUrl(sprint.id)}
+								text={window.location.origin + sprintBoardUrl(projectKey, sprint.id)}
 								label={`Copy link to sprint ${sprint.name}`}
 								idleText="Copy link"
 							/>

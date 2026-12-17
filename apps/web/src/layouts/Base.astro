@@ -19,18 +19,13 @@ const ogUrl = Astro.url.toString();
 
 const path = Astro.url.pathname;
 const isActive = (href: string): boolean =>
-  href === '/'
-    ? path === '/'
-    : href === '/issues'
-      ? path === '/issues' || path === '/issues/'
-      : path === href || path.startsWith(`${href}/`);
+  href === '/' ? path === '/' : path === href || path.startsWith(`${href}/`);
 
 // PROJ-395: glossaryId flags nav items whose label is jargon a newcomer wouldn't
 // know (Groups, Tokens) — those get an inline GlossaryHelp toggletip.
 type NavIcon = 'projects' | 'my-issues' | 'groups' | 'tokens';
 const navItems: Array<{ href: string; label: string; icon: NavIcon; glossaryId?: GlossaryTermId }> = [
   { href: '/', label: 'Projects', icon: 'projects' },
-  { href: '/issues', label: 'All Projects', icon: 'projects' },
   { href: '/my-issues', label: 'My Issues', icon: 'my-issues' },
   { href: '/settings/groups', label: 'Groups', icon: 'groups', glossaryId: 'groups' },
   { href: '/settings/tokens', label: 'Connect Agent', icon: 'tokens', glossaryId: 'tokens' },
@@ -362,13 +357,6 @@ const navItems: Array<{ href: string; label: string; icon: NavIcon; glossaryId?:
       import { recordPreviousPage } from '../utils/previous-page';
       document.addEventListener('astro:before-preparation', (event) => {
         recordPreviousPage((event as Event & { from: URL }).from);
-      });
-      document.addEventListener('astro:page-load', () => {
-        const { pathname, search } = window.location;
-        if (pathname.replace(/\/+$/, '') !== '/issues' || !new URLSearchParams(search).has('project')) return;
-        const link = document.querySelector('.sidebar-link[href="/issues"]');
-        link?.removeAttribute('aria-current');
-        link?.classList.remove('active');
       });
     </script>
     <!-- PROJ-428: hide the top bar on scroll-down, reveal on scroll-up, so it

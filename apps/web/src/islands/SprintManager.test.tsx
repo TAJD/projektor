@@ -9,10 +9,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	__resetProjectStoreForTests,
 	currentProject,
+	ensureProjectResolved,
 	projectError,
 	projectReady,
 	projectsList,
 } from "../lib/project-context";
+import { stubLocation } from "../test/stub-location";
 import SprintManager, { type Sprint } from "./SprintManager";
 
 const PROJECT = { id: "p1", name: "Projektor", key: "PROJ" };
@@ -68,11 +70,33 @@ describe("SprintManager", () => {
 		expect(screen.getByText(/Loading sprints/i)).toBeTruthy();
 	});
 
-	it("no URL param is global mode: shows the empty state instead of 'No project specified' (PROJ-424 superseded by global views)", async () => {
-		mockFetchSprints([], []);
+	it("with no project in the URL or the store, sends the user to the project picker (PROJ-1155)", async () => {
+		localStorage.setItem("projektor-last-project-id", "p1");
+		const loc = stubLocation("/sprints");
+		const fetchMock = vi.fn().mockImplementation((url: string) =>
+			Promise.resolve({
+				ok: true,
+				json: () => Promise.resolve(String(url).endsWith("/api/projects") ? [PROJECT] : {}),
+			})
+		);
+		vi.stubGlobal("fetch", fetchMock);
+		try {
+			const { container } = render(<SprintManager />);
+			await waitFor(() => expect(loc.replace).toHaveBeenCalledWith("/"));
+			expect(container.textContent).toBe("");
+			expect(fetchMock.mock.calls.some(([u]) => String(u).includes("/api/sprints"))).toBe(false);
+		} finally {
+			loc.restore();
+			localStorage.clear();
+		}
+	});
+
+	it("uses the in-memory project when the URL names none", async () => {
+		currentProject.value = { ...PROJECT, slug: "projektor", color: null };
+		projectReady.value = true;
+		mockFetchSprints([SPRINT]);
 		render(<SprintManager />);
-		expect(await screen.findByText(/No sprints yet/i)).toBeTruthy();
-		expect(screen.queryByText(/No project specified/i)).toBeNull();
+		expect(await screen.findByText("Sprint 1")).toBeTruthy();
 	});
 
 	it("renders sprint list after fetch resolves", async () => {
@@ -91,7 +115,12 @@ describe("SprintManager", () => {
 		render(<SprintManager />);
 		fireEvent.click(await screen.findByRole("button", { name: "Copy link to sprint Sprint 1" }));
 		expect(await screen.findByText("Copied")).toBeTruthy();
-		expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/issues?sprintId=s1`);
+		expect(writeText).toHaveBeenCalledWith(
+			`${window.location.origin}/issues?project=PROJ&sprintId=s1`
+		);
+		expect(screen.getByRole("link", { name: /View issues/ }).getAttribute("href")).toBe(
+			"/issues?project=PROJ&sprintId=s1"
+		);
 	});
 
 	it("shows no date row for an undated sprint, and a compact range once dated", async () => {
@@ -108,59 +137,6 @@ describe("SprintManager", () => {
 		const rows = screen.getAllByTestId("sprint-dates");
 		expect(rows).toHaveLength(1);
 		expect(rows[0].textContent).toMatch(/Nov \d+.*→.*Nov \d+/);
-	});
-
-	it("does not fall back to the stored project id when no URL param is present — global mode lists every project (PROJ-723 superseded by global views)", async () => {
-		localStorage.setItem("projektor-last-project-id", "p1");
-		const calledUrls: string[] = [];
-		vi.stubGlobal(
-			"fetch",
-			vi.fn().mockImplementation((url: string) => {
-				calledUrls.push(String(url));
-				const u = String(url);
-				if (u.endsWith("/api/projects")) {
-					return Promise.resolve({
-						ok: true,
-						json: () => Promise.resolve([PROJECT, { id: "p2", name: "Other", key: "OTH" }]),
-					});
-				}
-				if (u.includes("/api/sprints")) {
-					return Promise.resolve({ ok: true, json: () => Promise.resolve({ items: [SPRINT] }) });
-				}
-				return Promise.resolve({ ok: true, json: () => Promise.resolve({}) });
-			})
-		);
-		render(<SprintManager />);
-		expect(await screen.findByText("Sprint 1")).toBeTruthy();
-		// The global list fetch carries no projectId query — nothing was scoped
-		// to the stored project, and the stored id was left untouched.
-		expect(calledUrls.some((u) => u.includes("/api/sprints") && u.includes("projectId="))).toBe(
-			false
-		);
-		expect(calledUrls.some((u) => u.includes("p1") && u.includes("/api/projects/"))).toBe(false);
-		expect(localStorage.getItem("projektor-last-project-id")).toBe("p1");
-		localStorage.removeItem("projektor-last-project-id");
-	});
-
-	it("surfaces a failing global sprint list as an error, not the empty state", async () => {
-		vi.stubGlobal(
-			"fetch",
-			vi.fn().mockImplementation((url: string) => {
-				const u = String(url);
-				if (u.endsWith("/api/projects")) {
-					return Promise.resolve({ ok: true, json: () => Promise.resolve([PROJECT]) });
-				}
-				if (u.includes("/api/sprints")) {
-					return Promise.resolve({ ok: false, status: 500, json: () => Promise.resolve({}) });
-				}
-				return Promise.resolve({ ok: true, json: () => Promise.resolve({}) });
-			})
-		);
-		render(<SprintManager />);
-		expect((await screen.findByRole("alert")).textContent).toBe(
-			"Couldn't load sprints. Try again."
-		);
-		expect(screen.queryByText(/No sprints yet/i)).toBeNull();
 	});
 
 	it("surfaces a failing scoped sprint list as an error, not the empty state", async () => {
@@ -188,77 +164,41 @@ describe("SprintManager", () => {
 		expect(screen.queryByText(/No sprints yet/i)).toBeNull();
 	});
 
-	it("ignores a stale shared project error in global mode", async () => {
-		projectError.value = "Project not found";
+	it("never shows the previous page's Project not found for a project that exists (PROJ-1155)", async () => {
+		mockFetchSprints([SPRINT]);
+		await ensureProjectResolved(undefined, "gone", undefined, false);
+		expect(projectError.value).toBe("Project not found");
+		history.replaceState(null, "", "/sprints?projectId=p1");
+		render(<SprintManager />);
+		expect(screen.queryByRole("alert")).toBeNull();
+		expect(await screen.findByText("Sprint 1")).toBeTruthy();
+		expect(screen.queryByRole("alert")).toBeNull();
+	});
+
+	it("does not bounce a URL that names a project when the store last resolved to none (PROJ-1155)", async () => {
+		projectReady.value = true;
+		const loc = stubLocation("/sprints", "?projectId=p1");
+		mockFetchSprints([SPRINT]);
+		try {
+			render(<SprintManager />);
+			expect(await screen.findByText("Sprint 1")).toBeTruthy();
+			expect(loc.replace).not.toHaveBeenCalled();
+		} finally {
+			loc.restore();
+		}
+	});
+
+	it("shows a missing project as an error instead of redirecting", async () => {
+		history.replaceState(null, "", "?projectId=gone");
+		const loc = stubLocation("/sprints", "?projectId=gone");
 		mockFetchSprints();
-		render(<SprintManager />);
-		expect(await screen.findByText("Sprint 1")).toBeTruthy();
-		expect(screen.queryByText("Project not found")).toBeNull();
-	});
-
-	it("does not render the velocity chart in global mode", async () => {
-		mockFetchSprints([{ ...SPRINT, id: "s9", name: "Done sprint", status: "completed" }]);
-		render(<SprintManager />);
-		expect(await screen.findByText("Done sprint")).toBeTruthy();
-		expect(screen.queryByRole("heading", { name: "Velocity" })).toBeNull();
-	});
-
-	it("groups sprints by project in global mode", async () => {
-		const otherProject = { id: "p2", name: "Other", key: "OTH" };
-		const otherSprint: Sprint = {
-			...SPRINT,
-			id: "s2",
-			name: "Sprint 2",
-			projectId: "p2",
-		};
-		mockFetchSprints([SPRINT, otherSprint], [PROJECT, otherProject]);
-		render(<SprintManager />);
-		expect(await screen.findByText("Sprint 1")).toBeTruthy();
-		expect(screen.getByText("Sprint 2")).toBeTruthy();
-		// Both project groups are headed by their project name.
-		expect(screen.getByText("Projektor")).toBeTruthy();
-		expect(screen.getByText("Other")).toBeTruthy();
-		expect(screen.getByText("2 sprints")).toBeTruthy();
-	});
-
-	it("shows a project picker on the create form in global mode, and posts to the picked project", async () => {
-		const otherProject = { id: "p2", name: "Other", key: "OTH" };
-		const mockFetch = vi.fn().mockImplementation((url: string) => {
-			const u = String(url);
-			if (u.endsWith("/api/projects")) {
-				return Promise.resolve({
-					ok: true,
-					json: () => Promise.resolve([PROJECT, otherProject]),
-				});
-			}
-			if (u.includes("/api/sprints")) {
-				return Promise.resolve({ ok: true, json: () => Promise.resolve({ items: [] }) });
-			}
-			return Promise.resolve({ ok: true, json: () => Promise.resolve({}) });
-		});
-		vi.stubGlobal("fetch", mockFetch);
-		render(<SprintManager />);
-		await screen.findByText(/No sprints yet/i);
-
-		fireEvent.click(screen.getByRole("button", { name: /New sprint/i }));
-		const picker = (await screen.findByLabelText(/Project/i)) as HTMLSelectElement;
-		expect(picker.value).toBe("p1");
-		fireEvent.change(picker, { target: { value: "p2" } });
-
-		fireEvent.input(screen.getByLabelText(/Name/i), { target: { value: "Sprint 9" } });
-		const form = screen.getByRole("button", { name: /Create sprint/i }).closest("form");
-		if (!form) throw new Error("Create sprint form not found");
-		fireEvent.submit(form);
-
-		await waitFor(() => {
-			const calls = mockFetch.mock.calls as [string, RequestInit][];
-			const postCall = calls.find(
-				([url, init]) => String(url).includes("/api/sprints") && init?.method === "POST"
-			);
-			expect(postCall).toBeDefined();
-			if (!postCall) return;
-			expect(JSON.parse(String(postCall[1].body)).projectId).toBe("p2");
-		});
+		try {
+			render(<SprintManager />);
+			expect((await screen.findByRole("alert")).textContent).toBe("Project not found");
+			expect(loc.replace).not.toHaveBeenCalled();
+		} finally {
+			loc.restore();
+		}
 	});
 
 	it("shows no project picker on the create form when scoped to one project", async () => {

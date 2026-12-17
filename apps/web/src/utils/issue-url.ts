@@ -16,6 +16,6 @@ export function issueUrl(
 	return `/projects/${projectSlug}/issues/${issueNumber}/${slugify(title)}`;
 }
 
-export function sprintBoardUrl(sprintId: string): string {
-	return `/issues?sprintId=${encodeURIComponent(sprintId)}`;
+export function sprintBoardUrl(projectKey: string, sprintId: string): string {
+	return `/issues?project=${encodeURIComponent(projectKey)}&sprintId=${encodeURIComponent(sprintId)}`;
 }

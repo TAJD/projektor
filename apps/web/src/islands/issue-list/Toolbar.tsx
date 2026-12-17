@@ -13,9 +13,6 @@ import SearchBox from "./SearchBox";
 import type { useSavedViews } from "./useSavedViews";
 
 interface FilterSelectsProps {
-	uniqueProjects: Array<{ key: string; name: string }>;
-	filterProject: string;
-	setFilterProject: (v: string) => void;
 	setFilterSprintId: Dispatch<StateUpdater<string>>;
 	sprints: Array<{ id: string; name: string; status: string }>;
 	filterSprintId: string;
@@ -30,9 +27,6 @@ interface FilterSelectsProps {
 }
 
 function FilterSelects({
-	uniqueProjects,
-	filterProject,
-	setFilterProject,
 	setFilterSprintId,
 	sprints,
 	filterSprintId,
@@ -47,23 +41,6 @@ function FilterSelects({
 }: FilterSelectsProps) {
 	return (
 		<>
-			{/* A picker with a single choice is noise — show it only when there is
-			    something to pick, or a stale filter (e.g. from a URL) to clear. */}
-			{(uniqueProjects.length > 1 || filterProject !== "") && (
-				<Select
-					ariaLabel="Filter by project"
-					value={filterProject}
-					onChange={(v) => {
-						setFilterProject(v);
-						setFilterSprintId("");
-					}}
-					options={[
-						{ value: "", label: "All projects" },
-						...uniqueProjects.map((p) => ({ value: p.key, label: p.name })),
-					]}
-				/>
-			)}
-
 			{sprints.length > 0 && (
 				<Select
 					ariaLabel="Filter by sprint"

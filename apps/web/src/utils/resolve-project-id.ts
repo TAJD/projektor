@@ -1,7 +1,5 @@
 import { apiFetch } from "./api-client";
 
-const STORAGE_KEY = "projektor-last-project-id";
-
 export interface ProjectIdCandidate {
 	id: string;
 }
@@ -19,7 +17,6 @@ export function readUrlProjectId(): string | null {
 }
 
 export function persistProjectId(id: string, updateUrl = true): void {
-	localStorage.setItem(STORAGE_KEY, id);
 	if (!updateUrl) return;
 	const params = new URLSearchParams(window.location.search);
 	if (params.get("projectId") !== id) {
@@ -49,12 +46,7 @@ export function matchProjectId<T extends ProjectIdCandidate>(
 		}
 		return { project: null, error: "Project not found" };
 	}
-
-	const stored = localStorage.getItem(STORAGE_KEY);
-	const resolved =
-		(stored && (projects.find((p) => p.id === stored) ?? null)) || projects[0] || null;
-	if (resolved) persistProjectId(resolved.id, updateUrl);
-	return { project: resolved, error: null };
+	return { project: null, error: null };
 }
 
 export async function resolveProjectId<T extends ProjectIdCandidate>(

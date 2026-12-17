@@ -37,6 +37,7 @@ function renderBacklog(issues: Issue[] = [ISSUE], sprints: BacklogSprint[] | nul
 		<BacklogView
 			issues={issues}
 			sprints={sprints}
+			projectKey="PROJ"
 			projects={[]}
 			statuses={STATUSES}
 			members={[{ id: "u1", name: "Ana", email: "ana@example.com" }]}
@@ -114,6 +115,13 @@ describe("BacklogView — sprint sections", () => {
 		expect(screen.queryByText("Sprint work")).toBeNull();
 		expect(screen.getAllByText("Parked idea").length).toBeGreaterThan(0);
 		expect(screen.getByTestId("backlog-pick-project")).toBeTruthy();
+	});
+
+	it("links a sprint's board with its project key (PROJ-1155)", () => {
+		renderBacklog([ISSUE], [ACTIVE]);
+		expect(screen.getByRole("link", { name: "Open board" }).getAttribute("href")).toBe(
+			"/issues?project=PROJ&sprintId=sp1"
+		);
 	});
 
 	it("inside a project, shows no pick-a-project hint", () => {

@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/preact";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { stubLocation } from "../test/stub-location";
 import type { Issue, TaskStatus } from "./board-utils";
 import IssueList from "./IssueList";
 
@@ -146,7 +147,7 @@ function openFiltersPopover() {
 
 beforeEach(() => {
 	localStorage.clear();
-	history.replaceState(null, "", "/");
+	history.replaceState(null, "", "/?project=PROJ");
 	setupFetch();
 });
 
@@ -198,7 +199,7 @@ describe("view-mode localStorage round-trip", () => {
 
 describe("URL ↔ filter sync", () => {
 	it("reads ?status= from URL on mount and activates the matching pill", async () => {
-		history.replaceState(null, "", "/?status=st-todo");
+		history.replaceState(null, "", "/?project=PROJ&status=st-todo");
 		render(<IssueList />);
 		await waitForLoaded();
 		openFiltersPopover();
@@ -211,7 +212,7 @@ describe("URL ↔ filter sync", () => {
 	});
 
 	it("reads ?priority= from URL on mount and activates the matching pill", async () => {
-		history.replaceState(null, "", "/?priority=high");
+		history.replaceState(null, "", "/?project=PROJ&priority=high");
 		render(<IssueList />);
 		await waitForLoaded();
 		openFiltersPopover();
@@ -250,7 +251,7 @@ describe("URL ↔ filter sync", () => {
 	});
 
 	it("removes the status param from URL when filter is cleared", async () => {
-		history.replaceState(null, "", "/?status=st-todo");
+		history.replaceState(null, "", "/?project=PROJ&status=st-todo");
 		render(<IssueList />);
 		await waitForLoaded();
 		openFiltersPopover();
@@ -431,7 +432,7 @@ describe("board/backlog fetch scope (PROJ-1114)", () => {
 
 	it("an explicit status filter keeps a single unscoped walk", async () => {
 		localStorage.setItem("issues-view", "board");
-		history.replaceState(null, "", "/?status=st-done");
+		history.replaceState(null, "", "/?project=PROJ&status=st-done");
 		const mockFetch = setupViewFetch();
 		render(<IssueList />);
 		await waitForLoaded();
@@ -523,7 +524,7 @@ describe("epic filter (server-side, PROJ-211)", () => {
 	});
 
 	it("reads ?epic= from URL on mount and sends parentId on the first fetch", async () => {
-		history.replaceState(null, "", "/?epic=epic1");
+		history.replaceState(null, "", "/?project=PROJ&epic=epic1");
 		const mockFetch = setupEpicFetch();
 		render(<IssueList />);
 		await waitForLoaded();
@@ -532,7 +533,7 @@ describe("epic filter (server-side, PROJ-211)", () => {
 	});
 
 	it("removes the epic param from URL when filter is reset to all", async () => {
-		history.replaceState(null, "", "/?epic=epic1");
+		history.replaceState(null, "", "/?project=PROJ&epic=epic1");
 		setupEpicFetch();
 		render(<IssueList />);
 		await waitForLoaded();
@@ -690,16 +691,63 @@ describe("project filter API contract", () => {
 		const projectCall = calls.find(([url]) => String(url).includes("project=proj-1"));
 		expect(String(projectCall?.[0])).toContain("limit=30");
 	});
+});
 
-	it("does not include project param when no project filter is set", async () => {
+describe("every issue list is one project (PROJ-1155)", () => {
+	function issuesFetched(mockFetch: ReturnType<typeof vi.fn>) {
+		return mockFetch.mock.calls.some(([url]) => String(url).includes("/api/issues"));
+	}
+
+	it("sends /issues with no ?project= to the project picker, listing nothing", async () => {
+		const loc = stubLocation("/issues");
 		const mockFetch = setupProjectFetch();
-		render(<IssueList />);
-		await waitForLoaded();
+		try {
+			render(<IssueList />);
+			await waitFor(() => expect(loc.replace).toHaveBeenCalledWith("/"));
+			expect(issuesFetched(mockFetch)).toBe(false);
+		} finally {
+			loc.restore();
+		}
+	});
 
-		const calls = mockFetch.mock.calls as [string, RequestInit][];
-		const issueCalls = calls.filter(([url]) => String(url).includes("/api/issues"));
-		for (const [url] of issueCalls) {
-			expect(String(url)).not.toContain("project=");
+	it("rewrites an old /issues?sprintId= link to the sprint's project", async () => {
+		const loc = stubLocation("/issues", "?sprintId=spr-1&status=st-todo");
+		const mockFetch = vi.fn().mockImplementation((url: string) => {
+			const s = String(url);
+			const ok = (data: unknown) =>
+				Promise.resolve({ ok: true, json: () => Promise.resolve(data) });
+			if (s === "/api/sprints/spr-1") return ok({ id: "spr-1", projectId: "proj-1" });
+			if (s === "/api/projects/proj-1") return ok({ id: "proj-1", key: "PROJ" });
+			return ok({ items: [] });
+		});
+		vi.stubGlobal("fetch", mockFetch);
+		try {
+			render(<IssueList />);
+			await waitFor(() =>
+				expect(loc.replace).toHaveBeenCalledWith(
+					"/issues?project=PROJ&sprintId=spr-1&status=st-todo"
+				)
+			);
+			expect(issuesFetched(mockFetch)).toBe(false);
+		} finally {
+			loc.restore();
+		}
+	});
+
+	it("says so when an old sprint link's sprint can't be found", async () => {
+		const loc = stubLocation("/issues", "?sprintId=gone");
+		vi.stubGlobal(
+			"fetch",
+			vi.fn().mockResolvedValue({ ok: false, status: 404, json: () => Promise.resolve({}) })
+		);
+		try {
+			render(<IssueList />);
+			expect((await screen.findByRole("alert")).textContent).toContain(
+				"Couldn't open this sprint's board."
+			);
+			expect(loc.replace).not.toHaveBeenCalled();
+		} finally {
+			loc.restore();
 		}
 	});
 });
@@ -737,7 +785,7 @@ function setupSprintFetch(sprintDetail = SPRINT_DETAIL, issues = SPRINT_ISSUES) 
 
 describe("sprint banner", () => {
 	beforeEach(() => {
-		history.replaceState(null, "", "/?sprintId=spr-1");
+		history.replaceState(null, "", "/?project=PROJ&sprintId=spr-1");
 		setupSprintFetch();
 	});
 

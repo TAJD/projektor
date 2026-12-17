@@ -22,6 +22,15 @@ persists the resolved id back to the address bar via `history.replaceState` (see
 state — reach for it, don't invent a second one, before adding a new island that needs project
 identity.
 
+Every page is scoped to one project; there are no All Projects views (PROJ-1155). The project
+comes from the URL, or failing that from the store, which carries it across in-app
+navigation. Nothing else is consulted: no `localStorage` key, no "first project" fallback.
+When neither names a project, `ensureProjectResolved` resolves to no project and the page
+calls `useProjectPickerRedirect(projectId)`, which sends the user to the project picker (`/`).
+`/issues` needs `?project=KEY`. An old `/issues?sprintId=S` link is rewritten to
+`/issues?project=KEY&sprintId=S` from the sprint's own project, and `sprintBoardUrl(key, id)`
+builds that form. My Issues is the one cross-project page, since it is a personal view.
+
 Read the result with `resolvedProjectId(urlHint?)`, not `currentProject`/`projectReady` directly.
 The store survives navigation, so on a new page's first render it can still hold the previous
 page's project; `resolvedProjectId` returns `undefined` (still resolving) until the stored
@@ -45,3 +54,7 @@ with `?project=`) on read, for backward compatibility with existing shared URLs.
 `ProjectNav` marks the tab whose path matches `window.location.pathname`, ignoring a
 trailing slash: a deployed instance serves each page at `/issues/`, the dev server at
 `/issues`.
+
+`ProjectNav` renders nothing until it has mounted and read the URL, even when the store
+already holds a project. The server-rendered HTML is empty, so the first client render after a
+`ClientRouter` navigation must be empty too, or `astro dev` reports a hydration mismatch.

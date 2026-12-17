@@ -37,13 +37,13 @@ describe("readUrlProjectId", () => {
 });
 
 describe("resolveProjectId", () => {
-	it("resolves a valid URL hint, persists it to localStorage and the URL", async () => {
+	it("resolves a valid URL hint and persists it to the URL only (PROJ-1155)", async () => {
 		mockProjects();
 		const res = await resolveProjectId(undefined, "p2");
 		expect(res.project).toEqual(PROJECTS[1]);
 		expect(res.error).toBeNull();
-		expect(localStorage.getItem("projektor-last-project-id")).toBe("p2");
 		expect(new URLSearchParams(window.location.search).get("projectId")).toBe("p2");
+		expect(localStorage.length).toBe(0);
 	});
 
 	it("returns an error (not a silent null) for an unknown URL hint", async () => {
@@ -51,30 +51,15 @@ describe("resolveProjectId", () => {
 		const res = await resolveProjectId(undefined, "does-not-exist");
 		expect(res.project).toBeNull();
 		expect(res.error).toBe("Project not found");
-		expect(localStorage.getItem("projektor-last-project-id")).toBeNull();
 	});
 
-	it("falls back to a validated stored id when there is no URL hint", async () => {
+	it("names no project when there is no URL hint, ignoring a last-visited id (PROJ-1155)", async () => {
 		localStorage.setItem("projektor-last-project-id", "p2");
 		mockProjects();
 		const res = await resolveProjectId(undefined, null);
-		expect(res.project).toEqual(PROJECTS[1]);
+		expect(res.project).toBeNull();
 		expect(res.error).toBeNull();
-	});
-
-	it("falls through a stale stored id to the first project, rather than erroring", async () => {
-		localStorage.setItem("projektor-last-project-id", "stale-id");
-		mockProjects();
-		const res = await resolveProjectId(undefined, null);
-		expect(res.project).toEqual(PROJECTS[0]);
-		expect(res.error).toBeNull();
-		expect(localStorage.getItem("projektor-last-project-id")).toBe("p1");
-	});
-
-	it("falls back to the first project when there is no stored id", async () => {
-		mockProjects();
-		const res = await resolveProjectId(undefined, null);
-		expect(res.project).toEqual(PROJECTS[0]);
+		expect(window.location.search).toBe("");
 	});
 
 	it("resolves to null without an error when the workspace has no projects", async () => {

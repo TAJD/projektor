@@ -36,23 +36,6 @@ export function deriveStatusOptions(
 	];
 }
 
-export function deriveProjectOptions(
-	issues: readonly Issue[]
-): Array<{ key: string; name: string }> {
-	return [
-		...new Map(
-			issues
-				.filter((i) => i.project_key)
-				.map((i) => [
-					// biome-ignore lint/style/noNonNullAssertion: filter above guarantees project_key is set
-					i.project_key!,
-					// biome-ignore lint/style/noNonNullAssertion: filter above guarantees project_key is set
-					{ key: i.project_key!, name: i.project_name ?? i.project_key! },
-				])
-		).values(),
-	];
-}
-
 export function deriveTypeOptions(issues: readonly Issue[]): Array<[string, string]> {
 	return [
 		...new Map(
