@@ -360,7 +360,7 @@ export default function MultiSelect({
 					</button>
 				)}
 			</div>
-			<p role="status" class="m-0 px-3 text-xs text-text-muted empty:hidden">
+			<p role="status" class="m-0 px-3 pt-1.5 pb-1 text-xs text-text-muted empty:hidden">
 				{status}
 			</p>
 			{listbox}
