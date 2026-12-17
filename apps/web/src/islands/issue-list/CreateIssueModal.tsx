@@ -1,5 +1,6 @@
 import type { Dispatch, StateUpdater } from "preact/hooks";
 import { useCallback, useRef } from "preact/hooks";
+import type { ProjectTag } from "../../lib/project-tags";
 import { PRIORITY_OPTIONS } from "../../utils/issue-utils";
 import type { TaskStatus } from "../board-utils";
 import type { Member, SprintOption } from "../issue-detail-helpers";
@@ -8,6 +9,7 @@ import { Button } from "../ui/Button";
 import { useModalFocus } from "../ui/Dialog";
 import MultiSelect from "../ui/MultiSelect";
 import Select from "../ui/Select";
+import TagPicker from "../ui/TagPicker";
 import type { ProjectMeta } from "./types";
 
 // PROJ-566: a caption *sibling*, never a wrapper. A <label> with no `for` binds to
@@ -34,6 +36,9 @@ interface CreateIssueModalProps {
 	setCreateAssigneeIds: Dispatch<StateUpdater<string[]>>;
 	createSprintId: string;
 	setCreateSprintId: Dispatch<StateUpdater<string>>;
+	createTags: string[];
+	setCreateTags: Dispatch<StateUpdater<string[]>>;
+	projectTags: ProjectTag[] | null;
 	members: Member[];
 	sprints: SprintOption[];
 	createError: string | null;
@@ -64,6 +69,9 @@ function CreateIssueModalFields({
 	setCreateAssigneeIds,
 	createSprintId,
 	setCreateSprintId,
+	createTags,
+	setCreateTags,
+	projectTags,
 	members,
 	sprints,
 	projects,
@@ -170,6 +178,19 @@ function CreateIssueModalFields({
 							{ value: "", label: "No sprint" },
 							...sprints.map((s) => ({ value: s.id, label: s.name })),
 						]}
+					/>
+				</div>
+			)}
+
+			{createProjectId && (
+				<div class="basis-full min-w-0">
+					{/* biome-ignore lint/a11y/noLabelWithoutControl: TagPicker uses ariaLabel for accessibility */}
+					<label class={FIELD_CAPTION_CLASS}>Tags</label>
+					<TagPicker
+						ariaLabel="Tags"
+						values={createTags}
+						knownTags={projectTags ?? []}
+						onChange={setCreateTags}
 					/>
 				</div>
 			)}

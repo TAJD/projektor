@@ -76,7 +76,7 @@ export function useCloseOnOutside(
 	close: () => void,
 	reposition: () => void,
 	rootRef: Readonly<{ current: HTMLDivElement | null }>,
-	menuRef: Readonly<{ current: HTMLUListElement | null }>
+	menuRef: Readonly<{ current: HTMLElement | null }>
 ) {
 	useEffect(() => {
 		if (!open) return;

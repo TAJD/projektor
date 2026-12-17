@@ -185,6 +185,9 @@ function IssueListMain({
 					setCreateAssigneeIds={createModal.setCreateAssigneeIds}
 					createSprintId={createModal.createSprintId}
 					setCreateSprintId={createModal.setCreateSprintId}
+					createTags={createModal.createTags}
+					setCreateTags={createModal.setCreateTags}
+					projectTags={createModal.projectTags}
 					members={createModal.members}
 					sprints={createModal.sprints}
 					createError={createModal.createError}

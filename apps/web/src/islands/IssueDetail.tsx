@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { formatIssueRef } from "../lib/issue-ref";
 import { currentProject } from "../lib/project-context";
+import { type ProjectTag, useProjectTags } from "../lib/project-tags";
 import { ApiError, apiFetch } from "../utils/api-client";
 import { claimPrefetchedIssue } from "../utils/issue-prefetch";
 import { issueUrl } from "../utils/issue-url";
@@ -633,6 +634,76 @@ function useIssueMutations(
 	};
 }
 
+function useIssueTags(
+	args: Readonly<{
+		issue: IssueData | null;
+		setIssue: (updater: (prev: IssueData | null) => IssueData | null) => void;
+		issueId: string;
+		workspaceSlug: string | undefined;
+		fetchIssue: () => Promise<void>;
+	}>
+) {
+	const { issue, setIssue, issueId, workspaceSlug, fetchIssue } = args;
+	const { tags: projectTags, reload: reloadProjectTags } = useProjectTags(
+		issue?.project_id,
+		workspaceSlug
+	);
+	const [tagsError, setTagsError] = useState<string | null>(null);
+	const tagSave = useRef<{ inFlight: boolean; pending: string[] | null; created: boolean }>({
+		inFlight: false,
+		pending: null,
+		created: false,
+	});
+
+	async function changeTags(names: string[]) {
+		if (!issue) return;
+		const known = [...(projectTags ?? []), ...(issue.tags ?? [])];
+		const found = names.map((name) => ({
+			name,
+			tag: known.find((k) => k.name.toLowerCase() === name.toLowerCase()),
+		}));
+		const tags = found.map(({ name, tag }) =>
+			tag
+				? { id: tag.id, name: tag.name, color: tag.color ?? null }
+				: { id: name, name, color: null }
+		);
+		setIssue((prev) => (prev ? { ...prev, labels: tags.map((t) => t.name), tags } : prev));
+		setTagsError(null);
+
+		const save = tagSave.current;
+		save.created ||= found.some(({ tag }) => !tag);
+		if (save.inFlight) {
+			save.pending = names;
+			return;
+		}
+		save.inFlight = true;
+		let failed = false;
+		let next: string[] | null = names;
+		while (next) {
+			save.pending = null;
+			try {
+				await apiFetch(`/api/issues/${issueId}`, {
+					workspaceSlug,
+					method: "PATCH",
+					body: { labels: next },
+				});
+			} catch (e) {
+				failed = true;
+				setTagsError(e instanceof ApiError ? e.detail : String(e));
+			}
+			next = save.pending;
+		}
+		save.inFlight = false;
+		if (failed) await fetchIssue();
+		if (save.created) {
+			save.created = false;
+			reloadProjectTags();
+		}
+	}
+
+	return { projectTags, tagsError, changeTags };
+}
+
 function IssueBreadcrumb({ issue, backHref }: { issue: IssueData; backHref: string | null }) {
 	return (
 		<nav class="text-sm text-text-muted mb-5">
@@ -692,6 +763,9 @@ function IssueDetailView(
 		changeAssignees: (assigneeIds: string[]) => void;
 		changeSprint: (sprintId: string) => void;
 		changeType: (typeId: string) => void;
+		projectTags: ProjectTag[] | null;
+		tagsError: string | null;
+		changeTags: (names: string[]) => void;
 		fetchIssue: () => Promise<void>;
 	}>
 ) {
@@ -776,6 +850,9 @@ function IssueDetailView(
 						changeAssignees={props.changeAssignees}
 						changeSprint={props.changeSprint}
 						changeType={props.changeType}
+						projectTags={props.projectTags}
+						tagsError={props.tagsError}
+						changeTags={props.changeTags}
 						fetchIssue={props.fetchIssue}
 					/>
 				</div>
@@ -884,6 +961,14 @@ export default function IssueDetail({
 		fetchIssue,
 	});
 
+	const { projectTags, tagsError, changeTags } = useIssueTags({
+		issue,
+		setIssue,
+		issueId,
+		workspaceSlug,
+		fetchIssue,
+	});
+
 	// Error first: a failed resolve leaves issueId empty, so this has to be checked
 	// before the branches below or it would show as a permanent "Loading…".
 	const loadError = error ?? resolveError;
@@ -947,6 +1032,9 @@ export default function IssueDetail({
 			changeAssignees={changeAssignees}
 			changeSprint={changeSprint}
 			changeType={changeType}
+			projectTags={projectTags}
+			tagsError={tagsError}
+			changeTags={changeTags}
 			fetchIssue={fetchIssue}
 		/>
 	);

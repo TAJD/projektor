@@ -1,5 +1,6 @@
 import type { Dispatch, StateUpdater } from "preact/hooks";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
+import { useProjectTags } from "../../lib/project-tags";
 import { ApiOfflineError, apiFetch } from "../../utils/api-client";
 import { resolveWorkspaceSlug } from "../../utils/workspace";
 import type { Issue, TaskStatus } from "../board-utils";
@@ -36,6 +37,9 @@ export function useCreateIssueModal({
 	const [createTypeId, setCreateTypeId] = useState("");
 	const [createAssigneeIds, setCreateAssigneeIds] = useState<string[]>([]);
 	const [createSprintId, setCreateSprintId] = useState("");
+	const [createTags, setCreateTags] = useState<string[]>([]);
+	const { tags: projectTags } = useProjectTags(createProjectId, workspaceSlug);
+	const pruneTagsOnLoad = useRef(false);
 	const [members, setMembers] = useState<Member[]>([]);
 	const [sprints, setSprints] = useState<SprintOption[]>([]);
 	const [submittingCreate, setSubmittingCreate] = useState(false);
@@ -82,17 +86,26 @@ export function useCreateIssueModal({
 		};
 	}, [workspaceSlug, createProjectId]);
 
+	useEffect(() => {
+		if (!projectTags || !pruneTagsOnLoad.current) return;
+		pruneTagsOnLoad.current = false;
+		setCreateTags((prev) =>
+			prev.filter((name) => projectTags.some((t) => t.name.toLowerCase() === name.toLowerCase()))
+		);
+	}, [projectTags]);
+
 	// Escape closes the create modal
 	useEffect(() => {
 		if (!showCreateModal) return;
 		const handler = (e: KeyboardEvent) => {
-			if (e.key === "Escape") setShowCreateModal(false);
+			if (e.key === "Escape" && !e.defaultPrevented) setShowCreateModal(false);
 		};
 		window.addEventListener("keydown", handler);
 		return () => window.removeEventListener("keydown", handler);
 	}, [showCreateModal]);
 
 	function changeCreateProject(projectId: string) {
+		if (projectId !== createProjectId) pruneTagsOnLoad.current = true;
 		setCreateProjectId(projectId);
 		setCreateSprintId("");
 	}
@@ -109,6 +122,8 @@ export function useCreateIssueModal({
 		setCreateTypeId("");
 		setCreateAssigneeIds([]);
 		setCreateSprintId(activeSprint?.id ?? "");
+		setCreateTags([]);
+		pruneTagsOnLoad.current = false;
 		setCreateError(null);
 		setShowCreateModal(true);
 	}
@@ -127,6 +142,7 @@ export function useCreateIssueModal({
 			createTypeId,
 			createAssigneeIds,
 			createSprintId,
+			createTags,
 		};
 		try {
 			const created = await apiFetch<{ id: string; number: number }>("/api/issues", {
@@ -173,6 +189,9 @@ export function useCreateIssueModal({
 		setCreateAssigneeIds,
 		createSprintId,
 		setCreateSprintId,
+		createTags,
+		setCreateTags,
+		projectTags,
 		members,
 		sprints,
 		submittingCreate,

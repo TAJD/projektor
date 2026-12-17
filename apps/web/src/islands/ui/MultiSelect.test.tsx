@@ -153,3 +153,135 @@ describe("MultiSelect", () => {
 		expect(onChange).toHaveBeenCalledWith(["c"]);
 	});
 });
+
+describe("MultiSelect — searchable (PROJ-1165)", () => {
+	function renderSearchable(props: Partial<Parameters<typeof MultiSelect>[0]> = {}) {
+		const onChange = vi.fn();
+		const onCreate = vi.fn();
+		const utils = render(
+			<MultiSelect
+				values={[]}
+				options={OPTIONS}
+				onChange={onChange}
+				onCreate={onCreate}
+				ariaLabel="Assignees"
+				searchable
+				{...props}
+			/>
+		);
+		openMenu();
+		const filter = screen.getByRole("combobox", { name: "Filter assignees" });
+		return { ...utils, onChange, onCreate, filter };
+	}
+
+	it("moves focus into the filter box and narrows the options as you type", () => {
+		const { filter } = renderSearchable({ onCreate: undefined });
+		expect(document.activeElement).toBe(filter);
+		fireEvent.input(filter, { target: { value: "be" } });
+		expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["Ben"]);
+	});
+
+	it("offers Create for text with no exact match and passes the trimmed text", () => {
+		const { filter, onCreate } = renderSearchable();
+		fireEvent.input(filter, { target: { value: "  Dee " } });
+		fireEvent.click(screen.getByRole("option", { name: 'Create "Dee"' }));
+		expect(onCreate).toHaveBeenCalledWith("Dee");
+		expect((filter as HTMLInputElement).value).toBe("");
+	});
+
+	it("offers no Create row when an option matches exactly, ignoring case", () => {
+		const { filter } = renderSearchable();
+		fireEvent.input(filter, { target: { value: "ben" } });
+		expect(screen.queryByRole("option", { name: /^Create/ })).toBeNull();
+	});
+
+	it("offers no Create row without onCreate", () => {
+		const { filter } = renderSearchable({ onCreate: undefined });
+		fireEvent.input(filter, { target: { value: "Dee" } });
+		expect(screen.queryByRole("option", { name: /^Create/ })).toBeNull();
+		expect(screen.getByText("No matches")).toBeTruthy();
+	});
+
+	it("Enter toggles the highlighted option without submitting an enclosing form", () => {
+		const onSubmit = vi.fn((e: Event) => e.preventDefault());
+		const onChange = vi.fn();
+		render(
+			<form onSubmit={onSubmit}>
+				<MultiSelect
+					values={[]}
+					options={OPTIONS}
+					onChange={onChange}
+					ariaLabel="Assignees"
+					searchable
+				/>
+			</form>
+		);
+		openMenu();
+		const filter = screen.getByRole("combobox", { name: "Filter assignees" });
+		fireEvent.keyDown(filter, { key: "ArrowDown" });
+		const enter = fireEvent.keyDown(filter, { key: "Enter" });
+		expect(onChange).toHaveBeenCalledWith(["b"]);
+		expect(enter).toBe(false);
+		expect(onSubmit).not.toHaveBeenCalled();
+		expect(filter.getAttribute("aria-activedescendant")).toBe(
+			screen.getByRole("option", { name: "Ben" }).id
+		);
+	});
+
+	it("Escape closes the menu, marks the event handled and refocuses the trigger", () => {
+		const { filter } = renderSearchable();
+		const notCancelled = fireEvent.keyDown(filter, { key: "Escape" });
+		expect(notCancelled).toBe(false);
+		expect(screen.queryByRole("listbox")).toBeNull();
+		expect(document.activeElement).toBe(screen.getByRole("combobox", { name: "Assignees" }));
+	});
+
+	it("shows a fixed trigger label and renders options through renderOption", () => {
+		renderSearchable({
+			values: ["a"],
+			triggerLabel: "Edit tags",
+			renderOption: (o) => <em data-testid="chip">{o.label}</em>,
+		});
+		expect(screen.getByRole("combobox", { name: "Assignees" }).textContent).toContain("Edit tags");
+		expect(screen.getAllByTestId("chip")).toHaveLength(3);
+	});
+});
+
+describe("MultiSelect — searchable menu placement (PROJ-1165)", () => {
+	function renderAndOpen() {
+		render(
+			<MultiSelect values={[]} options={OPTIONS} onChange={() => {}} ariaLabel="Tags" searchable />
+		);
+		const trigger = screen.getByRole("combobox", { name: "Tags" });
+		trigger.getBoundingClientRect = () =>
+			({ top: 100, bottom: 136, left: 980, right: 1080, width: 100, height: 36 }) as DOMRect;
+		fireEvent.click(trigger);
+		return screen.getByRole("combobox", { name: "Filter tags" }).closest(".select-menu");
+	}
+
+	it("keeps a desktop menu wider than its trigger inside the viewport, with no Done button", () => {
+		vi.stubGlobal("innerWidth", 1024);
+		const menu = renderAndOpen() as HTMLElement;
+		expect(menu.style.width).toBe("256px");
+		expect(menu.style.left).toBe(`${1024 - 256 - 8}px`);
+		expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
+	});
+
+	it("is a sheet with a Done button on phones that closes it", () => {
+		vi.stubGlobal(
+			"matchMedia",
+			vi.fn().mockImplementation((q: string) => ({
+				matches: true,
+				media: q,
+				addEventListener: () => {},
+				removeEventListener: () => {},
+			}))
+		);
+		const menu = renderAndOpen() as HTMLElement;
+		expect(menu.style.left).toBe("");
+		expect(menu.parentElement).toBe(document.body);
+		fireEvent.click(screen.getByRole("button", { name: "Done" }));
+		expect(screen.queryByRole("listbox")).toBeNull();
+		expect(document.activeElement).toBe(screen.getByRole("combobox", { name: "Tags" }));
+	});
+});

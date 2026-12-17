@@ -1342,3 +1342,108 @@ describe("IssueDetail — serialized assignee saves", () => {
 		expect(maxInFlight).toBe(1);
 	});
 });
+
+describe("IssueDetail — tags in the sidebar (PROJ-1165)", () => {
+	const TAGGED = {
+		...PLAIN_ISSUE_DATA,
+		project_id: "p1",
+		labels: ["bug", "ui"],
+		tags: [
+			{ id: "t1", name: "bug", color: "#e5484d" },
+			{ id: "t2", name: "ui", color: "#0090ff" },
+		],
+	};
+	const PROJECT_TAGS = [
+		{ id: "t1", name: "bug", color: "#e5484d", usageCount: 3 },
+		{ id: "t2", name: "ui", color: "#0090ff", usageCount: 1 },
+		{ id: "t3", name: "docs", color: "#46a758", usageCount: 0 },
+	];
+
+	function stubTagFetch(patch: () => Promise<unknown> = () => Promise.resolve({})) {
+		const respond = (body: unknown) =>
+			Promise.resolve({ ok: true, json: () => Promise.resolve(body) });
+		const fetchMock = vi.fn().mockImplementation((url: string, opts?: RequestInit) => {
+			const u = String(url);
+			if (opts?.method === "PATCH") return patch();
+			if (u.includes("/api/projects/p1/tags")) return respond({ items: PROJECT_TAGS });
+			if (u.includes("/api/workspaces/")) return respond({ members: [] });
+			if (u.includes("/api/sprints")) return respond({ items: [] });
+			if (u.includes("/comments") || u.includes("/links")) return respond([]);
+			if (u.includes("task-statuses") || u.includes("task-types")) return respond([]);
+			if (u.includes("?parentId=")) return respond({ items: [] });
+			return respond(TAGGED);
+		});
+		vi.stubGlobal("fetch", fetchMock);
+		return fetchMock;
+	}
+
+	function patchBodies(fetchMock: ReturnType<typeof vi.fn>) {
+		return (fetchMock.mock.calls as [string, RequestInit | undefined][])
+			.filter(([, opts]) => opts?.method === "PATCH")
+			.map(([, opts]) => JSON.parse(String(opts?.body)));
+	}
+
+	function tagListCalls(fetchMock: ReturnType<typeof vi.fn>) {
+		return (fetchMock.mock.calls as [string][]).filter(([u]) =>
+			String(u).includes("/api/projects/p1/tags")
+		).length;
+	}
+
+	it("shows the issue's tags as chips in the sidebar", async () => {
+		stubTagFetch();
+		render(<IssueDetail issueId="plain-1" workspaceSlug="my-ws" />);
+		const sidebar = await screen.findByTestId("issue-sidebar");
+		const chips = within(
+			await within(sidebar).findByRole("list", { name: "Selected tags" })
+		).getAllByRole("listitem");
+		expect(chips.map((c) => c.textContent)).toEqual(["bug", "ui"]);
+	});
+
+	it("removing a chip saves the remaining tags", async () => {
+		const fetchMock = stubTagFetch();
+		render(<IssueDetail issueId="plain-1" workspaceSlug="my-ws" />);
+		fireEvent.click(await screen.findByRole("button", { name: "Remove tag bug" }));
+		await waitFor(() => expect(patchBodies(fetchMock)).toEqual([{ labels: ["ui"] }]));
+		expect(screen.queryByRole("button", { name: "Remove tag bug" })).toBeNull();
+	});
+
+	it("adds a project tag from the picker", async () => {
+		const fetchMock = stubTagFetch();
+		render(<IssueDetail issueId="plain-1" workspaceSlug="my-ws" />);
+		fireEvent.click(await screen.findByRole("combobox", { name: "Tags" }));
+		fireEvent.click(await screen.findByRole("option", { name: "docs" }));
+		await waitFor(() =>
+			expect(patchBodies(fetchMock)).toEqual([{ labels: ["bug", "ui", "docs"] }])
+		);
+	});
+
+	it("creating a tag saves it and reloads the project's tags for its colour", async () => {
+		const fetchMock = stubTagFetch();
+		render(<IssueDetail issueId="plain-1" workspaceSlug="my-ws" />);
+		fireEvent.click(await screen.findByRole("combobox", { name: "Tags" }));
+		await screen.findByRole("option", { name: "docs" });
+		const before = tagListCalls(fetchMock);
+		fireEvent.input(screen.getByRole("combobox", { name: "Filter tags" }), {
+			target: { value: "perf" },
+		});
+		fireEvent.click(screen.getByRole("option", { name: 'Create "perf"' }));
+		await waitFor(() =>
+			expect(patchBodies(fetchMock)).toEqual([{ labels: ["bug", "ui", "perf"] }])
+		);
+		await waitFor(() => expect(tagListCalls(fetchMock)).toBe(before + 1));
+	});
+
+	it("a rejected save shows why and restores the saved tags", async () => {
+		stubTagFetch(() =>
+			Promise.resolve({
+				ok: false,
+				status: 403,
+				json: () => Promise.resolve({ error: "Viewers can't edit issues" }),
+			})
+		);
+		render(<IssueDetail issueId="plain-1" workspaceSlug="my-ws" />);
+		fireEvent.click(await screen.findByRole("button", { name: "Remove tag bug" }));
+		expect((await screen.findByRole("alert")).textContent).toContain("Viewers can't edit issues");
+		expect(await screen.findByRole("button", { name: "Remove tag bug" })).toBeTruthy();
+	});
+});
