@@ -674,6 +674,26 @@ describe("WikiPage — project scope control (PROJ-352, PROJ-742)", () => {
 			expect(requestedUrls.some((u) => u.includes("/api/wiki/tree"))).toBe(false);
 		});
 
+		it("doesn't redirect when the project list fails to load, as the shared picker redirect rules (PROJ-309)", async () => {
+			atUrl("/wiki");
+			requestedUrls = [];
+			vi.stubGlobal(
+				"fetch",
+				vi.fn().mockImplementation((url: string) => {
+					requestedUrls.push(String(url));
+					return Promise.resolve(
+						String(url).includes("/api/projects")
+							? { ok: false, status: 500, json: () => Promise.resolve({ error: "boom" }) }
+							: { ok: true, json: () => Promise.resolve([]) }
+					);
+				})
+			);
+			render(<WikiPage />);
+			await waitFor(() => expect(projectReady.value).toBe(true));
+			expect(replace).not.toHaveBeenCalled();
+			expect(requestedUrls.some((u) => u.includes("/api/wiki/tree"))).toBe(false);
+		});
+
 		it("stays on the wiki when the URL names a project", async () => {
 			atUrl("/wiki?projectId=p1");
 			mockFetchWikiWithProjects(null);
@@ -3293,6 +3313,14 @@ describe("WikiPage — PROJ-807 delete confirmation wording + undo toast", () =>
 		expect(callsTo(fetchMock, "DELETE", /^\/api\/wiki\//)).toEqual([
 			"/api/wiki/my-page?cascade=true",
 		]);
+	});
+
+	it("returns to the project's wiki index after a delete, so a reload stays in the project (PROJ-309)", async () => {
+		mockFetchWikiWithDelete();
+		mockConfirm(true);
+		await deleteMyPage();
+		expect(window.location.pathname).toBe("/wiki");
+		expect(new URLSearchParams(window.location.search).get("projectId")).toBe("p1");
 	});
 
 	it("Undo POSTs the deleted page's id to the undelete endpoint and returns to the page", async () => {

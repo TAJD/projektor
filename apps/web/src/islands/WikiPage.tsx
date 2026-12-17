@@ -1,6 +1,10 @@
 import { Fragment, type RefObject } from "preact";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
-import { currentProject, ensureProjectResolved, resolvedProjectId } from "../lib/project-context";
+import {
+	ensureProjectResolved,
+	resolvedProjectId,
+	useProjectPickerRedirect,
+} from "../lib/project-context";
 import { slugify } from "../lib/slugify";
 import { safeDecodeURIComponent } from "../lib/urls";
 import { useAccessGate } from "../utils/access-gate";
@@ -2235,16 +2239,11 @@ function useWikiScope(
 
 	useEffect(() => {
 		if (projectIdProp || waitingForPage) return;
-		if (!hint && !currentProject.value && onWikiIndex(slug)) {
-			window.location.replace("/");
-			return;
-		}
 		ensureProjectResolved(workspaceSlug, hint);
-	}, [workspaceSlug, projectIdProp, waitingForPage, hint, slug]);
+	}, [workspaceSlug, projectIdProp, waitingForPage, hint]);
 
-	if (projectIdProp) return projectIdProp;
-	if (waitingForPage) return undefined;
-	const projectId = resolvedProjectId(hint);
+	const projectId = projectIdProp || (waitingForPage ? undefined : resolvedProjectId(hint));
+	useProjectPickerRedirect(projectId === null && onWikiIndex(slug) ? null : undefined);
 	return projectId === undefined ? undefined : (projectId ?? "");
 }
 
@@ -3585,9 +3584,14 @@ function useCreatePageForm(
 	};
 }
 
+function wikiIndexPath(projectId: string): string {
+	return projectId ? `/wiki?projectId=${encodeURIComponent(projectId)}` : "/wiki";
+}
+
 function createWikiActions(
 	args: Readonly<{
 		workspaceSlug: string | undefined;
+		projectId: string;
 		page: WikiPageData | null;
 		fetchTree: () => Promise<void>;
 		setSlug: (s: string) => void;
@@ -3607,6 +3611,7 @@ function createWikiActions(
 ) {
 	const {
 		workspaceSlug,
+		projectId,
 		page,
 		fetchTree,
 		setSlug,
@@ -3635,7 +3640,7 @@ function createWikiActions(
 
 	function navigateTo(s: string) {
 		showSlug(s);
-		history.pushState(null, "", s ? `/wiki/${encodeURIComponent(s)}` : "/wiki");
+		history.pushState(null, "", s ? `/wiki/${encodeURIComponent(s)}` : wikiIndexPath(projectId));
 	}
 
 	function startCreate(parentId: string | null = null) {
@@ -3672,7 +3677,7 @@ function createWikiActions(
 			});
 			setPage(null);
 			setSlug("");
-			history.pushState(null, "", "/wiki");
+			history.pushState(null, "", wikiIndexPath(projectId));
 			await fetchTree();
 			showUndoToast({
 				message: `"${deletedPage.title}" moved to trash.`,
@@ -4261,6 +4266,7 @@ function useWikiPageState(
 function assembleWikiPageProps(state: ReturnType<typeof useWikiPageState>, workspaceSlug?: string) {
 	const {
 		setSlug,
+		projectId,
 		pageMap,
 		fetchTree,
 		pageData,
@@ -4281,6 +4287,7 @@ function assembleWikiPageProps(state: ReturnType<typeof useWikiPageState>, works
 
 	const { navigateTo, showSlug, startCreate, submitCreate, deletePage } = createWikiActions({
 		workspaceSlug,
+		projectId,
 		page: pageData.page,
 		fetchTree,
 		setSlug,
