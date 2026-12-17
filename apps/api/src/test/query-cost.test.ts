@@ -11,7 +11,7 @@ import {
 } from "../services/issues";
 import { createSprint, moveIssuesToSprint } from "../services/sprints";
 import type { ServiceCtx } from "../services/types";
-import { seedProjectFixture } from "./helpers";
+import { seedIssues, seedProjectFixture } from "./helpers";
 
 // PROJ-1099: guards against queries that read every issue in the workspace. A ref lookup
 // (KEY-N) and get_issue's child rollup used to pick a workspace_id index and walk the
@@ -93,13 +93,15 @@ describe("PROJ-1099: issue lookups read a bounded number of rows", () => {
 			userId: f.userId,
 			role: "owner",
 		} as ServiceCtx;
-		for (let i = 0; i < ISSUES; i += 50) {
-			const { results } = (await createIssues(ctx, {
-				projectId: f.projectId,
-				items: Array.from({ length: 50 }, (_, j) => ({ title: `issue ${i + j + 1}` })),
-			})) as { results: Array<{ id: string }> };
-			ids.push(...results.map((r) => r.id));
-		}
+		const createdAt = Math.floor(Date.now() / 1000);
+		ids.push(
+			...(await seedIssues(
+				f.workspaceId,
+				f.projectId,
+				f.userId,
+				Array.from({ length: ISSUES }, (_, i) => ({ title: `issue ${i + 1}`, createdAt }))
+			))
+		);
 		projectId = f.projectId;
 		await createIssues(ctx, {
 			projectId: f.projectId,

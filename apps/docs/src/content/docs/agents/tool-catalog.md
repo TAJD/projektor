@@ -12,7 +12,7 @@ running server.
 
 <!-- gen-mcp-catalog:start - generated block; run `pnpm --filter @projektor/api gen:catalog` to refresh -->
 
-**129 tools across 25 domains.**
+**133 tools across 26 domains.**
 
 ## Coordination
 
@@ -111,6 +111,15 @@ running server.
 | Tool | Description | Kind |
 |------|-------------|------|
 | `list_project_activity` | List recent activity events for a project across issues, comments, wiki pages, and sprints. Returns `{items}` ordered most-recent first; `issue_created` and `issue_commented` items carry the author's `author_kind` (human, agent, or null). A result over ~20,000 chars is cut to fit with `truncated:true` (lower `limit` or raise `since`). See /projektor/agents/response-conventions/. | read-only |
+
+### Project tags (`project-tags`)
+
+| Tool | Description | Kind |
+|------|-------------|------|
+| `list_project_tags` | List a project's tags as {items: [{id, name, color, usageCount}]}, sorted by name. Issue `labels` are these tags' names. | read-only |
+| `create_project_tag` | Create a tag in a project (project admin). Names are unique per project, ignoring case. Issues also create tags just by using a new label. | write |
+| `update_project_tag` | Rename or recolour a project tag (project admin); its issues show the change at once. Renaming onto another tag's name merges this tag into that one and returns it with `mergedFrom`. | write |
+| `delete_project_tag` | Delete a project tag and remove it from every issue that carries it (project admin). Returns how many issues it was removed from as `removedFromIssues`. | destructive |
 
 ### Issues (`issues`)
 

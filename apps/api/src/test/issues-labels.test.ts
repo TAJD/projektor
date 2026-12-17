@@ -1,6 +1,13 @@
 import { env, SELF } from "cloudflare:test";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { authHeaders, seedIssue, seedProject, seedProjectFixture, toolError } from "./helpers";
+import {
+	authHeaders,
+	seedIssue,
+	seedIssueTags,
+	seedProject,
+	seedProjectFixture,
+	toolError,
+} from "./helpers";
 
 // PROJ-960: list_issues filters by label; search_issues finds issues by label text and can
 // narrow keyword hits by label.
@@ -71,20 +78,6 @@ describe("PROJ-960: label filtering", () => {
 
 	const titles = (items: Array<{ title: string }>) => items.map((i) => i.title).sort();
 
-	async function setLabels(issueId: string, labels: string[]) {
-		await env.DB.batch([
-			env.DB.prepare("UPDATE issues SET labels = ? WHERE id = ?").bind(
-				JSON.stringify(labels),
-				issueId
-			),
-			...labels.map((l) =>
-				env.DB.prepare(
-					"INSERT INTO issue_labels (issue_id, workspace_id, label) VALUES (?, ?, ?)"
-				).bind(issueId, workspaceId, l)
-			),
-		]);
-	}
-
 	beforeEach(async () => {
 		({ token, slug, workspaceId, userId, projectId } = await seedProjectFixture());
 	});
@@ -114,10 +107,24 @@ describe("PROJ-960: label filtering", () => {
 			expect(titles(body.items)).toEqual(["bug-a", "bug-b", "feature"]);
 		});
 
-		it("matches labels exactly: no substring and no case folding", async () => {
+		it("matches whole label names, ignoring case", async () => {
 			expect((await list("labels=found-in")).body.items).toHaveLength(0);
-			expect((await list("labels=Found-In-Run")).body.items).toHaveLength(0);
 			expect((await list("labels=run")).body.items).toHaveLength(0);
+			expect(titles((await list("labels=Found-In-Run")).body.items)).toEqual(["bug-a", "bug-b"]);
+		});
+
+		it("returns labels as an array and tags with id, name and colour", async () => {
+			const { body } = await list("labels=feature");
+			const [item] = body.items as Array<{
+				labels: unknown;
+				tags: Array<{ id: string; name: string; color: string }>;
+			}>;
+			expect(item.labels).toEqual(["bug", "feature"]);
+			expect(item.tags.map((t) => t.name)).toEqual(["bug", "feature"]);
+			for (const tag of item.tags) {
+				expect(tag.id).toMatch(/^[0-9a-f-]{36}$/);
+				expect(tag.color).toMatch(/^#[0-9a-f]{6}$/);
+			}
 		});
 
 		it("an unknown label returns an empty page, not an error", async () => {
@@ -185,7 +192,7 @@ describe("PROJ-960: label filtering", () => {
 			const hidden = await seedProject(workspaceId, "HIDN");
 			await createIssue("secret", ["bug"], projectId); // visible control
 			const secret = await seedIssue(workspaceId, hidden.id, userId, { title: "hidden-bug" });
-			await setLabels(secret.id, ["bug"]);
+			await seedIssueTags(workspaceId, hidden.id, secret.id, ["bug"]);
 			const { body } = await list("labels=bug");
 			expect(titles(body.items)).toContain("secret");
 			expect(titles(body.items)).not.toContain("hidden-bug");
@@ -253,7 +260,7 @@ describe("PROJ-960: label filtering", () => {
 		it("respects project visibility for label-text hits", async () => {
 			const hidden = await seedProject(workspaceId, "HIDN");
 			const secret = await seedIssue(workspaceId, hidden.id, userId, { title: "hidden" });
-			await setLabels(secret.id, ["found-in-tech-debt-2026-10"]);
+			await seedIssueTags(workspaceId, hidden.id, secret.id, ["found-in-tech-debt-2026-10"]);
 			const hits = await search("q=found-in-tech-debt-2026-10");
 			expect(titles(hits)).toContain("Unrelated title one");
 			expect(titles(hits)).not.toContain("hidden");

@@ -8,7 +8,7 @@ import type { MCPToolAnnotations } from "@projektor/types";
  * tool only ever talks to this workspace's own D1/KV/R2 data, never an external ("open
  * world") system.
  *
- * The 22-tool destructive set (DESTRUCTIVE_TOOLS below) mirrors the destructive
+ * The 23-tool destructive set (DESTRUCTIVE_TOOLS below) mirrors the destructive
  * tier from the wiki page mcp-context-auth-design-2026-09-23 and the fallback
  * rule from the ticket: delete_*, remove_*, purge_wiki_trash, rotate_* or revoke_*,
  * update_member_role, discard_wiki_draft, release_*.
@@ -25,7 +25,7 @@ export const OPEN_WORLD_TOOLS: readonly string[] = ["get_link_preview"];
 
 /**
  * Annotations for a non-read (mutating) tool.
- * - `destructive`: true for the 22-tool destructive set, false otherwise.
+ * - `destructive`: true for the 23-tool destructive set, false otherwise.
  * - `idempotent`: pass only where obviously true (update_*, set_* or claim_*-by-id) or
  *   obviously false (create_*); omit for tools where it is not clear-cut (e.g. patch_*).
  */
@@ -51,7 +51,7 @@ export const PLAIN_WRITE: MCPToolAnnotations = WRITE({ destructive: false });
 export const DESTRUCTIVE: MCPToolAnnotations = WRITE({ destructive: true });
 
 /**
- * The 22 destructive tools (PROJ-887 AC). Kept here as the single source of
+ * The 23 destructive tools (PROJ-887 AC). Kept here as the single source of
  * truth so the annotations test can assert every tool's `destructiveHint`
  * against this exact set.
  */
@@ -64,6 +64,7 @@ export const DESTRUCTIVE_TOOLS: readonly string[] = [
 	"delete_issue",
 	"delete_issue_link",
 	"delete_project",
+	"delete_project_tag",
 	"delete_sprint",
 	"delete_task_status",
 	"delete_task_type",

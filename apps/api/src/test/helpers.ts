@@ -300,16 +300,17 @@ export async function seedIssues(
 	projectId: string,
 	createdById: string,
 	rows: ReadonlyArray<Readonly<{ title: string; createdAt: number }>>
-): Promise<void> {
+): Promise<string[]> {
+	const ids = rows.map(() => crypto.randomUUID());
 	await env.DB.batch(
-		rows.map((row) =>
+		rows.map((row, i) =>
 			env.DB.prepare(
 				`INSERT INTO issues (id, workspace_id, project_id, number, title, body, status, status_id, priority,
        assignee_id, labels, parent_id, type_id, created_by_id, created_at, updated_at, status_category)
      SELECT ?, ?, ?, COALESCE(MAX(number), 0) + 1, ?, '', 'backlog', NULL, 'none', NULL, '[]', NULL, NULL, ?, ?, ?, ''
      FROM issues WHERE project_id = ?`
 			).bind(
-				crypto.randomUUID(),
+				ids[i],
 				workspaceId,
 				projectId,
 				row.title,
@@ -320,6 +321,7 @@ export async function seedIssues(
 			)
 		)
 	);
+	return ids;
 }
 
 export async function seedCustomFieldDef(
@@ -359,6 +361,29 @@ export async function seedCustomFieldValue(issueId: string, fieldId: string, val
 	)
 		.bind(issueId, fieldId, value)
 		.run();
+}
+
+export async function seedIssueTags(
+	workspaceId: string,
+	projectId: string,
+	issueId: string,
+	names: readonly string[]
+) {
+	const now = Math.floor(Date.now() / 1000);
+	for (const name of names) {
+		await env.DB.prepare(
+			`INSERT INTO project_tags (id, workspace_id, project_id, name, name_fold, color, created_at, updated_at)
+			 VALUES (?, ?, ?, ?, lower(?), '#0090ff', ?, ?) ON CONFLICT (project_id, name_fold) DO NOTHING`
+		)
+			.bind(crypto.randomUUID(), workspaceId, projectId, name, name, now, now)
+			.run();
+		await env.DB.prepare(
+			`INSERT OR IGNORE INTO issue_tags (issue_id, tag_id, workspace_id, project_id)
+			 SELECT ?, id, workspace_id, project_id FROM project_tags WHERE project_id = ? AND name_fold = lower(?)`
+		)
+			.bind(issueId, projectId, name)
+			.run();
+	}
 }
 
 /**

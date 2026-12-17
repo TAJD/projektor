@@ -203,6 +203,39 @@ export const issueAssignees = sqliteTable(
 	})
 );
 
+export const projectTags = sqliteTable(
+	"project_tags",
+	{
+		id: text("id").primaryKey(),
+		workspaceId: text("workspace_id").notNull(),
+		projectId: text("project_id").notNull(),
+		name: text("name").notNull(),
+		nameFold: text("name_fold").notNull(),
+		color: text("color").notNull(),
+		createdAt: integer("created_at").notNull(),
+		updatedAt: integer("updated_at").notNull(),
+	},
+	(t) => ({
+		projectFoldUq: uniqueIndex("project_tags_project_fold_uq").on(t.projectId, t.nameFold),
+		wsFoldIdx: index("project_tags_ws_fold_idx").on(t.workspaceId, t.nameFold),
+	})
+);
+
+export const issueTags = sqliteTable(
+	"issue_tags",
+	{
+		issueId: text("issue_id").notNull(),
+		tagId: text("tag_id").notNull(),
+		workspaceId: text("workspace_id").notNull(),
+		projectId: text("project_id").notNull(),
+	},
+	(t) => ({
+		pk: primaryKey({ columns: [t.issueId, t.tagId] }),
+		wsTagIdx: index("issue_tags_ws_tag_idx").on(t.workspaceId, t.tagId, t.issueId),
+		wsProjectIdx: index("issue_tags_ws_project_idx").on(t.workspaceId, t.projectId, t.tagId),
+	})
+);
+
 export const issueComments = sqliteTable(
 	"issue_comments",
 	{

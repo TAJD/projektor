@@ -16,6 +16,7 @@ import { issueOperations } from "./operations/issues";
 import { linkPreviewOperations } from "./operations/link-previews";
 import { playbookOperations } from "./operations/playbooks";
 import { projectActivityOperations } from "./operations/project-activity";
+import { projectTagOperations } from "./operations/project-tags";
 import { projectOperations } from "./operations/projects";
 import { resourceLimitsOperations } from "./operations/resource-limits";
 import { sprintOperations } from "./operations/sprints";
@@ -43,6 +44,7 @@ export const ALL_OPERATIONS: readonly Operation[] = [
 	...linkPreviewOperations,
 	...playbookOperations,
 	...projectActivityOperations,
+	...projectTagOperations,
 	...projectOperations,
 	...resourceLimitsOperations,
 	...sprintOperations,

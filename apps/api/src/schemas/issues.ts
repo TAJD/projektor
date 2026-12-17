@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { BooleanQueryParam, PriorityEnum, StatusEnum, TaxonomyIdSchema } from "./common";
 import { CustomFieldFilterSchema } from "./custom-fields";
+import { LabelsInputSchema } from "./project-tags";
 
 export const LinkTypeInputEnum = z.enum([
 	"blocks",
@@ -70,7 +71,7 @@ export const CreateIssueSchema = z
 			.meta({ description: "UUIDs of the users to assign, in display order (max 20)" }),
 		sprintId: z.string().uuid().optional(),
 		type: z.string().min(1).optional(),
-		labels: z.array(z.string().max(50)).max(20).optional(),
+		labels: LabelsInputSchema.optional(),
 		parentId: z.string().nullable().optional(),
 		typeId: TaxonomyIdSchema.nullable().optional(),
 		customFields: z.record(z.string(), z.unknown()).optional(),
@@ -121,7 +122,7 @@ export const UpdateIssueSchema = z
 			.optional()
 			.meta({ description: "UUIDs of the users to assign, in display order (max 20); [] clears" }),
 		sprintId: z.string().uuid().nullable().optional(),
-		labels: z.array(z.string().max(50)).max(20).optional(),
+		labels: LabelsInputSchema.optional(),
 		parentId: z.string().nullable().optional(),
 		typeId: TaxonomyIdSchema.nullable().optional(),
 		customFields: z.record(z.string(), z.unknown()).optional(),
@@ -160,8 +161,6 @@ const CommaOrArraySchema = z
 	.union([z.string(), z.array(z.string())])
 	.transform((v) => (Array.isArray(v) ? v : v.split(",")).map((s) => s.trim()).filter(Boolean));
 
-// PROJ-960: label filter shared by list_issues and search_issues. Labels are matched exactly
-// (case-sensitive, the way they're stored). Same bounds as the labels a create/update accepts.
 const LabelFilterSchema = CommaOrArraySchema.pipe(z.array(z.string().max(50)).max(20));
 const LabelsModeSchema = z.enum(["all", "any"]);
 

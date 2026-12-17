@@ -279,9 +279,9 @@ describe("Issues API", () => {
 		const getRes = await SELF.fetch(`http://localhost/api/issues/${id}`, {
 			headers: authHeaders(token, slug),
 		});
-		const issue = (await getRes.json()) as { assignee_id: string; labels: string };
+		const issue = (await getRes.json()) as { assignee_id: string; labels: string[] };
 		expect(issue.assignee_id).toBe(assignee.id);
-		expect(JSON.parse(issue.labels)).toEqual(["bug", "urgent"]);
+		expect(issue.labels).toEqual(["bug", "urgent"]);
 	});
 
 	it("PATCH with assigneeId (camelCase) updates the assignee", async () => {
@@ -326,8 +326,8 @@ describe("Issues API", () => {
 		const getRes = await SELF.fetch(`http://localhost/api/issues/${id}`, {
 			headers: authHeaders(token, slug),
 		});
-		const issue = (await getRes.json()) as { labels: string };
-		expect(JSON.parse(issue.labels)).toEqual(["new", "tag"]);
+		const issue = (await getRes.json()) as { labels: string[] };
+		expect(issue.labels).toEqual(["new", "tag"]);
 	});
 
 	it("filters issues by assignee", async () => {

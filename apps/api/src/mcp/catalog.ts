@@ -15,6 +15,7 @@ import { issuesTools } from "./issues";
 import { linkPreviewsTools } from "./link-previews";
 import { playbooksTools } from "./playbooks";
 import { projectActivityTools } from "./project-activity";
+import { projectTagsTools } from "./project-tags";
 import { projectsTools } from "./projects";
 import { resourceLimitsTools } from "./resource-limits";
 import { sprintsTools } from "./sprints";
@@ -59,6 +60,7 @@ export const TOOL_DOMAINS: ToolDomain[] = [
 		group: "Project data",
 		tools: projectActivityTools,
 	},
+	{ domain: "project-tags", title: "Project tags", group: "Project data", tools: projectTagsTools },
 	{ domain: "issues", title: "Issues", group: "Project data", tools: issuesTools },
 	{ domain: "issue-links", title: "Issue links", group: "Project data", tools: issueLinksTools },
 	{ domain: "comments", title: "Comments", group: "Project data", tools: commentsTools },
