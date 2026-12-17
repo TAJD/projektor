@@ -90,6 +90,7 @@ import m0085 from "../../../../packages/db/migrations/0085_wiki_share_tokens.sql
 import m0086 from "../../../../packages/db/migrations/0086_wiki_project_required.sql?raw";
 import m0087 from "../../../../packages/db/migrations/0087_wiki_templates_per_project.sql?raw";
 import m0088 from "../../../../packages/db/migrations/0088_project_tags.sql?raw";
+import m0089 from "../../../../packages/db/migrations/0089_wiki_project_sweep.sql?raw";
 
 export const MIGRATIONS = [
 	m0000,
@@ -182,4 +183,5 @@ export const MIGRATIONS = [
 	m0086,
 	m0087,
 	m0088,
+	m0089,
 ];
