@@ -1465,12 +1465,14 @@ describe("IssueDetail — tags review fixes (PROJ-1165)", () => {
 		overrides: {
 			tagList?: (call: number) => Promise<unknown> | undefined;
 			me?: { id: string; email: string };
+			patchGate?: (call: number) => Promise<void>;
 		} = {}
 	) {
 		const respond = (body: unknown) =>
 			Promise.resolve({ ok: true, json: () => Promise.resolve(body) });
 		let tagCalls = 0;
-		const fetchMock = vi.fn().mockImplementation((url: string, opts?: RequestInit) => {
+		let patchCalls = 0;
+		const fetchMock = vi.fn().mockImplementation(async (url: string, opts?: RequestInit) => {
 			const u = String(url);
 			if (opts?.method === "PATCH") {
 				const { labels } = JSON.parse(String(opts.body)) as { labels: string[] };
@@ -1479,6 +1481,7 @@ describe("IssueDetail — tags review fixes (PROJ-1165)", () => {
 					name,
 					color,
 				}));
+				await overrides.patchGate?.(patchCalls++);
 				return respond({ ok: true, tags });
 			}
 			if (u.includes("/api/projects/p1/tags")) {
@@ -1520,6 +1523,57 @@ describe("IssueDetail — tags review fixes (PROJ-1165)", () => {
 		await waitFor(() =>
 			expect(chip.parentElement?.getAttribute("style")).toContain("rgb(142, 78, 198)")
 		);
+	});
+
+	it("queues a change made while a save is in flight and ignores that save's stale tags", async () => {
+		const gates: Array<() => void> = [];
+		const order: string[] = [];
+		const fetchMock = stub({
+			patchGate: (call) =>
+				new Promise<void>((release) => {
+					order.push(`start ${call}`);
+					gates.push(() => {
+						order.push(`release ${call}`);
+						release();
+					});
+				}),
+		});
+		const patchBodies = () =>
+			(fetchMock.mock.calls as [string, RequestInit | undefined][])
+				.filter(([, opts]) => opts?.method === "PATCH")
+				.map(([, opts]) => JSON.parse(String(opts?.body)));
+		const chipNames = () =>
+			within(screen.getByRole("list", { name: "Selected tags" }))
+				.getAllByRole("listitem")
+				.map((li) => li.textContent);
+
+		render(<IssueDetail issueId="plain-1" workspaceSlug="my-ws" />);
+		fireEvent.click(await screen.findByRole("combobox", { name: "Tags" }));
+		fireEvent.click(await screen.findByRole("option", { name: "docs" }));
+		await waitFor(() => expect(gates).toHaveLength(1));
+
+		fireEvent.input(screen.getByRole("combobox", { name: "Filter tags" }), {
+			target: { value: "perf" },
+		});
+		fireEvent.click(screen.getByRole("option", { name: 'Create "perf"' }));
+		expect(chipNames()).toEqual(["bug", "docs", "perf"]);
+
+		gates[0]();
+		await waitFor(() => expect(gates).toHaveLength(2));
+		expect(order).toEqual(["start 0", "release 0", "start 1"]);
+		expect(chipNames()).toEqual(["bug", "docs", "perf"]);
+		expect(patchBodies()).toEqual([
+			{ labels: ["bug", "docs"] },
+			{ labels: ["bug", "docs", "perf"] },
+		]);
+
+		gates[1]();
+		await waitFor(() =>
+			expect(
+				screen.getByText("perf", { selector: "li > span" }).parentElement?.getAttribute("style")
+			).toContain("rgb(142, 78, 198)")
+		);
+		expect(chipNames()).toEqual(["bug", "docs", "perf"]);
 	});
 
 	it("shows the public viewer the tags as chips with no picker", async () => {
