@@ -16,6 +16,12 @@ export interface CustomFieldValue {
 	value: string;
 }
 
+export interface IssueTag {
+	id: string;
+	name: string;
+	color: string | null;
+}
+
 export interface ProjectLookup {
 	id: string;
 	key: string;
@@ -46,6 +52,7 @@ export interface Issue {
 	updated_at: number;
 	created_at: number;
 	customFields?: CustomFieldValue[];
+	tags?: IssueTag[];
 }
 
 export type SortKey =

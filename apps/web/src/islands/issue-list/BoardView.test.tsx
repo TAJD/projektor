@@ -447,3 +447,29 @@ describe("BoardView — phone-width card controls", () => {
 		expect(avatar?.className).toContain("max-sm:hidden");
 	});
 });
+
+describe("BoardView — tags", () => {
+	const TAGS = ["bug", "frontend", "api", "payments", "urgent"].map((name, i) => ({
+		id: `t${i}`,
+		name,
+		color: "#0090ff",
+	}));
+
+	it("shows at most three tag chips on a card and counts the rest", () => {
+		render(
+			<BoardView
+				{...NO_ASSIGNEES}
+				issues={[{ ...TODO_ISSUE, tags: TAGS }]}
+				projects={[]}
+				statuses={STATUSES}
+				changeStatus={vi.fn()}
+			/>
+		);
+
+		expect(screen.getByText("bug").style.borderColor).toBe("rgb(0, 144, 255)");
+		expect(screen.getByText("frontend")).toBeTruthy();
+		expect(screen.getByText("api")).toBeTruthy();
+		expect(screen.queryByText("payments")).toBeNull();
+		expect(screen.getByText("+2").getAttribute("title")).toBe("payments, urgent");
+	});
+});

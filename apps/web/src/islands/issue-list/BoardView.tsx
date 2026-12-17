@@ -15,6 +15,7 @@ import {
 	type TaskStatus,
 } from "../board-utils";
 import type { Member } from "../issue-detail-helpers";
+import { TagChips } from "../ui/TagChips";
 import {
 	AssigneeSelect,
 	getStoryPoints,
@@ -79,6 +80,7 @@ function BoardCard({
 					{issue.project_key ? `${issue.project_key}-${issue.number}` : `#${issue.number}`}
 				</div>
 				<div class="text-sm font-medium text-text-base leading-[1.35] mb-2">{issue.title}</div>
+				<TagChips tags={issue.tags} max={3} class="mb-2" />
 				<div class="flex justify-between items-center gap-2">
 					<div class="flex items-center gap-1.5">
 						{priorityBadge(issue)}
