@@ -90,6 +90,17 @@ describe("ProjectNav", () => {
 		);
 	});
 
+	it("never shows the previous page's Project not found while resolving a project that exists (PROJ-1155)", async () => {
+		const { ensureProjectResolved, projectError } = await import("../lib/project-context");
+		mockFetchProject(PROJECT);
+		await ensureProjectResolved(undefined, "gone", undefined, false);
+		expect(projectError.value).toBe("Project not found");
+		window.history.pushState({}, "", "/sprints?projectId=p1");
+		render(<ProjectNav />);
+		expect(screen.queryByRole("alert")).toBeNull();
+		expect(await screen.findByText("Projektor")).toBeTruthy();
+	});
+
 	it("renders nothing on /issues without ?project=, which IssueList redirects", async () => {
 		const { currentProject, projectReady } = await import("../lib/project-context");
 		currentProject.value = { ...PROJECT };

@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import {
 	ensureProjectResolved,
+	resolvedProjectError,
 	resolvedProjectId,
-	projectError as storeProjectError,
 	useProjectPickerRedirect,
 } from "../lib/project-context";
 import { apiFetch } from "../utils/api-client";
@@ -276,7 +276,7 @@ function useSprintData(workspaceSlug: string | undefined) {
 
 	const projectId = resolvedProjectId();
 	const redirecting = useProjectPickerRedirect(projectId);
-	const error = storeProjectError.value ?? fetchError;
+	const error = resolvedProjectError() ?? fetchError;
 
 	const requestRef = useRef(0);
 

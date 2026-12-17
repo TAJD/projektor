@@ -6,7 +6,13 @@
 // The pattern: set the URL, override the stub, await findBy*.
 import { fireEvent, render, screen, waitFor } from "@testing-library/preact";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { __resetProjectStoreForTests, currentProject, projectReady } from "../lib/project-context";
+import {
+	__resetProjectStoreForTests,
+	currentProject,
+	ensureProjectResolved,
+	projectError,
+	projectReady,
+} from "../lib/project-context";
 import { stubLocation } from "../test/stub-location";
 import ProjectLanding from "./ProjectLanding";
 
@@ -91,6 +97,15 @@ describe("ProjectLanding", () => {
 	it("renders loading state initially (no projectId)", () => {
 		render(<ProjectLanding />);
 		expect(screen.getByText(/Loading/i)).toBeTruthy();
+	});
+
+	it("shows Project not found for a second missing project opened in-app, not Loading forever (PROJ-1155)", async () => {
+		mockFetchProject();
+		await ensureProjectResolved(undefined, "gone1", undefined, false);
+		expect(projectError.value).toBe("Project not found");
+		history.replaceState(null, "", "/projects/view/gone2");
+		render(<ProjectLanding />);
+		expect((await screen.findByRole("alert")).textContent).toBe("Project not found");
 	});
 
 	it("with no id, slug or in-memory project, sends the user to the project picker (PROJ-1155)", async () => {

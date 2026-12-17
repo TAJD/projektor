@@ -2,8 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import {
 	ensureProjectResolved,
 	projectsList,
+	resolvedProjectError,
 	resolvedProjectId,
-	projectError as storeProjectError,
 	useProjectPickerRedirect,
 } from "../lib/project-context";
 import { statusDisplayName } from "../lib/status";
@@ -270,7 +270,7 @@ function useProjectSelection(workspaceSlug: string | undefined) {
 		redirecting,
 		projectId: projectId ?? null,
 		projectIdReady: !!projectId,
-		projectError: storeProjectError.value,
+		projectError: resolvedProjectError(),
 		epicTypeId,
 		projects: projectsList.value,
 	};

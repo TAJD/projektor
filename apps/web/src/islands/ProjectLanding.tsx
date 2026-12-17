@@ -5,8 +5,8 @@ import {
 	ensureProjectResolved,
 	type ProjectSummary,
 	projectsList,
+	resolvedProjectError,
 	resolvedProjectId,
-	projectError as storeProjectError,
 	useProjectPickerRedirect,
 } from "../lib/project-context";
 import { statusDisplayName } from "../lib/status";
@@ -553,7 +553,7 @@ export default function ProjectLanding({ workspaceSlug }: Props) {
 
 	const projectId = resolvedProjectId(hint || null);
 	const redirecting = useProjectPickerRedirect(projectId);
-	const resolveError = storeProjectError.value;
+	const resolveError = resolvedProjectError(hint || null);
 	const isPublicViewer = usePublicViewer(workspaceSlug);
 
 	const [project, setProject] = useState<Project | null>(null);

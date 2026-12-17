@@ -3,8 +3,8 @@ import { useEffect, useMemo, useState } from "preact/hooks";
 import type uPlot from "uplot";
 import {
 	ensureProjectResolved,
+	resolvedProjectError,
 	resolvedProjectId,
-	projectError as storeProjectError,
 	useProjectPickerRedirect,
 } from "../lib/project-context";
 import { apiFetch } from "../utils/api-client";
@@ -177,7 +177,7 @@ function useFlowMetrics(workspaceSlug: string | undefined, range: RangeState) {
 
 	const projectId = resolvedProjectId();
 	const redirecting = useProjectPickerRedirect(projectId);
-	const error = storeProjectError.value ?? fetchError;
+	const error = resolvedProjectError() ?? fetchError;
 
 	useEffect(() => {
 		if (projectId === undefined) return;

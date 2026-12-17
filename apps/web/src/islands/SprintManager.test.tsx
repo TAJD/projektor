@@ -9,6 +9,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	__resetProjectStoreForTests,
 	currentProject,
+	ensureProjectResolved,
+	projectError,
 	projectReady,
 	projectsList,
 } from "../lib/project-context";
@@ -160,6 +162,17 @@ describe("SprintManager", () => {
 			"Couldn't load sprints. Try again."
 		);
 		expect(screen.queryByText(/No sprints yet/i)).toBeNull();
+	});
+
+	it("never shows the previous page's Project not found for a project that exists (PROJ-1155)", async () => {
+		mockFetchSprints([SPRINT]);
+		await ensureProjectResolved(undefined, "gone", undefined, false);
+		expect(projectError.value).toBe("Project not found");
+		history.replaceState(null, "", "/sprints?projectId=p1");
+		render(<SprintManager />);
+		expect(screen.queryByRole("alert")).toBeNull();
+		expect(await screen.findByText("Sprint 1")).toBeTruthy();
+		expect(screen.queryByRole("alert")).toBeNull();
 	});
 
 	it("does not bounce a URL that names a project when the store last resolved to none (PROJ-1155)", async () => {

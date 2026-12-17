@@ -3,7 +3,7 @@ import {
 	currentProject,
 	ensureProjectResolved,
 	type ProjectSummary,
-	projectError,
+	resolvedProjectError,
 } from "../lib/project-context";
 import { projectBadgeStyle } from "../utils/project-color";
 import { ChevronDownIcon } from "./ui/icons";
@@ -156,7 +156,7 @@ export default function ProjectNav({ workspaceSlug, pageLabel }: Props) {
 	}, [workspaceSlug, hint, pageLabel, issuesWithoutProject, isIssueDetail, search]);
 
 	const project = currentProject.value;
-	const error = projectError.value;
+	const error = resolvedProjectError(hint || null);
 	const navShown =
 		search !== null &&
 		!issuesWithoutProject &&

@@ -21,7 +21,7 @@ export const projectError = signal<string | null>(null);
 export const projectReady = signal(false);
 
 let projectsPromise: Promise<ProjectSummary[]> | null = null;
-let resolvedForHint: string | null = null;
+const resolvedForHint = signal<string | null>(null);
 
 function loadProjects(workspaceSlug: string | undefined): Promise<ProjectSummary[]> {
 	if (projectsList.value.length > 0) return Promise.resolve(projectsList.value);
@@ -57,7 +57,7 @@ export async function ensureProjectResolved(
 	} catch {
 		projectError.value = "Failed to load projects";
 	}
-	resolvedForHint = urlHint;
+	resolvedForHint.value = urlHint;
 	projectReady.value = true;
 }
 
@@ -71,8 +71,12 @@ export function resolvedProjectId(
 	if (!projectReady.value) return undefined;
 	const project = currentProject.value;
 	if (project && urlHint && !projectMatchesHint(project, urlHint)) return undefined;
-	if (!project && urlHint && urlHint !== resolvedForHint) return undefined;
+	if (!project && urlHint !== resolvedForHint.value) return undefined;
 	return project?.id ?? null;
+}
+
+export function resolvedProjectError(urlHint: string | null = readUrlProjectId()): string | null {
+	return urlHint === resolvedForHint.value ? projectError.value : null;
 }
 
 export function redirectToProjectPicker(): void {
@@ -93,7 +97,7 @@ export function __resetProjectStoreForTests(): void {
 	projectError.value = null;
 	projectReady.value = false;
 	projectsPromise = null;
-	resolvedForHint = null;
+	resolvedForHint.value = null;
 }
 
 export function useCurrentProject(
