@@ -28,7 +28,13 @@ keep the full shape.
   `search_issues` with `labels: ["Bug"]` match issues tagged `bug`. They used to match
   exact case only.
 - **Issues carry `tags`.** The full view (and REST) adds `tags: [{id, name, color}]`
-  next to `labels`. Labels are listed in name order, not the order they were given in.
+  next to `labels`.
+- **`labels` come back sorted by name, ignoring case,** not in the order they were given
+  or stored. `tags` uses the same order. Don't rely on a label's position.
+- **`labels: ""` is still a validation error.** Pass `[]` to clear an issue's labels.
+- **Labels keep their inner spaces.** Only leading and trailing spaces, tabs and line
+  breaks are trimmed; other whitespace, such as a non-breaking space, is part of the
+  name. Existing labels longer than 50 characters were cut to 50.
 - **REST returns `labels` as an array.** `GET /api/issues` and `GET /api/issues/:id`
   used to return `labels` as a JSON string. Scripts that `JSON.parse` it must stop.
 - **New tools:** `list_project_tags` (with usage counts), `create_project_tag`,

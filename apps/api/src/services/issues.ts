@@ -664,6 +664,24 @@ function parseTagsJson(json: unknown): TagRef[] {
 		.map((x) => x.tag);
 }
 
+function resolvedLabelsIntoActivityStatement(
+	ctx: ServiceCtx,
+	activityId: string,
+	issueId: string
+): D1PreparedStatement {
+	return ctx.db
+		.prepare(
+			`UPDATE activity SET diff = json_set(diff, '$.labels', json((
+			   SELECT json_group_array(name) FROM (
+			     SELECT t.name FROM issue_tags it
+			     JOIN project_tags t ON t.id = it.tag_id AND +t.workspace_id = it.workspace_id
+			     WHERE it.issue_id = ? AND +it.workspace_id = ? ORDER BY t.name_fold))))
+			 WHERE id = ? AND workspace_id = ?
+			 RETURNING json_extract(diff, '$.labels') AS labels`
+		)
+		.bind(issueId, ctx.workspaceId, activityId, ctx.workspaceId);
+}
+
 function tagFields(tags: readonly TagRef[] | undefined): { labels: string[]; tags: TagRef[] } {
 	const list = [...(tags ?? [])];
 	return { labels: list.map((t) => t.name), tags: list };
@@ -1242,12 +1260,13 @@ function buildActivityInsertStatement(
 		entityId: string;
 		action: "created" | "updated";
 		diff?: Record<string, unknown>;
+		id?: string;
 	}>
 ): D1PreparedStatement {
 	const query = orm
 		.insert(schema.activity)
 		.values({
-			id: crypto.randomUUID(),
+			id: opts.id ?? crypto.randomUUID(),
 			workspaceId: ctx.workspaceId,
 			entityType: opts.entityType,
 			entityId: opts.entityId,
@@ -1660,6 +1679,7 @@ function buildSimpleFields(data: UpdateIssueData): SetValues {
 		setValues.dorMissing = dorMissing;
 	}
 	if (data.priority !== undefined) setValues.priority = data.priority;
+	if (data.labels !== undefined) setValues.labels = [];
 	if ("assigneeId" in data) setValues.assigneeId = data.assigneeId ?? null;
 	if ("sprintId" in data) setValues.sprintId = data.sprintId ?? null;
 	if ("parentId" in data) setValues.parentId = data.parentId ?? null;
@@ -2516,14 +2536,20 @@ export async function updateIssue(ctx: ServiceCtx, rawId: string, raw: unknown) 
 
 	if (gateRejectionStatement) statements.push(gateRejectionStatement);
 
+	const activityId = crypto.randomUUID();
 	statements.push(
 		buildActivityInsertStatement(ctx, orm, {
 			entityType: "issue",
 			entityId: id,
 			action: "updated",
 			diff,
+			id: activityId,
 		})
 	);
+	const resolvedLabelsAt =
+		data.labels !== undefined
+			? statements.push(resolvedLabelsIntoActivityStatement(ctx, activityId, id)) - 1
+			: -1;
 
 	// PROJ-928: an issue moving to done/cancelled releases its lease and file claims so
 	// they don't keep blocking the fleet after the work they were guarding is over — folded
@@ -2545,7 +2571,16 @@ export async function updateIssue(ctx: ServiceCtx, rawId: string, raw: unknown) 
 		statements.push(buildTouchAgentHeartbeatStatement(ctx, data.agentSessionId));
 	}
 
-	await runIssueWriteBatch(ctx, statements, editingBody);
+	const written = await runIssueWriteBatch(ctx, statements, editingBody);
+	const updates =
+		resolvedLabelsAt >= 0
+			? {
+					...data,
+					labels: JSON.parse(
+						(written[resolvedLabelsAt].results[0] as { labels: string } | undefined)?.labels ?? "[]"
+					) as string[],
+				}
+			: data;
 
 	if ((recordCompletionReport || reviseCompletionReport) && data.completionReport) {
 		await broadcastWorkspaceEvent(ctx, {
@@ -2566,7 +2601,7 @@ export async function updateIssue(ctx: ServiceCtx, rawId: string, raw: unknown) 
 	await broadcastWorkspaceEvent(ctx, {
 		type: isStatusChange ? "issue.status_changed" : "issue.updated",
 		projectId: existing.projectId ?? undefined,
-		data: { id, updates: data },
+		data: { id, updates },
 	});
 
 	// PROJ-961: a done-transition that reports a remainder spawns the follow-up.

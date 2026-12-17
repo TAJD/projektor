@@ -1,6 +1,9 @@
 import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import m0088 from "../../../../packages/db/migrations/0088_project_tags.sql?raw";
+import { backfillProjectTagsFromLegacyLabels } from "../lib/project-tags-backfill";
+import { createIssue, updateIssue } from "../services/issues";
+import type { ServiceCtx } from "../services/types";
 import { seedIssue, seedMember, seedProject, seedUser, seedWorkspace } from "./helpers";
 
 function splitStatements(sql: string): string[] {
@@ -156,5 +159,94 @@ describe("0088 project tags backfill", () => {
 			"SELECT COUNT(*) AS n FROM sqlite_master WHERE name = '_proj1163_labels'"
 		).first<{ n: number }>();
 		expect(leftover?.n).toBe(0);
+	});
+
+	it("cuts labels over 50 characters to 50, then folds and dedupes, so they can be sent back", async () => {
+		const p1 = (await seedProject(workspaceId, "ONE")).id;
+		const stem = "x".repeat(48);
+		const a = await issueWithLabels(p1, workspaceId, 100, JSON.stringify([`${stem}AB tail one`]));
+		const b = await issueWithLabels(p1, workspaceId, 200, JSON.stringify([`${stem}ab tail two`]));
+		const spaced = await issueWithLabels(
+			p1,
+			workspaceId,
+			300,
+			JSON.stringify([`${"y".repeat(49)} z`])
+		);
+
+		await runMigration();
+
+		expect((await tagsOf(p1)).map((t) => t.name)).toEqual([`${stem}AB`, "y".repeat(49)]);
+		expect(await tagNamesOf(a)).toEqual([`${stem}AB`]);
+		expect(await tagNamesOf(b)).toEqual([`${stem}AB`]);
+		expect(await tagNamesOf(spaced)).toEqual(["y".repeat(49)]);
+
+		const ctx = {
+			db: env.DB,
+			kv: env.KV,
+			r2: env.R2,
+			workspaceId,
+			userId,
+			role: "owner",
+		} as ServiceCtx;
+		await updateIssue(ctx, a, { labels: [`${stem}ab`] });
+		expect(await tagNamesOf(a)).toEqual([`${stem}AB`]);
+		expect(await tagsOf(p1)).toHaveLength(2);
+	});
+
+	it("trims the same characters as the runtime, so a legacy label and a new one share a tag", async () => {
+		const p1 = (await seedProject(workspaceId, "ONE")).id;
+		await issueWithLabels(p1, workspaceId, 100, JSON.stringify(["\u00a0nb\t"]));
+		await runMigration();
+		expect((await tagsOf(p1)).map((t) => t.name)).toEqual(["\u00a0nb"]);
+
+		const ctx = {
+			db: env.DB,
+			kv: env.KV,
+			r2: env.R2,
+			workspaceId,
+			userId,
+			role: "owner",
+		} as ServiceCtx;
+		const created = (await createIssue(ctx, {
+			projectId: p1,
+			title: "new worker",
+			labels: [" \u00a0nb "],
+		})) as { id: string };
+		expect(await tagNamesOf(created.id)).toEqual(["\u00a0nb"]);
+		expect(await tagsOf(p1)).toHaveLength(1);
+	});
+
+	it("the post-deploy job builds the same tags and links as the migration", async () => {
+		const p1 = (await seedProject(workspaceId, "ONE")).id;
+		const p2 = (await seedProject(otherWorkspaceId, "TWO")).id;
+		const issues = [
+			await issueWithLabels(p1, workspaceId, 100, JSON.stringify(["Bug", "  ui  ", ""])),
+			await issueWithLabels(p1, workspaceId, 200, JSON.stringify(["bug", "UI", "z".repeat(70)])),
+			await issueWithLabels(p1, workspaceId, 300, JSON.stringify(['["import","x"]', "\u00a0nb"])),
+			await issueWithLabels(p1, workspaceId, 400, '[1, null, "ok", ["nested"]]'),
+			await issueWithLabels(p1, workspaceId, 500, "not json"),
+			...(await Promise.all(
+				Array.from({ length: 10 }, (_, i) =>
+					issueWithLabels(p1, workspaceId, 600 + i, JSON.stringify([`p${i}`]))
+				)
+			)),
+			await issueWithLabels(p2, otherWorkspaceId, 50, JSON.stringify(["Bug"])),
+		];
+		const snapshot = async () => ({
+			tags: [
+				...(await tagsOf(p1)).map((t) => [t.name, t.name_fold, t.color]),
+				...(await tagsOf(p2)).map((t) => [t.name, t.name_fold, t.color, t.workspace_id]),
+			],
+			links: await Promise.all(issues.map(tagNamesOf)),
+		});
+
+		await runMigration();
+		const fromMigration = await snapshot();
+		await env.DB.prepare("DELETE FROM issue_tags").run();
+		await env.DB.prepare("DELETE FROM project_tags").run();
+		await backfillProjectTagsFromLegacyLabels(env.DB);
+
+		expect(await snapshot()).toEqual(fromMigration);
+		expect(fromMigration.tags.length).toBeGreaterThan(8);
 	});
 });

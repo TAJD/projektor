@@ -3,6 +3,10 @@ import { z } from "zod";
 export const TAG_NAME_MAX = 50;
 export const MAX_LABELS = 20;
 
+export function trimTagName(name: string): string {
+	return name.replace(/^[ \t\n\r]+|[ \t\n\r]+$/g, "");
+}
+
 function parseJsonArray(value: string): unknown[] | undefined {
 	const trimmed = value.trim();
 	if (!trimmed.startsWith("[")) return undefined;
@@ -17,6 +21,13 @@ function parseJsonArray(value: string): unknown[] | undefined {
 export const LabelsInputSchema = z
 	.union([z.array(z.string()), z.string()])
 	.transform((value, ctx) => {
+		if (typeof value === "string" && trimTagName(value) === "") {
+			ctx.addIssue({
+				code: "custom",
+				message: "labels can't be an empty string; pass [] to clear the labels",
+			});
+			return z.NEVER;
+		}
 		const list = typeof value === "string" ? (parseJsonArray(value) ?? [value]) : value;
 		const names: string[] = [];
 		for (const item of list) {
@@ -31,7 +42,7 @@ export const LabelsInputSchema = z
 				});
 				return z.NEVER;
 			}
-			const name = item.trim();
+			const name = trimTagName(item);
 			if (name) names.push(name);
 		}
 		return names;
@@ -43,7 +54,7 @@ export const LabelsInputSchema = z
 			"A name the project doesn't have yet becomes a new tag. A string holding a JSON array is parsed",
 	});
 
-const TagNameSchema = z.string().trim().min(1).max(TAG_NAME_MAX);
+const TagNameSchema = z.string().overwrite(trimTagName).min(1).max(TAG_NAME_MAX);
 
 const TagColorSchema = z
 	.string()

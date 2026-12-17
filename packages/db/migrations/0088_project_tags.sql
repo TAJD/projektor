@@ -33,8 +33,8 @@ CREATE TABLE _proj1163_labels (
 );
 INSERT INTO _proj1163_labels (issue_id, workspace_id, project_id, name, name_fold, seen_at, pos)
 SELECT i.id, i.workspace_id, i.project_id,
-       trim(x.value, ' ' || char(9) || char(10) || char(13)),
-       lower(trim(x.value, ' ' || char(9) || char(10) || char(13))),
+       rtrim(substr(trim(x.value, ' ' || char(9) || char(10) || char(13)), 1, 50), ' ' || char(9) || char(10) || char(13)),
+       lower(rtrim(substr(trim(x.value, ' ' || char(9) || char(10) || char(13)), 1, 50), ' ' || char(9) || char(10) || char(13))),
        i.created_at,
        j.key * 1000 + x.key
 FROM issues i

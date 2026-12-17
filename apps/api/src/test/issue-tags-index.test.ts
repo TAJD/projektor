@@ -1,7 +1,5 @@
 import { env } from "cloudflare:test";
-import type { Env } from "@projektor/types";
 import { describe, expect, it, vi } from "vitest";
-import { runIssueLabelsResyncOnce } from "../index";
 import {
 	createIssue,
 	deleteIssue,
@@ -15,7 +13,7 @@ import { listProjectTags } from "../services/project-tags";
 import { deleteProject } from "../services/projects";
 import type { ServiceCtx } from "../services/types";
 import { deleteWorkspace } from "../services/workspaces";
-import { seedIssue, seedProject, seedProjectFixture } from "./helpers";
+import { seedProject, seedProjectFixture } from "./helpers";
 
 async function fixture() {
 	const f = await seedProjectFixture({ role: "owner" });
@@ -266,44 +264,5 @@ describe("PROJ-1163: issue_tags", () => {
 			expect(detail).toMatch(/issue_tags_ws_tag_idx \(workspace_id=\? AND tag_id=\?\)/);
 			expect(detail).not.toMatch(/SCAN (i|it|issues)\b/);
 		}
-	});
-
-	it("the one-off resync rebuilds the old index from issues.labels, once", async () => {
-		await env.KV.delete("maint:issue-labels-resync-0079");
-		const { workspaceId, projectId, userId } = await fixture();
-		const stale = await seedIssue(workspaceId, projectId, userId, { title: "old worker" });
-		await env.DB.prepare("UPDATE issues SET labels = ? WHERE id = ?")
-			.bind(JSON.stringify(["fresh", 7]), stale.id)
-			.run();
-		await env.DB.prepare(
-			"INSERT INTO issue_labels (issue_id, workspace_id, label) VALUES (?, ?, 'gone')"
-		)
-			.bind(stale.id, workspaceId)
-			.run();
-
-		let rebuilds = 0;
-		const originalPrepare = env.DB.prepare.bind(env.DB);
-		const spyEnv = {
-			...env,
-			DB: new Proxy(env.DB, {
-				get(target, prop, receiver) {
-					if (prop === "prepare") {
-						return (q: string) => {
-							if (q === "DELETE FROM issue_labels") rebuilds++;
-							return originalPrepare(q);
-						};
-					}
-					return Reflect.get(target, prop, receiver);
-				},
-			}),
-		} as unknown as Env;
-		await runIssueLabelsResyncOnce(spyEnv);
-		await runIssueLabelsResyncOnce(spyEnv);
-
-		expect(rebuilds).toBe(1);
-		const { results } = await env.DB.prepare("SELECT label FROM issue_labels WHERE issue_id = ?")
-			.bind(stale.id)
-			.all<{ label: string }>();
-		expect(results.map((r) => r.label)).toEqual(["fresh"]);
 	});
 });
