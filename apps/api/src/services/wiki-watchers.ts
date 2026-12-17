@@ -417,11 +417,7 @@ export async function listWikiNotifications(ctx: ServiceCtx, input: unknown) {
 	if (unreadOnly) conditions.push(isNull(schema.wikiNotifications.readAt));
 	const visible = visibleProjectPredicate(ctx, schema.wikiPages.projectId);
 	if (visible) {
-		const cond = or(
-			isNull(schema.wikiPages.projectId),
-			visible,
-			and(isNull(schema.wikiPages.id), eq(schema.wikiNotifications.action, "deleted"))
-		);
+		const cond = or(visible, isNull(schema.wikiPages.id));
 		if (cond) conditions.push(cond);
 	}
 

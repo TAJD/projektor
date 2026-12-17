@@ -11,6 +11,20 @@ against an older release may rely on fields or errors that have since changed. T
 lists those changes, newest first. The REST API (`/api/*`) is not covered here: its rows
 keep the full shape.
 
+## Unreleased
+
+- **`create_wiki_page` requires `projectId`.** Every wiki page now belongs to a project.
+  Leaving `projectId` out is a validation error. Existing workspace-level pages were
+  moved into each workspace's oldest live project (or a new project named "Wiki"), so
+  only owners, admins and that project's grantees can see them.
+- **`includeWorkspacePages` is ignored.** `list_wiki_pages`, `wiki_tree`, `search_wiki`,
+  `list_broken_wiki_links` and `list_stale_pages` still accept it, but there are no
+  workspace-level pages left to add. A call without `projectId` returns pages from every
+  project you can see.
+- **A whole-space wiki export requires `projectId`.** The export is REST-only
+  (`GET /api/wiki/export?scope=space`), but scripts that agents run against it now get a
+  400 without `projectId`. It exports that one project's pages.
+
 ## v0.11.1
 
 - **Closing with a token is audited with or without `agentSessionId`.** A `done`

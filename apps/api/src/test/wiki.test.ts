@@ -1,5 +1,7 @@
 import { env, SELF } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
+import { usersWithProjectReadAccess } from "../services/access";
+import { createProject } from "../services/projects";
 import { computeFreshness } from "../services/wiki-freshness";
 import { listWikiChanges } from "../services/wiki-watchers";
 import {
@@ -5280,6 +5282,114 @@ describe("Wiki built-in template seeding on first project creation (PROJ-491)", 
 		await mcpCall(created.id, "create_project", { name: "Second", key: "SECOND" }, newHeaders);
 		expect(await pagesInWorkspace()).toHaveLength(4);
 	});
+
+	async function emptyWorkspace() {
+		const fixture = await seedWikiFixture({ role: "owner" });
+		const created = mcpData<{ id: string; slug: string }>(
+			await mcpCall(
+				fixture.workspace.id,
+				"create_workspace",
+				{ slug: `seed-ws-${crypto.randomUUID().slice(0, 8)}`, name: "Seed WS" },
+				authHeaders(fixture.token, fixture.workspace.slug)
+			)
+		);
+		const headers = authHeaders(await seedToken(created.id, fixture.user.id), created.slug);
+		return { workspaceId: created.id, userId: fixture.user.id, headers };
+	}
+
+	async function pagesOf(workspaceId: string) {
+		return (
+			await env.DB.prepare(
+				"SELECT id, slug, project_id, parent_id FROM wiki_pages WHERE workspace_id = ? ORDER BY slug"
+			)
+				.bind(workspaceId)
+				.all<{ id: string; slug: string; project_id: string | null; parent_id: string | null }>()
+		).results;
+	}
+
+	it("the first project adopts pages left without a project and seeds only missing templates (PROJ-309)", async () => {
+		const { workspaceId, userId, headers } = await emptyWorkspace();
+		const parentId = crypto.randomUUID();
+		for (const [id, slug, parent] of [
+			[parentId, "page-templates", null],
+			[crypto.randomUUID(), "templates-runbook", parentId],
+			[crypto.randomUUID(), "old-worker-page", null],
+		]) {
+			await env.DB.prepare(
+				"INSERT INTO wiki_pages (id, workspace_id, project_id, slug, title, content, parent_id, created_by_id, updated_by_id, created_at, updated_at, tags, owners, is_template) VALUES (?, ?, NULL, ?, ?, '', ?, ?, ?, 1000, 1000, '[]', '[]', 0)"
+			)
+				.bind(id, workspaceId, slug, slug, parent, userId, userId)
+				.run();
+		}
+
+		const res = await mcpCall<{ content: Array<{ text: string }> }>(
+			workspaceId,
+			"create_project",
+			{ name: "First", key: "FIRST" },
+			headers
+		);
+		expect(toolError(res)).toBeUndefined();
+		const first = mcpData<{ id: string }>(res);
+
+		const pages = await pagesOf(workspaceId);
+		expect(pages.map((p) => p.slug)).toEqual([
+			"old-worker-page",
+			"page-templates",
+			"templates-adr",
+			"templates-runbook",
+			"templates-spec",
+		]);
+		expect(new Set(pages.map((p) => p.project_id))).toEqual(new Set([first.id]));
+		expect(pages.find((p) => p.slug === "templates-adr")?.parent_id).toBe(parentId);
+	});
+
+	it("a project created concurrently with the first one doesn't stop the template seed (PROJ-309)", async () => {
+		const { workspaceId, userId } = await emptyWorkspace();
+		let raced = false;
+		const racingDb = new Proxy(env.DB, {
+			get(target, prop) {
+				if (prop === "prepare") {
+					return (query: string) => {
+						const stmt = target.prepare(query);
+						if (raced || !/^select count\(\*\) from "projects"/i.test(query)) return stmt;
+						raced = true;
+						const race = seedProject(workspaceId, "RACE");
+						return {
+							bind: (...args: unknown[]) => {
+								const bound = stmt.bind(...args);
+								const once =
+									(m: "raw" | "all" | "first" | "run") =>
+									async (...a: unknown[]) => {
+										await race;
+										return (bound[m] as (...x: unknown[]) => unknown).apply(bound, a);
+									};
+								return {
+									raw: once("raw"),
+									all: once("all"),
+									first: once("first"),
+									run: once("run"),
+								};
+							},
+						};
+					};
+				}
+				const value = Reflect.get(target, prop);
+				return typeof value === "function" ? value.bind(target) : value;
+			},
+		});
+
+		await createProject(
+			{ db: racingDb, kv: env.KV, r2: env.R2, workspaceId, userId, role: "owner" },
+			{ name: "One", key: "ONE" }
+		);
+
+		expect((await pagesOf(workspaceId)).map((p) => p.slug)).toEqual([
+			"page-templates",
+			"templates-adr",
+			"templates-runbook",
+			"templates-spec",
+		]);
+	});
 });
 
 // PROJ-493 (R11): watch/unwatch per page or subtree, per-user notifications, and the
@@ -6976,5 +7086,83 @@ describe("Wiki pages require a project (PROJ-309)", () => {
 			headers: adminHeaders,
 		});
 		expect(adminGet.status).toBe(200);
+	});
+
+	async function strayFixture() {
+		const member = await seedWikiFixture({ role: "member" });
+		const workspaceId = member.workspace.id;
+		const admin = await seedUser(`admin-${crypto.randomUUID().slice(0, 8)}@example.com`);
+		await seedMember(workspaceId, admin.id, "admin");
+		const adminHeaders = authHeaders(await seedToken(workspaceId, admin.id), member.workspace.slug);
+		const memberHeaders = authHeaders(member.token, member.workspace.slug);
+		return { member, admin, workspaceId, adminHeaders, memberHeaders };
+	}
+
+	it("hides a page with no project's notifications from a member, keeping purged pages' (PROJ-309)", async () => {
+		const { member, admin, workspaceId, adminHeaders, memberHeaders } = await strayFixture();
+		const strayId = crypto.randomUUID();
+		await env.DB.prepare(
+			"INSERT INTO wiki_pages (id, workspace_id, project_id, slug, title, content, created_by_id, updated_by_id, created_at, updated_at, tags, owners, is_template) VALUES (?, ?, NULL, 'stray-note', 'Stray', '', ?, ?, 1000, 1000, '[]', '[]', 0)"
+		)
+			.bind(strayId, workspaceId, admin.id, admin.id)
+			.run();
+		const notify = (userId: string, pageId: string, slug: string) =>
+			env.DB.prepare(
+				"INSERT INTO wiki_notifications (id, workspace_id, user_id, page_id, page_slug, page_title, action, actor_id, summary, created_at) VALUES (?, ?, ?, ?, ?, ?, 'updated', ?, 'edited', 1000)"
+			)
+				.bind(crypto.randomUUID(), workspaceId, userId, pageId, slug, slug, admin.id)
+				.run();
+		await notify(member.user.id, strayId, "stray-note");
+		await notify(member.user.id, crypto.randomUUID(), "purged-note");
+		await notify(admin.id, strayId, "stray-note");
+
+		const slugsFor = async (headers: Record<string, string>) =>
+			(
+				(await (
+					await resetRateLimitAndFetch("http://localhost/api/wiki/notifications", { headers })
+				).json()) as Array<{ slug: string }>
+			).map((n) => n.slug);
+		expect(await slugsFor(memberHeaders)).toEqual(["purged-note"]);
+		expect(await slugsFor(adminHeaders)).toEqual(["stray-note"]);
+	});
+
+	it("counts only admins as able to read content with no project (PROJ-309)", async () => {
+		const { member, admin, workspaceId } = await strayFixture();
+		const readers = await usersWithProjectReadAccess({ db: env.DB, workspaceId }, null, [
+			member.user.id,
+			admin.id,
+		]);
+		expect([...readers]).toEqual([admin.id]);
+	});
+
+	it("an admin's backlinks include a source page with no project (PROJ-309)", async () => {
+		const { member, workspaceId, adminHeaders, memberHeaders } = await strayFixture();
+		const create = async (title: string, content: string) => {
+			const res = await resetRateLimitAndFetch("http://localhost/api/wiki", {
+				method: "POST",
+				headers: memberHeaders,
+				body: JSON.stringify({ title, content, projectId: member.projectId }),
+			});
+			expect(res.status).toBe(201);
+			return (await res.json()) as { id: string; slug: string };
+		};
+		const target = await create("Backlink Target", "");
+		const source = await create("Backlink Source", "see [[Backlink Target]]");
+		await env.DB.prepare(
+			"UPDATE wiki_pages SET project_id = NULL WHERE id = ? AND workspace_id = ?"
+		)
+			.bind(source.id, workspaceId)
+			.run();
+
+		const backlinksFor = async (headers: Record<string, string>) =>
+			(
+				(await (
+					await resetRateLimitAndFetch(`http://localhost/api/wiki/${target.slug}/backlinks`, {
+						headers,
+					})
+				).json()) as Array<{ pageId: string }>
+			).map((b) => b.pageId);
+		expect(await backlinksFor(adminHeaders)).toEqual([source.id]);
+		expect(await backlinksFor(memberHeaders)).toEqual([]);
 	});
 });

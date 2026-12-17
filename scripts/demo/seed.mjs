@@ -88,9 +88,10 @@ async function seedProject(spec, groupId) {
 		}
 	}
 	console.log(`seeded project ${spec.key}: ${spec.issues.length} issues`);
+	return project;
 }
 
-async function seedWiki() {
+async function seedWiki(projectId) {
 	const existing = rows(await api("GET", "/api/wiki?limit=500"), "pages", "items");
 	const bySlug = new Map(existing.map((p) => [p.slug, p]));
 	const wanted = new Set(["page-templates"]);
@@ -102,6 +103,7 @@ async function seedWiki() {
 			const created = await api("POST", "/api/wiki", {
 				title: page.title,
 				content: page.content,
+				projectId,
 			});
 			if (created.slug !== page.slug) {
 				throw new Error(`wiki page "${page.title}" got slug ${created.slug}, want ${page.slug}`);
@@ -119,6 +121,7 @@ async function seedWiki() {
 
 const groupId = await publicViewersGroupId();
 await resetProjects();
-for (const spec of PROJECTS) await seedProject(spec, groupId);
-await seedWiki();
+const projects = [];
+for (const spec of PROJECTS) projects.push(await seedProject(spec, groupId));
+await seedWiki(projects[0].id);
 console.log(`demo reseeded at ${origin}`);

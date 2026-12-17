@@ -350,9 +350,7 @@ export async function requireWorkspaceMembers(
 
 /**
  * PROJ-821: of `userIds`, the ones who can currently READ content in `projectId`
- * (`null` = workspace-level, visible to every member). Used when the caller acts on
- * behalf of OTHER users (e.g. fanning out notifications), where the per-caller guards
- * above don't apply.
+ * (`null` = no project: admins only), when acting on behalf of OTHER users.
  * - Not a member of ctx.workspaceId any more → excluded.
  * - Workspace owner/admin → included (admin bypass, as for the caller).
  * - Anyone else, project-scoped → included only with a group grant on that project.
@@ -377,9 +375,8 @@ export async function usersWithProjectReadAccess(
 				)
 			)
 	);
-	if (projectId === null) return new Set(members.map((m) => m.userId));
-
 	const allowed = new Set(members.filter((m) => isWorkspaceAdmin(m.role)).map((m) => m.userId));
+	if (projectId === null) return allowed;
 	const needGrant = members.filter((m) => !isWorkspaceAdmin(m.role)).map((m) => m.userId);
 	const granted = await inChunks(needGrant, (chunk) =>
 		orm

@@ -1038,7 +1038,50 @@ describe("Attachment project visibility", () => {
 		expect(row).not.toBeNull();
 	});
 
-	it("hides attachments on a wiki page in an invisible project, but not workspace-level ones", async () => {
+	it("hides attachments on, and links to, a page with no project from a member but not an admin (PROJ-309)", async () => {
+		const now = Math.floor(Date.now() / 1000);
+		const pageId = crypto.randomUUID();
+		await env.DB.prepare(
+			`INSERT INTO wiki_pages (id, workspace_id, project_id, slug, title, content,
+	       parent_id, created_by_id, updated_by_id, created_at, updated_at)
+	     VALUES (?, ?, NULL, ?, 'Stray', '', NULL, ?, ?, ?, ?)`
+		)
+			.bind(pageId, workspaceId, `stray-${pageId.slice(0, 8)}`, memberId, memberId, now, now)
+			.run();
+		await seedAttachment("wiki_page", pageId, "stray.txt");
+		const issue = await seedIssue(workspaceId, grantedProjectId, memberId, { title: "Open issue" });
+		const ref = await SELF.fetch("http://localhost/api/files/links", {
+			method: "POST",
+			headers: authHeaders(adminToken, slug),
+			body: JSON.stringify({
+				kind: "wiki_ref",
+				entityType: "issue",
+				entityId: issue.id,
+				wikiPageId: pageId,
+			}),
+		});
+		expect(ref.status).toBe(201);
+
+		const list = async (headers: Record<string, string>, type: string, id: string) =>
+			(await (
+				await SELF.fetch(`http://localhost/api/files?entityType=${type}&entityId=${id}`, {
+					headers,
+				})
+			).json()) as Array<{ kind: string; wikiPage: { id: string } | null }>;
+		const asAdmin = authHeaders(adminToken, slug);
+
+		expect(await list(asMember(), "wiki_page", pageId)).toEqual([]);
+		expect(await list(asAdmin, "wiki_page", pageId)).toHaveLength(1);
+		const memberRef = (await list(asMember(), "issue", issue.id)).find(
+			(a) => a.kind === "wiki_ref"
+		);
+		const adminRef = (await list(asAdmin, "issue", issue.id)).find((a) => a.kind === "wiki_ref");
+		expect(memberRef).toBeDefined();
+		expect(memberRef?.wikiPage).toBeNull();
+		expect(adminRef?.wikiPage?.id).toBe(pageId);
+	});
+
+	it("hides attachments on a wiki page in an invisible project", async () => {
 		const now = Math.floor(Date.now() / 1000);
 		const hiddenProject = await env.DB.prepare(
 			"SELECT id FROM projects WHERE workspace_id = ? AND key = 'SECRET'"
@@ -1048,7 +1091,7 @@ describe("Attachment project visibility", () => {
 
 		const pages: Record<string, string> = {
 			scoped: crypto.randomUUID(),
-			global: crypto.randomUUID(),
+			granted: crypto.randomUUID(),
 		};
 		for (const [name, id] of Object.entries(pages)) {
 			await env.DB.prepare(
@@ -1059,7 +1102,7 @@ describe("Attachment project visibility", () => {
 				.bind(
 					id,
 					workspaceId,
-					name === "scoped" ? hiddenProject?.id : null,
+					name === "scoped" ? hiddenProject?.id : grantedProjectId,
 					`page-${name}-${id.slice(0, 8)}`,
 					name,
 					memberId,
@@ -1077,13 +1120,11 @@ describe("Attachment project visibility", () => {
 		);
 		expect(await scoped.json()).toEqual([]);
 
-		// A null project_id is a workspace-level page. Filtering these out too would be a
-		// silent regression that the invisible-project assertions above cannot catch.
-		const global = await SELF.fetch(
-			`http://localhost/api/files?entityType=wiki_page&entityId=${pages.global}`,
+		const granted = await SELF.fetch(
+			`http://localhost/api/files?entityType=wiki_page&entityId=${pages.granted}`,
 			{ headers: asMember() }
 		);
-		expect(((await global.json()) as unknown[]).length).toBe(1);
+		expect(((await granted.json()) as unknown[]).length).toBe(1);
 	});
 
 	it("still shows the attachment to a workspace admin", async () => {
@@ -1162,6 +1203,32 @@ describe("Attachment project visibility", () => {
 			}),
 		});
 		expect(res.status).toBe(404);
+	});
+
+	it("lets only an admin attach a link to a page with no project (PROJ-309)", async () => {
+		const pageId = crypto.randomUUID();
+		const now = Math.floor(Date.now() / 1000);
+		await env.DB.prepare(
+			`INSERT INTO wiki_pages (id, workspace_id, project_id, slug, title, content,
+	       parent_id, created_by_id, updated_by_id, created_at, updated_at)
+	     VALUES (?, ?, NULL, ?, 'Stray', '', NULL, ?, ?, ?, ?)`
+		)
+			.bind(pageId, workspaceId, `stray-${pageId.slice(0, 8)}`, memberId, memberId, now, now)
+			.run();
+		const attach = (headers: Record<string, string>) =>
+			SELF.fetch("http://localhost/api/files/links", {
+				method: "POST",
+				headers,
+				body: JSON.stringify({
+					kind: "url",
+					entityType: "wiki_page",
+					entityId: pageId,
+					url: "https://example.com",
+				}),
+			});
+
+		expect((await attach(asMember())).status).toBe(403);
+		expect((await attach(authHeaders(adminToken, slug))).status).toBe(201);
 	});
 
 	it("rejects an upload onto a project where the member's grant is viewer-only", async () => {

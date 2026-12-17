@@ -69,6 +69,7 @@ test.describe("Link preview cards", () => {
 			data: {
 				title: `E2E card wiki ${Date.now()}`,
 				content: "# Overview\n\n## Install steps\n\nRun the installer.",
+				projectId: ctx.grantedProjectId,
 			},
 		});
 		expect(wikiRes.status()).toBe(201);

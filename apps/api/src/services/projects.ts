@@ -7,7 +7,7 @@ import { recordActivity } from "./activity";
 import * as cache from "./cache";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "./errors";
 import type { ServiceCtx } from "./types";
-import { seedDefaultWikiTemplates } from "./wiki";
+import { defaultWikiTemplateStatements } from "./wiki";
 
 const WS_META_TTL = 60;
 const WS_META_LOCAL_TTL_MS = 5000;
@@ -248,25 +248,29 @@ export async function createProject(ctx: ServiceCtx, input: unknown) {
 	const now = Math.floor(Date.now() / 1000);
 	const slug = await generateUniqueSlug(orm, ctx.workspaceId, name);
 
-	await orm.insert(schema.projects).values({
-		id,
-		workspaceId: ctx.workspaceId,
-		name,
-		key,
-		slug,
-		description: description ?? null,
-		agentWipLimit: agentWipLimit ?? null,
-		color: color ?? null,
-		createdAt: now,
-		updatedAt: now,
-	});
-	const projectCount = await orm
-		.select({ n: sql<number>`count(*)` })
-		.from(schema.projects)
-		.where(eq(schema.projects.workspaceId, ctx.workspaceId))
-		.get();
-	if (projectCount?.n === 1)
-		await seedDefaultWikiTemplates(ctx.db, ctx.workspaceId, id, ctx.userId);
+	await ctx.db.batch([
+		ctx.db
+			.prepare(
+				`INSERT INTO projects (id, workspace_id, name, key, slug, description, agent_wip_limit, color, created_at, updated_at)
+				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+			)
+			.bind(
+				id,
+				ctx.workspaceId,
+				name,
+				key,
+				slug,
+				description ?? null,
+				agentWipLimit ?? null,
+				color ?? null,
+				now,
+				now
+			),
+		ctx.db
+			.prepare("UPDATE wiki_pages SET project_id = ? WHERE workspace_id = ? AND project_id IS NULL")
+			.bind(id, ctx.workspaceId),
+		...defaultWikiTemplateStatements(ctx.db, ctx.workspaceId, id, ctx.userId),
+	]);
 
 	await recordActivity(ctx, { entityType: "project", entityId: id, action: "created" });
 	await invalidateProjectsCache(ctx);

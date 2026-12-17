@@ -96,14 +96,34 @@ describe("0086 wiki pages require a project", () => {
 		expect(await projectOf(pageId)).toBe(live);
 	});
 
-	it("falls back to an archived project when the workspace has no live one", async () => {
+	it("creates a live Wiki project when every project in the workspace is archived", async () => {
 		const ws = await workspace();
 		const archived = await project(ws, "ARCH", 500, true);
 		const pageId = await page(ws, null);
 
 		await runMigration0086();
 
-		expect(await projectOf(pageId)).toBe(archived);
+		const wiki = (await projectsIn(ws)).find((p) => p.id !== archived);
+		expect(wiki).toMatchObject({ name: "Wiki", key: "WIKI", slug: "wiki" });
+		expect(await projectOf(pageId)).toBe(wiki?.id);
+		const row = await env.DB.prepare("SELECT archived_at FROM projects WHERE id = ?")
+			.bind(wiki?.id)
+			.first<{ archived_at: number | null }>();
+		expect(row?.archived_at).toBeNull();
+	});
+
+	it("gives the Wiki project a fresh key and slug when an archived project holds WIKI/wiki", async () => {
+		const ws = await workspace();
+		const archived = await project(ws, "WIKI", 500, true);
+		await env.DB.prepare("UPDATE projects SET slug = 'wiki' WHERE id = ?").bind(archived).run();
+		await page(ws, null);
+
+		await runMigration0086();
+
+		const wiki = (await projectsIn(ws)).find((p) => p.id !== archived);
+		expect(wiki?.name).toBe("Wiki");
+		expect(wiki?.key).toMatch(/^WIKI[0-9A-F]{4}$/);
+		expect(wiki?.slug).toMatch(/^wiki-[0-9a-f]{6}$/);
 	});
 
 	it("creates a Wiki project for a workspace with workspace-level pages and no projects", async () => {

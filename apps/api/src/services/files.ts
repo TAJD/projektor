@@ -6,7 +6,12 @@ import {
 	ListAttachmentsSchema,
 	RecordFileUploadSchema,
 } from "../schemas/files";
-import { canWriteProject, requireProjectAccess, visibleProjectSqlFragment } from "./access";
+import {
+	canWriteProject,
+	isWorkspaceAdmin,
+	requireProjectAccess,
+	visibleProjectSqlFragment,
+} from "./access";
 import {
 	ForbiddenError,
 	NotFoundError,
@@ -50,8 +55,7 @@ function ownerVisibleFilter(ctx: ServiceCtx): { sql: string; params: unknown[] }
 		sql: `NOT EXISTS (SELECT 1 FROM issues i
 		        WHERE a.entity_type = 'issue' AND i.id = a.entity_id AND NOT ${issue.sql})
 		      AND NOT EXISTS (SELECT 1 FROM wiki_pages p
-		        WHERE a.entity_type = 'wiki_page' AND p.id = a.entity_id
-		          AND p.project_id IS NOT NULL AND NOT ${page.sql})`,
+		        WHERE a.entity_type = 'wiki_page' AND p.id = a.entity_id AND NOT ${page.sql})`,
 		params: [...issue.params, ...page.params],
 	};
 }
@@ -100,7 +104,11 @@ async function assertEntityWritable(
 		.bind(entityId, ctx.workspaceId)
 		.first<{ project_id: string | null }>();
 
-	if (!row?.project_id) return;
+	if (!row) return;
+	if (row.project_id === null) {
+		if (!isWorkspaceAdmin(ctx.role)) throw new ForbiddenError("Insufficient permissions");
+		return;
+	}
 	if (!canWriteProject(await requireProjectAccess(ctx, row.project_id))) {
 		throw new ForbiddenError("Insufficient permissions");
 	}
@@ -179,14 +187,11 @@ export async function listAttachments(ctx: ServiceCtx, input: unknown): Promise<
 	const { entityType } = parsed.data;
 	const entityId = await resolveEntityId(ctx, entityType, parsed.data.entityId, true);
 
-	// PROJ-311/PROJ-407: only join in wiki page details the caller is actually allowed to
-	// see (workspace-level pages, or project-scoped pages they have a grant on). A row
-	// referencing a page outside the caller's visibility joins to nothing, same as a
-	// deleted page — the row still lists as an unavailable wiki_ref rather than leaking
-	// the restricted page's title.
+	// PROJ-311/PROJ-407: a page outside the caller's visibility joins to nothing, so the
+	// row lists as an unavailable wiki_ref rather than leaking the page's title.
 	const visible = visibleProjectSqlFragment(ctx, "w.project_id");
 	const joinCond = visible
-		? `w.id = a.linked_wiki_page_id AND w.deleted_at IS NULL AND (w.project_id IS NULL OR ${visible.sql})`
+		? `w.id = a.linked_wiki_page_id AND w.deleted_at IS NULL AND ${visible.sql}`
 		: "w.id = a.linked_wiki_page_id AND w.deleted_at IS NULL";
 
 	const owner = ownerVisibleFilter(ctx);
@@ -360,7 +365,7 @@ export async function getAttachment(ctx: ServiceCtx, input: unknown): Promise<At
 
 	const visible = visibleProjectSqlFragment(ctx, "w.project_id");
 	const joinCond = visible
-		? `w.id = a.linked_wiki_page_id AND w.deleted_at IS NULL AND (w.project_id IS NULL OR ${visible.sql})`
+		? `w.id = a.linked_wiki_page_id AND w.deleted_at IS NULL AND ${visible.sql}`
 		: "w.id = a.linked_wiki_page_id AND w.deleted_at IS NULL";
 	const owner = ownerVisibleFilter(ctx);
 

@@ -89,7 +89,7 @@ test.describe("Editor freeze regression (long-running)", () => {
 	test("wiki page editor survives sustained typing without freezing @long", async ({ page }) => {
 		test.setTimeout(10 * 60 * 1000);
 
-		await page.goto("/wiki");
+		await page.goto(`/wiki?projectId=${readCtx().grantedProjectId}`);
 
 		const newPageBtn = page.getByRole("button", { name: "New page", exact: true });
 		await expect(newPageBtn).toBeVisible({ timeout: 15_000 });

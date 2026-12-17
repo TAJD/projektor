@@ -2404,64 +2404,73 @@ const DEFAULT_WIKI_TEMPLATES: Array<{ slug: string; title: string; type: string;
 
 // PROJ-491 (R9): seeds the built-in templates (runbook, adr, spec) under a "Templates"
 // page (slugged "page-templates", see RESERVED_WIKI_SLUGS), in a workspace's first project.
-export async function seedDefaultWikiTemplates(
+export function defaultWikiTemplateStatements(
 	db: D1Database,
 	workspaceId: string,
 	projectId: string,
 	userId: string
-): Promise<void> {
-	const orm = drizzle(db, { schema });
+): D1PreparedStatement[] {
 	const now = Math.floor(Date.now() / 1000);
+	const seedable = `(SELECT COUNT(*) FROM projects WHERE workspace_id = ?) = 1
+		AND NOT EXISTS (SELECT 1 FROM wiki_pages WHERE workspace_id = ? AND slug = ? AND deleted_at IS NULL)`;
+	const insertPage = `INSERT INTO wiki_pages (id, search_rowid, workspace_id, project_id, slug, title, title_fold,
+			content, parent_id, created_by_id, updated_by_id, created_at, updated_at, tags, owners, type, status, is_template)
+		SELECT ?, ?, ?, ?, ?, ?, ?, ?,
+			(SELECT id FROM wiki_pages WHERE workspace_id = ? AND slug = 'page-templates' AND deleted_at IS NULL),
+			?, ?, ?, ?, '[]', '[]', ?, ?, ?
+		WHERE ${seedable}`;
+	const page = (
+		id: string,
+		slug: string,
+		title: string,
+		content: string,
+		type: string | null,
+		isTemplate: boolean
+	) =>
+		db
+			.prepare(insertPage)
+			.bind(
+				id,
+				newSearchRowid(),
+				workspaceId,
+				projectId,
+				slug,
+				title,
+				foldWikiTitle(title),
+				content,
+				workspaceId,
+				userId,
+				userId,
+				now,
+				now,
+				type,
+				type ? "draft" : null,
+				isTemplate ? 1 : 0,
+				workspaceId,
+				workspaceId,
+				slug
+			);
 
 	const parentId = crypto.randomUUID();
-	await orm.insert(schema.wikiPages).values({
-		id: parentId,
-		searchRowid: newSearchRowid(), // PROJ-816
-		workspaceId,
-		projectId,
-		slug: "page-templates",
-		title: "Templates",
-		titleFold: foldWikiTitle("Templates"),
-		content: "",
-		parentId: null,
-		createdById: userId,
-		updatedById: userId,
-		createdAt: now,
-		updatedAt: now,
-	});
-	// PROJ-522: unlike the three templates below (search-excluded by is_template=0/1),
-	// this parent page is a real browsable, non-template page — it needs the same
-	// wiki_fts mirror row every other write path maintains (reindexWikiFts), or it's
-	// invisible to search_wiki until someone happens to edit it.
-	await db
-		.prepare(
-			`INSERT INTO wiki_fts (rowid, page_id, workspace_id, title, content, tags)
-			 VALUES ((SELECT search_rowid FROM wiki_pages WHERE id = ?), ?, ?, ?, ?, ?)`
-		)
-		.bind(parentId, parentId, workspaceId, "Templates", "", "")
-		.run();
-
-	for (const t of DEFAULT_WIKI_TEMPLATES) {
-		const content = `---\ntype: ${t.type}\nstatus: draft\ntemplate: true\n---\n${t.body}`;
-		await orm.insert(schema.wikiPages).values({
-			id: crypto.randomUUID(),
-			searchRowid: newSearchRowid(), // PROJ-816
-			workspaceId,
-			projectId,
-			slug: t.slug,
-			title: t.title,
-			titleFold: foldWikiTitle(t.title),
-			content,
-			parentId,
-			createdById: userId,
-			updatedById: userId,
-			createdAt: now,
-			updatedAt: now,
-			type: t.type,
-			status: "draft",
-			isTemplate: true,
-		});
-	}
+	return [
+		page(parentId, "page-templates", "Templates", "", null, false),
+		db
+			.prepare(
+				`INSERT INTO wiki_fts (rowid, page_id, workspace_id, title, content, tags)
+				 SELECT search_rowid, id, workspace_id, title, content, '' FROM wiki_pages WHERE id = ?`
+			)
+			.bind(parentId),
+		...DEFAULT_WIKI_TEMPLATES.map((t) =>
+			page(
+				crypto.randomUUID(),
+				t.slug,
+				t.title,
+				`---\ntype: ${t.type}\nstatus: draft\ntemplate: true\n---\n${t.body}`,
+				t.type,
+				true
+			)
+		),
+	];
 }
 
 // PROJ-238: breadth-first walk of parent_id children, chunked to stay under D1's

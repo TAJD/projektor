@@ -104,7 +104,7 @@ test.describe("Issue attachments panel", () => {
 		const pageTitle = `E2E attachment target ${Date.now()}`;
 		const wikiRes = await request.post("/api/wiki", {
 			headers: { "X-Workspace-Slug": ctx.workspaceSlug },
-			data: { title: pageTitle, content: "linked from an issue" },
+			data: { title: pageTitle, content: "linked from an issue", projectId: ctx.grantedProjectId },
 		});
 		expect(wikiRes.status()).toBe(201);
 		const wikiPage = (await wikiRes.json()) as { id: string; slug: string };
