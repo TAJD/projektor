@@ -25,11 +25,12 @@ keep the full shape.
   (`GET /api/wiki/export?scope=space`), but scripts that agents run against it now get a
   400 without `projectId`. It exports that one project's pages.
 - **Wiki templates belong to one project.** Every project has its own copy of the
-  built-in runbook, ADR and spec templates. The first project in a workspace keeps the
-  `templates-adr`-style slugs, and each later project's slugs end in its key, e.g.
-  `templates-adr-shop`. `create_wiki_page`'s `templateSlug` must name a template in the
-  page's `projectId`; a template from another project is a validation error. Call
-  `list_wiki_templates` with that `projectId` to get the right slugs.
+  built-in runbook, ADR and spec templates. Slugs are unique per workspace, so a
+  project's template slugs can be the plain `templates-adr` style or end in its key
+  (`templates-adr-shop`) or key and id prefix. Don't hard-code them: call
+  `list_wiki_templates` with the page's `projectId` to get them. `create_wiki_page`'s
+  `templateSlug` must name a template in that project; a template from another project is
+  a validation error.
 
 ## v0.11.1
 

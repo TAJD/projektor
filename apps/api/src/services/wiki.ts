@@ -894,6 +894,7 @@ async function resolveTemplateContent(
 	let template: Awaited<ReturnType<typeof resolvePageByIdOrSlug>>;
 	try {
 		template = await resolvePageByIdOrSlug(ctx.db, templateSlug, ctx.workspaceId);
+		await assertWikiPageVisible(ctx, template.projectId);
 	} catch (e) {
 		if (e instanceof NotFoundError) {
 			throw new ValidationError({
@@ -903,7 +904,6 @@ async function resolveTemplateContent(
 		}
 		throw e;
 	}
-	await assertWikiPageVisible(ctx, template.projectId);
 	if (template.projectId !== projectId) {
 		throw new ValidationError({
 			formErrors: [

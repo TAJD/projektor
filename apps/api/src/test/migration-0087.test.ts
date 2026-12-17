@@ -1,8 +1,17 @@
-import { env } from "cloudflare:test";
-import { beforeEach, describe, expect, it } from "vitest";
+import { env, SELF } from "cloudflare:test";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import m0087 from "../../../../packages/db/migrations/0087_wiki_templates_per_project.sql?raw";
 import { createProject } from "../services/projects";
-import { seedMember, seedProject, seedUser, seedWorkspace } from "./helpers";
+import {
+	authHeaders,
+	seedMember,
+	seedProject,
+	seedToken,
+	seedUser,
+	seedWorkspace,
+} from "./helpers";
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 function splitStatements(sql: string): string[] {
 	return sql
@@ -32,6 +41,10 @@ describe("0087 every project gets its own wiki templates", () => {
 
 	beforeEach(async () => {
 		userId = (await seedUser(`u-${crypto.randomUUID().slice(0, 8)}@example.com`)).id;
+	});
+
+	afterEach(async () => {
+		await env.DB.prepare("DROP TABLE IF EXISTS _proj309_template_backfill").run();
 	});
 
 	async function workspace() {
@@ -139,7 +152,7 @@ describe("0087 every project gets its own wiki templates", () => {
 		);
 	});
 
-	it("is idempotent and skips archived projects", async () => {
+	it("is idempotent and seeds archived projects too", async () => {
 		const ws = await workspace();
 		await project(ws, "ONE");
 		const archived = await project(ws, "ARC", true);
@@ -149,8 +162,53 @@ describe("0087 every project gets its own wiki templates", () => {
 		await runMigration0087();
 
 		expect(await pagesOf(ws)).toEqual(once);
-		expect(once).toHaveLength(4);
-		expect(once.some((p) => p.project_id === archived)).toBe(false);
+		expect(once).toHaveLength(8);
+		expect(once.filter((p) => p.project_id === archived).map((p) => p.slug)).toEqual([
+			"page-templates-arc",
+			"templates-adr-arc",
+			"templates-runbook-arc",
+			"templates-spec-arc",
+		]);
+	});
+
+	it("runs again after a partial apply left its helper table behind", async () => {
+		const ws = await workspace();
+		await project(ws, "RETRY");
+		await env.DB.prepare(
+			"CREATE TABLE _proj309_template_backfill (project_id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, sfx TEXT NOT NULL, parent_id TEXT NOT NULL, author_id TEXT NOT NULL)"
+		).run();
+
+		await runMigration0087();
+
+		expect((await pagesOf(ws)).map((p) => p.slug)).toEqual([
+			"page-templates-retry",
+			"templates-adr-retry",
+			"templates-runbook-retry",
+			"templates-spec-retry",
+		]);
+	});
+
+	it("writes UUID page ids, so a page can be created under a backfilled Templates page", async () => {
+		const ws = await seedWorkspace();
+		await seedMember(ws.id, userId, "owner");
+		const shop = await project(ws.id, "SHOP");
+		await runMigration0087();
+
+		const { results } = await env.DB.prepare(
+			"SELECT id FROM wiki_pages WHERE workspace_id = ? ORDER BY slug"
+		)
+			.bind(ws.id)
+			.all<{ id: string }>();
+		expect(results).toHaveLength(4);
+		for (const { id } of results) expect(id).toMatch(UUID_RE);
+
+		const parentId = results[0].id;
+		const res = await SELF.fetch("http://localhost/api/wiki", {
+			method: "POST",
+			headers: authHeaders(await seedToken(ws.id, userId), ws.slug),
+			body: JSON.stringify({ projectId: shop, title: "Child of Templates", parentId }),
+		});
+		expect(res.status).toBe(201);
 	});
 
 	it("falls back to key and id prefix when the key's slugs are taken", async () => {

@@ -5385,6 +5385,46 @@ describe("Wiki built-in template seeding on first project creation (PROJ-491)", 
 		expect(JSON.stringify(await crossProject.json())).toMatch(/another project/);
 	});
 
+	it("a member's other-project templateSlug fails like a missing one when they can't see it, and as cross-project when they can (PROJ-309)", async () => {
+		const { workspaceId, headers } = await emptyWorkspace();
+		const first = mcpData<{ id: string }>(
+			await mcpCall(workspaceId, "create_project", { name: "First", key: "FIRST" }, headers)
+		);
+		const second = mcpData<{ id: string }>(
+			await mcpCall(workspaceId, "create_project", { name: "Second", key: "SECOND" }, headers)
+		);
+		const slug = (
+			await env.DB.prepare("SELECT slug FROM workspaces WHERE id = ?")
+				.bind(workspaceId)
+				.first<{ slug: string }>()
+		)?.slug as string;
+		const memberOf = async (...projectIds: string[]) => {
+			const member = await seedUser(`tpl-${crypto.randomUUID().slice(0, 8)}@example.com`);
+			await seedMember(workspaceId, member.id, "member");
+			for (const id of projectIds) await seedGroupGrant(workspaceId, member.id, id);
+			return authHeaders(await seedToken(workspaceId, member.id), slug);
+		};
+		const create = async (memberHeaders: Record<string, string>, templateSlug: string) => {
+			const res = await SELF.fetch("http://localhost/api/wiki", {
+				method: "POST",
+				headers: { ...memberHeaders, "Content-Type": "application/json" },
+				body: JSON.stringify({ projectId: second.id, title: "From template", templateSlug }),
+			});
+			return { status: res.status, body: JSON.stringify(await res.json()) };
+		};
+
+		const onlySecond = await memberOf(second.id);
+		const hidden = await create(onlySecond, "templates-adr");
+		const missing = await create(onlySecond, "no-such-template");
+		expect(hidden.status).toBe(400);
+		expect(hidden.body).toBe(missing.body.replace("no-such-template", "templates-adr"));
+
+		const both = await memberOf(first.id, second.id);
+		const crossProject = await create(both, "templates-adr");
+		expect(crossProject.status).toBe(400);
+		expect(crossProject.body).toMatch(/another project/);
+	});
+
 	async function emptyWorkspace() {
 		const fixture = await seedWikiFixture({ role: "owner" });
 		const created = mcpData<{ id: string; slug: string }>(
