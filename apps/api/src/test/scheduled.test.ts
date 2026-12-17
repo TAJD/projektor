@@ -300,28 +300,28 @@ describe("scheduled wiki trash purge scaling (PROJ-865)", () => {
 
 	it("50 workspaces / 300 expired pages / 100 files: each invocation stays within 100 subrequests, and repeated invocations purge everything", async () => {
 		const creator = await seedUser(`cron-purge-${crypto.randomUUID().slice(0, 8)}@example.com`);
-		const workspaceIds: string[] = [];
-		for (let i = 0; i < 50; i++) {
-			const ws = await seedWorkspace(`cron-purge-ws-${i}-${crypto.randomUUID().slice(0, 6)}`);
-			workspaceIds.push(ws.id);
-		}
-
-		const pageIds: string[] = [];
-		const workspaceIdByPageId = new Map<string, string>();
-		for (let i = 0; i < 300; i++) {
-			const workspaceId = workspaceIds[i % workspaceIds.length];
-			const id = crypto.randomUUID();
-			workspaceIdByPageId.set(id, workspaceId);
-			await env.DB.prepare(
-				`INSERT INTO wiki_pages
-				   (id, workspace_id, project_id, slug, title, content, parent_id,
-				    created_by_id, updated_by_id, created_at, updated_at, version,
-				    tags, owners, is_template, deleted_at, trash_batch_id)
-				 VALUES (?, ?, NULL, ?, ?, '', NULL, ?, ?, ?, ?, 0, '[]', '[]', 0, ?, ?)`
+		const workspaceIds = Array.from({ length: 50 }, () => crypto.randomUUID());
+		await env.DB.batch(
+			workspaceIds.map((id, i) =>
+				env.DB.prepare(
+					"INSERT INTO workspaces (id, name, slug, created_at) VALUES (?, 'Test Workspace', ?, ?)"
+				).bind(id, `cron-purge-ws-${i}-${id.slice(0, 6)}`, EXPIRED_AT)
 			)
-				.bind(
+		);
+
+		const pageIds = Array.from({ length: 300 }, () => crypto.randomUUID());
+		const workspaceOf = (i: number) => workspaceIds[i % workspaceIds.length];
+		await env.DB.batch(
+			pageIds.map((id, i) =>
+				env.DB.prepare(
+					`INSERT INTO wiki_pages
+					   (id, workspace_id, project_id, slug, title, content, parent_id,
+					    created_by_id, updated_by_id, created_at, updated_at, version,
+					    tags, owners, is_template, deleted_at, trash_batch_id)
+					 VALUES (?, ?, NULL, ?, ?, '', NULL, ?, ?, ?, ?, 0, '[]', '[]', 0, ?, ?)`
+				).bind(
 					id,
-					workspaceId,
+					workspaceOf(i),
 					`expired-page-${i}`,
 					`Expired Page ${i}`,
 					creator.id,
@@ -331,31 +331,27 @@ describe("scheduled wiki trash purge scaling (PROJ-865)", () => {
 					EXPIRED_AT,
 					crypto.randomUUID()
 				)
-				.run();
-			pageIds.push(id);
-		}
-
-		for (let i = 0; i < 100; i++) {
-			const pageId = pageIds[i * 3]; // spread across ~1/3 of the pages
-			const workspaceId = workspaceIdByPageId.get(pageId);
-			if (!workspaceId) throw new Error(`no workspace recorded for page ${pageId}`);
-			await env.DB.prepare(
-				`INSERT INTO attachments
-				   (id, workspace_id, kind, r2_key, filename, content_type, size, url,
-				    linked_wiki_page_id, entity_type, entity_id, created_by_id, created_at)
-				 VALUES (?, ?, 'file', ?, ?, 'text/plain', 3, NULL, NULL, 'wiki_page', ?, ?, ?)`
 			)
-				.bind(
+		);
+
+		await env.DB.batch(
+			Array.from({ length: 100 }, (_, i) =>
+				env.DB.prepare(
+					`INSERT INTO attachments
+					   (id, workspace_id, kind, r2_key, filename, content_type, size, url,
+					    linked_wiki_page_id, entity_type, entity_id, created_by_id, created_at)
+					 VALUES (?, ?, 'file', ?, ?, 'text/plain', 3, NULL, NULL, 'wiki_page', ?, ?, ?)`
+				).bind(
 					crypto.randomUUID(),
-					workspaceId,
+					workspaceOf(i * 3),
 					`cron-purge-file-${i}`,
 					`file-${i}.txt`,
-					pageId,
+					pageIds[i * 3],
 					creator.id,
 					EXPIRED_AT
 				)
-				.run();
-		}
+			)
+		);
 
 		// Run the real cron function repeatedly (as separate scheduled fires would),
 		// checking every single invocation's subrequest count, until nothing is left.
@@ -404,17 +400,16 @@ describe("scheduled wiki trash purge scaling (PROJ-865)", () => {
 		);
 		const ws = await seedWorkspace(`cron-purge-one-ws-${crypto.randomUUID().slice(0, 6)}`);
 
-		const pageIds: string[] = [];
-		for (let i = 0; i < 500; i++) {
-			const id = crypto.randomUUID();
-			await env.DB.prepare(
-				`INSERT INTO wiki_pages
-				   (id, workspace_id, project_id, slug, title, content, parent_id,
-				    created_by_id, updated_by_id, created_at, updated_at, version,
-				    tags, owners, is_template, deleted_at, trash_batch_id)
-				 VALUES (?, ?, NULL, ?, ?, '', NULL, ?, ?, ?, ?, 0, '[]', '[]', 0, ?, ?)`
-			)
-				.bind(
+		const pageIds = Array.from({ length: 500 }, () => crypto.randomUUID());
+		await env.DB.batch(
+			pageIds.map((id, i) =>
+				env.DB.prepare(
+					`INSERT INTO wiki_pages
+					   (id, workspace_id, project_id, slug, title, content, parent_id,
+					    created_by_id, updated_by_id, created_at, updated_at, version,
+					    tags, owners, is_template, deleted_at, trash_batch_id)
+					 VALUES (?, ?, NULL, ?, ?, '', NULL, ?, ?, ?, ?, 0, '[]', '[]', 0, ?, ?)`
+				).bind(
 					id,
 					ws.id,
 					`one-ws-expired-page-${i}`,
@@ -423,12 +418,11 @@ describe("scheduled wiki trash purge scaling (PROJ-865)", () => {
 					creator.id,
 					EXPIRED_AT,
 					EXPIRED_AT,
-					EXPIRED_AT - i, // stagger deleted_at so ORDER BY is deterministic
+					EXPIRED_AT - i,
 					crypto.randomUUID()
 				)
-				.run();
-			pageIds.push(id);
-		}
+			)
+		);
 
 		let iterations = 0;
 		let remainingPages = 500;
