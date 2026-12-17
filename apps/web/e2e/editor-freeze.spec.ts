@@ -22,7 +22,7 @@
  */
 
 import { type Page } from "@playwright/test";
-import { expect, readCtx, test } from "./fixtures";
+import { expect, readCtx, test, waitForHydration } from "./fixtures";
 
 const BURSTS = 150;
 const STEP_TIMEOUT = 2_000;
@@ -90,6 +90,7 @@ test.describe("Editor freeze regression (long-running)", () => {
 		test.setTimeout(10 * 60 * 1000);
 
 		await page.goto(`/wiki?projectId=${readCtx().grantedProjectId}`);
+		await waitForHydration(page, "WikiPage");
 
 		const newPageBtn = page.getByRole("button", { name: "New page", exact: true });
 		await expect(newPageBtn).toBeVisible({ timeout: 15_000 });
