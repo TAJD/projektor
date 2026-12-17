@@ -5343,31 +5343,50 @@ describe("Wiki built-in template seeding on first project creation (PROJ-491)", 
 		expect(pages.find((p) => p.slug === "templates-adr")?.parent_id).toBe(parentId);
 	});
 
-	it("a project created concurrently with the first one doesn't stop the template seed (PROJ-309)", async () => {
+	it("a second project created right after the first one's insert seeds no second set of templates, and the first set survives (PROJ-309)", async () => {
 		const { workspaceId, userId } = await emptyWorkspace();
+		const ctx = (db: D1Database) => ({
+			db,
+			kv: env.KV,
+			r2: env.R2,
+			workspaceId,
+			userId,
+			role: "owner" as const,
+		});
 		let raced = false;
+		const race = async () => {
+			if (raced) return;
+			raced = true;
+			await createProject(ctx(env.DB), { name: "Two", key: "TWO" });
+		};
 		const racingDb = new Proxy(env.DB, {
 			get(target, prop) {
+				if (prop === "batch") {
+					return async (stmts: D1PreparedStatement[]) => {
+						const result = await target.batch(stmts);
+						await race();
+						return result;
+					};
+				}
 				if (prop === "prepare") {
 					return (query: string) => {
 						const stmt = target.prepare(query);
-						if (raced || !/^select count\(\*\) from "projects"/i.test(query)) return stmt;
-						raced = true;
-						const race = seedProject(workspaceId, "RACE");
+						if (!/^insert into "projects"/i.test(query)) return stmt;
 						return {
 							bind: (...args: unknown[]) => {
 								const bound = stmt.bind(...args);
-								const once =
+								const then =
 									(m: "raw" | "all" | "first" | "run") =>
 									async (...a: unknown[]) => {
-										await race;
-										return (bound[m] as (...x: unknown[]) => unknown).apply(bound, a);
+										const result = await (bound[m] as (...x: unknown[]) => unknown).apply(bound, a);
+										await race();
+										return result;
 									};
 								return {
-									raw: once("raw"),
-									all: once("all"),
-									first: once("first"),
-									run: once("run"),
+									raw: then("raw"),
+									all: then("all"),
+									first: then("first"),
+									run: then("run"),
 								};
 							},
 						};
@@ -5378,10 +5397,9 @@ describe("Wiki built-in template seeding on first project creation (PROJ-491)", 
 			},
 		});
 
-		await createProject(
-			{ db: racingDb, kv: env.KV, r2: env.R2, workspaceId, userId, role: "owner" },
-			{ name: "One", key: "ONE" }
-		);
+		await createProject(ctx(racingDb), { name: "One", key: "ONE" });
+
+		expect(raced).toBe(true);
 
 		expect((await pagesOf(workspaceId)).map((p) => p.slug)).toEqual([
 			"page-templates",
@@ -7098,7 +7116,7 @@ describe("Wiki pages require a project (PROJ-309)", () => {
 		return { member, admin, workspaceId, adminHeaders, memberHeaders };
 	}
 
-	it("hides a page with no project's notifications from a member, keeping purged pages' (PROJ-309)", async () => {
+	it("hides a page with no project's notifications from a member; a purged page shows only its delete (PROJ-309)", async () => {
 		const { member, admin, workspaceId, adminHeaders, memberHeaders } = await strayFixture();
 		const strayId = crypto.randomUUID();
 		await env.DB.prepare(
@@ -7106,14 +7124,15 @@ describe("Wiki pages require a project (PROJ-309)", () => {
 		)
 			.bind(strayId, workspaceId, admin.id, admin.id)
 			.run();
-		const notify = (userId: string, pageId: string, slug: string) =>
+		const notify = (userId: string, pageId: string, slug: string, action = "updated") =>
 			env.DB.prepare(
-				"INSERT INTO wiki_notifications (id, workspace_id, user_id, page_id, page_slug, page_title, action, actor_id, summary, created_at) VALUES (?, ?, ?, ?, ?, ?, 'updated', ?, 'edited', 1000)"
+				"INSERT INTO wiki_notifications (id, workspace_id, user_id, page_id, page_slug, page_title, action, actor_id, summary, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'edited', 1000)"
 			)
-				.bind(crypto.randomUUID(), workspaceId, userId, pageId, slug, slug, admin.id)
+				.bind(crypto.randomUUID(), workspaceId, userId, pageId, slug, slug, action, admin.id)
 				.run();
 		await notify(member.user.id, strayId, "stray-note");
-		await notify(member.user.id, crypto.randomUUID(), "purged-note");
+		await notify(member.user.id, crypto.randomUUID(), "purged-update");
+		await notify(member.user.id, crypto.randomUUID(), "purged-delete", "deleted");
 		await notify(admin.id, strayId, "stray-note");
 
 		const slugsFor = async (headers: Record<string, string>) =>
@@ -7122,7 +7141,7 @@ describe("Wiki pages require a project (PROJ-309)", () => {
 					await resetRateLimitAndFetch("http://localhost/api/wiki/notifications", { headers })
 				).json()) as Array<{ slug: string }>
 			).map((n) => n.slug);
-		expect(await slugsFor(memberHeaders)).toEqual(["purged-note"]);
+		expect(await slugsFor(memberHeaders)).toEqual(["purged-delete"]);
 		expect(await slugsFor(adminHeaders)).toEqual(["stray-note"]);
 	});
 
