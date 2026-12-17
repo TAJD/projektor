@@ -15,7 +15,7 @@ export const CreatePageSchema = z
 		title: z.string().min(1).max(300),
 		content: z.string().max(500000).optional(),
 		parentId: z.string().uuid().optional(),
-		projectId: z.string().uuid().optional(),
+		projectId: z.string().uuid(),
 		slug: SlugSchema.optional(),
 		// PROJ-491 (R9): seeds this page's initial content from an existing template page
 		// (services/wiki.ts#createWikiPage) — must resolve to a page carrying frontmatter
@@ -110,7 +110,7 @@ const TagsFilterSchema = z.preprocess((v) => {
 const WikiTypeFilterSchema = z.string().min(1).max(50).optional();
 const WikiStatusFilterSchema = z.enum(["draft", "current", "stale", "deprecated"]).optional();
 
-const IncludeWorkspacePagesSchema = BooleanQueryParam.optional().default(false);
+const IncludeWorkspacePagesSchema = BooleanQueryParam.optional();
 
 export const ListPagesInputSchema = z.object({
 	parentId: z.string().optional(),
@@ -254,10 +254,7 @@ export const PatchWikiPageInputSchema = z.discriminatedUnion("op", [
 
 export type PatchWikiPageInput = z.infer<typeof PatchWikiPageInputSchema>;
 
-// PROJ-491 (R9): the template picker (services/wiki.ts#listWikiTemplates). Templates are
-// primarily workspace-global by convention, but a project-scoped template is allowed
-// (same project-visibility rule as any other project-scoped page) — projectId narrows to
-// one project's templates rather than restricting the picker to workspace-only pages.
+// PROJ-491 (R9): the template picker. Omit projectId for every visible project's templates.
 export const ListWikiTemplatesInputSchema = z.object({
 	projectId: z.string().uuid().optional(),
 });
@@ -298,11 +295,9 @@ export const ListWikiChangesInputSchema = z.object({
 });
 
 // PROJ-497 (R15): per-space or per-subtree markdown export. `scope: "space"` exports
-// every page in the given project (or, when `projectId` is omitted, every workspace-
-// level page); `scope: "subtree"` exports the given page plus its full descendant
-// chain. `pageId` accepts a slug or id, matching every other single-page endpoint.
+// every page in the given project; `scope: "subtree"` the given page and its descendants.
 export const ExportWikiInputSchema = z.discriminatedUnion("scope", [
-	z.object({ scope: z.literal("space"), projectId: z.string().uuid().optional() }),
+	z.object({ scope: z.literal("space"), projectId: z.string().uuid() }),
 	z.object({ scope: z.literal("subtree"), pageId: z.string().min(1).max(200) }),
 ]);
 

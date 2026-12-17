@@ -7444,7 +7444,7 @@
 						"name": "includeWorkspacePages",
 						"in": "query",
 						"required": false,
-						"description": "When a projectId is given, also return workspace-level pages (those belonging to no project). Default false — the projectId filter alone returns that project's pages only.",
+						"description": "Deprecated and ignored: every wiki page belongs to a project, so there are no workspace-level pages to include.",
 						"schema": {
 							"type": "boolean"
 						}
@@ -7547,7 +7547,7 @@
 										"maxLength": 500000
 									},
 									"templateSlug": {
-										"description": "Seed this page's content from the template page at this slug/id (see list_wiki_templates). Mutually exclusive with content.",
+										"description": "Seed this page's content from the template page at this slug/id (see list_wiki_templates). The template must be in projectId. Mutually exclusive with content.",
 										"type": "string",
 										"minLength": 1,
 										"maxLength": 200
@@ -7557,12 +7557,13 @@
 										"type": "string"
 									},
 									"projectId": {
-										"description": "Project ID to scope this page to",
-										"type": "string"
+										"type": "string",
+										"description": "Project ID the page belongs to (required: every wiki page is in a project). A parentId must be in the same project."
 									}
 								},
 								"required": [
-									"title"
+									"title",
+									"projectId"
 								]
 							}
 						}
@@ -8193,7 +8194,7 @@
 						"name": "includeWorkspacePages",
 						"in": "query",
 						"required": false,
-						"description": "When a projectId is given, also return workspace-level pages (those belonging to no project). Default false — the projectId filter alone returns that project's pages only.",
+						"description": "Deprecated and ignored: every wiki page belongs to a project, so there are no workspace-level pages to include.",
 						"schema": {
 							"type": "boolean"
 						}
@@ -8282,7 +8283,7 @@
 						"name": "includeWorkspacePages",
 						"in": "query",
 						"required": false,
-						"description": "When a projectId is given, also return workspace-level pages (those belonging to no project). Default false — the projectId filter alone returns that project's pages only.",
+						"description": "Deprecated and ignored: every wiki page belongs to a project, so there are no workspace-level pages to include.",
 						"schema": {
 							"type": "boolean"
 						}
@@ -8332,7 +8333,7 @@
 					"wiki"
 				],
 				"summary": "List pages flagged as templates (frontmatter `template",
-				"description": "List pages flagged as templates (frontmatter `template: true`) — the picker create_wiki_page's `templateSlug` draws from. Templates are conventionally workspace-global (living under a workspace 'Templates' page) but a project-scoped template is allowed and follows the same project-visibility rule as any other project-scoped page.",
+				"description": "List pages flagged as templates (frontmatter `template: true`) — the picker create_wiki_page's `templateSlug` draws from. Every project has its own copy of the built-in templates; a template seeds pages only in its own project, so pass the projectId you are creating in. Without projectId this lists the templates in every project you can see.",
 				"parameters": [
 					{
 						"$ref": "#/components/parameters/WorkspaceSlug"
@@ -8560,7 +8561,7 @@
 						"name": "includeWorkspacePages",
 						"in": "query",
 						"required": false,
-						"description": "When a projectId is given, also return workspace-level pages (those belonging to no project). Default false — the projectId filter alone returns that project's pages only.",
+						"description": "Deprecated and ignored: every wiki page belongs to a project, so there are no workspace-level pages to include.",
 						"schema": {
 							"type": "boolean"
 						}

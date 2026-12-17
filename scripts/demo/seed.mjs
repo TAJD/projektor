@@ -88,12 +88,13 @@ async function seedProject(spec, groupId) {
 		}
 	}
 	console.log(`seeded project ${spec.key}: ${spec.issues.length} issues`);
+	return project;
 }
 
-async function seedWiki() {
+async function seedWiki(projectId) {
 	const existing = rows(await api("GET", "/api/wiki?limit=500"), "pages", "items");
 	const bySlug = new Map(existing.map((p) => [p.slug, p]));
-	const wanted = new Set(["page-templates"]);
+	const wanted = new Set();
 	for (const page of WIKI_PAGES) {
 		wanted.add(page.slug);
 		if (bySlug.has(page.slug)) {
@@ -102,6 +103,7 @@ async function seedWiki() {
 			const created = await api("POST", "/api/wiki", {
 				title: page.title,
 				content: page.content,
+				projectId,
 			});
 			if (created.slug !== page.slug) {
 				throw new Error(`wiki page "${page.title}" got slug ${created.slug}, want ${page.slug}`);
@@ -109,7 +111,7 @@ async function seedWiki() {
 		}
 	}
 	for (const page of existing) {
-		if (!wanted.has(page.slug)) {
+		if (!wanted.has(page.slug) && !page.slug.startsWith("page-templates")) {
 			await api("DELETE", `/api/wiki/${page.slug}`);
 			console.log(`deleted wiki page ${page.slug}`);
 		}
@@ -119,6 +121,7 @@ async function seedWiki() {
 
 const groupId = await publicViewersGroupId();
 await resetProjects();
-for (const spec of PROJECTS) await seedProject(spec, groupId);
-await seedWiki();
+const projects = [];
+for (const spec of PROJECTS) projects.push(await seedProject(spec, groupId));
+await seedWiki(projects[0].id);
 console.log(`demo reseeded at ${origin}`);

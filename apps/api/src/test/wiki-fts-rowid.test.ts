@@ -6,17 +6,21 @@ import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import type { ServiceCtx } from "../services/types";
 import { createWikiPage, updateWikiPage } from "../services/wiki";
-import { seedFixture } from "./helpers";
+import { seedFixture, seedProject } from "./helpers";
 
-async function ctxFor(): Promise<ServiceCtx> {
+async function ctxFor(): Promise<{ ctx: ServiceCtx; projectId: string }> {
 	const { workspace, user } = await seedFixture({ role: "owner" });
+	const project = await seedProject(workspace.id);
 	return {
-		db: env.DB,
-		kv: env.KV,
-		r2: env.R2,
-		workspaceId: workspace.id,
-		userId: user.id,
-		role: "owner",
+		ctx: {
+			db: env.DB,
+			kv: env.KV,
+			r2: env.R2,
+			workspaceId: workspace.id,
+			userId: user.id,
+			role: "owner",
+		},
+		projectId: project.id,
 	};
 }
 
@@ -42,12 +46,12 @@ describe("PROJ-816: wiki_fts is keyed by the page's search_rowid", () => {
 	});
 
 	it("each save keeps exactly one FTS row per page, under the page's search_rowid", async () => {
-		const ctx = await ctxFor();
-		const a = (await createWikiPage(ctx, { title: "Alpha", content: "one" })) as {
+		const { ctx, projectId } = await ctxFor();
+		const a = (await createWikiPage(ctx, { title: "Alpha", content: "one", projectId })) as {
 			id: string;
 			slug: string;
 		};
-		const b = (await createWikiPage(ctx, { title: "Beta", content: "two" })) as {
+		const b = (await createWikiPage(ctx, { title: "Beta", content: "two", projectId })) as {
 			id: string;
 			slug: string;
 		};
@@ -68,8 +72,8 @@ describe("PROJ-816: wiki_fts is keyed by the page's search_rowid", () => {
 	});
 
 	it("a page with no search_rowid yet (written outside the service) gets one on save", async () => {
-		const ctx = await ctxFor();
-		const page = (await createWikiPage(ctx, { title: "Legacy", content: "x" })) as {
+		const { ctx, projectId } = await ctxFor();
+		const page = (await createWikiPage(ctx, { title: "Legacy", content: "x", projectId })) as {
 			id: string;
 			slug: string;
 		};

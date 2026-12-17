@@ -55,9 +55,8 @@ const IncludeWorkspacePages = z
 	.optional()
 	.meta({
 		description:
-			"When a projectId is given, also return workspace-level pages (those belonging to " +
-			"no project). Default false — the projectId filter alone returns that project's " +
-			"pages only.",
+			"Deprecated and ignored: every wiki page belongs to a project, so there are no " +
+			"workspace-level pages to include.",
 	});
 
 const PageRef = z.string().meta({ description: "Page ID or slug" });
@@ -245,10 +244,10 @@ export const wikiOperations = [
 		tier: "read",
 		summary:
 			"List pages flagged as templates (frontmatter `template: true`) — the picker " +
-			"create_wiki_page's `templateSlug` draws from. Templates are conventionally " +
-			"workspace-global (living under a workspace 'Templates' page) but a project-scoped " +
-			"template is allowed and follows the same project-visibility rule as any other " +
-			"project-scoped page.",
+			"create_wiki_page's `templateSlug` draws from. Every project has its own copy of the " +
+			"built-in templates; a template seeds pages only in its own project, so pass the " +
+			"projectId you are creating in. Without projectId this lists the templates in every " +
+			"project you can see.",
 		input: z.object({
 			projectId: z
 				.string()
@@ -496,10 +495,15 @@ export const wikiOperations = [
 				.meta({
 					description:
 						"Seed this page's content from the template page at this slug/id (see " +
-						"list_wiki_templates). Mutually exclusive with content.",
+						"list_wiki_templates). The template must be in projectId. Mutually exclusive " +
+						"with content.",
 				}),
 			parentId: z.string().optional().meta({ description: "Parent page ID for nested pages" }),
-			projectId: z.string().optional().meta({ description: "Project ID to scope this page to" }),
+			projectId: z.string().meta({
+				description:
+					"Project ID the page belongs to (required: every wiki page is in a project). " +
+					"A parentId must be in the same project.",
+			}),
 		}),
 		run: (ctx, input) => wikiService.createWikiPage(ctx, input),
 	}),

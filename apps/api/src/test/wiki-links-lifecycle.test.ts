@@ -5,7 +5,7 @@ import { env, SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import type { ServiceCtx } from "../services/types";
 import { purgeExpiredWikiPages } from "../services/wiki";
-import { authHeaders, seedFixture } from "./helpers";
+import { authHeaders, seedFixture, seedProject } from "./helpers";
 import { resetRateLimits } from "./rate-limit-reset";
 
 // PROJ-238: the test env's RATE_LIMIT_API_MAX is 5 req/window, and each test below fires
@@ -15,11 +15,21 @@ async function fetchFresh(url: string, opts?: RequestInit): Promise<Response> {
 	return SELF.fetch(url, opts);
 }
 
+async function projectFor(slug: string): Promise<string> {
+	const ws = await env.DB.prepare("SELECT id FROM workspaces WHERE slug = ?")
+		.bind(slug)
+		.first<{ id: string }>();
+	const existing = await env.DB.prepare("SELECT id FROM projects WHERE workspace_id = ?")
+		.bind(ws?.id)
+		.first<{ id: string }>();
+	return existing?.id ?? (await seedProject(ws?.id as string)).id;
+}
+
 async function createPage(token: string, slug: string, title: string, content = "") {
 	const res = await fetchFresh("http://localhost/api/wiki", {
 		method: "POST",
 		headers: authHeaders(token, slug),
-		body: JSON.stringify({ title, content }),
+		body: JSON.stringify({ title, content, projectId: await projectFor(slug) }),
 	});
 	expect(res.status).toBe(201);
 	return res.json() as Promise<{ id: string; slug: string }>;

@@ -72,7 +72,7 @@ describe("Activity audit log", () => {
 		const res = await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Activity Wiki Page", content: "hello" }),
+			body: JSON.stringify({ title: "Activity Wiki Page", content: "hello", projectId }),
 		});
 		expect(res.status).toBe(201);
 		const { id } = (await res.json()) as { id: string };

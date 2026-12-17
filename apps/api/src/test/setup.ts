@@ -3,10 +3,8 @@ import { beforeAll, beforeEach } from "vitest";
 import { MIGRATIONS } from "./migrations";
 import { resetRateLimits } from "./rate-limit-reset";
 
-// Strip line comments before splitting on ; — Drizzle breakpoints and any
-// semicolons inside comments (e.g. "ON CONFLICT; old windows are") would
-// otherwise produce spurious fragments. prepare().run() is used per statement
-// because Miniflare's exec() doesn't handle multi-statement SQL.
+// Strip line comments before splitting on ; — semicolons inside comments would
+// otherwise produce spurious fragments.
 function splitStatements(sql: string): string[] {
 	return sql
 		.replace(/--[^\n]*/g, "")
@@ -16,11 +14,7 @@ function splitStatements(sql: string): string[] {
 }
 
 beforeAll(async () => {
-	for (const sql of MIGRATIONS) {
-		for (const stmt of splitStatements(sql)) {
-			await env.DB.prepare(stmt).run();
-		}
-	}
+	await env.DB.batch(MIGRATIONS.flatMap(splitStatements).map((stmt) => env.DB.prepare(stmt)));
 });
 
 // @cloudflare/vitest-pool-workers ≥0.13 isolates storage per *file*, not per

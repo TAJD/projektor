@@ -1,14 +1,18 @@
 import { env, SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { authHeaders, seedFixture } from "./helpers";
+import { authHeaders, seedFixture, seedProject } from "./helpers";
 
 type Fixture = Awaited<ReturnType<typeof seedFixture>>;
 
 async function createPage(f: Fixture, title: string, content: string) {
+	const existing = await env.DB.prepare("SELECT id FROM projects WHERE workspace_id = ?")
+		.bind(f.workspace.id)
+		.first<{ id: string }>();
+	const projectId = existing?.id ?? (await seedProject(f.workspace.id)).id;
 	const res = await SELF.fetch("http://localhost/api/wiki", {
 		method: "POST",
 		headers: authHeaders(f.token, f.workspace.slug),
-		body: JSON.stringify({ title, content }),
+		body: JSON.stringify({ title, content, projectId }),
 	});
 	return (await res.json()) as { id: string };
 }

@@ -696,7 +696,7 @@ export async function countBacklinkSources(ctx: ServiceCtx, pageIds: string[]): 
 				and(
 					eq(schema.wikiLinks.workspaceId, ctx.workspaceId),
 					inArray(schema.wikiLinks.targetPageId, chunk),
-					visible ? or(isNull(schema.wikiPages.projectId), visible) : undefined
+					visible
 				)
 			)
 			.groupBy(schema.wikiLinks.sourcePageId)
@@ -776,7 +776,7 @@ export async function backlinksForResolvedPage(
 					rows.filter((r) => r.projectId !== null)
 				)
 	);
-	const visible = rows.filter((r) => r.projectId === null || visibleSourceIds.has(r.pageId));
+	const visible = rows.filter((r) => visibleSourceIds.has(r.pageId));
 
 	return visible.map((r) => ({
 		linkId: r.linkId,
@@ -853,13 +853,9 @@ export async function listBrokenWikiLinks(
 	];
 	if (projectId) conditions.push(eq(schema.wikiPages.projectId, projectId));
 
-	// PROJ-311: same visibility filter as listWikiPages — hide project-scoped source
-	// pages the caller isn't granted, workspace-level pages stay visible to everyone.
+	// PROJ-311: same visibility filter as listWikiPages.
 	const visible = visibleProjectPredicate(ctx, schema.wikiPages.projectId);
-	if (visible) {
-		const cond = or(isNull(schema.wikiPages.projectId), visible);
-		if (cond) conditions.push(cond);
-	}
+	if (visible) conditions.push(visible);
 
 	const rows = await orm
 		.select({

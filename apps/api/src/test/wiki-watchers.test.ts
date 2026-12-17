@@ -87,8 +87,10 @@ describe("wiki watch notifications respect current access (PROJ-821)", () => {
 		expect(await notificationCount()).toBe(1);
 	});
 
-	it("stops notifying a watcher removed from the workspace, even for workspace-level pages", async () => {
-		const pageId = await createPage({ title: "Handbook", content: "v1" });
+	it("stops notifying a watcher removed from the workspace", async () => {
+		const project = await seedProject(workspaceId);
+		await seedGroupGrant(workspaceId, watcherId, project.id, "viewer");
+		const pageId = await createPage({ title: "Handbook", content: "v1", projectId: project.id });
 		await watch(pageId);
 
 		await edit(pageId, "v2");

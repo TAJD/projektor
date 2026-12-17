@@ -2,7 +2,7 @@ import { drizzle, schema } from "@projektor/db";
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { stringify as stringifyYaml } from "yaml";
 import { ExportWikiInputSchema } from "../schemas/wiki";
-import { assertProjectAccess } from "./access";
+import { assertProjectAccess, isWorkspaceAdmin } from "./access";
 import { NotFoundError, ValidationError } from "./errors";
 import { inChunks } from "./sql";
 import type { ServiceCtx } from "./types";
@@ -44,11 +44,12 @@ function assertExportSizeAllowed(pageCount: number, totalAttachmentBytes: number
 	}
 }
 
-// PROJ-311: same visibility rule as wiki.ts's assertWikiPageVisible — a workspace-level
-// page (projectId null) is visible to every member; a project-scoped page needs an
-// admin bypass or a group grant on that project.
+// PROJ-311: same visibility rule as wiki.ts's assertWikiPageVisible.
 async function requireSpaceVisible(ctx: ServiceCtx, projectId: string | null): Promise<void> {
-	if (projectId === null) return;
+	if (projectId === null) {
+		if (!isWorkspaceAdmin(ctx.role)) throw new NotFoundError("Wiki page not found");
+		return;
+	}
 	await assertProjectAccess(ctx, projectId, "read", { notFoundMessage: "Project not found" });
 }
 
@@ -320,7 +321,7 @@ export async function exportWiki(
 	const data = parsed.data;
 
 	if (data.scope === "space") {
-		await requireSpaceVisible(ctx, data.projectId ?? null);
+		await requireSpaceVisible(ctx, data.projectId);
 
 		const orm = drizzle(ctx.db, { schema });
 		const pages = await orm
@@ -336,9 +337,7 @@ export async function exportWiki(
 					eq(schema.wikiPages.workspaceId, ctx.workspaceId),
 					// PROJ-813: trashed pages never leave the workspace via export.
 					isNull(schema.wikiPages.deletedAt),
-					data.projectId
-						? eq(schema.wikiPages.projectId, data.projectId)
-						: isNull(schema.wikiPages.projectId)
+					eq(schema.wikiPages.projectId, data.projectId)
 				)
 			)
 			// Fetch one row past the cap so an oversized space can be rejected here, before
@@ -347,10 +346,7 @@ export async function exportWiki(
 		assertPageCountAllowed(pages.length);
 
 		const stream = await buildZip(ctx, pages);
-		const filename = data.projectId
-			? `wiki-export-${data.projectId}.zip`
-			: "wiki-export-workspace.zip";
-		return { filename, stream };
+		return { filename: `wiki-export-${data.projectId}.zip`, stream };
 	}
 
 	const root = await resolveExportRoot(ctx, data.pageId);

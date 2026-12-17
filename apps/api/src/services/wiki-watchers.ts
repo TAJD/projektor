@@ -17,6 +17,7 @@ import {
 import {
 	assertProjectAccess,
 	hasProjectAccess,
+	isWorkspaceAdmin,
 	usersWithProjectReadAccess,
 	visibleProjectPredicate,
 } from "./access";
@@ -95,7 +96,9 @@ async function resolveWatchTarget(ctx: ServiceCtx, idOrSlug: string): Promise<Re
 	}
 	if (!page) throw new NotFoundError("Wiki page not found");
 
-	if (page.projectId !== null) {
+	if (page.projectId === null) {
+		if (!isWorkspaceAdmin(ctx.role)) throw new NotFoundError("Wiki page not found");
+	} else {
 		await assertProjectAccess(ctx, page.projectId, "read", {
 			notFoundMessage: "Wiki page not found",
 			projectLoadedFromWorkspaceRow: true,
@@ -150,8 +153,7 @@ export async function unwatchWikiPage(ctx: ServiceCtx, idOrSlug: string) {
 
 export async function listWikiWatches(ctx: ServiceCtx) {
 	const orm = drizzle(ctx.db, { schema });
-	const visible = visibleProjectPredicate(ctx, schema.wikiPages.projectId);
-	const visibleCond = visible ? or(isNull(schema.wikiPages.projectId), visible) : undefined;
+	const visibleCond = visibleProjectPredicate(ctx, schema.wikiPages.projectId);
 	const rows = await orm
 		.select({
 			id: schema.wikiWatchers.id,
@@ -416,7 +418,6 @@ export async function listWikiNotifications(ctx: ServiceCtx, input: unknown) {
 	const visible = visibleProjectPredicate(ctx, schema.wikiPages.projectId);
 	if (visible) {
 		const cond = or(
-			isNull(schema.wikiPages.projectId),
 			visible,
 			and(isNull(schema.wikiPages.id), eq(schema.wikiNotifications.action, "deleted"))
 		);

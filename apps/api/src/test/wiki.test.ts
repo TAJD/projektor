@@ -1,5 +1,7 @@
 import { env, SELF } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
+import { usersWithProjectReadAccess } from "../services/access";
+import { createProject } from "../services/projects";
 import { computeFreshness } from "../services/wiki-freshness";
 import { listWikiChanges } from "../services/wiki-watchers";
 import {
@@ -117,25 +119,51 @@ async function resetRateLimitAndMcpCall<T>(
 	return mcpCall<T>(workspaceId, name, args, authHeaders(token, slug));
 }
 
+async function seedWikiFixture(opts?: Readonly<{ role?: string; email?: string }>) {
+	const fixture = await seedFixture(opts);
+	const project = await seedProject(fixture.workspace.id, "WIKI");
+	const role = opts?.role ?? "member";
+	if (role === "member" || role === "viewer") {
+		await seedGroupGrant(fixture.workspace.id, fixture.user.id, project.id, role);
+	}
+	return { ...fixture, projectId: project.id };
+}
+
+async function seedWikiRoles() {
+	const roles = await seedWorkspaceRoles();
+	const project = await seedProject(roles.workspace.id, "WIKI");
+	await seedGroupGrant(roles.workspace.id, roles.member.user.id, project.id, "member");
+	await seedGroupGrant(roles.workspace.id, roles.viewer.user.id, project.id, "viewer");
+	return { ...roles, projectId: project.id };
+}
+
 async function seedWorkspaceFixture(): Promise<{
 	token: string;
 	slug: string;
 	workspaceId: string;
+	projectId: string;
 }> {
-	const fixture = await seedFixture();
-	return { token: fixture.token, slug: fixture.workspace.slug, workspaceId: fixture.workspace.id };
+	const fixture = await seedWikiFixture();
+	return {
+		token: fixture.token,
+		slug: fixture.workspace.slug,
+		workspaceId: fixture.workspace.id,
+		projectId: fixture.projectId,
+	};
 }
 
 describe("Wiki API", () => {
 	let token: string;
 	let slug: string;
+	let projectId: string;
 	let workspaceId: string;
 	let userId: string;
 
 	beforeEach(async () => {
-		const fixture = await seedFixture();
+		const fixture = await seedWikiFixture();
 		token = fixture.token;
 		slug = fixture.workspace.slug;
+		projectId = fixture.projectId;
 		workspaceId = fixture.workspace.id;
 		userId = fixture.user.id;
 	});
@@ -152,7 +180,7 @@ describe("Wiki API", () => {
 		const res = await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Getting Started", content: "# Welcome" }),
+			body: JSON.stringify({ projectId, title: "Getting Started", content: "# Welcome" }),
 		});
 		expect(res.status).toBe(201);
 		const body = (await res.json()) as { id: string; slug: string };
@@ -164,7 +192,7 @@ describe("Wiki API", () => {
 			const createRes = await SELF.fetch("http://localhost/api/wiki", {
 				method: "POST",
 				headers: authHeaders(token, slug),
-				body: JSON.stringify({ title: "Weekly Updates", content: "index" }),
+				body: JSON.stringify({ projectId, title: "Weekly Updates", content: "index" }),
 			});
 			const created = (await createRes.json()) as { url: string };
 			expect(created.url).toBe("/wiki/weekly-updates");
@@ -211,7 +239,7 @@ describe("Wiki API", () => {
 
 	it("PROJ-389: another workspace's owner cannot create a wiki page in this project", async () => {
 		const project = await seedProject(workspaceId);
-		const otherOwner = await seedFixture({ role: "owner" });
+		const otherOwner = await seedWikiFixture({ role: "owner" });
 		const res = await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(otherOwner.token, otherOwner.workspace.slug),
@@ -224,7 +252,7 @@ describe("Wiki API", () => {
 		await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Architecture", content: "## System design" }),
+			body: JSON.stringify({ projectId, title: "Architecture", content: "## System design" }),
 		});
 
 		const res = await SELF.fetch("http://localhost/api/wiki/architecture", {
@@ -247,7 +275,7 @@ describe("Wiki API", () => {
 		await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Versioned", content: "v1 content" }),
+			body: JSON.stringify({ projectId, title: "Versioned", content: "v1 content" }),
 		});
 
 		const updateRes = await SELF.fetch("http://localhost/api/wiki/versioned", {
@@ -274,12 +302,16 @@ describe("Wiki API", () => {
 		await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Deployment Guide", content: "Use wrangler to deploy" }),
+			body: JSON.stringify({
+				projectId,
+				title: "Deployment Guide",
+				content: "Use wrangler to deploy",
+			}),
 		});
 		await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Onboarding", content: "Welcome to the team" }),
+			body: JSON.stringify({ projectId, title: "Onboarding", content: "Welcome to the team" }),
 		});
 
 		const res = await SELF.fetch("http://localhost/api/wiki/search?q=wrangler", {
@@ -297,7 +329,7 @@ describe("Wiki API", () => {
 		await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Freshness Placeholder Page", content: "wrangler" }),
+			body: JSON.stringify({ projectId, title: "Freshness Placeholder Page", content: "wrangler" }),
 		});
 		const res = await SELF.fetch("http://localhost/api/wiki/search?q=wrangler", {
 			headers: authHeaders(token, slug),
@@ -314,7 +346,7 @@ describe("Wiki API", () => {
 		await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Noop Filter Page", content: "wrangler" }),
+			body: JSON.stringify({ projectId, title: "Noop Filter Page", content: "wrangler" }),
 		});
 		const okRes = await SELF.fetch("http://localhost/api/wiki/search?q=wrangler&type=guide", {
 			headers: authHeaders(token, slug),
@@ -331,7 +363,7 @@ describe("Wiki API", () => {
 		const res = await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Home", slug: "home", content: "Root page" }),
+			body: JSON.stringify({ projectId, title: "Home", slug: "home", content: "Root page" }),
 		});
 		const body = (await res.json()) as { slug: string };
 		expect(body.slug).toBe("home");
@@ -343,19 +375,24 @@ describe("Wiki API", () => {
 		const parentRes = await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Parent Page", content: "root" }),
+			body: JSON.stringify({ projectId, title: "Parent Page", content: "root" }),
 		});
 		const parent = (await parentRes.json()) as { id: string };
 
 		await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Child Page", content: "child", parentId: parent.id }),
+			body: JSON.stringify({
+				projectId,
+				title: "Child Page",
+				content: "child",
+				parentId: parent.id,
+			}),
 		});
 		await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Unrelated Page", content: "sibling" }),
+			body: JSON.stringify({ projectId, title: "Unrelated Page", content: "sibling" }),
 		});
 
 		const res = await SELF.fetch(`http://localhost/api/wiki?parentId=${parent.id}`, {
@@ -371,14 +408,19 @@ describe("Wiki API", () => {
 		const parentRes = await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Parent Page", content: "root" }),
+			body: JSON.stringify({ projectId, title: "Parent Page", content: "root" }),
 		});
 		const parent = (await parentRes.json()) as { id: string; slug: string };
 
 		await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Child Page", content: "child", parentId: parent.id }),
+			body: JSON.stringify({
+				projectId,
+				title: "Child Page",
+				content: "child",
+				parentId: parent.id,
+			}),
 		});
 
 		const res = await SELF.fetch("http://localhost/api/wiki", {
@@ -392,7 +434,7 @@ describe("Wiki API", () => {
 		await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Some Page", content: "content" }),
+			body: JSON.stringify({ projectId, title: "Some Page", content: "content" }),
 		});
 		const res = await SELF.fetch("http://localhost/api/wiki/search", {
 			headers: authHeaders(token, slug),
@@ -410,6 +452,7 @@ describe("Wiki API", () => {
 			method: "POST",
 			headers: authHeaders(token, slug),
 			body: JSON.stringify({
+				projectId,
 				title: "Deep Match Page",
 				content: `${filler} needle-term ${filler}`,
 			}),
@@ -436,6 +479,7 @@ describe("Wiki API", () => {
 			method: "POST",
 			headers: authHeaders(token, slug),
 			body: JSON.stringify({
+				projectId,
 				title: "Unrelated Page",
 				content: `${filler} zylophone ${filler}`,
 			}),
@@ -443,7 +487,11 @@ describe("Wiki API", () => {
 		await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Zylophone Guide", content: "short body, no repeat term" }),
+			body: JSON.stringify({
+				projectId,
+				title: "Zylophone Guide",
+				content: "short body, no repeat term",
+			}),
 		});
 
 		const res = await SELF.fetch("http://localhost/api/wiki/search?q=zylophone", {
@@ -459,7 +507,11 @@ describe("Wiki API", () => {
 			await SELF.fetch("http://localhost/api/wiki", {
 				method: "POST",
 				headers: authHeaders(token, slug),
-				body: JSON.stringify({ title: `Paginated Page ${i}`, content: "shared-search-term" }),
+				body: JSON.stringify({
+					projectId,
+					title: `Paginated Page ${i}`,
+					content: "shared-search-term",
+				}),
 			});
 		}
 		const page1 = await SELF.fetch(
@@ -492,6 +544,7 @@ describe("Wiki API", () => {
 				method: "POST",
 				headers: authHeaders(token, slug),
 				body: JSON.stringify({
+					projectId,
 					title: `Tie Rank Page ${i}`,
 					content: "tie-rank-search-term",
 				}),
@@ -525,7 +578,11 @@ describe("Wiki API", () => {
 		const createRes = await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Stale Match Page", content: "freshness-cutoff-term" }),
+			body: JSON.stringify({
+				projectId,
+				title: "Stale Match Page",
+				content: "freshness-cutoff-term",
+			}),
 		});
 		const created = (await createRes.json()) as { id: string };
 		const pageRow = await env.DB.prepare("SELECT updated_at FROM wiki_pages WHERE id = ?")
@@ -547,16 +604,24 @@ describe("Wiki API", () => {
 	});
 
 	it("GET /api/wiki/search never returns another workspace's pages", async () => {
-		const other = await seedFixture();
+		const other = await seedWikiFixture();
 		await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(other.token, other.workspace.slug),
-			body: JSON.stringify({ title: "Other Workspace Page", content: "cross-tenant-term" }),
+			body: JSON.stringify({
+				projectId,
+				title: "Other Workspace Page",
+				content: "cross-tenant-term",
+			}),
 		});
 		await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "This Workspace Page", content: "cross-tenant-term" }),
+			body: JSON.stringify({
+				projectId,
+				title: "This Workspace Page",
+				content: "cross-tenant-term",
+			}),
 		});
 
 		const res = await SELF.fetch("http://localhost/api/wiki/search?q=cross-tenant-term", {
@@ -573,7 +638,7 @@ describe("Wiki API", () => {
 			await SELF.fetch("http://localhost/api/wiki", {
 				method: "POST",
 				headers: authHeaders(token, slug),
-				body: JSON.stringify({ title: "Sync Create Page", content: "sync-create-term" }),
+				body: JSON.stringify({ projectId, title: "Sync Create Page", content: "sync-create-term" }),
 			});
 			const res = await SELF.fetch("http://localhost/api/wiki/search?q=sync-create-term", {
 				headers: authHeaders(token, slug),
@@ -585,7 +650,11 @@ describe("Wiki API", () => {
 			const createRes = await SELF.fetch("http://localhost/api/wiki", {
 				method: "POST",
 				headers: authHeaders(token, slug),
-				body: JSON.stringify({ title: "Sync Update Page", content: "before-update-term" }),
+				body: JSON.stringify({
+					projectId,
+					title: "Sync Update Page",
+					content: "before-update-term",
+				}),
 			});
 			const created = (await createRes.json()) as { slug: string };
 
@@ -608,11 +677,15 @@ describe("Wiki API", () => {
 
 		it("a deleted page is no longer searchable", async () => {
 			// Deleting a workspace-level page requires admin/owner (services/wiki.ts).
-			const owner = await seedFixture({ role: "owner" });
+			const owner = await seedWikiFixture({ role: "owner" });
 			const createRes = await SELF.fetch("http://localhost/api/wiki", {
 				method: "POST",
 				headers: authHeaders(owner.token, owner.workspace.slug),
-				body: JSON.stringify({ title: "Sync Delete Page", content: "sync-delete-term" }),
+				body: JSON.stringify({
+					projectId: owner.projectId,
+					title: "Sync Delete Page",
+					content: "sync-delete-term",
+				}),
 			});
 			const created = (await createRes.json()) as { slug: string };
 
@@ -628,17 +701,22 @@ describe("Wiki API", () => {
 		});
 
 		it("a cascade-deleted subtree's pages are no longer searchable", async () => {
-			const owner = await seedFixture({ role: "owner" });
+			const owner = await seedWikiFixture({ role: "owner" });
 			const parentRes = await SELF.fetch("http://localhost/api/wiki", {
 				method: "POST",
 				headers: authHeaders(owner.token, owner.workspace.slug),
-				body: JSON.stringify({ title: "Sync Cascade Parent", content: "root" }),
+				body: JSON.stringify({
+					projectId: owner.projectId,
+					title: "Sync Cascade Parent",
+					content: "root",
+				}),
 			});
 			const parent = (await parentRes.json()) as { id: string; slug: string };
 			await SELF.fetch("http://localhost/api/wiki", {
 				method: "POST",
 				headers: authHeaders(owner.token, owner.workspace.slug),
 				body: JSON.stringify({
+					projectId: owner.projectId,
 					title: "Sync Cascade Child",
 					content: "sync-cascade-term",
 					parentId: parent.id,
@@ -661,7 +739,7 @@ describe("Wiki API", () => {
 		await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Original Title", content: "body text" }),
+			body: JSON.stringify({ projectId, title: "Original Title", content: "body text" }),
 		});
 
 		await SELF.fetch("http://localhost/api/wiki/original-title", {
@@ -681,17 +759,17 @@ describe("Wiki API", () => {
 		const res = await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "" }),
+			body: JSON.stringify({ projectId, title: "" }),
 		});
 		expect(res.status).toBe(400);
 	});
 
-	it("project-scoped pages are isolated from workspace-level list", async () => {
+	it("project-scoped pages are isolated by the projectId filter", async () => {
 		const { env } = await import("cloudflare:test");
 		const ws = await env.DB.prepare("SELECT id FROM workspaces WHERE slug = ?")
 			.bind(slug)
 			.first<{ id: string }>();
-		const project = await seedProject(ws!.id, "WIKI");
+		const project = await seedProject(ws!.id, "ISOL");
 		await seedGroupGrant(ws!.id, userId, project.id);
 
 		await SELF.fetch("http://localhost/api/wiki", {
@@ -702,7 +780,7 @@ describe("Wiki API", () => {
 		await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Workspace Page", content: "global" }),
+			body: JSON.stringify({ projectId, title: "Other Project Page", content: "other" }),
 		});
 
 		const projectRes = await SELF.fetch(`http://localhost/api/wiki?projectId=${project.id}`, {
@@ -732,7 +810,7 @@ describe("Wiki API", () => {
 			.run();
 	}
 
-	it("includeWorkspacePages widens a project scope to workspace-level pages (PROJ-742)", async () => {
+	it("includeWorkspacePages is ignored: a project scope returns only that project's pages", async () => {
 		const ws = await env.DB.prepare("SELECT id FROM workspaces WHERE slug = ?")
 			.bind(slug)
 			.first<{ id: string }>();
@@ -741,7 +819,6 @@ describe("Wiki API", () => {
 		await seedGroupGrant(ws!.id, userId, project.id);
 		await seedGroupGrant(ws!.id, userId, other.id);
 		await seedWikiPageRow(ws!.id, project.id, "scoped-page", "Scoped Page");
-		await seedWikiPageRow(ws!.id, null, "shared-page", "Shared Page");
 		await seedWikiPageRow(ws!.id, other.id, "other-page", "Other Project Page");
 
 		const strictRes = await SELF.fetch(`http://localhost/api/wiki?projectId=${project.id}`, {
@@ -757,32 +834,29 @@ describe("Wiki API", () => {
 		);
 		expect(
 			((await widenedRes.json()) as Array<{ title: string }>).map((p) => p.title).sort()
-		).toEqual(["Scoped Page", "Shared Page"]);
+		).toEqual(["Scoped Page"]);
 
 		const treeRes = await SELF.fetch(
 			`http://localhost/api/wiki/tree?projectId=${project.id}&includeWorkspacePages=1`,
 			{ headers: authHeaders(token, slug) }
 		);
 		expect(((await treeRes.json()) as Array<{ title: string }>).map((p) => p.title).sort()).toEqual(
-			["Scoped Page", "Shared Page"]
+			["Scoped Page"]
 		);
 	});
 
-	it("includeWorkspacePages still hides a project the caller isn't granted (PROJ-742)", async () => {
+	it("includeWorkspacePages does not reveal a project the caller isn't granted", async () => {
 		const ws = await env.DB.prepare("SELECT id FROM workspaces WHERE slug = ?")
 			.bind(slug)
 			.first<{ id: string }>();
 		const ungranted = await seedProject(ws!.id, "UNGRANTED");
-		await seedWikiPageRow(ws!.id, null, "ungranted-shared-page", "Shared Page");
 		await seedWikiPageRow(ws!.id, ungranted.id, "secret-page", "Secret Page");
 
 		const res = await SELF.fetch(
 			`http://localhost/api/wiki?projectId=${ungranted.id}&includeWorkspacePages=1`,
 			{ headers: authHeaders(token, slug) }
 		);
-		expect(((await res.json()) as Array<{ title: string }>).map((p) => p.title)).toEqual([
-			"Shared Page",
-		]);
+		expect(((await res.json()) as Array<{ title: string }>).map((p) => p.title)).toEqual([]);
 	});
 
 	it("POST /api/wiki stores projectId and GET returns it", async () => {
@@ -813,7 +887,7 @@ describe("Wiki API", () => {
 		const parentRes = await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Parent", content: "parent content" }),
+			body: JSON.stringify({ projectId, title: "Parent", content: "parent content" }),
 		});
 		expect(parentRes.status).toBe(201);
 		const parent = (await parentRes.json()) as { id: string; slug: string };
@@ -821,7 +895,12 @@ describe("Wiki API", () => {
 		const childRes = await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Child", content: "child content", parentId: parent.id }),
+			body: JSON.stringify({
+				projectId,
+				title: "Child",
+				content: "child content",
+				parentId: parent.id,
+			}),
 		});
 		expect(childRes.status).toBe(201);
 		const child = (await childRes.json()) as { id: string; slug: string };
@@ -837,7 +916,7 @@ describe("Wiki API", () => {
 		let parentId: string | null = null;
 		// Create 5 levels deep (root → L1 → L2 → L3 → L4 → L5)
 		for (let i = 0; i < 5; i++) {
-			const body: Record<string, unknown> = { title: `Level ${i}`, content: "" };
+			const body: Record<string, unknown> = { projectId, title: `Level ${i}`, content: "" };
 			if (parentId) body.parentId = parentId;
 			const res = await SELF.fetch("http://localhost/api/wiki", {
 				method: "POST",
@@ -856,7 +935,7 @@ describe("Wiki API", () => {
 		const res = await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Too deep", content: "", parentId }),
+			body: JSON.stringify({ projectId, title: "Too deep", content: "", parentId }),
 		});
 		expect(res.status).toBe(400);
 		const body = (await res.json()) as { error: { formErrors: string[] } };
@@ -868,7 +947,7 @@ describe("Wiki API", () => {
 		let chainParentId: string | null = null;
 		let l3Id = "";
 		for (let i = 0; i < 4; i++) {
-			const body: Record<string, unknown> = { title: `Chain ${i}`, content: "" };
+			const body: Record<string, unknown> = { projectId, title: `Chain ${i}`, content: "" };
 			if (chainParentId) body.parentId = chainParentId;
 			const res = await SELF.fetch("http://localhost/api/wiki", {
 				method: "POST",
@@ -887,7 +966,7 @@ describe("Wiki API", () => {
 		const aRes = await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Subtree Root A", content: "" }),
+			body: JSON.stringify({ projectId, title: "Subtree Root A", content: "" }),
 		});
 		expect(aRes.status).toBe(201);
 		const a = (await aRes.json()) as { id: string; slug: string };
@@ -896,7 +975,7 @@ describe("Wiki API", () => {
 		const a1Res = await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Subtree A1", content: "", parentId: a.id }),
+			body: JSON.stringify({ projectId, title: "Subtree A1", content: "", parentId: a.id }),
 		});
 		expect(a1Res.status).toBe(201);
 		const a1 = (await a1Res.json()) as { id: string };
@@ -905,7 +984,7 @@ describe("Wiki API", () => {
 		const a2Res = await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Subtree A2", content: "", parentId: a1.id }),
+			body: JSON.stringify({ projectId, title: "Subtree A2", content: "", parentId: a1.id }),
 		});
 		expect(a2Res.status).toBe(201);
 
@@ -935,7 +1014,7 @@ describe("Wiki API", () => {
 		const xRes = await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Cycle X", content: "" }),
+			body: JSON.stringify({ projectId, title: "Cycle X", content: "" }),
 		});
 		expect(xRes.status).toBe(201);
 		const x = (await xRes.json()) as { id: string; slug: string };
@@ -944,7 +1023,7 @@ describe("Wiki API", () => {
 		const yRes = await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Cycle Y", content: "", parentId: x.id }),
+			body: JSON.stringify({ projectId, title: "Cycle Y", content: "", parentId: x.id }),
 		});
 		expect(yRes.status).toBe(201);
 		const y = (await yRes.json()) as { id: string };
@@ -956,7 +1035,7 @@ describe("Wiki API", () => {
 		const otherRes = await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Cycle New Parent", content: "" }),
+			body: JSON.stringify({ projectId, title: "Cycle New Parent", content: "" }),
 		});
 		expect(otherRes.status).toBe(201);
 		const other = (await otherRes.json()) as { id: string };
@@ -976,14 +1055,14 @@ describe("Wiki API", () => {
 		const rootRes = await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Root", content: "" }),
+			body: JSON.stringify({ projectId, title: "Root", content: "" }),
 		});
 		const root = (await rootRes.json()) as { id: string };
 
 		const childRes = await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Child", content: "", parentId: root.id }),
+			body: JSON.stringify({ projectId, title: "Child", content: "", parentId: root.id }),
 		});
 		const child = (await childRes.json()) as { id: string };
 
@@ -1006,14 +1085,14 @@ describe("Wiki API", () => {
 		const aRes = await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Page A", content: "a" }),
+			body: JSON.stringify({ projectId, title: "Page A", content: "a" }),
 		});
 		const a = (await aRes.json()) as { id: string; slug: string };
 
 		const bRes = await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Page B", content: "b" }),
+			body: JSON.stringify({ projectId, title: "Page B", content: "b" }),
 		});
 		const b = (await bRes.json()) as { slug: string };
 
@@ -1033,27 +1112,37 @@ describe("Wiki API", () => {
 	});
 
 	it("DELETE /api/wiki/:slug (default) promotes children to the deleted page's parent (PROJ-238)", async () => {
-		const owner = await seedFixture({ role: "owner" });
+		const owner = await seedWikiFixture({ role: "owner" });
 		const ownerHeaders = authHeaders(owner.token, owner.workspace.slug);
 
 		const grandparentRes = await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: ownerHeaders,
-			body: JSON.stringify({ title: "Grandparent", content: "" }),
+			body: JSON.stringify({ projectId: owner.projectId, title: "Grandparent", content: "" }),
 		});
 		const grandparent = (await grandparentRes.json()) as { id: string };
 
 		const parentRes = await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: ownerHeaders,
-			body: JSON.stringify({ title: "Parent To Delete", content: "", parentId: grandparent.id }),
+			body: JSON.stringify({
+				projectId: owner.projectId,
+				title: "Parent To Delete",
+				content: "",
+				parentId: grandparent.id,
+			}),
 		});
 		const parent = (await parentRes.json()) as { id: string; slug: string };
 
 		const childRes = await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: ownerHeaders,
-			body: JSON.stringify({ title: "Child", content: "", parentId: parent.id }),
+			body: JSON.stringify({
+				projectId: owner.projectId,
+				title: "Child",
+				content: "",
+				parentId: parent.id,
+			}),
 		});
 		const child = (await childRes.json()) as { id: string; slug: string };
 
@@ -1072,27 +1161,37 @@ describe("Wiki API", () => {
 	});
 
 	it("DELETE /api/wiki/:slug?cascade=true removes the page and its whole subtree", async () => {
-		const owner = await seedFixture({ role: "owner" });
+		const owner = await seedWikiFixture({ role: "owner" });
 		const ownerHeaders = authHeaders(owner.token, owner.workspace.slug);
 
 		const parentRes = await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: ownerHeaders,
-			body: JSON.stringify({ title: "Cascade Parent", content: "" }),
+			body: JSON.stringify({ projectId: owner.projectId, title: "Cascade Parent", content: "" }),
 		});
 		const parent = (await parentRes.json()) as { id: string; slug: string };
 
 		const childRes = await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: ownerHeaders,
-			body: JSON.stringify({ title: "Cascade Child", content: "", parentId: parent.id }),
+			body: JSON.stringify({
+				projectId: owner.projectId,
+				title: "Cascade Child",
+				content: "",
+				parentId: parent.id,
+			}),
 		});
 		const child = (await childRes.json()) as { id: string; slug: string };
 
 		const grandchildRes = await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: ownerHeaders,
-			body: JSON.stringify({ title: "Cascade Grandchild", content: "", parentId: child.id }),
+			body: JSON.stringify({
+				projectId: owner.projectId,
+				title: "Cascade Grandchild",
+				content: "",
+				parentId: child.id,
+			}),
 		});
 		const grandchild = (await grandchildRes.json()) as { slug: string };
 
@@ -1130,13 +1229,13 @@ describe("Wiki API", () => {
 	}
 
 	it("DELETE :slug trashes the page, leaving its R2 attachment until purge (PROJ-426/496)", async () => {
-		const owner = await seedFixture({ role: "owner" });
+		const owner = await seedWikiFixture({ role: "owner" });
 		const ownerHeaders = authHeaders(owner.token, owner.workspace.slug);
 
 		const pageRes = await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: ownerHeaders,
-			body: JSON.stringify({ title: "Page With File", content: "" }),
+			body: JSON.stringify({ projectId: owner.projectId, title: "Page With File", content: "" }),
 		});
 		const page = (await pageRes.json()) as { id: string; slug: string };
 
@@ -1163,20 +1262,29 @@ describe("Wiki API", () => {
 	});
 
 	it("DELETE ?cascade=true trashes the subtree, leaving R2 attachments until purge (PROJ-426/496)", async () => {
-		const owner = await seedFixture({ role: "owner" });
+		const owner = await seedWikiFixture({ role: "owner" });
 		const ownerHeaders = authHeaders(owner.token, owner.workspace.slug);
 
 		const parentRes = await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: ownerHeaders,
-			body: JSON.stringify({ title: "Cascade Parent With File", content: "" }),
+			body: JSON.stringify({
+				projectId: owner.projectId,
+				title: "Cascade Parent With File",
+				content: "",
+			}),
 		});
 		const parent = (await parentRes.json()) as { id: string; slug: string };
 
 		const childRes = await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: ownerHeaders,
-			body: JSON.stringify({ title: "Cascade Child With File", content: "", parentId: parent.id }),
+			body: JSON.stringify({
+				projectId: owner.projectId,
+				title: "Cascade Child With File",
+				content: "",
+				parentId: parent.id,
+			}),
 		});
 		const child = (await childRes.json()) as { id: string; slug: string };
 
@@ -1199,7 +1307,7 @@ describe("Wiki API", () => {
 		await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Protected Page", content: "secret" }),
+			body: JSON.stringify({ projectId, title: "Protected Page", content: "secret" }),
 		});
 
 		const { env } = await import("cloudflare:test");
@@ -1221,23 +1329,27 @@ describe("Wiki API", () => {
 
 describe("Wiki role guards", () => {
 	it("viewer cannot create a wiki page (403)", async () => {
-		const roles = await seedWorkspaceRoles();
+		const roles = await seedWikiRoles();
 
 		const res = await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(roles.viewer.token, roles.workspace.slug),
-			body: JSON.stringify({ title: "Viewer Page", content: "test" }),
+			body: JSON.stringify({ projectId: roles.projectId, title: "Viewer Page", content: "test" }),
 		});
 		expect(res.status).toBe(403);
 	});
 
 	it("viewer cannot update a wiki page (403)", async () => {
-		const roles = await seedWorkspaceRoles();
+		const roles = await seedWikiRoles();
 
 		const createRes = await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(roles.member.token, roles.workspace.slug),
-			body: JSON.stringify({ title: "Member Page", content: "original" }),
+			body: JSON.stringify({
+				projectId: roles.projectId,
+				title: "Member Page",
+				content: "original",
+			}),
 		});
 		const { slug: pageSlug } = (await createRes.json()) as { slug: string };
 
@@ -1250,12 +1362,16 @@ describe("Wiki role guards", () => {
 	});
 
 	it("member cannot delete a wiki page (403)", async () => {
-		const roles = await seedWorkspaceRoles();
+		const roles = await seedWikiRoles();
 
 		const createRes = await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(roles.member.token, roles.workspace.slug),
-			body: JSON.stringify({ title: "Member Deletable", content: "content" }),
+			body: JSON.stringify({
+				projectId: roles.projectId,
+				title: "Member Deletable",
+				content: "content",
+			}),
 		});
 		const { slug: pageSlug } = (await createRes.json()) as { slug: string };
 
@@ -1267,12 +1383,16 @@ describe("Wiki role guards", () => {
 	});
 
 	it("admin can delete a wiki page", async () => {
-		const roles = await seedWorkspaceRoles();
+		const roles = await seedWikiRoles();
 
 		const createRes = await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(roles.member.token, roles.workspace.slug),
-			body: JSON.stringify({ title: "Admin Target", content: "content" }),
+			body: JSON.stringify({
+				projectId: roles.projectId,
+				title: "Admin Target",
+				content: "content",
+			}),
 		});
 		const { slug: pageSlug } = (await createRes.json()) as { slug: string };
 
@@ -1288,13 +1408,15 @@ describe("Wiki role guards", () => {
 describe("Wiki slug uniqueness and redirects (PROJ-483)", () => {
 	let token: string;
 	let slug: string;
+	let projectId: string;
 	let workspaceId: string;
 	let userId: string;
 
 	beforeEach(async () => {
-		const fixture = await seedFixture();
+		const fixture = await seedWikiFixture();
 		token = fixture.token;
 		slug = fixture.workspace.slug;
+		projectId = fixture.projectId;
 		workspaceId = fixture.workspace.id;
 		userId = fixture.user.id;
 	});
@@ -1303,14 +1425,14 @@ describe("Wiki slug uniqueness and redirects (PROJ-483)", () => {
 		const first = await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Operations", content: "v1" }),
+			body: JSON.stringify({ projectId, title: "Operations", content: "v1" }),
 		});
 		expect(first.status).toBe(201);
 
 		const second = await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Operations", content: "v2" }),
+			body: JSON.stringify({ projectId, title: "Operations", content: "v2" }),
 		});
 		expect(second.status).toBe(409);
 	});
@@ -1319,13 +1441,13 @@ describe("Wiki slug uniqueness and redirects (PROJ-483)", () => {
 		await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Operations", content: "v1" }),
+			body: JSON.stringify({ projectId, title: "Operations", content: "v1" }),
 		});
 
 		const res = await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Ops Handbook", slug: "operations", content: "v2" }),
+			body: JSON.stringify({ projectId, title: "Ops Handbook", slug: "operations", content: "v2" }),
 		});
 		expect(res.status).toBe(409);
 	});
@@ -1334,7 +1456,7 @@ describe("Wiki slug uniqueness and redirects (PROJ-483)", () => {
 		const res = await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "View", slug: "view", content: "v1" }),
+			body: JSON.stringify({ projectId, title: "View", slug: "view", content: "v1" }),
 		});
 		expect(res.status).toBe(400);
 	});
@@ -1343,7 +1465,7 @@ describe("Wiki slug uniqueness and redirects (PROJ-483)", () => {
 		const res = await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "View", content: "v1" }),
+			body: JSON.stringify({ projectId, title: "View", content: "v1" }),
 		});
 		expect(res.status).toBe(201);
 		expect(((await res.json()) as { slug: string }).slug).toBe("view-page");
@@ -1353,7 +1475,7 @@ describe("Wiki slug uniqueness and redirects (PROJ-483)", () => {
 		await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Gamma", content: "g" }),
+			body: JSON.stringify({ projectId, title: "Gamma", content: "g" }),
 		});
 
 		const res = await SELF.fetch("http://localhost/api/wiki/gamma", {
@@ -1368,7 +1490,7 @@ describe("Wiki slug uniqueness and redirects (PROJ-483)", () => {
 		const res = await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Nested", content: "v1", slug: "a/b" }),
+			body: JSON.stringify({ projectId, title: "Nested", content: "v1", slug: "a/b" }),
 		});
 		expect(res.status).toBe(400);
 	});
@@ -1377,7 +1499,7 @@ describe("Wiki slug uniqueness and redirects (PROJ-483)", () => {
 		await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Delta", content: "d" }),
+			body: JSON.stringify({ projectId, title: "Delta", content: "d" }),
 		});
 
 		const res = await SELF.fetch("http://localhost/api/wiki/delta", {
@@ -1392,7 +1514,7 @@ describe("Wiki slug uniqueness and redirects (PROJ-483)", () => {
 		const res = await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "測試", content: "v1" }),
+			body: JSON.stringify({ projectId, title: "測試", content: "v1" }),
 		});
 		expect(res.status).toBe(201);
 		const page = (await res.json()) as { slug: string; id: string };
@@ -1409,7 +1531,7 @@ describe("Wiki slug uniqueness and redirects (PROJ-483)", () => {
 		const res = await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "a".repeat(300), content: "v1" }),
+			body: JSON.stringify({ projectId, title: "a".repeat(300), content: "v1" }),
 		});
 		expect(res.status).toBe(201);
 		const page = (await res.json()) as { slug: string };
@@ -1420,7 +1542,7 @@ describe("Wiki slug uniqueness and redirects (PROJ-483)", () => {
 		const res = await mcpCall(
 			workspaceId,
 			"create_wiki_page",
-			{ title: "Nested", content: "v1", slug: "a/b" },
+			{ projectId, title: "Nested", content: "v1", slug: "a/b" },
 			authHeaders(token, slug)
 		);
 		expect(isMcpError(res)).toBe(false);
@@ -1432,7 +1554,7 @@ describe("Wiki slug uniqueness and redirects (PROJ-483)", () => {
 			await mcpCall(
 				workspaceId,
 				"create_wiki_page",
-				{ title: "Delta MCP", content: "d" },
+				{ projectId, title: "Delta MCP", content: "d" },
 				authHeaders(token, slug)
 			)
 		);
@@ -1455,11 +1577,12 @@ describe("Wiki slug uniqueness and redirects (PROJ-483)", () => {
 		await env.DB.prepare(
 			`INSERT INTO wiki_pages (id, workspace_id, project_id, slug, title, content,
 				parent_id, created_by_id, updated_by_id, created_at, updated_at)
-			 VALUES (?, ?, NULL, ?, ?, ?, NULL, ?, ?, ?, ?)`
+			 VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?)`
 		)
 			.bind(
 				pageId,
 				workspaceId,
+				projectId,
 				"operations/admin-allow-list",
 				"Admin Allow List",
 				"content",
@@ -1505,7 +1628,7 @@ describe("Wiki slug uniqueness and redirects (PROJ-483)", () => {
 		const res = await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Index", slug: "index", content: "v1" }),
+			body: JSON.stringify({ projectId, title: "Index", slug: "index", content: "v1" }),
 		});
 		expect(res.status).toBe(400);
 	});
@@ -1514,7 +1637,7 @@ describe("Wiki slug uniqueness and redirects (PROJ-483)", () => {
 		const res = await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Index", content: "v1" }),
+			body: JSON.stringify({ projectId, title: "Index", content: "v1" }),
 		});
 		expect(res.status).toBe(201);
 		expect(((await res.json()) as { slug: string }).slug).toBe("index-page");
@@ -1524,7 +1647,7 @@ describe("Wiki slug uniqueness and redirects (PROJ-483)", () => {
 		await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Delta", content: "d" }),
+			body: JSON.stringify({ projectId, title: "Delta", content: "d" }),
 		});
 
 		const res = await SELF.fetch("http://localhost/api/wiki/delta", {
@@ -1539,7 +1662,7 @@ describe("Wiki slug uniqueness and redirects (PROJ-483)", () => {
 		const createRes = await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Roadmap", content: "v1" }),
+			body: JSON.stringify({ projectId, title: "Roadmap", content: "v1" }),
 		});
 		const created = (await createRes.json()) as { slug: string };
 		expect(created.slug).toBe("roadmap");
@@ -1571,12 +1694,12 @@ describe("Wiki slug uniqueness and redirects (PROJ-483)", () => {
 		await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Alpha", content: "a" }),
+			body: JSON.stringify({ projectId, title: "Alpha", content: "a" }),
 		});
 		await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Beta", content: "b" }),
+			body: JSON.stringify({ projectId, title: "Beta", content: "b" }),
 		});
 
 		const res = await SELF.fetch("http://localhost/api/wiki/beta", {
@@ -1591,7 +1714,7 @@ describe("Wiki slug uniqueness and redirects (PROJ-483)", () => {
 		await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Docs", content: "v1" }),
+			body: JSON.stringify({ projectId, title: "Docs", content: "v1" }),
 		});
 
 		await SELF.fetch("http://localhost/api/wiki/docs", {
@@ -1622,7 +1745,7 @@ describe("Wiki slug uniqueness and redirects (PROJ-483)", () => {
 		await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Old Name", content: "original" }),
+			body: JSON.stringify({ projectId, title: "Old Name", content: "original" }),
 		});
 		await SELF.fetch("http://localhost/api/wiki/old-name", {
 			method: "PUT",
@@ -1634,7 +1757,12 @@ describe("Wiki slug uniqueness and redirects (PROJ-483)", () => {
 		const reclaimRes = await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Reclaimed", slug: "old-name", content: "reclaimed" }),
+			body: JSON.stringify({
+				projectId,
+				title: "Reclaimed",
+				slug: "old-name",
+				content: "reclaimed",
+			}),
 		});
 		expect(reclaimRes.status).toBe(201);
 
@@ -1647,19 +1775,23 @@ describe("Wiki slug uniqueness and redirects (PROJ-483)", () => {
 	});
 
 	it("the same slug in two different workspaces does not conflict", async () => {
-		const other = await seedFixture();
+		const other = await seedWikiFixture();
 
 		const first = await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Shared Name", content: "workspace one" }),
+			body: JSON.stringify({ projectId, title: "Shared Name", content: "workspace one" }),
 		});
 		expect(first.status).toBe(201);
 
 		const second = await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(other.token, other.workspace.slug),
-			body: JSON.stringify({ title: "Shared Name", content: "workspace two" }),
+			body: JSON.stringify({
+				projectId: other.projectId,
+				title: "Shared Name",
+				content: "workspace two",
+			}),
 		});
 		expect(second.status).toBe(201);
 		const secondPage = (await second.json()) as { slug: string };
@@ -1667,12 +1799,12 @@ describe("Wiki slug uniqueness and redirects (PROJ-483)", () => {
 	});
 
 	it("a redirect created in one workspace does not resolve in another workspace", async () => {
-		const other = await seedFixture();
+		const other = await seedWikiFixture();
 
 		await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Isolated", content: "v1" }),
+			body: JSON.stringify({ projectId, title: "Isolated", content: "v1" }),
 		});
 		await SELF.fetch("http://localhost/api/wiki/isolated", {
 			method: "PUT",
@@ -1690,7 +1822,12 @@ describe("Wiki slug uniqueness and redirects (PROJ-483)", () => {
 		const createRes = await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(other.token, other.workspace.slug),
-			body: JSON.stringify({ title: "Isolated", slug: "isolated", content: "other workspace" }),
+			body: JSON.stringify({
+				projectId: other.projectId,
+				title: "Isolated",
+				slug: "isolated",
+				content: "other workspace",
+			}),
 		});
 		expect(createRes.status).toBe(201);
 	});
@@ -1700,7 +1837,7 @@ describe("Wiki slug uniqueness and redirects (PROJ-483)", () => {
 			await mcpCall(
 				workspaceId,
 				"create_wiki_page",
-				{ title: "Handbook", content: "v1" },
+				{ projectId, title: "Handbook", content: "v1" },
 				authHeaders(token, slug)
 			)
 		);
@@ -1726,13 +1863,13 @@ describe("Wiki slug uniqueness and redirects (PROJ-483)", () => {
 		await mcpCall(
 			workspaceId,
 			"create_wiki_page",
-			{ title: "Conflict Page" },
+			{ projectId, title: "Conflict Page" },
 			authHeaders(token, slug)
 		);
 		const res = await mcpCall(
 			workspaceId,
 			"create_wiki_page",
-			{ title: "Conflict Page" },
+			{ projectId, title: "Conflict Page" },
 			authHeaders(token, slug)
 		);
 		expect(isMcpError(res)).toBe(false);
@@ -1744,10 +1881,10 @@ describe("Wiki slug uniqueness and redirects (PROJ-483)", () => {
 // write, plus type/tags/status filtering on listWikiPages/searchWiki. REST/MCP parity
 // throughout — each behavior is exercised via both surfaces.
 describe("Wiki frontmatter metadata (PROJ-488)", () => {
-	let token: string, slug: string, workspaceId: string;
+	let token: string, slug: string, workspaceId: string, projectId: string;
 
 	beforeEach(async () => {
-		({ token, slug, workspaceId } = await seedWorkspaceFixture());
+		({ token, slug, workspaceId, projectId } = await seedWorkspaceFixture());
 	});
 
 	const RUNBOOK_CONTENT = [
@@ -1767,7 +1904,7 @@ describe("Wiki frontmatter metadata (PROJ-488)", () => {
 		const res = await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Incident Runbook", content: RUNBOOK_CONTENT }),
+			body: JSON.stringify({ projectId, title: "Incident Runbook", content: RUNBOOK_CONTENT }),
 		});
 		expect(res.status).toBe(201);
 		const created = (await res.json()) as {
@@ -1804,7 +1941,7 @@ describe("Wiki frontmatter metadata (PROJ-488)", () => {
 			await mcpCall(
 				workspaceId,
 				"create_wiki_page",
-				{ title: "Oncall Runbook", content: RUNBOOK_CONTENT },
+				{ projectId, title: "Oncall Runbook", content: RUNBOOK_CONTENT },
 				authHeaders(token, slug)
 			)
 		);
@@ -1817,7 +1954,11 @@ describe("Wiki frontmatter metadata (PROJ-488)", () => {
 		const res = await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Plain Page", content: "just markdown, no frontmatter" }),
+			body: JSON.stringify({
+				projectId,
+				title: "Plain Page",
+				content: "just markdown, no frontmatter",
+			}),
 		});
 		const created = (await res.json()) as {
 			type: string | null;
@@ -1836,6 +1977,7 @@ describe("Wiki frontmatter metadata (PROJ-488)", () => {
 			method: "POST",
 			headers: authHeaders(token, slug),
 			body: JSON.stringify({
+				projectId,
 				title: "Freeform Type",
 				content: "---\ntype: whitepaper\n---\nbody",
 			}),
@@ -1850,7 +1992,7 @@ describe("Wiki frontmatter metadata (PROJ-488)", () => {
 			await mcpCall(
 				workspaceId,
 				"create_wiki_page",
-				{ title: "Freeform Type Mcp", content: "---\ntype: whitepaper\n---\nbody" },
+				{ projectId, title: "Freeform Type Mcp", content: "---\ntype: whitepaper\n---\nbody" },
 				authHeaders(token, slug)
 			)
 		);
@@ -1864,6 +2006,7 @@ describe("Wiki frontmatter metadata (PROJ-488)", () => {
 			method: "POST",
 			headers: authHeaders(token, slug),
 			body: JSON.stringify({
+				projectId,
 				title: "Freeform Filter Whitepaper",
 				content: "---\ntype: whitepaper\n---\nlatency budget",
 			}),
@@ -1872,6 +2015,7 @@ describe("Wiki frontmatter metadata (PROJ-488)", () => {
 			method: "POST",
 			headers: authHeaders(token, slug),
 			body: JSON.stringify({
+				projectId,
 				title: "Freeform Filter Adr",
 				content: "---\ntype: adr\n---\nlatency budget",
 			}),
@@ -1906,6 +2050,7 @@ describe("Wiki frontmatter metadata (PROJ-488)", () => {
 			method: "POST",
 			headers: authHeaders(token, slug),
 			body: JSON.stringify({
+				projectId,
 				title: "Bad Status",
 				content: "---\nstatus: archived\n---\nbody",
 			}),
@@ -1918,6 +2063,7 @@ describe("Wiki frontmatter metadata (PROJ-488)", () => {
 			method: "POST",
 			headers: authHeaders(token, slug),
 			body: JSON.stringify({
+				projectId,
 				title: "Bad Yaml",
 				content: "---\ntags: [unterminated\n---\nbody",
 			}),
@@ -1930,6 +2076,7 @@ describe("Wiki frontmatter metadata (PROJ-488)", () => {
 			method: "POST",
 			headers: authHeaders(token, slug),
 			body: JSON.stringify({
+				projectId,
 				title: "Typo Key",
 				content: "---\nstauts: current\n---\nbody",
 			}),
@@ -1942,6 +2089,7 @@ describe("Wiki frontmatter metadata (PROJ-488)", () => {
 			method: "POST",
 			headers: authHeaders(token, slug),
 			body: JSON.stringify({
+				projectId,
 				title: "Bad Tags",
 				content: "---\ntags: ops\n---\nbody",
 			}),
@@ -1954,6 +2102,7 @@ describe("Wiki frontmatter metadata (PROJ-488)", () => {
 			method: "POST",
 			headers: authHeaders(token, slug),
 			body: JSON.stringify({
+				projectId,
 				title: "List Frontmatter",
 				content: "---\n- one\n- two\n---\nbody",
 			}),
@@ -1966,6 +2115,7 @@ describe("Wiki frontmatter metadata (PROJ-488)", () => {
 			method: "POST",
 			headers: authHeaders(token, slug),
 			body: JSON.stringify({
+				projectId,
 				title: "Bad Verified At",
 				content: "---\nverified_at: last tuesday\n---\nbody",
 			}),
@@ -1978,6 +2128,7 @@ describe("Wiki frontmatter metadata (PROJ-488)", () => {
 			method: "POST",
 			headers: authHeaders(token, slug),
 			body: JSON.stringify({
+				projectId,
 				title: "Boolean Verified At",
 				content: "---\nverified_at: true\n---\nbody",
 			}),
@@ -1990,6 +2141,7 @@ describe("Wiki frontmatter metadata (PROJ-488)", () => {
 			method: "POST",
 			headers: authHeaders(token, slug),
 			body: JSON.stringify({
+				projectId,
 				title: "Unix Verified At",
 				content: "---\nverified_at: 1700000000\n---\nbody",
 			}),
@@ -2004,7 +2156,7 @@ describe("Wiki frontmatter metadata (PROJ-488)", () => {
 			await mcpCall(
 				workspaceId,
 				"create_wiki_page",
-				{ title: "Evolving Doc", content: RUNBOOK_CONTENT },
+				{ projectId, title: "Evolving Doc", content: RUNBOOK_CONTENT },
 				authHeaders(token, slug)
 			)
 		);
@@ -2029,7 +2181,7 @@ describe("Wiki frontmatter metadata (PROJ-488)", () => {
 			await mcpCall(
 				workspaceId,
 				"create_wiki_page",
-				{ title: "Stable Doc", content: RUNBOOK_CONTENT },
+				{ projectId, title: "Stable Doc", content: RUNBOOK_CONTENT },
 				authHeaders(token, slug)
 			)
 		);
@@ -2054,7 +2206,7 @@ describe("Wiki frontmatter metadata (PROJ-488)", () => {
 			await mcpCall(
 				workspaceId,
 				"create_wiki_page",
-				{ title: "Will Fail Update", content: RUNBOOK_CONTENT },
+				{ projectId, title: "Will Fail Update", content: RUNBOOK_CONTENT },
 				authHeaders(token, slug)
 			)
 		);
@@ -2074,12 +2226,13 @@ describe("Wiki frontmatter metadata (PROJ-488)", () => {
 		await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Filter Runbook", content: RUNBOOK_CONTENT }),
+			body: JSON.stringify({ projectId, title: "Filter Runbook", content: RUNBOOK_CONTENT }),
 		});
 		await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
 			body: JSON.stringify({
+				projectId,
 				title: "Filter Adr",
 				content: "---\ntype: adr\nstatus: draft\n---\nbody",
 			}),
@@ -2102,12 +2255,17 @@ describe("Wiki frontmatter metadata (PROJ-488)", () => {
 		await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Tagged Ops", content: "---\ntags: [ops]\n---\nbody" }),
+			body: JSON.stringify({
+				projectId,
+				title: "Tagged Ops",
+				content: "---\ntags: [ops]\n---\nbody",
+			}),
 		});
 		await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
 			body: JSON.stringify({
+				projectId,
 				title: "Tagged Frontend",
 				content: "---\ntags: [frontend]\n---\nbody",
 			}),
@@ -2115,7 +2273,7 @@ describe("Wiki frontmatter metadata (PROJ-488)", () => {
 		await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Untagged", content: "no frontmatter here" }),
+			body: JSON.stringify({ projectId, title: "Untagged", content: "no frontmatter here" }),
 		});
 
 		const res = await SELF.fetch("http://localhost/api/wiki?tags=ops,frontend", {
@@ -2129,13 +2287,13 @@ describe("Wiki frontmatter metadata (PROJ-488)", () => {
 		await mcpCall(
 			workspaceId,
 			"create_wiki_page",
-			{ title: "Mcp Tagged Ops", content: "---\ntags: [ops]\n---\nbody" },
+			{ projectId, title: "Mcp Tagged Ops", content: "---\ntags: [ops]\n---\nbody" },
 			authHeaders(token, slug)
 		);
 		await mcpCall(
 			workspaceId,
 			"create_wiki_page",
-			{ title: "Mcp Untagged", content: "no frontmatter" },
+			{ projectId, title: "Mcp Untagged", content: "no frontmatter" },
 			authHeaders(token, slug)
 		);
 
@@ -2150,6 +2308,7 @@ describe("Wiki frontmatter metadata (PROJ-488)", () => {
 			method: "POST",
 			headers: authHeaders(token, slug),
 			body: JSON.stringify({
+				projectId,
 				title: "Deploy Runbook",
 				content: "---\ntype: runbook\nstatus: current\ntags: [deploy]\n---\ndeploy steps",
 			}),
@@ -2158,6 +2317,7 @@ describe("Wiki frontmatter metadata (PROJ-488)", () => {
 			method: "POST",
 			headers: authHeaders(token, slug),
 			body: JSON.stringify({
+				projectId,
 				title: "Deploy Adr",
 				content: "---\ntype: adr\nstatus: draft\ntags: [deploy]\n---\ndeploy decision",
 			}),
@@ -2176,7 +2336,7 @@ describe("Wiki frontmatter metadata (PROJ-488)", () => {
 		await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Shape Runbook", content: RUNBOOK_CONTENT }),
+			body: JSON.stringify({ projectId, title: "Shape Runbook", content: RUNBOOK_CONTENT }),
 		});
 
 		const res = await SELF.fetch("http://localhost/api/wiki/search?q=Runbook", {
@@ -2198,13 +2358,13 @@ describe("Wiki frontmatter metadata (PROJ-488)", () => {
 		await mcpCall(
 			workspaceId,
 			"create_wiki_page",
-			{ title: "Widget Runbook", content: "---\ntype: runbook\n---\nwidget steps" },
+			{ projectId, title: "Widget Runbook", content: "---\ntype: runbook\n---\nwidget steps" },
 			authHeaders(token, slug)
 		);
 		await mcpCall(
 			workspaceId,
 			"create_wiki_page",
-			{ title: "Widget Spec", content: "---\ntype: spec\n---\nwidget spec" },
+			{ projectId, title: "Widget Spec", content: "---\ntype: spec\n---\nwidget spec" },
 			authHeaders(token, slug)
 		);
 
@@ -2226,17 +2386,17 @@ describe("Wiki frontmatter metadata (PROJ-488)", () => {
 // point, not just get_wiki_page (PROJ-484's optimistic-locking workflow fetches
 // baseRevisionId via list_wiki_revisions using whatever reference the caller holds).
 describe("Wiki revisions/delete resolve by old slug after rename (PROJ-509)", () => {
-	let token: string, slug: string, workspaceId: string;
+	let token: string, slug: string, workspaceId: string, projectId: string;
 
 	beforeEach(async () => {
-		({ token, slug, workspaceId } = await seedWorkspaceFixture());
+		({ token, slug, workspaceId, projectId } = await seedWorkspaceFixture());
 	});
 
 	it("REST: GET /:slug/revisions resolves via an old (pre-rename) slug", async () => {
 		const createRes = await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Runbook", content: "v1" }),
+			body: JSON.stringify({ projectId, title: "Runbook", content: "v1" }),
 		});
 		expect(createRes.status).toBe(201);
 
@@ -2270,7 +2430,7 @@ describe("Wiki revisions/delete resolve by old slug after rename (PROJ-509)", ()
 		await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Playbook", content: "v1" }),
+			body: JSON.stringify({ projectId, title: "Playbook", content: "v1" }),
 		});
 		await SELF.fetch("http://localhost/api/wiki/playbook", {
 			method: "PUT",
@@ -2304,7 +2464,7 @@ describe("Wiki revisions/delete resolve by old slug after rename (PROJ-509)", ()
 			await mcpCall(
 				workspaceId,
 				"create_wiki_page",
-				{ title: "Charter", content: "v1" },
+				{ projectId, title: "Charter", content: "v1" },
 				authHeaders(token, slug)
 			)
 		);
@@ -2347,11 +2507,11 @@ describe("Wiki revisions/delete resolve by old slug after rename (PROJ-509)", ()
 
 	it("REST: DELETE /:slug resolves via an old (pre-rename) slug", async () => {
 		// Deleting a workspace-level page requires admin/owner (services/wiki.ts).
-		const owner = await seedFixture({ role: "owner" });
+		const owner = await seedWikiFixture({ role: "owner" });
 		await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(owner.token, owner.workspace.slug),
-			body: JSON.stringify({ title: "Draft Notes", content: "v1" }),
+			body: JSON.stringify({ projectId: owner.projectId, title: "Draft Notes", content: "v1" }),
 		});
 		await SELF.fetch("http://localhost/api/wiki/draft-notes", {
 			method: "PUT",
@@ -2380,10 +2540,10 @@ describe("Wiki revisions/delete resolve by old slug after rename (PROJ-509)", ()
 
 // PROJ-484: optimistic locking (baseRevisionId + conflict diff) on wiki writes
 describe("Wiki optimistic locking (PROJ-484)", () => {
-	let token: string, slug: string, workspaceId: string;
+	let token: string, slug: string, workspaceId: string, projectId: string;
 
 	beforeEach(async () => {
-		({ token, slug, workspaceId } = await seedWorkspaceFixture());
+		({ token, slug, workspaceId, projectId } = await seedWorkspaceFixture());
 	});
 
 	// The test env's RATE_LIMIT_API_MAX is 5 req/window (wrangler.test.toml), and these
@@ -2413,7 +2573,7 @@ describe("Wiki optimistic locking (PROJ-484)", () => {
 		await req("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Transitional", content: "v1" }),
+			body: JSON.stringify({ projectId, title: "Transitional", content: "v1" }),
 		});
 
 		const res = await req("http://localhost/api/wiki/transitional", {
@@ -2433,7 +2593,7 @@ describe("Wiki optimistic locking (PROJ-484)", () => {
 		await req("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Locked Doc", content: "v1" }),
+			body: JSON.stringify({ projectId, title: "Locked Doc", content: "v1" }),
 		});
 		// First edit (no base yet) creates the first revision, capturing "v1".
 		await req("http://localhost/api/wiki/locked-doc", {
@@ -2460,7 +2620,7 @@ describe("Wiki optimistic locking (PROJ-484)", () => {
 		await req("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Contested Doc", content: "v1" }),
+			body: JSON.stringify({ projectId, title: "Contested Doc", content: "v1" }),
 		});
 		await req("http://localhost/api/wiki/contested-doc", {
 			method: "PUT",
@@ -2504,7 +2664,7 @@ describe("Wiki optimistic locking (PROJ-484)", () => {
 		await req("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Snapshot Title", content: "v1" }),
+			body: JSON.stringify({ projectId, title: "Snapshot Title", content: "v1" }),
 		});
 		await req("http://localhost/api/wiki/snapshot-title", {
 			method: "PUT",
@@ -2520,7 +2680,7 @@ describe("Wiki optimistic locking (PROJ-484)", () => {
 		await req("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Summarized Doc", content: "v1" }),
+			body: JSON.stringify({ projectId, title: "Summarized Doc", content: "v1" }),
 		});
 		await req("http://localhost/api/wiki/summarized-doc", {
 			method: "PUT",
@@ -2536,7 +2696,7 @@ describe("Wiki optimistic locking (PROJ-484)", () => {
 		await req("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Garbage Base Doc", content: "v1" }),
+			body: JSON.stringify({ projectId, title: "Garbage Base Doc", content: "v1" }),
 		});
 		const res = await req("http://localhost/api/wiki/garbage-base-doc", {
 			method: "PUT",
@@ -2548,7 +2708,7 @@ describe("Wiki optimistic locking (PROJ-484)", () => {
 
 	it("MCP: update_wiki_page — matching baseRevisionId succeeds, stale is rejected with a conflict", async () => {
 		const created = mcpData<{ slug: string }>(
-			await mcp("create_wiki_page", { title: "MCP Locked Doc", content: "v1" })
+			await mcp("create_wiki_page", { projectId, title: "MCP Locked Doc", content: "v1" })
 		);
 
 		await mcp("update_wiki_page", { slug: created.slug, content: "v2" });
@@ -2600,10 +2760,10 @@ describe("Wiki optimistic locking (PROJ-484)", () => {
 // baseRevisionId, so it gets normal optimistic-locking/frontmatter/FTS/link-reindex
 // treatment for free (see PR description for the design rationale).
 describe("Wiki revision diff (PROJ-492)", () => {
-	let token: string, slug: string, workspaceId: string;
+	let token: string, slug: string, workspaceId: string, projectId: string;
 
 	beforeEach(async () => {
-		({ token, slug, workspaceId } = await seedWorkspaceFixture());
+		({ token, slug, workspaceId, projectId } = await seedWorkspaceFixture());
 	});
 
 	async function req(url: string, opts?: RequestInit) {
@@ -2625,7 +2785,7 @@ describe("Wiki revision diff (PROJ-492)", () => {
 		await req("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Diffable Doc", content: "line one\nline two" }),
+			body: JSON.stringify({ projectId, title: "Diffable Doc", content: "line one\nline two" }),
 		});
 		await req("http://localhost/api/wiki/diffable-doc", {
 			method: "PUT",
@@ -2649,7 +2809,7 @@ describe("Wiki revision diff (PROJ-492)", () => {
 		await req("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Multi Rev Doc", content: "v1" }),
+			body: JSON.stringify({ projectId, title: "Multi Rev Doc", content: "v1" }),
 		});
 		await req("http://localhost/api/wiki/multi-rev-doc", {
 			method: "PUT",
@@ -2677,7 +2837,7 @@ describe("Wiki revision diff (PROJ-492)", () => {
 		await req("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Unchanged Doc", content: "same" }),
+			body: JSON.stringify({ projectId, title: "Unchanged Doc", content: "same" }),
 		});
 		await req("http://localhost/api/wiki/unchanged-doc", {
 			method: "PUT",
@@ -2698,7 +2858,7 @@ describe("Wiki revision diff (PROJ-492)", () => {
 		await req("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Unknown Against Doc", content: "v1" }),
+			body: JSON.stringify({ projectId, title: "Unknown Against Doc", content: "v1" }),
 		});
 		await req("http://localhost/api/wiki/unknown-against-doc", {
 			method: "PUT",
@@ -2718,7 +2878,7 @@ describe("Wiki revision diff (PROJ-492)", () => {
 		await req("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "No Such Revision Doc", content: "v1" }),
+			body: JSON.stringify({ projectId, title: "No Such Revision Doc", content: "v1" }),
 		});
 
 		const res = await req(
@@ -2730,7 +2890,7 @@ describe("Wiki revision diff (PROJ-492)", () => {
 
 	it("MCP: get_wiki_revision_diff parity with REST", async () => {
 		const created = mcpData<{ slug: string }>(
-			await mcp("create_wiki_page", { title: "MCP Diff Doc", content: "alpha" })
+			await mcp("create_wiki_page", { projectId, title: "MCP Diff Doc", content: "alpha" })
 		);
 		await mcp("update_wiki_page", { slug: created.slug, content: "beta" });
 		const [latest] = mcpData<Array<{ id: string }>>(
@@ -2749,7 +2909,7 @@ describe("Wiki revision diff (PROJ-492)", () => {
 		await req("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Restorable Doc", content: "original content" }),
+			body: JSON.stringify({ projectId, title: "Restorable Doc", content: "original content" }),
 		});
 		await req("http://localhost/api/wiki/restorable-doc", {
 			method: "PUT",
@@ -2794,7 +2954,7 @@ describe("Wiki revision diff (PROJ-492)", () => {
 		await req("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Raced Restore Doc", content: "original content" }),
+			body: JSON.stringify({ projectId, title: "Raced Restore Doc", content: "original content" }),
 		});
 		await req("http://localhost/api/wiki/raced-restore-doc", {
 			method: "PUT",
@@ -2836,7 +2996,7 @@ describe("Wiki revision diff (PROJ-492)", () => {
 		await req("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Legacy Frontmatter Doc", content: "first body" }),
+			body: JSON.stringify({ projectId, title: "Legacy Frontmatter Doc", content: "first body" }),
 		});
 		await req("http://localhost/api/wiki/legacy-frontmatter-doc", {
 			method: "PUT",
@@ -2882,10 +3042,10 @@ describe("Wiki revision diff (PROJ-492)", () => {
 // never conflict — that's the headline behavior a naive whole-page baseRevisionId
 // check would break.
 describe("Wiki patch operations (PROJ-490)", () => {
-	let token: string, slug: string, workspaceId: string;
+	let token: string, slug: string, workspaceId: string, projectId: string;
 
 	beforeEach(async () => {
-		({ token, slug, workspaceId } = await seedWorkspaceFixture());
+		({ token, slug, workspaceId, projectId } = await seedWorkspaceFixture());
 	});
 
 	// Same rate-limit escape hatch as the PROJ-484 describe block above.
@@ -2901,7 +3061,7 @@ describe("Wiki patch operations (PROJ-490)", () => {
 		const res = await req("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title, content, slug: pageSlug }),
+			body: JSON.stringify({ projectId, title, content, slug: pageSlug }),
 		});
 		expect(res.status).toBe(201);
 		return (await res.json()) as { id: string; slug: string };
@@ -3160,13 +3320,18 @@ describe("Wiki patch operations (PROJ-490)", () => {
 		expect(page.status).toBe("current");
 	});
 
-	it("REST: viewer role cannot patch a workspace-level page", async () => {
-		const roles = await seedWorkspaceRoles();
+	it("REST: a viewer granted the project cannot patch its page", async () => {
+		const roles = await seedWikiRoles();
 		await resetRateLimits();
 		const createRes = await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(roles.owner.token, roles.workspace.slug),
-			body: JSON.stringify({ title: "Patch Viewer", content: TWO_SECTIONS, slug: "patch-viewer" }),
+			body: JSON.stringify({
+				projectId: roles.projectId,
+				title: "Patch Viewer",
+				content: TWO_SECTIONS,
+				slug: "patch-viewer",
+			}),
 		});
 		expect(createRes.status).toBe(201);
 
@@ -3431,6 +3596,7 @@ describe("Wiki patch operations (PROJ-490)", () => {
 	it("MCP: set_frontmatter parity — sets a key, preserves others, over MCP", async () => {
 		const created = mcpData<{ slug: string }>(
 			await mcp("create_wiki_page", {
+				projectId,
 				title: "MCP Frontmatter Doc",
 				content: `---\ntype: runbook\n---\n${TWO_SECTIONS}`,
 			})
@@ -3462,7 +3628,7 @@ describe("Wiki patch operations (PROJ-490)", () => {
 
 	it("MCP: patch_wiki_page parity — disjoint sections don't conflict, same section does", async () => {
 		const created = mcpData<{ slug: string }>(
-			await mcp("create_wiki_page", { title: "MCP Patch Doc", content: TWO_SECTIONS })
+			await mcp("create_wiki_page", { projectId, title: "MCP Patch Doc", content: TWO_SECTIONS })
 		);
 
 		const okA = await mcp("patch_wiki_page", {
@@ -3515,6 +3681,7 @@ describe("Wiki patch operations (PROJ-490)", () => {
 	it("MCP: patch_wiki_page rejects an ambiguous heading with formErrors as the tool error message", async () => {
 		const created = mcpData<{ slug: string }>(
 			await mcp("create_wiki_page", {
+				projectId,
 				title: "MCP Patch Ambiguous",
 				content: "# Notes\nOne.\n\n## Other\nx\n\n## Notes\nTwo.\n",
 			})
@@ -3539,7 +3706,7 @@ describe("Wiki patch operations (PROJ-490)", () => {
 		let n = 0;
 		const pageFor = async () =>
 			mcpData<{ slug: string }>(
-				await mcp("create_wiki_page", { title: `Outline Heading ${n++}`, content })
+				await mcp("create_wiki_page", { projectId, title: `Outline Heading ${n++}`, content })
 			);
 
 		for (const form of ["## Alpha", "# Alpha", "Alpha", "  ##   Alpha  "]) {
@@ -3571,7 +3738,7 @@ describe("Wiki patch operations (PROJ-490)", () => {
 
 	it("MCP: PROJ-992 a # heading is not a spurious conflict when only another section changed", async () => {
 		const created = mcpData<{ slug: string }>(
-			await mcp("create_wiki_page", { title: "Marker Conflict", content: TWO_SECTIONS })
+			await mcp("create_wiki_page", { projectId, title: "Marker Conflict", content: TWO_SECTIONS })
 		);
 		const base = mcpData<{ revisionId: string }>(
 			await mcp("get_wiki_page", { slug: created.slug })
@@ -3597,7 +3764,7 @@ describe("Wiki patch operations (PROJ-490)", () => {
 
 	it("MCP: PROJ-996 content aliases text, append_to_page needs no baseRevisionId, op errors list text too", async () => {
 		const created = mcpData<{ slug: string }>(
-			await mcp("create_wiki_page", { title: "Patch Alias", content: TWO_SECTIONS })
+			await mcp("create_wiki_page", { projectId, title: "Patch Alias", content: TWO_SECTIONS })
 		);
 
 		const aliased = await mcp("patch_wiki_page", {
@@ -3839,18 +4006,20 @@ describe("wiki slug dedup algorithm (0041_wiki_slug_unique.sql)", () => {
 describe("Wiki link graph and backlinks (PROJ-485)", () => {
 	let token: string;
 	let slug: string;
+	let projectId: string;
 
 	beforeEach(async () => {
-		const fixture = await seedFixture();
+		const fixture = await seedWikiFixture();
 		token = fixture.token;
 		slug = fixture.workspace.slug;
+		projectId = fixture.projectId;
 	});
 
 	async function createPage(title: string, content: string) {
 		const res = await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title, content }),
+			body: JSON.stringify({ projectId, title, content }),
 		});
 		return (await res.json()) as { id: string; slug: string };
 	}
@@ -3910,6 +4079,7 @@ describe("Wiki link graph and backlinks (PROJ-485)", () => {
 			method: "POST",
 			headers: authHeaders(token, slug),
 			body: JSON.stringify({
+				projectId,
 				title: "Theta",
 				content: "see [[Runbook Eta]] and [bad](/wiki?slug=100%) for details",
 			}),
@@ -3936,16 +4106,20 @@ describe("Wiki link graph and backlinks (PROJ-485)", () => {
 	});
 
 	it("get_backlinks (MCP) returns the same result as REST", async () => {
-		const fixture = await seedFixture();
+		const fixture = await seedWikiFixture();
 		const target = await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(fixture.token, fixture.workspace.slug),
-			body: JSON.stringify({ title: "MCP Target", content: "x" }),
+			body: JSON.stringify({ projectId: fixture.projectId, title: "MCP Target", content: "x" }),
 		}).then((r) => r.json() as Promise<{ slug: string }>);
 		await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(fixture.token, fixture.workspace.slug),
-			body: JSON.stringify({ title: "MCP Source", content: "[[MCP Target]]" }),
+			body: JSON.stringify({
+				projectId: fixture.projectId,
+				title: "MCP Source",
+				content: "[[MCP Target]]",
+			}),
 		});
 
 		const result = await mcpCall<{ content: Array<{ text: string }> }>(
@@ -3959,11 +4133,15 @@ describe("Wiki link graph and backlinks (PROJ-485)", () => {
 	});
 
 	it("list_broken_wiki_links (MCP) matches REST", async () => {
-		const fixture = await seedFixture();
+		const fixture = await seedWikiFixture();
 		await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(fixture.token, fixture.workspace.slug),
-			body: JSON.stringify({ title: "Epsilon", content: "[[Missing Target]]" }),
+			body: JSON.stringify({
+				projectId: fixture.projectId,
+				title: "Epsilon",
+				content: "[[Missing Target]]",
+			}),
 		});
 
 		const result = await mcpCall<{ content: Array<{ text: string }> }>(
@@ -4032,16 +4210,20 @@ describe("Wiki link graph and backlinks (PROJ-485)", () => {
 	});
 
 	it("DELETE surfaces linkedByCount as a non-blocking warning and still deletes the page", async () => {
-		const owner = await seedFixture({ role: "owner" });
+		const owner = await seedWikiFixture({ role: "owner" });
 		const target = await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(owner.token, owner.workspace.slug),
-			body: JSON.stringify({ title: "Linked Target", content: "x" }),
+			body: JSON.stringify({ projectId: owner.projectId, title: "Linked Target", content: "x" }),
 		}).then((r) => r.json() as Promise<{ slug: string }>);
 		await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(owner.token, owner.workspace.slug),
-			body: JSON.stringify({ title: "Linker One", content: "[[Linked Target]]" }),
+			body: JSON.stringify({
+				projectId: owner.projectId,
+				title: "Linker One",
+				content: "[[Linked Target]]",
+			}),
 		});
 
 		const res = await SELF.fetch(`http://localhost/api/wiki/${target.slug}`, {
@@ -4067,17 +4249,22 @@ describe("Wiki link graph and backlinks (PROJ-485)", () => {
 	});
 
 	it("cascade-deleting a subtree cleans up outgoing links for every deleted page", async () => {
-		const owner = await seedFixture({ role: "owner" });
+		const owner = await seedWikiFixture({ role: "owner" });
 		const parentRes = await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(owner.token, owner.workspace.slug),
-			body: JSON.stringify({ title: "Cascade Parent", content: "[[Nonexistent A]]" }),
+			body: JSON.stringify({
+				projectId: owner.projectId,
+				title: "Cascade Parent",
+				content: "[[Nonexistent A]]",
+			}),
 		});
 		const parent = (await parentRes.json()) as { id: string; slug: string };
 		await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(owner.token, owner.workspace.slug),
 			body: JSON.stringify({
+				projectId: owner.projectId,
 				title: "Cascade Child",
 				content: "[[Nonexistent B]]",
 				parentId: parent.id,
@@ -4098,18 +4285,26 @@ describe("Wiki link graph and backlinks (PROJ-485)", () => {
 	});
 
 	it("backlinks and broken links never cross workspace boundaries", async () => {
-		const workspaceA = await seedFixture();
-		const workspaceB = await seedFixture();
+		const workspaceA = await seedWikiFixture();
+		const workspaceB = await seedWikiFixture();
 
 		await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(workspaceA.token, workspaceA.workspace.slug),
-			body: JSON.stringify({ title: "Shared Title", content: "x" }),
+			body: JSON.stringify({
+				projectId: workspaceA.projectId,
+				title: "Shared Title",
+				content: "x",
+			}),
 		});
 		await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(workspaceB.token, workspaceB.workspace.slug),
-			body: JSON.stringify({ title: "B Source", content: "see [[Shared Title]]" }),
+			body: JSON.stringify({
+				projectId: workspaceB.projectId,
+				title: "B Source",
+				content: "see [[Shared Title]]",
+			}),
 		});
 
 		// workspace B's link can only resolve against workspace B's own pages, so it's
@@ -4135,7 +4330,7 @@ describe("Wiki link graph and backlinks (PROJ-485)", () => {
 	});
 
 	it("backfill_wiki_links (MCP, owner-only) recomputes links for pre-existing content", async () => {
-		const owner = await seedFixture({ role: "owner" });
+		const owner = await seedWikiFixture({ role: "owner" });
 		// Seed pages directly at the DB layer, bypassing reindexWikiLinks, to simulate
 		// pre-PROJ-485 content that predates the link graph.
 		const now = Math.floor(Date.now() / 1000);
@@ -4176,7 +4371,7 @@ describe("Wiki link graph and backlinks (PROJ-485)", () => {
 	});
 
 	it("backfill_wiki_links is rejected for a non-admin member", async () => {
-		const member = await seedFixture({ role: "member" });
+		const member = await seedWikiFixture({ role: "member" });
 		const result = await mcpCall(
 			member.workspace.id,
 			"backfill_wiki_links",
@@ -4191,11 +4386,13 @@ describe("Wiki link graph and backlinks (PROJ-485)", () => {
 describe("Wiki write atomicity (PROJ-511)", () => {
 	let token: string;
 	let slug: string;
+	let projectId: string;
 
 	beforeEach(async () => {
-		const fixture = await seedFixture();
+		const fixture = await seedWikiFixture();
 		token = fixture.token;
 		slug = fixture.workspace.slug;
+		projectId = fixture.projectId;
 	});
 
 	it("a slug race during create leaves wiki_links with only the winner's link, never a partial write", async () => {
@@ -4210,6 +4407,7 @@ describe("Wiki write atomicity (PROJ-511)", () => {
 				method: "POST",
 				headers: authHeaders(token, slug),
 				body: JSON.stringify({
+					projectId,
 					title: "Atomicity Race Page",
 					content: "see [[Race Target Alpha]]",
 				}),
@@ -4217,7 +4415,11 @@ describe("Wiki write atomicity (PROJ-511)", () => {
 			SELF.fetch("http://localhost/api/wiki", {
 				method: "POST",
 				headers: authHeaders(token, slug),
-				body: JSON.stringify({ title: "Atomicity Race Page", content: "see [[Race Target Beta]]" }),
+				body: JSON.stringify({
+					projectId,
+					title: "Atomicity Race Page",
+					content: "see [[Race Target Beta]]",
+				}),
 			}),
 		]);
 		const statuses = [resA.status, resB.status].sort();
@@ -4235,17 +4437,21 @@ describe("Wiki write atomicity (PROJ-511)", () => {
 		await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Atomic Runbook", content: "how to page" }),
+			body: JSON.stringify({ projectId, title: "Atomic Runbook", content: "how to page" }),
 		});
 		await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Atomic Existing", content: "x" }),
+			body: JSON.stringify({ projectId, title: "Atomic Existing", content: "x" }),
 		});
 		const sourceRes = await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Atomic Source", content: "see [[Atomic Runbook]]" }),
+			body: JSON.stringify({
+				projectId,
+				title: "Atomic Source",
+				content: "see [[Atomic Runbook]]",
+			}),
 		});
 		const source = (await sourceRes.json()) as { slug: string };
 
@@ -4340,13 +4546,15 @@ describe("computeFreshness (PROJ-489)", () => {
 describe("Wiki freshness model (PROJ-489)", () => {
 	let token: string;
 	let slug: string;
+	let projectId: string;
 	let workspaceId: string;
 	let userEmail: string;
 
 	beforeEach(async () => {
-		const fixture = await seedFixture();
+		const fixture = await seedWikiFixture();
 		token = fixture.token;
 		slug = fixture.workspace.slug;
+		projectId = fixture.projectId;
 		workspaceId = fixture.workspace.id;
 		userEmail = fixture.user.email;
 	});
@@ -4385,7 +4593,7 @@ describe("Wiki freshness model (PROJ-489)", () => {
 		const createRes = await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Overdue Runbook", content: overdueContent() }),
+			body: JSON.stringify({ projectId, title: "Overdue Runbook", content: overdueContent() }),
 		});
 		const created = (await createRes.json()) as { slug: string };
 
@@ -4401,7 +4609,7 @@ describe("Wiki freshness model (PROJ-489)", () => {
 		const createRes = await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Needs Verification", content: overdueContent() }),
+			body: JSON.stringify({ projectId, title: "Needs Verification", content: overdueContent() }),
 		});
 		const created = (await createRes.json()) as { slug: string };
 
@@ -4433,7 +4641,7 @@ describe("Wiki freshness model (PROJ-489)", () => {
 		const createRes = await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Revision Check", content: overdueContent() }),
+			body: JSON.stringify({ projectId, title: "Revision Check", content: overdueContent() }),
 		});
 		const created = (await createRes.json()) as { slug: string };
 
@@ -4460,7 +4668,7 @@ describe("Wiki freshness model (PROJ-489)", () => {
 		const createRes = await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Edited Then Verified", content: overdueContent() }),
+			body: JSON.stringify({ projectId, title: "Edited Then Verified", content: overdueContent() }),
 		});
 		const created = (await createRes.json()) as { slug: string };
 
@@ -4484,11 +4692,15 @@ describe("Wiki freshness model (PROJ-489)", () => {
 	});
 
 	it("POST /api/wiki/:slug/verify is rejected for a viewer", async () => {
-		const roles = await seedWorkspaceRoles();
+		const roles = await seedWikiRoles();
 		const createRes = await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(roles.owner.token, roles.workspace.slug),
-			body: JSON.stringify({ title: "Viewer Guard", content: overdueContent() }),
+			body: JSON.stringify({
+				projectId: roles.projectId,
+				title: "Viewer Guard",
+				content: overdueContent(),
+			}),
 		});
 		const created = (await createRes.json()) as { slug: string };
 
@@ -4504,7 +4716,7 @@ describe("Wiki freshness model (PROJ-489)", () => {
 			await mcpCall(
 				workspaceId,
 				"create_wiki_page",
-				{ title: "MCP Verify Target", content: overdueContent() },
+				{ projectId, title: "MCP Verify Target", content: overdueContent() },
 				authHeaders(token, slug)
 			)
 		);
@@ -4526,6 +4738,7 @@ describe("Wiki freshness model (PROJ-489)", () => {
 			method: "POST",
 			headers: authHeaders(token, slug),
 			body: JSON.stringify({
+				projectId,
 				title: "Stale Deploy Guide",
 				content: `${overdueContent()}\ndeploy keyword`,
 			}),
@@ -4534,6 +4747,7 @@ describe("Wiki freshness model (PROJ-489)", () => {
 			method: "POST",
 			headers: authHeaders(token, slug),
 			body: JSON.stringify({
+				projectId,
 				title: "Fresh Deploy Guide",
 				content: `${freshContent()}\ndeploy keyword`,
 			}),
@@ -4556,6 +4770,7 @@ describe("Wiki freshness model (PROJ-489)", () => {
 			method: "POST",
 			headers: authHeaders(token, slug),
 			body: JSON.stringify({
+				projectId,
 				title: "Deprecated Onboarding",
 				content: `${explicitStatusContent("deprecated")}\nonboardingkeyword`,
 			}),
@@ -4563,7 +4778,11 @@ describe("Wiki freshness model (PROJ-489)", () => {
 		await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Current Onboarding", content: "onboardingkeyword" }),
+			body: JSON.stringify({
+				projectId,
+				title: "Current Onboarding",
+				content: "onboardingkeyword",
+			}),
 		});
 
 		const res = await SELF.fetch("http://localhost/api/wiki/search?q=onboardingkeyword", {
@@ -4586,6 +4805,7 @@ describe("Wiki freshness model (PROJ-489)", () => {
 			method: "POST",
 			headers: authHeaders(token, slug),
 			body: JSON.stringify({
+				projectId,
 				title: "Securitypolicykeyword Runbook",
 				content: unverifiedContent(),
 			}),
@@ -4594,6 +4814,7 @@ describe("Wiki freshness model (PROJ-489)", () => {
 			method: "POST",
 			headers: authHeaders(token, slug),
 			body: JSON.stringify({
+				projectId,
 				title: "No Signal Page",
 				content: "buried mention of securitypolicykeyword in the body",
 			}),
@@ -4617,17 +4838,22 @@ describe("Wiki freshness model (PROJ-489)", () => {
 		await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Overdue Page", content: overdueContent() }),
-		});
-		await SELF.fetch("http://localhost/api/wiki", {
-			method: "POST",
-			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Never Verified Page", content: unverifiedContent() }),
+			body: JSON.stringify({ projectId, title: "Overdue Page", content: overdueContent() }),
 		});
 		await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
 			body: JSON.stringify({
+				projectId,
+				title: "Never Verified Page",
+				content: unverifiedContent(),
+			}),
+		});
+		await SELF.fetch("http://localhost/api/wiki", {
+			method: "POST",
+			headers: authHeaders(token, slug),
+			body: JSON.stringify({
+				projectId,
 				title: "Explicitly Stale Page",
 				content: explicitStatusContent("stale"),
 			}),
@@ -4635,12 +4861,12 @@ describe("Wiki freshness model (PROJ-489)", () => {
 		await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Fresh Page", content: freshContent() }),
+			body: JSON.stringify({ projectId, title: "Fresh Page", content: freshContent() }),
 		});
 		await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "No Signal Page", content: "plain markdown" }),
+			body: JSON.stringify({ projectId, title: "No Signal Page", content: "plain markdown" }),
 		});
 
 		// PROJ-489: 5 creates already used up this token's test-env rate limit
@@ -4659,13 +4885,13 @@ describe("Wiki freshness model (PROJ-489)", () => {
 		await mcpCall(
 			workspaceId,
 			"create_wiki_page",
-			{ title: "MCP Overdue Page", content: overdueContent() },
+			{ projectId, title: "MCP Overdue Page", content: overdueContent() },
 			authHeaders(token, slug)
 		);
 		await mcpCall(
 			workspaceId,
 			"create_wiki_page",
-			{ title: "MCP Fresh Page", content: freshContent() },
+			{ projectId, title: "MCP Fresh Page", content: freshContent() },
 			authHeaders(token, slug)
 		);
 
@@ -4681,10 +4907,10 @@ describe("Wiki freshness model (PROJ-489)", () => {
 // create_wiki_page's templateSlug, and the list_wiki_templates picker. REST/MCP parity
 // throughout, same as the other frontmatter-driven features above.
 describe("Wiki page templates (PROJ-491)", () => {
-	let token: string, slug: string, workspaceId: string;
+	let token: string, slug: string, workspaceId: string, projectId: string;
 
 	beforeEach(async () => {
-		({ token, slug, workspaceId } = await seedWorkspaceFixture());
+		({ token, slug, workspaceId, projectId } = await seedWorkspaceFixture());
 	});
 
 	const TEMPLATE_CONTENT = [
@@ -4702,7 +4928,7 @@ describe("Wiki page templates (PROJ-491)", () => {
 		const res = await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Runbook Template", content: TEMPLATE_CONTENT }),
+			body: JSON.stringify({ projectId, title: "Runbook Template", content: TEMPLATE_CONTENT }),
 		});
 		expect(res.status).toBe(201);
 		return (await res.json()) as { id: string; slug: string; isTemplate: boolean };
@@ -4725,7 +4951,11 @@ describe("Wiki page templates (PROJ-491)", () => {
 		const res = await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Deploy Runbook", templateSlug: "runbook-template" }),
+			body: JSON.stringify({
+				projectId,
+				title: "Deploy Runbook",
+				templateSlug: "runbook-template",
+			}),
 		});
 		expect(res.status).toBe(201);
 		const created = (await res.json()) as { slug: string; isTemplate: boolean; type: string };
@@ -4750,7 +4980,7 @@ describe("Wiki page templates (PROJ-491)", () => {
 			await mcpCall(
 				workspaceId,
 				"create_wiki_page",
-				{ title: "MCP Deploy Runbook", templateSlug: "runbook-template" },
+				{ projectId, title: "MCP Deploy Runbook", templateSlug: "runbook-template" },
 				authHeaders(token, slug)
 			)
 		);
@@ -4762,7 +4992,7 @@ describe("Wiki page templates (PROJ-491)", () => {
 		const res = await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Orphan Page", templateSlug: "does-not-exist" }),
+			body: JSON.stringify({ projectId, title: "Orphan Page", templateSlug: "does-not-exist" }),
 		});
 		expect(res.status).toBe(400);
 	});
@@ -4771,13 +5001,13 @@ describe("Wiki page templates (PROJ-491)", () => {
 		await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Ordinary Page", content: "# Just a page" }),
+			body: JSON.stringify({ projectId, title: "Ordinary Page", content: "# Just a page" }),
 		});
 
 		const res = await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Bad Seed", templateSlug: "ordinary-page" }),
+			body: JSON.stringify({ projectId, title: "Bad Seed", templateSlug: "ordinary-page" }),
 		});
 		expect(res.status).toBe(400);
 	});
@@ -4789,6 +5019,7 @@ describe("Wiki page templates (PROJ-491)", () => {
 			method: "POST",
 			headers: authHeaders(token, slug),
 			body: JSON.stringify({
+				projectId,
 				title: "Ambiguous Page",
 				content: "some content",
 				templateSlug: "runbook-template",
@@ -4802,7 +5033,11 @@ describe("Wiki page templates (PROJ-491)", () => {
 		await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Runbook For Deploys", content: "# Runbook body content" }),
+			body: JSON.stringify({
+				projectId,
+				title: "Runbook For Deploys",
+				content: "# Runbook body content",
+			}),
 		});
 
 		const res = await SELF.fetch("http://localhost/api/wiki/search?q=Runbook", {
@@ -4821,7 +5056,7 @@ describe("Wiki page templates (PROJ-491)", () => {
 		await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Ordinary Runbook", content: "# Not a template" }),
+			body: JSON.stringify({ projectId, title: "Ordinary Runbook", content: "# Not a template" }),
 		});
 
 		const defaultRes = await SELF.fetch("http://localhost/api/wiki", {
@@ -4847,7 +5082,7 @@ describe("Wiki page templates (PROJ-491)", () => {
 			const res = await SELF.fetch("http://localhost/api/wiki", {
 				method: "POST",
 				headers: authHeaders(token, slug),
-				body: JSON.stringify({ title, content: "x" }),
+				body: JSON.stringify({ projectId, title, content: "x" }),
 			});
 			const { id } = (await res.json()) as { id: string };
 			await env.DB.prepare("UPDATE wiki_pages SET updated_at = ? WHERE id = ?")
@@ -4887,7 +5122,11 @@ describe("Wiki page templates (PROJ-491)", () => {
 		await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Overdue Template", content: overdueTemplateContent }),
+			body: JSON.stringify({
+				projectId,
+				title: "Overdue Template",
+				content: overdueTemplateContent,
+			}),
 		});
 
 		const res = await SELF.fetch("http://localhost/api/wiki/stale-pages", {
@@ -4902,7 +5141,7 @@ describe("Wiki page templates (PROJ-491)", () => {
 		await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Regular Page", content: "# Not a template" }),
+			body: JSON.stringify({ projectId, title: "Regular Page", content: "# Not a template" }),
 		});
 
 		const res = await SELF.fetch("http://localhost/api/wiki/templates", {
@@ -4917,7 +5156,7 @@ describe("Wiki page templates (PROJ-491)", () => {
 		const res = await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Templates", slug: "templates", content: "" }),
+			body: JSON.stringify({ projectId, title: "Templates", slug: "templates", content: "" }),
 		});
 		expect(res.status).toBe(400);
 	});
@@ -4935,9 +5174,9 @@ describe("Wiki page templates (PROJ-491)", () => {
 // PROJ-491 (R9): createWorkspace seeds the three built-in templates under a "Templates"
 // parent page — exercised against the real service (not the seedWorkspace test helper,
 // which bypasses createWorkspace entirely) so this only runs where it matters.
-describe("Wiki built-in template seeding on workspace creation (PROJ-491)", () => {
+describe("Wiki built-in template seeding on first project creation (PROJ-491)", () => {
 	it("seeds a Templates parent page plus runbook/adr/spec templates", async () => {
-		const fixture = await seedFixture({ role: "owner" });
+		const fixture = await seedWikiFixture({ role: "owner" });
 		const ownerHeaders = authHeaders(fixture.token, fixture.workspace.slug);
 		const newSlug = `seed-test-${crypto.randomUUID().slice(0, 8)}`;
 
@@ -4952,6 +5191,7 @@ describe("Wiki built-in template seeding on workspace creation (PROJ-491)", () =
 
 		const newToken = await seedToken(created.id, fixture.user.id);
 		const newHeaders = authHeaders(newToken, created.slug);
+		await mcpCall(created.id, "create_project", { name: "Seed Project", key: "SEED" }, newHeaders);
 
 		const listRes = await SELF.fetch("http://localhost/api/wiki/templates", {
 			headers: newHeaders,
@@ -4988,7 +5228,7 @@ describe("Wiki built-in template seeding on workspace creation (PROJ-491)", () =
 	// wiki_fts mirror row like every other write path maintains, or it's invisible to
 	// search_wiki until someone happens to edit it.
 	it("the seeded Templates parent page is findable via search_wiki", async () => {
-		const fixture = await seedFixture({ role: "owner" });
+		const fixture = await seedWikiFixture({ role: "owner" });
 		const ownerHeaders = authHeaders(fixture.token, fixture.workspace.slug);
 		const newSlug = `seed-fts-test-${crypto.randomUUID().slice(0, 8)}`;
 
@@ -5002,6 +5242,7 @@ describe("Wiki built-in template seeding on workspace creation (PROJ-491)", () =
 		);
 		const newToken = await seedToken(created.id, fixture.user.id);
 		const newHeaders = authHeaders(newToken, created.slug);
+		await mcpCall(created.id, "create_project", { name: "Seed Project", key: "SEED" }, newHeaders);
 
 		const searchRes = await SELF.fetch("http://localhost/api/wiki/search?q=Templates", {
 			headers: newHeaders,
@@ -5009,6 +5250,286 @@ describe("Wiki built-in template seeding on workspace creation (PROJ-491)", () =
 		expect(searchRes.status).toBe(200);
 		const results = (await searchRes.json()) as Array<{ title: string }>;
 		expect(results.map((r) => r.title)).toContain("Templates");
+	});
+
+	it("seeds nothing at workspace creation, then a full set into every project (PROJ-309)", async () => {
+		const fixture = await seedWikiFixture({ role: "owner" });
+		const created = mcpData<{ id: string; slug: string }>(
+			await mcpCall(
+				fixture.workspace.id,
+				"create_workspace",
+				{ slug: `seed-once-${crypto.randomUUID().slice(0, 8)}`, name: "Seed Once" },
+				authHeaders(fixture.token, fixture.workspace.slug)
+			)
+		);
+		const newHeaders = authHeaders(await seedToken(created.id, fixture.user.id), created.slug);
+		expect(await pagesOf(created.id)).toEqual([]);
+
+		const first = mcpData<{ id: string }>(
+			await mcpCall(created.id, "create_project", { name: "First", key: "FIRST" }, newHeaders)
+		);
+		const second = mcpData<{ id: string }>(
+			await mcpCall(created.id, "create_project", { name: "Second", key: "SECOND" }, newHeaders)
+		);
+
+		const pages = await pagesOf(created.id);
+		const setOf = (projectId: string) => {
+			const own = pages.filter((p) => p.project_id === projectId);
+			const parent = own.find((p) => p.slug.startsWith("page-templates"));
+			return {
+				slugs: own.map((p) => p.slug),
+				parented: own.filter((p) => p !== parent).every((p) => p.parent_id === parent?.id),
+			};
+		};
+		expect(setOf(first.id)).toEqual({
+			slugs: ["page-templates", "templates-adr", "templates-runbook", "templates-spec"],
+			parented: true,
+		});
+		expect(setOf(second.id)).toEqual({
+			slugs: [
+				"page-templates-second",
+				"templates-adr-second",
+				"templates-runbook-second",
+				"templates-spec-second",
+			],
+			parented: true,
+		});
+	});
+
+	it("suffixes a project's templates with key and id prefix when its key's slugs are taken (PROJ-309)", async () => {
+		const { workspaceId, headers } = await emptyWorkspace();
+		const first = mcpData<{ id: string }>(
+			await mcpCall(workspaceId, "create_project", { name: "First", key: "FIRST" }, headers)
+		);
+		await mcpCall(
+			workspaceId,
+			"create_wiki_page",
+			{ projectId: first.id, title: "Taken", slug: "templates-adr-shop" },
+			headers
+		);
+
+		const shop = mcpData<{ id: string }>(
+			await mcpCall(workspaceId, "create_project", { name: "Shop", key: "SHOP" }, headers)
+		);
+
+		const sfx = `-shop-${shop.id.slice(0, 8)}`;
+		expect(
+			(await pagesOf(workspaceId)).filter((p) => p.project_id === shop.id).map((p) => p.slug)
+		).toEqual([
+			`page-templates${sfx}`,
+			`templates-adr${sfx}`,
+			`templates-runbook${sfx}`,
+			`templates-spec${sfx}`,
+		]);
+	});
+
+	it("a member granted only the second project lists and uses that project's templates, not another project's (PROJ-309)", async () => {
+		const { workspaceId, headers } = await emptyWorkspace();
+		await mcpCall(workspaceId, "create_project", { name: "First", key: "FIRST" }, headers);
+		const second = mcpData<{ id: string }>(
+			await mcpCall(workspaceId, "create_project", { name: "Second", key: "SECOND" }, headers)
+		);
+		const member = await seedUser(`tpl-${crypto.randomUUID().slice(0, 8)}@example.com`);
+		await seedMember(workspaceId, member.id, "member");
+		await seedGroupGrant(workspaceId, member.id, second.id);
+		const slug = (
+			await env.DB.prepare("SELECT slug FROM workspaces WHERE id = ?")
+				.bind(workspaceId)
+				.first<{ slug: string }>()
+		)?.slug as string;
+		const memberHeaders = authHeaders(await seedToken(workspaceId, member.id), slug);
+
+		const listed = async (query: string) => {
+			const res = await SELF.fetch(`http://localhost/api/wiki/templates${query}`, {
+				headers: memberHeaders,
+			});
+			expect(res.status).toBe(200);
+			return ((await res.json()) as Array<{ slug: string }>).map((t) => t.slug).sort();
+		};
+		const secondTemplates = [
+			"templates-adr-second",
+			"templates-runbook-second",
+			"templates-spec-second",
+		];
+		expect(await listed(`?projectId=${second.id}`)).toEqual(secondTemplates);
+		expect(await listed("")).toEqual(secondTemplates);
+		expect(
+			mcpData<Array<{ slug: string }>>(
+				await mcpCall(workspaceId, "list_wiki_templates", { projectId: second.id }, memberHeaders)
+			)
+				.map((t) => t.slug)
+				.sort()
+		).toEqual(secondTemplates);
+
+		const create = (projectId: string, templateSlug: string, headersFor = memberHeaders) =>
+			SELF.fetch("http://localhost/api/wiki", {
+				method: "POST",
+				headers: { ...headersFor, "Content-Type": "application/json" },
+				body: JSON.stringify({ projectId, title: `From ${templateSlug}`, templateSlug }),
+			});
+		const made = await create(second.id, "templates-adr-second");
+		expect(made.status).toBe(201);
+		const page = (await (
+			await SELF.fetch(
+				`http://localhost/api/wiki/${((await made.json()) as { slug: string }).slug}`,
+				{
+					headers: memberHeaders,
+				}
+			)
+		).json()) as { content: string; project_id: string };
+		expect(page.project_id).toBe(second.id);
+		expect(page.content).toMatch(/# ADR NNNN/);
+
+		const crossProject = await create(second.id, "templates-adr", headers);
+		expect(crossProject.status).toBe(400);
+		expect(JSON.stringify(await crossProject.json())).toMatch(/another project/);
+	});
+
+	it("a member's other-project templateSlug fails like a missing one when they can't see it, and as cross-project when they can (PROJ-309)", async () => {
+		const { workspaceId, headers } = await emptyWorkspace();
+		const first = mcpData<{ id: string }>(
+			await mcpCall(workspaceId, "create_project", { name: "First", key: "FIRST" }, headers)
+		);
+		const second = mcpData<{ id: string }>(
+			await mcpCall(workspaceId, "create_project", { name: "Second", key: "SECOND" }, headers)
+		);
+		const slug = (
+			await env.DB.prepare("SELECT slug FROM workspaces WHERE id = ?")
+				.bind(workspaceId)
+				.first<{ slug: string }>()
+		)?.slug as string;
+		const memberOf = async (...projectIds: string[]) => {
+			const member = await seedUser(`tpl-${crypto.randomUUID().slice(0, 8)}@example.com`);
+			await seedMember(workspaceId, member.id, "member");
+			for (const id of projectIds) await seedGroupGrant(workspaceId, member.id, id);
+			return authHeaders(await seedToken(workspaceId, member.id), slug);
+		};
+		const create = async (memberHeaders: Record<string, string>, templateSlug: string) => {
+			const res = await SELF.fetch("http://localhost/api/wiki", {
+				method: "POST",
+				headers: { ...memberHeaders, "Content-Type": "application/json" },
+				body: JSON.stringify({ projectId: second.id, title: "From template", templateSlug }),
+			});
+			return { status: res.status, body: JSON.stringify(await res.json()) };
+		};
+
+		const onlySecond = await memberOf(second.id);
+		const hidden = await create(onlySecond, "templates-adr");
+		const missing = await create(onlySecond, "no-such-template");
+		expect(hidden.status).toBe(400);
+		expect(hidden.body).toBe(missing.body.replace("no-such-template", "templates-adr"));
+
+		const both = await memberOf(first.id, second.id);
+		const crossProject = await create(both, "templates-adr");
+		expect(crossProject.status).toBe(400);
+		expect(crossProject.body).toMatch(/another project/);
+	});
+
+	async function emptyWorkspace() {
+		const fixture = await seedWikiFixture({ role: "owner" });
+		const created = mcpData<{ id: string; slug: string }>(
+			await mcpCall(
+				fixture.workspace.id,
+				"create_workspace",
+				{ slug: `seed-ws-${crypto.randomUUID().slice(0, 8)}`, name: "Seed WS" },
+				authHeaders(fixture.token, fixture.workspace.slug)
+			)
+		);
+		const headers = authHeaders(await seedToken(created.id, fixture.user.id), created.slug);
+		return { workspaceId: created.id, userId: fixture.user.id, headers };
+	}
+
+	async function pagesOf(workspaceId: string) {
+		return (
+			await env.DB.prepare(
+				"SELECT id, slug, project_id, parent_id FROM wiki_pages WHERE workspace_id = ? ORDER BY slug"
+			)
+				.bind(workspaceId)
+				.all<{ id: string; slug: string; project_id: string | null; parent_id: string | null }>()
+		).results;
+	}
+
+	it("the first project adopts pages left without a project and seeds only missing templates (PROJ-309)", async () => {
+		const { workspaceId, userId, headers } = await emptyWorkspace();
+		const parentId = crypto.randomUUID();
+		for (const [id, slug, parent] of [
+			[parentId, "page-templates", null],
+			[crypto.randomUUID(), "templates-runbook", parentId],
+			[crypto.randomUUID(), "old-worker-page", null],
+		]) {
+			await env.DB.prepare(
+				"INSERT INTO wiki_pages (id, workspace_id, project_id, slug, title, content, parent_id, created_by_id, updated_by_id, created_at, updated_at, tags, owners, is_template) VALUES (?, ?, NULL, ?, ?, '', ?, ?, ?, 1000, 1000, '[]', '[]', 0)"
+			)
+				.bind(id, workspaceId, slug, slug, parent, userId, userId)
+				.run();
+		}
+
+		const res = await mcpCall<{ content: Array<{ text: string }> }>(
+			workspaceId,
+			"create_project",
+			{ name: "First", key: "FIRST" },
+			headers
+		);
+		expect(toolError(res)).toBeUndefined();
+		const first = mcpData<{ id: string }>(res);
+
+		const pages = await pagesOf(workspaceId);
+		expect(pages.map((p) => p.slug)).toEqual([
+			"old-worker-page",
+			"page-templates",
+			"templates-adr",
+			"templates-runbook",
+			"templates-spec",
+		]);
+		expect(new Set(pages.map((p) => p.project_id))).toEqual(new Set([first.id]));
+		expect(pages.find((p) => p.slug === "templates-adr")?.parent_id).toBe(parentId);
+	});
+
+	it("a project that commits just before another's batch still leaves both with a full set of templates (PROJ-309)", async () => {
+		const { workspaceId, userId } = await emptyWorkspace();
+		const ctx = (db: D1Database) => ({
+			db,
+			kv: env.KV,
+			r2: env.R2,
+			workspaceId,
+			userId,
+			role: "owner" as const,
+		});
+		let raced = false;
+		const race = async () => {
+			if (raced) return;
+			raced = true;
+			await createProject(ctx(env.DB), { name: "Two", key: "TWO" });
+		};
+		const racingDb = new Proxy(env.DB, {
+			get(target, prop) {
+				if (prop === "batch") {
+					return async (stmts: D1PreparedStatement[]) => {
+						await race();
+						return target.batch(stmts);
+					};
+				}
+				const value = Reflect.get(target, prop);
+				return typeof value === "function" ? value.bind(target) : value;
+			},
+		});
+
+		const one = await createProject(ctx(racingDb), { name: "One", key: "ONE" });
+
+		expect(raced).toBe(true);
+		const pages = await pagesOf(workspaceId);
+		expect(pages.filter((p) => p.project_id === one.id).map((p) => p.slug)).toEqual([
+			"page-templates-one",
+			"templates-adr-one",
+			"templates-runbook-one",
+			"templates-spec-one",
+		]);
+		expect(pages.filter((p) => p.project_id !== one.id).map((p) => p.slug)).toEqual([
+			"page-templates",
+			"templates-adr",
+			"templates-runbook",
+			"templates-spec",
+		]);
 	});
 });
 
@@ -5018,15 +5539,17 @@ describe("Wiki watchers + list_wiki_changes (PROJ-493)", () => {
 	let token: string;
 	let userId: string;
 	let slug: string;
+	let projectId: string;
 	let workspaceId: string;
 
 	beforeEach(async () => {
 		// admin: several tests (cascade delete, delta-delete) delete workspace-level
 		// pages, which requireWikiDelete restricts to admin/owner.
-		const fixture = await seedFixture({ role: "admin" });
+		const fixture = await seedWikiFixture({ role: "admin" });
 		token = fixture.token;
 		userId = fixture.user.id;
 		slug = fixture.workspace.slug;
+		projectId = fixture.projectId;
 		workspaceId = fixture.workspace.id;
 	});
 
@@ -5038,7 +5561,7 @@ describe("Wiki watchers + list_wiki_changes (PROJ-493)", () => {
 		const res = await req("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title, content, slug: pageSlug }),
+			body: JSON.stringify({ projectId, title, content, slug: pageSlug }),
 		});
 		expect(res.status).toBe(201);
 		return (await res.json()) as { id: string; slug: string };
@@ -5053,7 +5576,7 @@ describe("Wiki watchers + list_wiki_changes (PROJ-493)", () => {
 		const res = await req("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title, content, slug: pageSlug, parentId }),
+			body: JSON.stringify({ projectId, title, content, slug: pageSlug, parentId }),
 		});
 		expect(res.status).toBe(201);
 		return (await res.json()) as { id: string; slug: string };
@@ -5062,6 +5585,9 @@ describe("Wiki watchers + list_wiki_changes (PROJ-493)", () => {
 	async function seedWatcher(role = "member") {
 		const user = await seedUser(`watcher-${crypto.randomUUID().slice(0, 8)}@example.com`);
 		await seedMember(workspaceId, user.id, role);
+		if (role === "member" || role === "viewer") {
+			await seedGroupGrant(workspaceId, user.id, projectId, role);
+		}
 		const watcherToken = await seedToken(workspaceId, user.id);
 		return { user, token: watcherToken };
 	}
@@ -5630,12 +6156,14 @@ describe("Wiki watchers + list_wiki_changes (PROJ-493)", () => {
 describe("Wiki server-side drafts (PROJ-495)", () => {
 	let token: string;
 	let slug: string;
+	let projectId: string;
 	let workspaceId: string;
 
 	beforeEach(async () => {
-		const fixture = await seedFixture({ role: "admin" });
+		const fixture = await seedWikiFixture({ role: "admin" });
 		token = fixture.token;
 		slug = fixture.workspace.slug;
+		projectId = fixture.projectId;
 		workspaceId = fixture.workspace.id;
 	});
 
@@ -5647,7 +6175,7 @@ describe("Wiki server-side drafts (PROJ-495)", () => {
 		const res = await req("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title, content, slug: pageSlug }),
+			body: JSON.stringify({ projectId, title, content, slug: pageSlug }),
 		});
 		expect(res.status).toBe(201);
 		return (await res.json()) as { id: string; slug: string };
@@ -5807,6 +6335,7 @@ describe("Wiki server-side drafts (PROJ-495)", () => {
 			method: "POST",
 			headers: authHeaders(token, slug),
 			body: JSON.stringify({
+				projectId,
 				title: "Draft Delete Child",
 				content: "content",
 				slug: "draft-delete-child",
@@ -5912,14 +6441,16 @@ describe("Wiki server-side drafts (PROJ-495)", () => {
 describe("Wiki trash (PROJ-496)", () => {
 	let token: string;
 	let slug: string;
+	let projectId: string;
 	let workspaceId: string;
 
 	beforeEach(async () => {
 		// admin: deleteWikiPage/undeleteWikiPage/purgeExpiredWikiPages on a workspace-level
 		// page all require admin/owner (requireWikiDelete / isWorkspaceAdmin).
-		const fixture = await seedFixture({ role: "admin" });
+		const fixture = await seedWikiFixture({ role: "admin" });
 		token = fixture.token;
 		slug = fixture.workspace.slug;
+		projectId = fixture.projectId;
 		workspaceId = fixture.workspace.id;
 	});
 
@@ -5931,7 +6462,7 @@ describe("Wiki trash (PROJ-496)", () => {
 		const res = await req("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title, content, ...opts }),
+			body: JSON.stringify({ projectId, title, content, ...opts }),
 		});
 		expect(res.status).toBe(201);
 		return (await res.json()) as { id: string; slug: string };
@@ -6303,11 +6834,15 @@ describe("Wiki trash (PROJ-496)", () => {
 	});
 
 	it("purge only removes trash in the caller's own workspace", async () => {
-		const other = await seedFixture({ role: "admin" });
+		const other = await seedWikiFixture({ role: "admin" });
 		const createOtherRes = await req("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(other.token, other.workspace.slug),
-			body: JSON.stringify({ title: "Other Workspace Trash Page", content: "content" }),
+			body: JSON.stringify({
+				projectId: other.projectId,
+				title: "Other Workspace Trash Page",
+				content: "content",
+			}),
 		});
 		const otherPage = (await createOtherRes.json()) as { id: string; slug: string };
 		await req(`http://localhost/api/wiki/${otherPage.slug}`, {
@@ -6331,11 +6866,15 @@ describe("Wiki trash (PROJ-496)", () => {
 	});
 
 	it("trash list/undelete/purge never reach across workspaces", async () => {
-		const other = await seedFixture({ role: "admin" });
+		const other = await seedWikiFixture({ role: "admin" });
 		const createOtherRes = await req("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(other.token, other.workspace.slug),
-			body: JSON.stringify({ title: "Cross Workspace Trash Page", content: "content" }),
+			body: JSON.stringify({
+				projectId: other.projectId,
+				title: "Cross Workspace Trash Page",
+				content: "content",
+			}),
 		});
 		const otherPage = (await createOtherRes.json()) as { id: string; slug: string };
 		await req(`http://localhost/api/wiki/${otherPage.slug}`, {
@@ -6537,13 +7076,15 @@ describe("Wiki trash (PROJ-496)", () => {
 describe("wiki slug/id collisions (PROJ-812)", () => {
 	let token: string;
 	let slug: string;
+	let projectId: string;
 	let workspaceId: string;
 	let userId: string;
 
 	beforeEach(async () => {
-		const fixture = await seedFixture({ role: "admin" });
+		const fixture = await seedWikiFixture({ role: "admin" });
 		token = fixture.token;
 		slug = fixture.workspace.slug;
+		projectId = fixture.projectId;
 		workspaceId = fixture.workspace.id;
 		userId = fixture.user.id;
 	});
@@ -6552,7 +7093,7 @@ describe("wiki slug/id collisions (PROJ-812)", () => {
 		return resetRateLimitAndFetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify(body),
+			body: JSON.stringify({ projectId, ...body }),
 		});
 	}
 
@@ -6627,5 +7168,143 @@ describe("wiki slug/id collisions (PROJ-812)", () => {
 		expect(byId[target.id].deleted_at).not.toBeNull();
 		expect(byId[impostorId].title).toBe("Impostor");
 		expect(byId[impostorId].deleted_at).toBeNull();
+	});
+});
+
+describe("Wiki pages require a project (PROJ-309)", () => {
+	it("REST create without projectId is a 400 naming projectId", async () => {
+		const fixture = await seedWikiFixture({ role: "owner" });
+		const res = await resetRateLimitAndFetch("http://localhost/api/wiki", {
+			method: "POST",
+			headers: authHeaders(fixture.token, fixture.workspace.slug),
+			body: JSON.stringify({ title: "Orphan" }),
+		});
+		expect(res.status).toBe(400);
+		const body = (await res.json()) as { error: { fieldErrors: Record<string, unknown> } };
+		expect(body.error.fieldErrors).toHaveProperty("projectId");
+	});
+
+	it("MCP create_wiki_page without projectId is a validation error", async () => {
+		const fixture = await seedWikiFixture({ role: "owner" });
+		const res = await mcpCall(
+			fixture.workspace.id,
+			"create_wiki_page",
+			{ title: "Orphan" },
+			authHeaders(fixture.token, fixture.workspace.slug)
+		);
+		expect(toolError(res)?.code).toBe("validation");
+	});
+
+	it("a page with no project is hidden from a member and shown to an admin", async () => {
+		const member = await seedWikiFixture({ role: "member" });
+		const workspaceId = member.workspace.id;
+		const admin = await seedUser(`admin-${crypto.randomUUID().slice(0, 8)}@example.com`);
+		await seedMember(workspaceId, admin.id, "admin");
+		const adminHeaders = authHeaders(await seedToken(workspaceId, admin.id), member.workspace.slug);
+		const memberHeaders = authHeaders(member.token, member.workspace.slug);
+		await env.DB.prepare(
+			"INSERT INTO wiki_pages (id, workspace_id, project_id, slug, title, content, created_by_id, updated_by_id, created_at, updated_at, tags, owners, is_template) VALUES (?, ?, NULL, 'stray-page', 'Stray Page', 'stray body', ?, ?, 1000, 1000, '[]', '[]', 0)"
+		)
+			.bind(crypto.randomUUID(), workspaceId, admin.id, admin.id)
+			.run();
+
+		const slugsFor = async (headers: Record<string, string>) =>
+			(
+				(await (
+					await resetRateLimitAndFetch("http://localhost/api/wiki", { headers })
+				).json()) as Array<{
+					slug: string;
+				}>
+			).map((p) => p.slug);
+		expect(await slugsFor(memberHeaders)).not.toContain("stray-page");
+		expect(await slugsFor(adminHeaders)).toContain("stray-page");
+
+		const memberGet = await resetRateLimitAndFetch("http://localhost/api/wiki/stray-page", {
+			headers: memberHeaders,
+		});
+		expect(memberGet.status).toBe(404);
+		const adminGet = await resetRateLimitAndFetch("http://localhost/api/wiki/stray-page", {
+			headers: adminHeaders,
+		});
+		expect(adminGet.status).toBe(200);
+	});
+
+	async function strayFixture() {
+		const member = await seedWikiFixture({ role: "member" });
+		const workspaceId = member.workspace.id;
+		const admin = await seedUser(`admin-${crypto.randomUUID().slice(0, 8)}@example.com`);
+		await seedMember(workspaceId, admin.id, "admin");
+		const adminHeaders = authHeaders(await seedToken(workspaceId, admin.id), member.workspace.slug);
+		const memberHeaders = authHeaders(member.token, member.workspace.slug);
+		return { member, admin, workspaceId, adminHeaders, memberHeaders };
+	}
+
+	it("hides a page with no project's notifications from a member; a purged page shows only its delete (PROJ-309)", async () => {
+		const { member, admin, workspaceId, adminHeaders, memberHeaders } = await strayFixture();
+		const strayId = crypto.randomUUID();
+		await env.DB.prepare(
+			"INSERT INTO wiki_pages (id, workspace_id, project_id, slug, title, content, created_by_id, updated_by_id, created_at, updated_at, tags, owners, is_template) VALUES (?, ?, NULL, 'stray-note', 'Stray', '', ?, ?, 1000, 1000, '[]', '[]', 0)"
+		)
+			.bind(strayId, workspaceId, admin.id, admin.id)
+			.run();
+		const notify = (userId: string, pageId: string, slug: string, action = "updated") =>
+			env.DB.prepare(
+				"INSERT INTO wiki_notifications (id, workspace_id, user_id, page_id, page_slug, page_title, action, actor_id, summary, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'edited', 1000)"
+			)
+				.bind(crypto.randomUUID(), workspaceId, userId, pageId, slug, slug, action, admin.id)
+				.run();
+		await notify(member.user.id, strayId, "stray-note");
+		await notify(member.user.id, crypto.randomUUID(), "purged-update");
+		await notify(member.user.id, crypto.randomUUID(), "purged-delete", "deleted");
+		await notify(admin.id, strayId, "stray-note");
+
+		const slugsFor = async (headers: Record<string, string>) =>
+			(
+				(await (
+					await resetRateLimitAndFetch("http://localhost/api/wiki/notifications", { headers })
+				).json()) as Array<{ slug: string }>
+			).map((n) => n.slug);
+		expect(await slugsFor(memberHeaders)).toEqual(["purged-delete"]);
+		expect(await slugsFor(adminHeaders)).toEqual(["stray-note"]);
+	});
+
+	it("counts only admins as able to read content with no project (PROJ-309)", async () => {
+		const { member, admin, workspaceId } = await strayFixture();
+		const readers = await usersWithProjectReadAccess({ db: env.DB, workspaceId }, null, [
+			member.user.id,
+			admin.id,
+		]);
+		expect([...readers]).toEqual([admin.id]);
+	});
+
+	it("an admin's backlinks include a source page with no project (PROJ-309)", async () => {
+		const { member, workspaceId, adminHeaders, memberHeaders } = await strayFixture();
+		const create = async (title: string, content: string) => {
+			const res = await resetRateLimitAndFetch("http://localhost/api/wiki", {
+				method: "POST",
+				headers: memberHeaders,
+				body: JSON.stringify({ title, content, projectId: member.projectId }),
+			});
+			expect(res.status).toBe(201);
+			return (await res.json()) as { id: string; slug: string };
+		};
+		const target = await create("Backlink Target", "");
+		const source = await create("Backlink Source", "see [[Backlink Target]]");
+		await env.DB.prepare(
+			"UPDATE wiki_pages SET project_id = NULL WHERE id = ? AND workspace_id = ?"
+		)
+			.bind(source.id, workspaceId)
+			.run();
+
+		const backlinksFor = async (headers: Record<string, string>) =>
+			(
+				(await (
+					await resetRateLimitAndFetch(`http://localhost/api/wiki/${target.slug}/backlinks`, {
+						headers,
+					})
+				).json()) as Array<{ pageId: string }>
+			).map((b) => b.pageId);
+		expect(await backlinksFor(adminHeaders)).toEqual([source.id]);
+		expect(await backlinksFor(memberHeaders)).toEqual([]);
 	});
 });

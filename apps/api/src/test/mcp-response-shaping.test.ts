@@ -425,7 +425,11 @@ describe("PROJ-891: MCP tools", () => {
 
 	it("search_wiki and list_wiki_changes page with next/cursor", async () => {
 		for (const t of ["Alpha Guide", "Alpha Notes", "Alpha Ideas"]) {
-			await tool("create_wiki_page", { title: t, content: "alpha content" });
+			await tool("create_wiki_page", {
+				projectId: f.projectId,
+				title: t,
+				content: "alpha content",
+			});
 		}
 		const p1 = await tool<{ items: unknown[]; next?: string }>("search_wiki", {
 			query: "alpha",
@@ -452,7 +456,7 @@ describe("PROJ-891: MCP tools", () => {
 	});
 
 	it("wiki_tree returns {items}", async () => {
-		await tool("create_wiki_page", { title: "Root", content: "x" });
+		await tool("create_wiki_page", { projectId: f.projectId, title: "Root", content: "x" });
 		const tree = await tool<{ items: unknown[] }>("wiki_tree", {});
 		expect(tree.items.length).toBeGreaterThan(0);
 	});
@@ -480,7 +484,7 @@ describe("PROJ-891: MCP tools", () => {
 	});
 
 	it("list_wiki_changes: no changes means no `next`; an empty cursor does not replay from the epoch", async () => {
-		await tool("create_wiki_page", { title: "Some Page", content: "x" });
+		await tool("create_wiki_page", { projectId: f.projectId, title: "Some Page", content: "x" });
 		const future = Math.floor(Date.now() / 1000) + 3600;
 		const none = await tool<{ items: unknown[]; next?: string }>("list_wiki_changes", {
 			since: future,
@@ -498,6 +502,7 @@ describe("PROJ-891: MCP tools", () => {
 	it("list_wiki_changes: `next` advances when the batch had changes, and a section read is flagged partial", async () => {
 		const slug = (
 			await tool<{ slug: string }>("create_wiki_page", {
+				projectId: f.projectId,
 				title: "Sect Page",
 				content: "# A\nalpha\n## B\nbeta\n",
 			})

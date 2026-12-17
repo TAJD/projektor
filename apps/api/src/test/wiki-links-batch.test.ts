@@ -3,21 +3,22 @@
 
 import { env, SELF } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { authHeaders, seedFixture } from "./helpers";
+import { authHeaders, seedFixture, seedProject } from "./helpers";
 
 describe("PROJ-858: batched slug link resolution on save", () => {
 	afterEach(() => vi.restoreAllMocks());
 
 	it("200 distinct slug links (direct, redirected, missing) resolve correctly in O(1) reads", async () => {
 		const { workspace, user, token } = await seedFixture({ role: "owner" });
+		const project = await seedProject(workspace.id);
 		const now = Math.floor(Date.now() / 1000);
 		const insertPage = (id: string, slug: string, title: string, deletedAt: number | null = null) =>
 			env.DB.prepare(
 				`INSERT INTO wiki_pages (id, workspace_id, project_id, slug, title, content, parent_id,
 				   created_by_id, updated_by_id, created_at, updated_at, deleted_at)
-				 VALUES (?, ?, NULL, ?, ?, '', NULL, ?, ?, ?, ?, ?)`
+				 VALUES (?, ?, ?, ?, ?, '', NULL, ?, ?, ?, ?, ?)`
 			)
-				.bind(id, workspace.id, slug, title, user.id, user.id, now, now, deletedAt)
+				.bind(id, workspace.id, project.id, slug, title, user.id, user.id, now, now, deletedAt)
 				.run();
 
 		// 80 pages linked by their current slug.
@@ -58,7 +59,7 @@ describe("PROJ-858: batched slug link resolution on save", () => {
 		const res = await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, workspace.slug),
-			body: JSON.stringify({ title: "Hub", content: links.join("\n") }),
+			body: JSON.stringify({ title: "Hub", content: links.join("\n"), projectId: project.id }),
 		});
 		expect(res.status).toBe(201);
 		vi.restoreAllMocks();

@@ -73,9 +73,18 @@ describe("PROJ-923: explicit cleanup on delete", () => {
 		const project = await seedProject(workspace.id, "TMP");
 		await seedGroupGrant(workspace.id, user.id, project.id);
 		await env.DB.prepare("DELETE FROM projects WHERE id = ?").bind(project.id).run();
-		const page = (await createWikiPage(ctx, { title: "Workspace page", content: "x" })) as {
+		const pageProject = await seedProject(workspace.id, "PGE");
+		const page = (await createWikiPage(ctx, {
+			title: "Project page",
+			content: "x",
+			projectId: pageProject.id,
+		})) as {
 			id: string;
 		};
+		await env.DB.prepare("UPDATE wiki_pages SET project_id = NULL WHERE id = ?")
+			.bind(page.id)
+			.run();
+		await env.DB.prepare("DELETE FROM projects WHERE id = ?").bind(pageProject.id).run();
 
 		await deleteWorkspace(ctx, workspace.slug, "some-other-default");
 

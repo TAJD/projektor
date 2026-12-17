@@ -2,7 +2,7 @@ import { env } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ServiceCtx } from "../services/types";
 import { createWikiPage, patchWikiPage, updateWikiPage } from "../services/wiki";
-import { seedFixture, seedMember, seedUser } from "./helpers";
+import { seedFixture, seedMember, seedProject, seedUser } from "./helpers";
 
 function trackD1RoundTrips() {
 	let count = 0;
@@ -52,6 +52,7 @@ type Setup = Awaited<ReturnType<typeof setup>>;
 
 async function setup(depth: number) {
 	const { workspace, user } = await seedFixture({ role: "owner" });
+	const project = await seedProject(workspace.id);
 	const watcher = await seedUser(`w-${crypto.randomUUID().slice(0, 8)}@example.com`);
 	await seedMember(workspace.id, watcher.id, "owner");
 	const pending: Promise<unknown>[] = [];
@@ -73,6 +74,7 @@ async function setup(depth: number) {
 			title: `Page ${i}`,
 			content: "# H\n\nbody",
 			parentId,
+			projectId: project.id,
 		});
 		ids.push(page.id);
 		parentId = page.id;

@@ -80,7 +80,11 @@ describe("PROJ-893: MCP tool failures are isError results", () => {
 	});
 
 	it("validation: the offending fields are named in `fields`, not restated in a hint", async () => {
-		const e = await failure("create_wiki_page", { title: "", content: "x" });
+		const e = await failure("create_wiki_page", {
+			projectId: f.projectId,
+			title: "",
+			content: "x",
+		});
 		expect(e.code).toBe("validation");
 		expect(Object.keys(e.fields ?? {})).toContain("title");
 		expect(e.hint).toBeUndefined();
@@ -121,8 +125,13 @@ describe("PROJ-893: MCP tool failures are isError results", () => {
 
 	it("conflict on a stale wiki save: retry with the current revision, which is in details (PROJ-1014)", async () => {
 		const created = JSON.parse(
-			(await call("create_wiki_page", { title: "Locked Doc", content: "v1" })).result?.content?.[0]
-				.text ?? "{}"
+			(
+				await call("create_wiki_page", {
+					projectId: f.projectId,
+					title: "Locked Doc",
+					content: "v1",
+				})
+			).result?.content?.[0].text ?? "{}"
 		) as { slug: string };
 		await call("update_wiki_page", { slug: created.slug, content: "v2" });
 		const revisions = JSON.parse(

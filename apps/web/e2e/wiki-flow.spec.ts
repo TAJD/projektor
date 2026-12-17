@@ -20,7 +20,7 @@ const INITIAL_CONTENT = "Hello from E2E wiki test";
 const UPDATED_CONTENT = "Updated by E2E wiki test";
 
 async function openWiki(page: Page, ctx: E2EContext) {
-	await page.goto("/wiki");
+	await page.goto(`/wiki?projectId=${ctx.grantedProjectId}`);
 	await waitForHydration(page, "WikiPage");
 }
 

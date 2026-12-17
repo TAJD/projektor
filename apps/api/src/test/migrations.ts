@@ -87,6 +87,8 @@ import m0083 from "../../../../packages/db/migrations/0083_feedback_source_token
 import m0083ProjectColor from "../../../../packages/db/migrations/0083_project_color.sql?raw";
 import m0084 from "../../../../packages/db/migrations/0084_issue_assignees.sql?raw";
 import m0085 from "../../../../packages/db/migrations/0085_wiki_share_tokens.sql?raw";
+import m0086 from "../../../../packages/db/migrations/0086_wiki_project_required.sql?raw";
+import m0087 from "../../../../packages/db/migrations/0087_wiki_templates_per_project.sql?raw";
 
 export const MIGRATIONS = [
 	m0000,
@@ -176,4 +178,6 @@ export const MIGRATIONS = [
 	m0083ProjectColor,
 	m0084,
 	m0085,
+	m0086,
+	m0087,
 ];
