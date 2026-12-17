@@ -120,7 +120,11 @@ describe("MCP argument coercion fixes", () => {
 	describe("PROJ-1035: search_wiki numeric-string limit/offset", () => {
 		beforeEach(async () => {
 			for (const t of ["Alpha Guide", "Alpha Notes", "Alpha Ideas"]) {
-				const res = await call("create_wiki_page", { title: t, content: "alpha content" });
+				const res = await call("create_wiki_page", {
+					projectId,
+					title: t,
+					content: "alpha content",
+				});
 				expect(res.err).toBeUndefined();
 			}
 		});

@@ -114,7 +114,7 @@ describe("PROJ-1022: conditional reads", () => {
 	});
 
 	it("get_wiki_page through a renamed slug returns the same shape as the live slug", async () => {
-		const created = await call("create_wiki_page", { title: "Old", content: "body" });
+		const created = await call("create_wiki_page", { projectId, title: "Old", content: "body" });
 		const page = await call("get_wiki_page", { slug: created.data.slug });
 		const renamed = await call("update_wiki_page", {
 			slug: created.data.slug,
@@ -134,7 +134,11 @@ describe("PROJ-1022: conditional reads", () => {
 
 	describe("get_wiki_page", () => {
 		it("returns {unchanged, version} until the page is verified", async () => {
-			const created = await call("create_wiki_page", { title: "Runbook", content: "# Steps" });
+			const created = await call("create_wiki_page", {
+				projectId,
+				title: "Runbook",
+				content: "# Steps",
+			});
 			expect(created.err).toBeUndefined();
 			const first = await call("get_wiki_page", { slug: created.data.slug });
 			const again = await call("get_wiki_page", {
@@ -168,7 +172,7 @@ describe("PROJ-1022: conditional reads", () => {
 
 	describe("list_wiki_changes", () => {
 		it("defaults since to the last 7 days", async () => {
-			const created = await call("create_wiki_page", { title: "Fresh", content: "x" });
+			const created = await call("create_wiki_page", { projectId, title: "Fresh", content: "x" });
 			expect(created.err).toBeUndefined();
 			const { err, data } = await call("list_wiki_changes", {});
 			expect(err).toBeUndefined();

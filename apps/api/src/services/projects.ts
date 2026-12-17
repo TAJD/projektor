@@ -7,6 +7,7 @@ import { recordActivity } from "./activity";
 import * as cache from "./cache";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "./errors";
 import type { ServiceCtx } from "./types";
+import { seedDefaultWikiTemplates } from "./wiki";
 
 const WS_META_TTL = 60;
 const WS_META_LOCAL_TTL_MS = 5000;
@@ -259,6 +260,13 @@ export async function createProject(ctx: ServiceCtx, input: unknown) {
 		createdAt: now,
 		updatedAt: now,
 	});
+	const projectCount = await orm
+		.select({ n: sql<number>`count(*)` })
+		.from(schema.projects)
+		.where(eq(schema.projects.workspaceId, ctx.workspaceId))
+		.get();
+	if (projectCount?.n === 1)
+		await seedDefaultWikiTemplates(ctx.db, ctx.workspaceId, id, ctx.userId);
 
 	await recordActivity(ctx, { entityType: "project", entityId: id, action: "created" });
 	await invalidateProjectsCache(ctx);

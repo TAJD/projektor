@@ -146,7 +146,11 @@ describe("PROJ-892: MCP tools", () => {
 	});
 
 	async function makeWiki(content: string): Promise<string> {
-		const p = await tool<{ slug: string }>("create_wiki_page", { title: "Long Doc", content });
+		const p = await tool<{ slug: string }>("create_wiki_page", {
+			projectId: f.projectId,
+			title: "Long Doc",
+			content,
+		});
 		return p.slug;
 	}
 

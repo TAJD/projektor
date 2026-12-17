@@ -257,10 +257,12 @@ describe("PROJ-78: same-workspace viewer role → 403 on mutating routes", () =>
 
 	it("viewer cannot DELETE /api/wiki/:slug", async () => {
 		// Owner creates a wiki page; viewer tries to delete it
+		const project = await seedProject(workspaceId);
+		await seedGroupGrant(workspaceId, viewerId, project.id, "viewer");
 		await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: ownerHeaders,
-			body: JSON.stringify({ title: "Protected Page", content: "content" }),
+			body: JSON.stringify({ title: "Protected Page", content: "content", projectId: project.id }),
 		});
 		const res = await SELF.fetch("http://localhost/api/wiki/protected-page", {
 			method: "DELETE",
@@ -270,10 +272,11 @@ describe("PROJ-78: same-workspace viewer role → 403 on mutating routes", () =>
 	});
 
 	it("member CAN DELETE /api/wiki/:slug (only viewer is blocked)", async () => {
+		const project = await seedProject(workspaceId);
 		await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: ownerHeaders,
-			body: JSON.stringify({ title: "Member Page", content: "content" }),
+			body: JSON.stringify({ title: "Member Page", content: "content", projectId: project.id }),
 		});
 		// Fetch member token from the same fixture
 		const roles = await seedWorkspaceRoles(); // second workspace — need same slug

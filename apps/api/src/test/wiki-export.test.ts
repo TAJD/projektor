@@ -40,6 +40,8 @@ async function seedManyPages(
 	await env.DB.batch(statements);
 }
 
+let defaultProjectId: string;
+
 async function createPage(
 	token: string,
 	slug: string,
@@ -48,7 +50,7 @@ async function createPage(
 	const res = await SELF.fetch("http://localhost/api/wiki", {
 		method: "POST",
 		headers: authHeaders(token, slug),
-		body: JSON.stringify(body),
+		body: JSON.stringify({ projectId: defaultProjectId, ...body }),
 	});
 	expect(res.status).toBe(201);
 	return res.json();
@@ -103,16 +105,26 @@ describe("Wiki export (PROJ-497)", () => {
 		slug = fixture.workspace.slug;
 		workspaceId = fixture.workspace.id;
 		userId = fixture.user.id;
+		defaultProjectId = (await seedProject(workspaceId, "DEF")).id;
 	});
 
-	it("exports workspace-level pages with frontmatter when scope=space and no projectId", async () => {
+	it("400s a space export without a projectId", async () => {
+		const { status } = await exportZip(token, slug, "scope=space");
+		expect(status).toBe(400);
+	});
+
+	it("exports a project's pages with frontmatter when scope=space", async () => {
 		await createPage(token, slug, {
 			title: "Runbook One",
 			content: "---\ntype: runbook\n---\nBody one",
 		});
 		await createPage(token, slug, { title: "Note Two", content: "Plain body, no frontmatter" });
 
-		const { status, entries } = await exportZip(token, slug, "scope=space");
+		const { status, entries } = await exportZip(
+			token,
+			slug,
+			`scope=space&projectId=${defaultProjectId}`
+		);
 		expect(status).toBe(200);
 		const names = Object.keys(entries ?? {}).sort();
 		expect(names).toEqual(["pages/note-two.md", "pages/runbook-one.md"]);
@@ -126,9 +138,9 @@ describe("Wiki export (PROJ-497)", () => {
 		expect(noteText).toContain("Plain body, no frontmatter");
 	});
 
-	it("scopes scope=space to a single project, excluding workspace-level pages", async () => {
+	it("scopes scope=space to a single project, excluding other projects' pages", async () => {
 		const project = await seedProject(workspaceId);
-		await createPage(token, slug, { title: "Workspace Page", content: "ws" });
+		await createPage(token, slug, { title: "Other Project Page", content: "ws" });
 		await createPage(token, slug, {
 			title: "Project Page",
 			content: "proj",
@@ -162,7 +174,7 @@ describe("Wiki export (PROJ-497)", () => {
 		const page = await createPage(token, slug, { title: "With Attachment", content: "see file" });
 		await uploadAttachment(token, slug, page.id, "notes.txt", "attachment bytes");
 
-		const { entries } = await exportZip(token, slug, "scope=space");
+		const { entries } = await exportZip(token, slug, `scope=space&projectId=${defaultProjectId}`);
 		expect(Object.keys(entries ?? {}).sort()).toEqual([
 			"attachments/with-attachment/notes.txt",
 			"pages/with-attachment.md",
@@ -174,17 +186,24 @@ describe("Wiki export (PROJ-497)", () => {
 		await createPage(token, slug, { title: "Mine", content: "mine" });
 
 		const other = await seedFixture({ role: "admin" });
-		await createPage(other.token, other.workspace.slug, { title: "Theirs", content: "theirs" });
+		const otherProject = await seedProject(other.workspace.id);
+		await createPage(other.token, other.workspace.slug, {
+			title: "Theirs",
+			content: "theirs",
+			projectId: otherProject.id,
+		});
 
-		const { entries } = await exportZip(token, slug, "scope=space");
+		const { entries } = await exportZip(token, slug, `scope=space&projectId=${defaultProjectId}`);
 		expect(Object.keys(entries ?? {})).toEqual(["pages/mine.md"]);
 	});
 
 	it("404s a subtree export for a page id/slug from a different workspace", async () => {
 		const other = await seedFixture({ role: "admin" });
+		const otherProject = await seedProject(other.workspace.id);
 		const otherPage = await createPage(other.token, other.workspace.slug, {
 			title: "Theirs",
 			content: "theirs",
+			projectId: otherProject.id,
 		});
 
 		const { status } = await exportZip(token, slug, `scope=subtree&pageId=${otherPage.id}`);
@@ -235,7 +254,11 @@ describe("Wiki export (PROJ-497)", () => {
 		await uploadAttachment(token, slug, page.id, "notes.txt", "second");
 		await uploadAttachment(token, slug, page.id, "1-notes.txt", "third");
 
-		const { status, entries } = await exportZip(token, slug, "scope=space");
+		const { status, entries } = await exportZip(
+			token,
+			slug,
+			`scope=space&projectId=${defaultProjectId}`
+		);
 		expect(status).toBe(200);
 		const names = Object.keys(entries ?? {})
 			.filter((n) => n.startsWith("attachments/"))
@@ -288,9 +311,9 @@ describe("Wiki export (PROJ-497)", () => {
 	// before content was fetched — a mutation reverting the early-exit ordering would
 	// still pass. Properly covering that needs a query-recording proxy on ctx.db.
 	it("rejects a space export whose page count exceeds the cap before fetching content", async () => {
-		await seedManyPages(workspaceId, userId, MAX_EXPORT_PAGES + 1);
+		await seedManyPages(workspaceId, userId, MAX_EXPORT_PAGES + 1, defaultProjectId);
 
-		const { status } = await exportZip(token, slug, "scope=space");
+		const { status } = await exportZip(token, slug, `scope=space&projectId=${defaultProjectId}`);
 		expect(status).toBe(400);
 	});
 
@@ -304,10 +327,11 @@ describe("Wiki export (PROJ-497)", () => {
 			env.DB.prepare(
 				`INSERT INTO wiki_pages (id, workspace_id, project_id, slug, title, content,
 				 parent_id, created_by_id, updated_by_id, created_at, updated_at)
-				 VALUES (?, ?, NULL, ?, ?, '', ?, ?, ?, ?, ?)`
+				 VALUES (?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?)`
 			).bind(
 				crypto.randomUUID(),
 				workspaceId,
+				defaultProjectId,
 				`bulk-child-${i}`,
 				`Bulk Child ${i}`,
 				root.id,
@@ -347,7 +371,7 @@ describe("Wiki export (PROJ-497)", () => {
 			const leaked = await createPage(token, slug, { title: "Leaked Secret", content: "hunter2" });
 			await trash(leaked.id);
 
-			const { entries } = await exportZip(token, slug, "scope=space");
+			const { entries } = await exportZip(token, slug, `scope=space&projectId=${defaultProjectId}`);
 			expect(Object.keys(entries ?? {})).toEqual(["pages/kept.md"]);
 		});
 
@@ -358,7 +382,7 @@ describe("Wiki export (PROJ-497)", () => {
 			expect(live.slug).toBe(old.slug);
 			await createPage(token, slug, { title: "Live Child", content: "c", parentId: live.id });
 
-			const space = await exportZip(token, slug, "scope=space");
+			const space = await exportZip(token, slug, `scope=space&projectId=${defaultProjectId}`);
 			const spaceNames = Object.keys(space.entries ?? {}).sort();
 			expect(spaceNames).toEqual(["pages/live-child.md", `pages/${live.slug}.md`]);
 			expect(entryText(space.entries!, `pages/${live.slug}.md`)).toContain("live body");

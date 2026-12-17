@@ -13,7 +13,7 @@ import {
 	updateWikiPage,
 	verifyWikiPage,
 } from "../services/wiki";
-import { authHeaders, seedFixture } from "./helpers";
+import { authHeaders, seedFixture, seedProject } from "./helpers";
 
 async function setup() {
 	const { workspace, user, token } = await seedFixture({ role: "owner" });
@@ -25,10 +25,15 @@ async function setup() {
 		userId: user.id,
 		role: "owner",
 	};
-	const created = (await createWikiPage(ctx, { title: "Doc", content: "v0" })) as { slug: string };
+	const project = await seedProject(workspace.id);
+	const created = (await createWikiPage(ctx, {
+		title: "Doc",
+		content: "v0",
+		projectId: project.id,
+	})) as { slug: string };
 	// One edit so the page has a revision pointer.
 	await updateWikiPage(ctx, created.slug, { content: "v1" });
-	return { ctx, slug: created.slug, token, wsSlug: workspace.slug };
+	return { ctx, slug: created.slug, token, wsSlug: workspace.slug, projectId: project.id };
 }
 
 // Run `concurrent` just before the next db.batch — i.e. after the service has read the
@@ -160,8 +165,8 @@ describe("PROJ-919: metadata-only writes are guarded too", () => {
 	});
 
 	it("a move racing a rename → 409 for the move; the rename isn't reverted", async () => {
-		const { ctx, slug } = await setup();
-		const parent = (await createWikiPage(ctx, { title: "Parent", content: "p" })) as {
+		const { ctx, slug, projectId } = await setup();
+		const parent = (await createWikiPage(ctx, { title: "Parent", content: "p", projectId })) as {
 			id: string;
 		};
 		interleaveBeforeNextBatch(1, async () => {
@@ -219,8 +224,9 @@ describe("PROJ-919: metadata-only writes are guarded too", () => {
 
 describe("PROJ-1014: edits return the revision to chain from", () => {
 	it("create, update and chained patches each hand back the next baseRevisionId", async () => {
-		const { ctx } = await setup();
+		const { ctx, projectId } = await setup();
 		const created = (await createWikiPage(ctx, {
+			projectId,
 			title: "Chain",
 			content: "# Notes\nstart\n## Log\nfirst\n",
 		})) as { slug: string; revisionId: string | null };

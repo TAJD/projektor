@@ -9,6 +9,7 @@ type Principal = Roles["owner"];
 describe("Wiki public share links", () => {
 	let roles: Roles;
 	let slug: string;
+	let defaultProjectId: string;
 
 	const api = async (who: Principal, path: string, method = "GET", body?: unknown) => {
 		await resetRateLimits();
@@ -23,7 +24,7 @@ describe("Wiki public share links", () => {
 		const res = await api(roles.owner, "/api/wiki", "POST", {
 			title,
 			content: `body of ${title}`,
-			projectId,
+			projectId: projectId ?? defaultProjectId,
 		});
 		return (await res.json()) as { id: string; slug: string };
 	};
@@ -37,6 +38,9 @@ describe("Wiki public share links", () => {
 		await resetRateLimits();
 		roles = await seedWorkspaceRoles();
 		slug = roles.workspace.slug;
+		defaultProjectId = (await seedProject(roles.workspace.id, "DEF")).id;
+		await seedGroupGrant(roles.workspace.id, roles.member.user.id, defaultProjectId, "member");
+		await seedGroupGrant(roles.workspace.id, roles.viewer.user.id, defaultProjectId, "viewer");
 	});
 
 	it("an editor creates a link and the anonymous GET returns the wiki page", async () => {
@@ -59,7 +63,7 @@ describe("Wiki public share links", () => {
 		expect(data.kind).toBe("wiki");
 		expect(data.title).toBe("Public Runbook");
 		expect(data.body).toContain("body of Public Runbook");
-		expect(data.projectName).toBeNull();
+		expect(data.projectName).toBe("Test Project");
 		expect(data.expires_at).toBe(body.expiresAt);
 	});
 
@@ -201,10 +205,15 @@ describe("Wiki public share links", () => {
 
 	it("a page in another workspace cannot be shared, revoked or status-read, by slug or id", async () => {
 		const other = await seedWorkspaceRoles();
+		const otherProject = await seedProject(other.workspace.id, "OTH");
 		const created = await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(other.owner.token, other.workspace.slug),
-			body: JSON.stringify({ title: "Other Workspace Page", content: "x" }),
+			body: JSON.stringify({
+				title: "Other Workspace Page",
+				content: "x",
+				projectId: otherProject.id,
+			}),
 		});
 		const otherPage = (await created.json()) as { id: string; slug: string };
 		const now = Math.floor(Date.now() / 1000);
@@ -246,6 +255,7 @@ describe("Wiki public share links", () => {
 			title: "Cascade Child",
 			content: "c",
 			parentId: parent.id,
+			projectId: defaultProjectId,
 		});
 		const child = (await childRes.json()) as { id: string; slug: string };
 		await share(roles.owner, child.slug);

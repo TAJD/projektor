@@ -416,10 +416,12 @@ describe("Files API", () => {
 
 	describe("POST /api/files/links (wiki_ref and url attachment kinds)", () => {
 		async function createWikiPage(headers: Record<string, string>) {
+			const project = await seedProject(workspaceId, "WIKI");
+			await seedGroupGrant(workspaceId, userId, project.id);
 			const res = await SELF.fetch("http://localhost/api/wiki", {
 				method: "POST",
 				headers: { ...headers, "Content-Type": "application/json" },
-				body: JSON.stringify({ title: "Linked page", content: "hello" }),
+				body: JSON.stringify({ title: "Linked page", content: "hello", projectId: project.id }),
 			});
 			const body = (await res.json()) as { id: string };
 			return body.id;
@@ -628,10 +630,15 @@ describe("Files API", () => {
 			const adminToken = await seedToken(workspaceId, adminUser.id);
 			const adminHeaders = { ...authHeaders(adminToken, slug), "Content-Type": "application/json" };
 
+			const project = await seedProject(workspaceId, "DOOM");
 			const pageRes = await SELF.fetch("http://localhost/api/wiki", {
 				method: "POST",
 				headers: adminHeaders,
-				body: JSON.stringify({ title: "Doomed page", content: "will be deleted" }),
+				body: JSON.stringify({
+					title: "Doomed page",
+					content: "will be deleted",
+					projectId: project.id,
+				}),
 			});
 			const { id: wikiPageId, slug: wikiPageSlug } = (await pageRes.json()) as {
 				id: string;

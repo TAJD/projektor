@@ -14,6 +14,7 @@ import {
 	seedFixture,
 	seedIssue,
 	seedIssueFixture,
+	seedProject,
 	seedProjectFixture,
 	seedUser,
 	seedWorkspace,
@@ -105,11 +106,13 @@ function countSubrequests(realEnv: typeof env): { env: Env; count: () => number 
 describe("scheduled wiki trash purge (PROJ-496)", () => {
 	let token: string;
 	let slug: string;
+	let projectId: string;
 
 	beforeEach(async () => {
 		const fixture = await seedFixture({ role: "admin" });
 		token = fixture.token;
 		slug = fixture.workspace.slug;
+		projectId = (await seedProject(fixture.workspace.id)).id;
 	});
 
 	async function req(url: string, opts?: RequestInit) {
@@ -119,11 +122,12 @@ describe("scheduled wiki trash purge (PROJ-496)", () => {
 
 	it("purges expired trash across every workspace, leaving unexpired trash untouched", async () => {
 		const other = await seedFixture({ role: "admin" });
+		const otherProject = await seedProject(other.workspace.id);
 
 		const pageRes = await req("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Scheduled Purge Page", content: "content" }),
+			body: JSON.stringify({ title: "Scheduled Purge Page", content: "content", projectId }),
 		});
 		const page = (await pageRes.json()) as { id: string; slug: string };
 		await req(`http://localhost/api/wiki/${page.slug}`, {
@@ -137,7 +141,11 @@ describe("scheduled wiki trash purge (PROJ-496)", () => {
 		const otherPageRes = await req("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(other.token, other.workspace.slug),
-			body: JSON.stringify({ title: "Scheduled Purge Other Page", content: "content" }),
+			body: JSON.stringify({
+				title: "Scheduled Purge Other Page",
+				content: "content",
+				projectId: otherProject.id,
+			}),
 		});
 		const otherPage = (await otherPageRes.json()) as { id: string; slug: string };
 		await req(`http://localhost/api/wiki/${otherPage.slug}`, {
@@ -631,10 +639,11 @@ describe("scheduled OAuth purge resumability (PROJ-926)", () => {
 describe("scheduled wiki trash failure backoff (PROJ-926)", () => {
 	it("skips a workspace after 3 consecutive failures until the cool-down passes", async () => {
 		const fixture = await seedFixture({ role: "admin" });
+		const project = await seedProject(fixture.workspace.id);
 		const res = await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(fixture.token, fixture.workspace.slug),
-			body: JSON.stringify({ title: "Backoff Page", content: "content" }),
+			body: JSON.stringify({ title: "Backoff Page", content: "content", projectId: project.id }),
 		});
 		const page = (await res.json()) as { id: string; slug: string };
 		await SELF.fetch(`http://localhost/api/wiki/${page.slug}`, {

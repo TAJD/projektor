@@ -1,5 +1,5 @@
 import { drizzle, schema } from "@projektor/db";
-import { and, asc, desc, eq, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, lte, sql } from "drizzle-orm";
 import type { ZodError } from "zod";
 import { wikiPagePath } from "../lib/urls";
 import { IdSchema } from "../schemas/common";
@@ -73,12 +73,12 @@ type TreeNode = {
 	children: TreeNode[];
 };
 
-// PROJ-311: a wiki page is either workspace-level (projectId null — every member
-// sees it) or project-scoped (visible only when the project is granted). Writes to
-// a project-scoped page need a member/admin grant; deletes need admin.
+// PROJ-309: a page with no project only exists if a write bypassed this service.
 async function assertWikiPageVisible(ctx: ServiceCtx, projectId: string | null): Promise<void> {
-	if (projectId === null) return;
-	// projectId comes from a wiki_pages row already loaded under ctx.workspaceId.
+	if (projectId === null) {
+		if (!isWorkspaceAdmin(ctx.role)) throw new NotFoundError("Wiki page not found");
+		return;
+	}
 	await assertProjectAccess(ctx, projectId, "read", {
 		notFoundMessage: "Wiki page not found",
 		projectLoadedFromWorkspaceRow: true,
@@ -87,7 +87,7 @@ async function assertWikiPageVisible(ctx: ServiceCtx, projectId: string | null):
 
 export async function requireWikiWrite(ctx: ServiceCtx, projectId: string | null): Promise<void> {
 	if (projectId === null) {
-		if (ctx.role === "viewer") throw new ForbiddenError("Insufficient permissions");
+		if (!isWorkspaceAdmin(ctx.role)) throw new ForbiddenError("Insufficient permissions");
 		return;
 	}
 	// PROJ-389/837: the guard confirms projectId belongs to this workspace BEFORE the
@@ -497,11 +497,8 @@ function staleWikiPageCondition(now: number) {
 	)`;
 }
 
-function projectScopeCondition(projectId: string | undefined, includeWorkspacePages: boolean) {
-	if (!projectId) return undefined;
-	return includeWorkspacePages
-		? or(eq(schema.wikiPages.projectId, projectId), isNull(schema.wikiPages.projectId))
-		: eq(schema.wikiPages.projectId, projectId);
+function projectScopeCondition(projectId: string | undefined) {
+	return projectId ? eq(schema.wikiPages.projectId, projectId) : undefined;
 }
 
 function buildListWikiPagesConditions(
@@ -514,7 +511,7 @@ function buildListWikiPagesConditions(
 		isNull(schema.wikiPages.deletedAt),
 	];
 	if (data.parentId) conditions.push(eq(schema.wikiPages.parentId, data.parentId));
-	const scope = projectScopeCondition(data.projectId, data.includeWorkspacePages);
+	const scope = projectScopeCondition(data.projectId);
 	if (scope) conditions.push(scope);
 	if (data.type) conditions.push(eq(schema.wikiPages.type, data.type));
 	if (data.status) conditions.push(eq(schema.wikiPages.status, data.status));
@@ -524,13 +521,9 @@ function buildListWikiPagesConditions(
 	// template shouldn't leak into ordinary type/status/tags browsing (e.g. filtering by
 	// type=runbook alongside "Runbook Template").
 	if (!data.includeTemplates) conditions.push(eq(schema.wikiPages.isTemplate, false));
-	// PROJ-311: hide project-scoped pages whose project the user isn't granted
-	// (workspace-level pages, projectId null, stay visible to everyone).
+	// PROJ-311: hide pages whose project the user isn't granted.
 	const visible = visibleProjectPredicate(ctx, schema.wikiPages.projectId);
-	if (visible) {
-		const cond = or(isNull(schema.wikiPages.projectId), visible);
-		if (cond) conditions.push(cond);
-	}
+	if (visible) conditions.push(visible);
 	return conditions;
 }
 
@@ -606,12 +599,11 @@ export async function searchWiki(ctx: ServiceCtx, input: unknown) {
 	const parsed = SearchWikiInputSchema.safeParse(input);
 	if (!parsed.success) throw new ValidationError(parsed.error.flatten());
 	const { query, limit, offset, projectId, updatedSince, type, status, tags } = parsed.data;
-	const includeWorkspacePages = parsed.data.includeWorkspacePages;
 
 	const ftsQuery = sanitizeFtsQuery(query);
 	if (!ftsQuery) return [];
 
-	if (projectId && !includeWorkspacePages) {
+	if (projectId) {
 		// PROJ-311: searching a specific project the user can't see returns nothing.
 		if (!(await hasProjectAccess(ctx, projectId))) {
 			return [];
@@ -620,7 +612,6 @@ export async function searchWiki(ctx: ServiceCtx, input: unknown) {
 
 	const { q, params, now } = buildSearchWikiQuery(ctx, ftsQuery, {
 		projectId,
-		includeWorkspacePages,
 		updatedSince,
 		type,
 		status,
@@ -638,7 +629,6 @@ export async function searchWiki(ctx: ServiceCtx, input: unknown) {
 
 type SearchWikiFilters = {
 	projectId: string | undefined;
-	includeWorkspacePages: boolean;
 	updatedSince: number | undefined;
 	type: string | undefined;
 	status: string | undefined;
@@ -650,16 +640,7 @@ type SearchWikiFilters = {
 function buildSearchWikiQuery(
 	ctx: ServiceCtx,
 	ftsQuery: string,
-	{
-		projectId,
-		includeWorkspacePages,
-		updatedSince,
-		type,
-		status,
-		tags,
-		limit,
-		offset,
-	}: SearchWikiFilters
+	{ projectId, updatedSince, type, status, tags, limit, offset }: SearchWikiFilters
 ): { q: string; params: unknown[]; now: number } {
 	let q = `SELECT p.id, p.slug, p.title, p.project_id,
               p.type, p.tags, p.status, p.verified_at, p.verified_by, p.owners, p.verify_interval,
@@ -679,16 +660,13 @@ function buildSearchWikiQuery(
 	const params: unknown[] = [scopedQuery, ctx.workspaceId];
 
 	if (projectId) {
-		q += includeWorkspacePages
-			? " AND (p.project_id = ? OR p.project_id IS NULL)"
-			: " AND p.project_id = ?";
+		q += " AND p.project_id = ?";
 		params.push(projectId);
-	}
-	if (!projectId || includeWorkspacePages) {
+	} else {
 		// PROJ-311: across the workspace, exclude project-scoped pages the user isn't granted.
 		const visible = visibleProjectSqlFragment(ctx, "p.project_id");
 		if (visible) {
-			q += ` AND (p.project_id IS NULL OR ${visible.sql})`;
+			q += ` AND ${visible.sql}`;
 			params.push(...visible.params);
 		}
 	}
@@ -952,7 +930,7 @@ function buildCreateWikiPageInsertStatement(
 	orm: ReturnType<typeof drizzle<typeof schema>>,
 	fields: Readonly<{
 		id: string;
-		projectId: string | null;
+		projectId: string;
 		slug: string;
 		title: string;
 		content: string;
@@ -1073,9 +1051,8 @@ export async function createWikiPage(ctx: ServiceCtx, input: unknown) {
 	if (!parsed.success) throw new ValidationError(parsed.error.flatten());
 	const { title, projectId, slug: customSlug, templateSlug } = parsed.data;
 	const parentId = parsed.data.parentId ?? null;
-	const resolvedProjectId = projectId ?? null;
 
-	await requireWikiWrite(ctx, resolvedProjectId);
+	await requireWikiWrite(ctx, projectId);
 	if (parentId) await validateNewPageParent(ctx.db, parentId, ctx.workspaceId, projectId);
 
 	const content = templateSlug
@@ -1094,7 +1071,7 @@ export async function createWikiPage(ctx: ServiceCtx, input: unknown) {
 
 	const insertStatement = buildCreateWikiPageInsertStatement(ctx, orm, {
 		id,
-		projectId: resolvedProjectId,
+		projectId,
 		slug,
 		title,
 		content,
@@ -1127,7 +1104,7 @@ export async function createWikiPage(ctx: ServiceCtx, input: unknown) {
 	return {
 		id,
 		slug,
-		projectId: resolvedProjectId,
+		projectId,
 		url: wikiPagePath(slug),
 		revisionId: null,
 		...meta,
@@ -1866,9 +1843,9 @@ export async function verifyWikiPage(ctx: ServiceCtx, idOrSlug: string) {
 export async function listStaleWikiPages(ctx: ServiceCtx, input: unknown) {
 	const parsed = ListStaleWikiPagesInputSchema.safeParse(input);
 	if (!parsed.success) throw new ValidationError(parsed.error.flatten());
-	const { projectId, limit, offset, includeWorkspacePages } = parsed.data;
+	const { projectId, limit, offset } = parsed.data;
 
-	if (projectId && !includeWorkspacePages) {
+	if (projectId) {
 		// PROJ-311: same as searchWiki — querying a project the caller can't see returns nothing.
 		if (!(await hasProjectAccess(ctx, projectId))) {
 			return [];
@@ -1886,15 +1863,12 @@ export async function listStaleWikiPages(ctx: ServiceCtx, input: unknown) {
 		// PROJ-496: a trashed page needs no re-verification either.
 		isNull(schema.wikiPages.deletedAt),
 	];
-	const scope = projectScopeCondition(projectId, includeWorkspacePages);
+	const scope = projectScopeCondition(projectId);
 	if (scope) conditions.push(scope);
-	if (!projectId || includeWorkspacePages) {
+	else {
 		// PROJ-311: workspace-wide, exclude project-scoped pages the caller isn't granted.
 		const visible = visibleProjectPredicate(ctx, schema.wikiPages.projectId);
-		if (visible) {
-			const cond = or(isNull(schema.wikiPages.projectId), visible);
-			if (cond) conditions.push(cond);
-		}
+		if (visible) conditions.push(visible);
 	}
 
 	const rows = await orm
@@ -2341,10 +2315,7 @@ export async function listWikiTemplates(ctx: ServiceCtx, input: unknown) {
 		conditions.push(eq(schema.wikiPages.projectId, projectId));
 	} else {
 		const visible = visibleProjectPredicate(ctx, schema.wikiPages.projectId);
-		if (visible) {
-			const cond = or(isNull(schema.wikiPages.projectId), visible);
-			if (cond) conditions.push(cond);
-		}
+		if (visible) conditions.push(visible);
 	}
 
 	const rows = await orm
@@ -2431,14 +2402,12 @@ const DEFAULT_WIKI_TEMPLATES: Array<{ slug: string; title: string; type: string;
 	},
 ];
 
-// PROJ-491 (R9): seeds the built-in templates (runbook, adr, spec) for a newly created
-// workspace, under a "Templates" parent page (slugged "page-templates" — see
-// RESERVED_WIKI_SLUGS) — same content the 0047 migration backfills
-// for pre-existing workspaces (kept in sync by hand, same as seedDefaultTaskTypes/0016 for
-// task types). Authored as the workspace's creator (the only user guaranteed to exist yet).
+// PROJ-491 (R9): seeds the built-in templates (runbook, adr, spec) under a "Templates"
+// page (slugged "page-templates", see RESERVED_WIKI_SLUGS), in a workspace's first project.
 export async function seedDefaultWikiTemplates(
 	db: D1Database,
 	workspaceId: string,
+	projectId: string,
 	userId: string
 ): Promise<void> {
 	const orm = drizzle(db, { schema });
@@ -2449,7 +2418,7 @@ export async function seedDefaultWikiTemplates(
 		id: parentId,
 		searchRowid: newSearchRowid(), // PROJ-816
 		workspaceId,
-		projectId: null,
+		projectId,
 		slug: "page-templates",
 		title: "Templates",
 		titleFold: foldWikiTitle("Templates"),
@@ -2478,7 +2447,7 @@ export async function seedDefaultWikiTemplates(
 			id: crypto.randomUUID(),
 			searchRowid: newSearchRowid(), // PROJ-816
 			workspaceId,
-			projectId: null,
+			projectId,
 			slug: t.slug,
 			title: t.title,
 			titleFold: foldWikiTitle(t.title),
@@ -2619,8 +2588,7 @@ async function deleteWikiPageAttachments(
 		);
 }
 
-// PROJ-311: workspace-level pages need a workspace admin/owner; a project-scoped
-// page can also be deleted by someone with a project-admin grant.
+// PROJ-311: a workspace admin/owner, or someone with a project-admin grant.
 async function requireWikiDelete(ctx: ServiceCtx, projectId: string | null): Promise<void> {
 	if (projectId === null) {
 		if (ctx.role !== "admin" && ctx.role !== "owner")
@@ -2974,10 +2942,7 @@ export async function listWikiTrash(ctx: ServiceCtx, input: unknown) {
 		conditions.push(eq(schema.wikiPages.projectId, projectId));
 	} else {
 		const visible = visibleProjectPredicate(ctx, schema.wikiPages.projectId);
-		if (visible) {
-			const cond = or(isNull(schema.wikiPages.projectId), visible);
-			if (cond) conditions.push(cond);
-		}
+		if (visible) conditions.push(visible);
 	}
 
 	const rows = await orm
@@ -3132,7 +3097,7 @@ export async function purgeExpiredWikiPages(
 export async function getWikiTree(ctx: ServiceCtx, input: unknown = {}): Promise<TreeNode[]> {
 	const parsed = WikiTreeInputSchema.safeParse(input);
 	if (!parsed.success) throw new ValidationError(parsed.error.flatten());
-	const { projectId, includeWorkspacePages } = parsed.data;
+	const { projectId } = parsed.data;
 
 	const orm = drizzle(ctx.db, { schema });
 	const conditions = [
@@ -3143,14 +3108,11 @@ export async function getWikiTree(ctx: ServiceCtx, input: unknown = {}): Promise
 		// in-trash" case documented on undeleteWikiPage.
 		isNull(schema.wikiPages.deletedAt),
 	];
-	const scope = projectScopeCondition(projectId, includeWorkspacePages);
+	const scope = projectScopeCondition(projectId);
 	if (scope) conditions.push(scope);
 	// PROJ-311: same visibility filter as listWikiPages.
 	const visible = visibleProjectPredicate(ctx, schema.wikiPages.projectId);
-	if (visible) {
-		const cond = or(isNull(schema.wikiPages.projectId), visible);
-		if (cond) conditions.push(cond);
-	}
+	if (visible) conditions.push(visible);
 	const rows = await orm
 		.select({
 			id: schema.wikiPages.id,

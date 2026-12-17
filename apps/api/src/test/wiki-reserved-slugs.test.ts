@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import m0060 from "../../../../packages/db/migrations/0060_wiki_reserved_slug_rename.sql?raw";
 import { wikiRouter } from "../routes/wiki";
 import { RESERVED_WIKI_SLUGS } from "../services/wiki";
-import { authHeaders, seedFixture } from "./helpers";
+import { authHeaders, seedFixture, seedProject } from "./helpers";
 
 // PROJ-811: every fixed first path segment under /api/wiki is matched before the /:slug
 // catch-all, so a page with that slug could never load.
@@ -12,6 +12,7 @@ describe("reserved wiki slugs (PROJ-811)", () => {
 	let slug: string;
 	let workspaceId: string;
 	let userId: string;
+	let projectId: string;
 
 	beforeEach(async () => {
 		const fixture = await seedFixture({ role: "admin" });
@@ -19,6 +20,7 @@ describe("reserved wiki slugs (PROJ-811)", () => {
 		slug = fixture.workspace.slug;
 		workspaceId = fixture.workspace.id;
 		userId = fixture.user.id;
+		projectId = (await seedProject(workspaceId)).id;
 	});
 
 	it("reserves every fixed first segment registered on the wiki router", () => {
@@ -36,7 +38,7 @@ describe("reserved wiki slugs (PROJ-811)", () => {
 		const res = await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Search", content: "body" }),
+			body: JSON.stringify({ title: "Search", content: "body", projectId }),
 		});
 		expect(res.status).toBe(201);
 		const page = (await res.json()) as { slug: string };
@@ -52,14 +54,14 @@ describe("reserved wiki slugs (PROJ-811)", () => {
 		const created = await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Bin", slug: "trash" }),
+			body: JSON.stringify({ title: "Bin", slug: "trash", projectId }),
 		});
 		expect(created.status).toBe(400);
 
 		const ok = await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: authHeaders(token, slug),
-			body: JSON.stringify({ title: "Plain" }),
+			body: JSON.stringify({ title: "Plain", projectId }),
 		});
 		const page = (await ok.json()) as { id: string };
 		const renamed = await SELF.fetch(`http://localhost/api/wiki/${page.id}`, {
@@ -79,8 +81,8 @@ describe("reserved wiki slugs (PROJ-811)", () => {
 				stmt: env.DB.prepare(
 					`INSERT INTO wiki_pages (id, workspace_id, project_id, slug, title, content,
 					 parent_id, created_by_id, updated_by_id, created_at, updated_at, deleted_at)
-					 VALUES (?, ?, NULL, ?, ?, '', NULL, ?, ?, ?, ?, ?)`
-				).bind(id, workspaceId, pageSlug, pageSlug, userId, userId, now, now, deletedAt),
+					 VALUES (?, ?, ?, ?, ?, '', NULL, ?, ?, ?, ?, ?)`
+				).bind(id, workspaceId, projectId, pageSlug, pageSlug, userId, userId, now, now, deletedAt),
 			};
 		};
 		const search = insert("search", null);

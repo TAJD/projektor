@@ -101,6 +101,7 @@ function mockFetchWiki(
 
 function mockFetchMovePage(revisions: readonly unknown[] = []) {
 	const otherPageNode = { id: "w2", slug: "other-page", title: "Other Page", children: [] };
+	const page = { ...PAGE, project_id: "p1" };
 	return vi.fn().mockImplementation((url: string, init?: RequestInit) => {
 		const u = String(url);
 		if (u.includes("/revisions")) {
@@ -109,10 +110,16 @@ function mockFetchMovePage(revisions: readonly unknown[] = []) {
 		if (u.includes("/tree")) {
 			return Promise.resolve({ ok: true, json: () => Promise.resolve([otherPageNode]) });
 		}
-		if (init?.method === "PUT") {
-			return Promise.resolve({ ok: true, json: () => Promise.resolve({ ...PAGE }) });
+		if (u.includes("/api/projects")) {
+			return Promise.resolve({
+				ok: true,
+				json: () => Promise.resolve([{ id: "p1", key: "PROJ", name: "Projektor" }]),
+			});
 		}
-		return Promise.resolve({ ok: true, json: () => Promise.resolve(PAGE) });
+		if (init?.method === "PUT") {
+			return Promise.resolve({ ok: true, json: () => Promise.resolve({ ...page }) });
+		}
+		return Promise.resolve({ ok: true, json: () => Promise.resolve(page) });
 	});
 }
 
@@ -140,6 +147,8 @@ async function movePageToOther(fetchMock: ReturnType<typeof mockFetchMovePage>) 
 
 beforeEach(() => {
 	history.replaceState(null, "", "/");
+	__resetProjectStoreForTests();
+	currentProject.value = { id: "p1", key: "PROJ", name: "Projektor", slug: null, color: null };
 	vi.mocked(markdownUtils.renderMdWithWikilinks).mockClear();
 	vi.mocked(markdownUtils.renderMermaidDiagrams).mockClear();
 });
@@ -521,7 +530,7 @@ describe("WikiPage — project scope control (PROJ-352, PROJ-742)", () => {
 		});
 	});
 
-	it("fetches the tree scoped to the project, including workspace-level pages", async () => {
+	it("fetches the tree scoped to the project only (PROJ-309)", async () => {
 		history.replaceState(null, "", "?projectId=p1");
 		mockFetchWikiWithProjects(PAGE);
 		render(<WikiPage slug="my-page" />);
@@ -530,8 +539,20 @@ describe("WikiPage — project scope control (PROJ-352, PROJ-742)", () => {
 			const treeUrl = requestedUrls.find((u) => u.includes("/api/wiki/tree"));
 			expect(treeUrl).toBeTruthy();
 			expect(treeUrl).toContain("projectId=p1");
-			expect(treeUrl).toContain("includeWorkspacePages=1");
+			expect(treeUrl).not.toContain("includeWorkspacePages");
 		});
+	});
+
+	it("offers only projects as scope options, no workspace-wide option (PROJ-309)", async () => {
+		history.replaceState(null, "", "?projectId=p1");
+		mockFetchWikiWithProjects(PAGE);
+		render(<WikiPage slug="my-page" />);
+		await screen.findByText("My Page");
+		const scope = screen.getByRole("combobox", { name: "Wiki project scope" });
+		await waitFor(() => expect(scope.textContent).toMatch(/PROJ — Projektor/i));
+		fireEvent.click(scope);
+		expect(await screen.findByRole("option", { name: /PROJ — Projektor/i })).toBeTruthy();
+		expect(screen.queryByRole("option", { name: /Workspace/i })).toBeNull();
 	});
 
 	it("never fetches the tree unscoped before the project resolves", async () => {
@@ -617,18 +638,50 @@ describe("WikiPage — project scope control (PROJ-352, PROJ-742)", () => {
 		});
 	});
 
-	it("honours ?scope=workspace as the explicit all-projects opt-out", async () => {
-		history.replaceState(null, "", "?scope=workspace");
+	it("ignores ?scope=workspace and still scopes to the project (PROJ-309)", async () => {
+		history.replaceState(null, "", "?scope=workspace&projectId=p1");
 		mockFetchWikiWithProjects(PAGE);
 		render(<WikiPage slug="my-page" />);
 		await screen.findByText("My Page");
-		expect(screen.getByRole("combobox", { name: "Wiki project scope" }).textContent).toMatch(
-			/Workspace \(all projects\)/i
-		);
 		await waitFor(() => {
-			const treeUrl = requestedUrls.find((u) => u.includes("/api/wiki/tree"));
-			expect(treeUrl).toBeTruthy();
-			expect(treeUrl).not.toContain("projectId=");
+			expect(screen.getByRole("combobox", { name: "Wiki project scope" }).textContent).toMatch(
+				/PROJ — Projektor/i
+			);
+		});
+		for (const u of requestedUrls.filter((x) => x.includes("/api/wiki/tree"))) {
+			expect(u).toContain("projectId=p1");
+		}
+	});
+
+	describe("/wiki with no project (PROJ-309)", () => {
+		const replace = vi.fn();
+
+		function atUrl(url: string) {
+			history.replaceState(null, "", url);
+			replace.mockClear();
+			vi.stubGlobal("location", { ...window.location, replace });
+		}
+
+		afterEach(() => {
+			vi.unstubAllGlobals();
+		});
+
+		it("redirects to the project picker when neither the URL nor the store has a project", async () => {
+			atUrl("/wiki");
+			mockFetchWikiWithProjects(null);
+			render(<WikiPage />);
+			await waitFor(() => expect(replace).toHaveBeenCalledWith("/"));
+			expect(requestedUrls.some((u) => u.includes("/api/wiki/tree"))).toBe(false);
+		});
+
+		it("stays on the wiki when the URL names a project", async () => {
+			atUrl("/wiki?projectId=p1");
+			mockFetchWikiWithProjects(null);
+			render(<WikiPage />);
+			await waitFor(() => {
+				expect(requestedUrls.some((u) => u.endsWith("/api/wiki/tree?projectId=p1"))).toBe(true);
+			});
+			expect(replace).not.toHaveBeenCalled();
 		});
 	});
 });
@@ -1542,6 +1595,12 @@ describe("WikiPage — create page template picker (PROJ-491)", () => {
 			if (u.includes("/templates")) {
 				return Promise.resolve({ ok: true, json: () => Promise.resolve(TEMPLATES) });
 			}
+			if (u.includes("/api/projects")) {
+				return Promise.resolve({
+					ok: true,
+					json: () => Promise.resolve([{ id: "p1", key: "PROJ", name: "Projektor" }]),
+				});
+			}
 			if (u.includes("/revisions")) {
 				return Promise.resolve({ ok: true, json: () => Promise.resolve([]) });
 			}
@@ -1558,6 +1617,26 @@ describe("WikiPage — create page template picker (PROJ-491)", () => {
 			return Promise.resolve({ ok: true, json: () => Promise.resolve([]) });
 		});
 	}
+
+	beforeEach(() => {
+		__resetProjectStoreForTests();
+		history.replaceState(null, "", "/wiki?projectId=p1");
+	});
+
+	it("refuses to create a page when no project is resolved (PROJ-309)", async () => {
+		history.replaceState(null, "", "/wiki?projectId=missing");
+		const postSpy = vi.fn();
+		vi.stubGlobal("fetch", mockFetchWithTemplates(postSpy));
+		render(<WikiPage />);
+		fireEvent.click(await screen.findByRole("button", { name: "New page" }));
+		fireEvent.input(await screen.findByRole("textbox", { name: /title/i }), {
+			target: { value: "Deploy Runbook" },
+		});
+		fireEvent.click(screen.getByRole("button", { name: "Create page" }));
+
+		expect(await screen.findByText(/Choose a project for this page first/i)).toBeTruthy();
+		expect(postSpy).not.toHaveBeenCalled();
+	});
 
 	it("shows a template picker populated from list_wiki_templates", async () => {
 		vi.stubGlobal("fetch", mockFetchWithTemplates());
@@ -1628,6 +1707,7 @@ describe("WikiPage — create page template picker (PROJ-491)", () => {
 		});
 		const [, body] = postSpy.mock.calls[0] as [string, Record<string, unknown>];
 		expect(body.slug).toBe("deploy-runbook");
+		expect(body.projectId).toBe("p1");
 	});
 
 	it("no template picker is rendered when there are no templates", async () => {

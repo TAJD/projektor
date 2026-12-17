@@ -254,15 +254,19 @@ describe("GET /api/link-preview", () => {
 	});
 
 	it("previews a wiki page path", async () => {
-		const { workspace, token } = await seedFixture();
+		const { token, slug, projectId } = await seedProjectFixture();
 		const created = await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
-			headers: authHeaders(token, workspace.slug),
-			body: JSON.stringify({ title: "Runbook", content: "# Runbook\n\nHow to deploy." }),
+			headers: authHeaders(token, slug),
+			body: JSON.stringify({
+				title: "Runbook",
+				content: "# Runbook\n\nHow to deploy.",
+				projectId,
+			}),
 		});
 		const page = (await created.json()) as { slug: string };
 		const res = await SELF.fetch(previewUrl(`/wiki/${page.slug}`), {
-			headers: authHeaders(token, workspace.slug),
+			headers: authHeaders(token, slug),
 		});
 		expect(res.status).toBe(200);
 		expect(await res.json()).toMatchObject({
@@ -365,22 +369,26 @@ describe("internal previews — details (PROJ-1037)", () => {
 	});
 
 	it("names the wiki section a #fragment points at", async () => {
-		const { workspace, token } = await seedFixture();
+		const { token, slug, projectId } = await seedProjectFixture();
 		const created = await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
-			headers: authHeaders(token, workspace.slug),
-			body: JSON.stringify({ title: "Guide", content: "# Guide\n\n## Install steps\n\nRun it." }),
+			headers: authHeaders(token, slug),
+			body: JSON.stringify({
+				title: "Guide",
+				content: "# Guide\n\n## Install steps\n\nRun it.",
+				projectId,
+			}),
 		});
 		const page = (await created.json()) as { slug: string };
 		const res = await SELF.fetch(previewUrl(`/wiki/${page.slug}#install-steps`), {
-			headers: authHeaders(token, workspace.slug),
+			headers: authHeaders(token, slug),
 		});
 		const body = (await res.json()) as LinkPreview;
 		expect(body).toMatchObject({ kind: "wiki", title: "Guide", section: "Install steps" });
 		expect(body.updatedAt).toEqual(expect.any(Number));
 
 		const unknown = await SELF.fetch(previewUrl(`/wiki/${page.slug}#missing`), {
-			headers: authHeaders(token, workspace.slug),
+			headers: authHeaders(token, slug),
 		});
 		expect(((await unknown.json()) as LinkPreview).section).toBeNull();
 	});

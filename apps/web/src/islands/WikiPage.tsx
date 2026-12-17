@@ -1,6 +1,6 @@
 import { Fragment, type RefObject } from "preact";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
-import { ensureProjectResolved, resolvedProjectId } from "../lib/project-context";
+import { currentProject, ensureProjectResolved, resolvedProjectId } from "../lib/project-context";
 import { slugify } from "../lib/slugify";
 import { safeDecodeURIComponent } from "../lib/urls";
 import { useAccessGate } from "../utils/access-gate";
@@ -693,9 +693,7 @@ function PageTreeList({
 	);
 }
 
-// Lets a user viewing the workspace-wide wiki (or one project's wiki) switch to another
-// scope explicitly, since the only other entry point is a project's nav tab. Switching
-// scope is a full navigation (fresh tree/search for the new scope), not an in-place swap.
+// Switching the wiki's project is a full navigation, not an in-place swap.
 function useProjects(workspaceSlug: string | undefined) {
 	const [projects, setProjects] = useState<ProjectOption[]>([]);
 
@@ -730,10 +728,10 @@ function ScopeControl({
 	projectId: string;
 }) {
 	const projects = useProjects(workspaceSlug);
-	const options: SelectOption[] = [
-		{ value: "", label: "Workspace (all projects)" },
-		...projects.map((p) => ({ value: p.id, label: `${p.key} — ${p.name}` })),
-	];
+	const options: SelectOption[] = projects.map((p) => ({
+		value: p.id,
+		label: `${p.key} — ${p.name}`,
+	}));
 
 	return (
 		<div class="mb-3">
@@ -743,9 +741,7 @@ function ScopeControl({
 				options={options}
 				ariaLabel="Wiki project scope"
 				onChange={(value) => {
-					window.location.href = value
-						? `/wiki?projectId=${encodeURIComponent(value)}`
-						: `/wiki?scope=${WORKSPACE_SCOPE}`;
+					window.location.href = `/wiki?projectId=${encodeURIComponent(value)}`;
 				}}
 			/>
 		</div>
@@ -2220,30 +2216,33 @@ function usePopstateNavigation(showSlug: (s: string) => void) {
 	}, []);
 }
 
-const WORKSPACE_SCOPE = "workspace";
+function onWikiIndex(slug: string): boolean {
+	return (
+		!slug &&
+		!new URLSearchParams(window.location.search).get("slug") &&
+		!slugFromPathname(window.location.pathname)
+	);
+}
 
 function useWikiScope(
 	workspaceSlug: string | undefined,
 	projectIdProp: string | undefined,
-	page: Pick<WikiPageData, "project_id"> | null | undefined
+	page: Pick<WikiPageData, "project_id"> | null | undefined,
+	slug: string
 ): string | undefined {
-	const [workspaceScope, setWorkspaceScope] = useState<boolean | undefined>(undefined);
 	const waitingForPage = page === undefined;
 	const hint = page?.project_id || readUrlProjectId();
 
 	useEffect(() => {
-		setWorkspaceScope(new URLSearchParams(window.location.search).get("scope") === WORKSPACE_SCOPE);
-	}, []);
-
-	useEffect(() => {
-		if (!projectIdProp && workspaceScope === false && !waitingForPage) {
-			ensureProjectResolved(workspaceSlug, hint);
+		if (projectIdProp || waitingForPage) return;
+		if (!hint && !currentProject.value && onWikiIndex(slug)) {
+			window.location.replace("/");
+			return;
 		}
-	}, [workspaceSlug, projectIdProp, workspaceScope, waitingForPage, hint]);
+		ensureProjectResolved(workspaceSlug, hint);
+	}, [workspaceSlug, projectIdProp, waitingForPage, hint, slug]);
 
 	if (projectIdProp) return projectIdProp;
-	if (workspaceScope === undefined) return undefined;
-	if (workspaceScope) return "";
 	if (waitingForPage) return undefined;
 	const projectId = resolvedProjectId(hint);
 	return projectId === undefined ? undefined : (projectId ?? "");
@@ -2273,11 +2272,12 @@ function useWikiTree(workspaceSlug: string | undefined, projectId: string | unde
 	const [treeLoading, setTreeLoading] = useState(false);
 
 	const fetchTree = useCallback(async () => {
-		if (projectId === undefined) return;
+		if (!projectId) return;
 		setTreeLoading(true);
 		try {
-			const qs = projectId ? `?${wikiScopeParams(projectId)}` : "";
-			const data = await apiFetch<TreeNode[]>(`/api/wiki/tree${qs}`, { workspaceSlug });
+			const data = await apiFetch<TreeNode[]>(`/api/wiki/tree?${wikiScopeParams(projectId)}`, {
+				workspaceSlug,
+			});
 			const tree = Array.isArray(data) ? data : [];
 			setPageTree(tree);
 			setPageMap(flattenTree(tree));
@@ -2303,11 +2303,12 @@ function useWikiStalePages(workspaceSlug: string | undefined, projectId: string 
 	const [staleLoading, setStaleLoading] = useState(false);
 
 	useEffect(() => {
-		if (!staleOpen || projectId === undefined) return;
+		if (!staleOpen || !projectId) return;
 		let cancelled = false;
 		setStaleLoading(true);
-		const qs = projectId ? `?${wikiScopeParams(projectId)}` : "";
-		apiFetch<StalePageItem[]>(`/api/wiki/stale-pages${qs}`, { workspaceSlug })
+		apiFetch<StalePageItem[]>(`/api/wiki/stale-pages?${wikiScopeParams(projectId)}`, {
+			workspaceSlug,
+		})
 			.then((data) => {
 				if (!cancelled) setStalePages(Array.isArray(data) ? data : []);
 			})
@@ -2326,7 +2327,7 @@ function useWikiStalePages(workspaceSlug: string | undefined, projectId: string 
 }
 
 function wikiScopeParams(projectId: string): URLSearchParams {
-	return new URLSearchParams({ projectId, includeWorkspacePages: "1" });
+	return new URLSearchParams({ projectId });
 }
 
 function appendWikiFilterParams(
@@ -2338,10 +2339,7 @@ function appendWikiFilterParams(
 		filterTags,
 	}: { projectId: string; filterType: string; filterStatus: string; filterTags: string }
 ) {
-	if (projectId) {
-		qs.set("projectId", projectId);
-		qs.set("includeWorkspacePages", "1");
-	}
+	qs.set("projectId", projectId);
 	if (filterType) qs.set("type", filterType);
 	if (filterStatus) qs.set("status", filterStatus);
 	if (filterTags.trim()) qs.set("tags", filterTags);
@@ -2377,7 +2375,7 @@ function useWikiFilters(
 	const typeOptions = useMemo(() => buildTypeFilterOptions(collectTreeTypes(pageTree)), [pageTree]);
 
 	useEffect(() => {
-		if (!hasActiveFilters || projectId === undefined) {
+		if (!hasActiveFilters || !projectId) {
 			setFilteredResults([]);
 			// A request dropped by the previous run's cleanup never clears this itself.
 			setFilteredLoading(false);
@@ -2433,7 +2431,7 @@ function useWikiSearch(
 	const searchRequestRef = useRef(0);
 
 	useEffect(() => {
-		if (!searchQuery.trim() || projectId === undefined) {
+		if (!searchQuery.trim() || !projectId) {
 			setSearchResults([]);
 			// A request dropped by the previous run's cleanup never clears this itself.
 			setSearchLoading(false);
@@ -3536,6 +3534,10 @@ function useCreatePageForm(
 			setCreateError("Title is required.");
 			return;
 		}
+		if (!projectId) {
+			setCreateError("Choose a project for this page first.");
+			return;
+		}
 		const finalSlug = createSlug.trim() || slugify(createTitle);
 		setCreateSaving(true);
 		setCreateError(null);
@@ -3549,7 +3551,7 @@ function useCreatePageForm(
 					...(createTemplateSlug
 						? { templateSlug: createTemplateSlug }
 						: { content: createContent }),
-					...(projectId ? { projectId } : {}),
+					projectId,
 					...(createParentId ? { parentId: createParentId } : {}),
 				},
 			});
@@ -4167,7 +4169,8 @@ function useWikiPageState(
 	const scope = useWikiScope(
 		workspaceSlug,
 		projectIdProp,
-		!slug || pageData.error ? null : (pageData.page ?? undefined)
+		!slug || pageData.error ? null : (pageData.page ?? undefined),
+		slug
 	);
 	const projectId = scope ?? "";
 	// PROJ-807: the "moved to trash" Undo toast shown after a delete.

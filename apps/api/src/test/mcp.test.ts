@@ -190,7 +190,11 @@ describe("MCP endpoint", () => {
 		await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers,
-			body: JSON.stringify({ title: "MCP Docs", content: "How to use the MCP endpoint" }),
+			body: JSON.stringify({
+				projectId,
+				title: "MCP Docs",
+				content: "How to use the MCP endpoint",
+			}),
 		});
 
 		const res = (await mcpCall<{ content: Array<{ text: string }> }>(
@@ -209,7 +213,7 @@ describe("MCP endpoint", () => {
 		await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers,
-			body: JSON.stringify({ title: "協賛の方針", content: "Описание спонсорства" }),
+			body: JSON.stringify({ projectId, title: "協賛の方針", content: "Описание спонсорства" }),
 		});
 
 		const search = async (query: string) => {
@@ -232,7 +236,7 @@ describe("MCP endpoint", () => {
 		await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers,
-			body: JSON.stringify({ title: "Runbook", content: "## Steps" }),
+			body: JSON.stringify({ projectId, title: "Runbook", content: "## Steps" }),
 		});
 
 		const res = (await mcpCall<{ content: Array<{ text: string }> }>(
@@ -451,14 +455,14 @@ describe("MCP endpoint", () => {
 		const parentRes = await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers,
-			body: JSON.stringify({ title: "Parent", content: "root" }),
+			body: JSON.stringify({ projectId, title: "Parent", content: "root" }),
 		});
 		const parent = (await parentRes.json()) as { id: string };
 
 		await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers,
-			body: JSON.stringify({ title: "Child", content: "child", parentId: parent.id }),
+			body: JSON.stringify({ projectId, title: "Child", content: "child", parentId: parent.id }),
 		});
 
 		const res = (await mcpCall<{ content: Array<{ text: string }> }>(
@@ -475,7 +479,7 @@ describe("MCP endpoint", () => {
 		await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers,
-			body: JSON.stringify({ title: "Some Page", content: "content" }),
+			body: JSON.stringify({ projectId, title: "Some Page", content: "content" }),
 		});
 
 		const res = (await mcpCall<{ content: Array<{ text: string }> }>(
@@ -493,7 +497,7 @@ describe("MCP endpoint", () => {
 		await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers,
-			body: JSON.stringify({ title: "Verbose Page", content: longContent }),
+			body: JSON.stringify({ projectId, title: "Verbose Page", content: longContent }),
 		});
 
 		const res = (await mcpCall<{ content: Array<{ text: string }> }>(
@@ -513,7 +517,10 @@ describe("MCP endpoint", () => {
 		const res = (await mcpCall<{ content: Array<{ text: string }> }>(
 			workspaceId,
 			"tools/call",
-			{ name: "create_wiki_page", arguments: { title: "Auto Slug Page", content: "hi" } },
+			{
+				name: "create_wiki_page",
+				arguments: { projectId, title: "Auto Slug Page", content: "hi" },
+			},
 			headers
 		)) as JsonRpcResult<{ content: Array<{ text: string }> }>;
 		const created = JSON.parse(res.result.content[0].text) as { slug: string };
@@ -524,7 +531,7 @@ describe("MCP endpoint", () => {
 		const createRes = (await mcpCall<{ content: Array<{ text: string }> }>(
 			workspaceId,
 			"tools/call",
-			{ name: "create_wiki_page", arguments: { title: "Rev Test", content: "v1" } },
+			{ name: "create_wiki_page", arguments: { projectId, title: "Rev Test", content: "v1" } },
 			headers
 		)) as JsonRpcResult<{ content: Array<{ text: string }> }>;
 		const { id } = JSON.parse(createRes.result.content[0].text) as { id: string };
@@ -550,7 +557,7 @@ describe("MCP endpoint", () => {
 		const createRes = (await mcpCall<{ content: Array<{ text: string }> }>(
 			workspaceId,
 			"tools/call",
-			{ name: "create_wiki_page", arguments: { title: "Title Only", content: "body" } },
+			{ name: "create_wiki_page", arguments: { projectId, title: "Title Only", content: "body" } },
 			headers
 		)) as JsonRpcResult<{ content: Array<{ text: string }> }>;
 		const { id } = JSON.parse(createRes.result.content[0].text) as { id: string };
@@ -576,7 +583,7 @@ describe("MCP endpoint", () => {
 		await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers,
-			body: JSON.stringify({ title: "Slug Update", content: "original" }),
+			body: JSON.stringify({ projectId, title: "Slug Update", content: "original" }),
 		});
 
 		await mcpCall(
@@ -608,18 +615,24 @@ describe("MCP endpoint", () => {
 	it("MCP delete_wiki_page cascade=true removes the page and its subtree (PROJ-238)", async () => {
 		const owner = await seedFixture({ role: "owner" });
 		const ownerHeaders = authHeaders(owner.token, owner.workspace.slug);
+		const projectId = (await seedProject(owner.workspace.id)).id;
 
 		const parentRes = await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: ownerHeaders,
-			body: JSON.stringify({ title: "MCP Cascade Parent", content: "" }),
+			body: JSON.stringify({ projectId, title: "MCP Cascade Parent", content: "" }),
 		});
 		const parent = (await parentRes.json()) as { id: string; slug: string };
 
 		const childRes = await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: ownerHeaders,
-			body: JSON.stringify({ title: "MCP Cascade Child", content: "", parentId: parent.id }),
+			body: JSON.stringify({
+				projectId,
+				title: "MCP Cascade Child",
+				content: "",
+				parentId: parent.id,
+			}),
 		});
 		const child = (await childRes.json()) as { slug: string };
 
@@ -644,18 +657,24 @@ describe("MCP endpoint", () => {
 	it("MCP delete_wiki_page default promotes children instead of deleting them", async () => {
 		const owner = await seedFixture({ role: "owner" });
 		const ownerHeaders = authHeaders(owner.token, owner.workspace.slug);
+		const projectId = (await seedProject(owner.workspace.id)).id;
 
 		const parentRes = await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: ownerHeaders,
-			body: JSON.stringify({ title: "MCP Promote Parent", content: "" }),
+			body: JSON.stringify({ projectId, title: "MCP Promote Parent", content: "" }),
 		});
 		const parent = (await parentRes.json()) as { id: string; slug: string };
 
 		const childRes = await SELF.fetch("http://localhost/api/wiki", {
 			method: "POST",
 			headers: ownerHeaders,
-			body: JSON.stringify({ title: "MCP Promote Child", content: "", parentId: parent.id }),
+			body: JSON.stringify({
+				projectId,
+				title: "MCP Promote Child",
+				content: "",
+				parentId: parent.id,
+			}),
 		});
 		const child = (await childRes.json()) as { slug: string };
 
