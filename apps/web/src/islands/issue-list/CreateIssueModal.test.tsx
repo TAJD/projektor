@@ -378,3 +378,149 @@ describe("buildCreateIssuePayload — sprint", () => {
 		expect(buildCreateIssuePayload({ ...base, createSprintId: "" }).sprintId).toBeUndefined();
 	});
 });
+
+describe("CreateIssueModal — Tags field (PROJ-1165)", () => {
+	afterEach(() => {
+		vi.unstubAllGlobals();
+	});
+
+	const TAGS_BY_PROJECT: Record<string, Array<{ id: string; name: string; color: string }>> = {
+		p1: [
+			{ id: "t1", name: "bug", color: "#e5484d" },
+			{ id: "t2", name: "only-p1", color: "#0090ff" },
+		],
+		p2: [{ id: "t3", name: "BUG", color: "#46a758" }],
+	};
+
+	function stubFetch(p2Tags: "ok" | "pending" | "fail" = "ok") {
+		const respond = (body: unknown) =>
+			Promise.resolve({ ok: true, json: () => Promise.resolve(body) });
+		const fetchMock = vi.fn().mockImplementation((url: string, opts?: RequestInit) => {
+			const u = String(url);
+			const tags = /\/api\/projects\/(p\d)\/tags/.exec(u);
+			if (tags?.[1] === "p2" && p2Tags === "pending") return new Promise(() => {});
+			if (tags?.[1] === "p2" && p2Tags === "fail") {
+				return Promise.resolve({ ok: false, status: 500, json: () => Promise.resolve({}) });
+			}
+			if (tags) return respond({ items: TAGS_BY_PROJECT[tags[1]] ?? [] });
+			if (opts?.method === "POST") return respond({ id: "new-1", number: 9 });
+			if (u.includes("/api/sprints")) return respond({ items: [] });
+			return respond({ members: [] });
+		});
+		vi.stubGlobal("fetch", fetchMock);
+		return fetchMock;
+	}
+
+	function chipNames() {
+		const list = screen.queryByRole("list", { name: "Selected tags" });
+		return list ? Array.from(list.querySelectorAll("li")).map((li) => li.textContent) : [];
+	}
+
+	async function pickTags() {
+		fireEvent.click(screen.getByRole("combobox", { name: "Tags" }));
+		fireEvent.click(await screen.findByRole("option", { name: "bug" }));
+		fireEvent.click(screen.getByRole("option", { name: "only-p1" }));
+		fireEvent.input(screen.getByRole("combobox", { name: "Filter tags" }), {
+			target: { value: "brand-new" },
+		});
+		fireEvent.click(screen.getByRole("option", { name: 'Create "brand-new"' }));
+		fireEvent.keyDown(screen.getByRole("combobox", { name: "Filter tags" }), { key: "Escape" });
+	}
+
+	it("sends the picked and created tags as labels", async () => {
+		const fetchMock = stubFetch();
+		render(<ProjectSwitchHarness />);
+		await pickTags();
+		expect(chipNames()).toEqual(["bug", "only-p1", "brand-new"]);
+
+		fireEvent.input(screen.getByPlaceholderText("Issue title"), { target: { value: "Tagged" } });
+		fireEvent.click(screen.getByRole("button", { name: "Create issue" }));
+
+		await waitFor(() => {
+			const post = (fetchMock.mock.calls as [string, RequestInit | undefined][]).find(
+				([, opts]) => opts?.method === "POST"
+			);
+			expect(JSON.parse(String(post?.[1]?.body)).labels).toEqual(["bug", "only-p1", "brand-new"]);
+		});
+	});
+
+	it("Escape in the tag filter closes the menu but not the modal", async () => {
+		stubFetch();
+		render(<ProjectSwitchHarness />);
+		await pickTags();
+		expect(screen.queryByRole("listbox")).toBeNull();
+		expect(screen.getByRole("dialog", { name: "Create new issue" })).toBeTruthy();
+	});
+
+	async function switchToOther() {
+		fireEvent.click(screen.getByRole("combobox", { name: "Select project" }));
+		fireEvent.click(await screen.findByRole("option", { name: /Other/ }));
+	}
+
+	async function submittedLabels(fetchMock: ReturnType<typeof vi.fn>) {
+		fireEvent.input(screen.getByPlaceholderText("Issue title"), { target: { value: "Moved" } });
+		fireEvent.click(screen.getByRole("button", { name: "Create issue" }));
+		let body: { projectId?: string; labels?: string[] } = {};
+		await waitFor(() => {
+			const post = (fetchMock.mock.calls as [string, RequestInit | undefined][]).find(
+				([, opts]) => opts?.method === "POST"
+			);
+			expect(post).toBeDefined();
+			body = JSON.parse(String(post?.[1]?.body));
+		});
+		return body;
+	}
+
+	it("changing project keeps only the tags the new project has, in its spelling", async () => {
+		stubFetch();
+		render(<ProjectSwitchHarness />);
+		await pickTags();
+		await switchToOther();
+		await waitFor(() => expect(chipNames()).toEqual(["BUG"]));
+	});
+
+	it("clears the tags at once, so a submit before the new project's tags load sends none", async () => {
+		const fetchMock = stubFetch("pending");
+		render(<ProjectSwitchHarness />);
+		await pickTags();
+		await switchToOther();
+		expect(chipNames()).toEqual([]);
+		const body = await submittedLabels(fetchMock);
+		expect(body.projectId).toBe("p2");
+		expect(body.labels).toBeUndefined();
+	});
+
+	it("sends no old-project tags when the new project's tags fail to load", async () => {
+		const fetchMock = stubFetch("fail");
+		render(<ProjectSwitchHarness />);
+		await pickTags();
+		await switchToOther();
+		await waitFor(() =>
+			expect(fetchMock.mock.calls.some(([u]) => String(u).includes("/api/projects/p2/tags"))).toBe(
+				true
+			)
+		);
+		expect(chipNames()).toEqual([]);
+		const body = await submittedLabels(fetchMock);
+		expect(body.labels).toBeUndefined();
+	});
+});
+
+describe("buildCreateIssuePayload — tags (PROJ-1165)", () => {
+	it("sends labels when tags are picked and omits them when none are", async () => {
+		const { buildCreateIssuePayload } = await import("../IssueList-helpers");
+		const base = {
+			createProjectId: "p1",
+			createTitle: "T",
+			createBody: "",
+			createPriority: "medium",
+			createStatusId: "",
+			createTypeId: "",
+			createAssigneeIds: [],
+			createSprintId: "",
+		};
+		expect(buildCreateIssuePayload({ ...base, createTags: ["bug"] }).labels).toEqual(["bug"]);
+		expect(buildCreateIssuePayload({ ...base, createTags: [] }).labels).toBeUndefined();
+		expect(buildCreateIssuePayload(base).labels).toBeUndefined();
+	});
+});

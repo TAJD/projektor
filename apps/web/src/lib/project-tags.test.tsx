@@ -1,7 +1,20 @@
 import { act, render, screen } from "@testing-library/preact";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { __resetApiFetchStateForTests } from "../utils/api-client";
-import { useProjectTags } from "./project-tags";
+import { foldTagName, trimTagName, useProjectTags } from "./project-tags";
+
+describe("tag name rules match the API", () => {
+	it("folds A-Z only, like the server", () => {
+		expect(foldTagName("BUG")).toBe("bug");
+		expect(foldTagName("Ärger")).toBe("Ärger");
+		expect(foldTagName("Ärger")).not.toBe(foldTagName("ärger"));
+	});
+
+	it("trims space, tab, CR and LF only", () => {
+		expect(trimTagName(" \t\r\nbug \n")).toBe("bug");
+		expect(trimTagName("\u00a0nb")).toBe("\u00a0nb");
+	});
+});
 
 function Harness({ projectId }: Readonly<{ projectId: string | null }>) {
 	const { tags, error, reload } = useProjectTags(projectId);
@@ -60,6 +73,45 @@ describe("useProjectTags", () => {
 			screen.getByRole("button", { name: "reload" }).click();
 		});
 		expect(await screen.findByText("bug,ui")).toBeTruthy();
+	});
+
+	it("keeps showing the current tags while a reload is in flight", async () => {
+		render(<Harness projectId="p1" />);
+		await screen.findByText("bug");
+		let release: () => void = () => {};
+		vi.stubGlobal(
+			"fetch",
+			vi.fn().mockImplementation(
+				() =>
+					new Promise((resolve) => {
+						release = () =>
+							resolve({
+								ok: true,
+								status: 200,
+								json: async () => ({
+									items: [...items, { id: "t2", name: "ui", color: "#0090ff", usageCount: 0 }],
+								}),
+							});
+					})
+			)
+		);
+		await act(async () => {
+			screen.getByRole("button", { name: "reload" }).click();
+		});
+		expect(screen.getByTestId("tags").textContent).toBe("bug");
+		await act(async () => release());
+		expect(await screen.findByText("bug,ui")).toBeTruthy();
+	});
+
+	it("clears the list when the project changes", async () => {
+		const { rerender } = render(<Harness projectId="p1" />);
+		await screen.findByText("bug");
+		vi.stubGlobal(
+			"fetch",
+			vi.fn().mockImplementation(() => new Promise(() => {}))
+		);
+		rerender(<Harness projectId="p2" />);
+		expect(screen.getByTestId("tags").textContent).toBe("loading");
 	});
 
 	it("reports a failed load", async () => {

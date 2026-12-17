@@ -142,6 +142,7 @@ export interface CreateIssueInput {
 	createTypeId: string;
 	createAssigneeIds: string[];
 	createSprintId: string;
+	createTags?: string[];
 }
 
 export function buildCreateIssuePayload(input: CreateIssueInput): Record<string, unknown> {
@@ -156,6 +157,7 @@ export function buildCreateIssuePayload(input: CreateIssueInput): Record<string,
 		// key at all, which the API reads as "unassigned".
 		assigneeIds: input.createAssigneeIds.length > 0 ? input.createAssigneeIds : undefined,
 		sprintId: input.createSprintId || undefined,
+		labels: input.createTags?.length ? input.createTags : undefined,
 	};
 }
 

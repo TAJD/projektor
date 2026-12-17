@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { formatIssueRef } from "../lib/issue-ref";
 import { currentProject } from "../lib/project-context";
+import { foldTagName, type ProjectTag, useProjectTags } from "../lib/project-tags";
 import { ApiError, apiFetch } from "../utils/api-client";
 import { claimPrefetchedIssue } from "../utils/issue-prefetch";
 import { issueUrl } from "../utils/issue-url";
 import { fetchAllIssues } from "../utils/paginate";
 import { previousPage } from "../utils/previous-page";
+import { PUBLIC_VIEWER_EMAIL } from "../utils/public-viewer";
 import { resolveWorkspaceSlug } from "../utils/workspace";
 import { issueAssignees } from "./board-utils";
 import {
@@ -25,6 +27,7 @@ import type {
 	Comment,
 	IssueData,
 	IssueLink,
+	IssueTagRef,
 	Member,
 	SprintOption,
 	TaskStatus,
@@ -318,6 +321,7 @@ function useIssueCore({
 	const [error, setError] = useState<string | null>(null);
 	const [members, setMembers] = useState<Member[]>([]);
 	const [currentUserId, setCurrentUserId] = useState<string | null>(null);
+	const [isPublicViewer, setIsPublicViewer] = useState(false);
 
 	// The seed resolves asynchronously, so it can't just be the useState initial value.
 	// Only ever fills the gap before the first real fetch lands — never clobbers fresher
@@ -379,8 +383,11 @@ function useIssueCore({
 		})();
 		(async () => {
 			try {
-				const data = await apiFetch<{ user: { id: string } }>("/auth/me", { workspaceSlug });
+				const data = await apiFetch<{ user: { id: string; email?: string } }>("/auth/me", {
+					workspaceSlug,
+				});
 				setCurrentUserId(data.user.id);
+				setIsPublicViewer(data.user.email === PUBLIC_VIEWER_EMAIL);
 			} catch {
 				// non-fatal — edit/delete buttons simply won't show
 			}
@@ -441,6 +448,7 @@ function useIssueCore({
 		error,
 		members,
 		currentUserId,
+		isPublicViewer,
 		fetchIssue,
 		fetchComments,
 	};
@@ -633,6 +641,82 @@ function useIssueMutations(
 	};
 }
 
+function useIssueTags(
+	args: Readonly<{
+		issue: IssueData | null;
+		setIssue: (updater: (prev: IssueData | null) => IssueData | null) => void;
+		issueId: string;
+		workspaceSlug: string | undefined;
+		fetchIssue: () => Promise<void>;
+	}>
+) {
+	const { issue, setIssue, issueId, workspaceSlug, fetchIssue } = args;
+	const { tags: projectTags, reload: reloadProjectTags } = useProjectTags(
+		issue?.project_id,
+		workspaceSlug
+	);
+	const [tagsError, setTagsError] = useState<string | null>(null);
+	const tagSave = useRef<{ inFlight: boolean; pending: string[] | null; created: boolean }>({
+		inFlight: false,
+		pending: null,
+		created: false,
+	});
+
+	async function changeTags(names: string[]) {
+		if (!issue) return;
+		const known = [...(projectTags ?? []), ...(issue.tags ?? [])];
+		const found = names.map((name) => ({
+			name,
+			tag: known.find((k) => foldTagName(k.name) === foldTagName(name)),
+		}));
+		const tags = found.map(({ name, tag }) =>
+			tag
+				? { id: tag.id, name: tag.name, color: tag.color ?? null }
+				: { id: name, name, color: null }
+		);
+		setIssue((prev) => (prev ? { ...prev, labels: tags.map((t) => t.name), tags } : prev));
+		setTagsError(null);
+
+		const save = tagSave.current;
+		save.created ||= found.some(({ tag }) => !tag);
+		if (save.inFlight) {
+			save.pending = names;
+			return;
+		}
+		save.inFlight = true;
+		let failed = false;
+		let next: string[] | null = names;
+		while (next) {
+			save.pending = null;
+			try {
+				const res = await apiFetch<{ tags?: IssueTagRef[] }>(`/api/issues/${issueId}`, {
+					workspaceSlug,
+					method: "PATCH",
+					body: { labels: next },
+				});
+				const saved = res?.tags;
+				if (saved && !save.pending) {
+					setIssue((prev) =>
+						prev ? { ...prev, labels: saved.map((t) => t.name), tags: saved } : prev
+					);
+				}
+			} catch (e) {
+				failed = true;
+				setTagsError(e instanceof ApiError ? e.detail : String(e));
+			}
+			next = save.pending;
+		}
+		save.inFlight = false;
+		if (failed) await fetchIssue();
+		if (save.created) {
+			save.created = false;
+			reloadProjectTags();
+		}
+	}
+
+	return { projectTags, tagsError, changeTags };
+}
+
 function IssueBreadcrumb({ issue, backHref }: { issue: IssueData; backHref: string | null }) {
 	return (
 		<nav class="text-sm text-text-muted mb-5">
@@ -692,6 +776,10 @@ function IssueDetailView(
 		changeAssignees: (assigneeIds: string[]) => void;
 		changeSprint: (sprintId: string) => void;
 		changeType: (typeId: string) => void;
+		projectTags: ProjectTag[] | null;
+		tagsError: string | null;
+		changeTags: (names: string[]) => void;
+		isPublicViewer: boolean;
 		fetchIssue: () => Promise<void>;
 	}>
 ) {
@@ -776,6 +864,10 @@ function IssueDetailView(
 						changeAssignees={props.changeAssignees}
 						changeSprint={props.changeSprint}
 						changeType={props.changeType}
+						projectTags={props.projectTags}
+						tagsError={props.tagsError}
+						changeTags={props.changeTags}
+						canEditTags={!props.isPublicViewer}
 						fetchIssue={props.fetchIssue}
 					/>
 				</div>
@@ -846,6 +938,7 @@ export default function IssueDetail({
 		error,
 		members,
 		currentUserId,
+		isPublicViewer,
 		fetchIssue,
 		fetchComments,
 	} = useIssueCore({
@@ -881,6 +974,14 @@ export default function IssueDetail({
 		statuses,
 		taskTypes,
 		members,
+		fetchIssue,
+	});
+
+	const { projectTags, tagsError, changeTags } = useIssueTags({
+		issue,
+		setIssue,
+		issueId,
+		workspaceSlug,
 		fetchIssue,
 	});
 
@@ -947,6 +1048,10 @@ export default function IssueDetail({
 			changeAssignees={changeAssignees}
 			changeSprint={changeSprint}
 			changeType={changeType}
+			projectTags={projectTags}
+			tagsError={tagsError}
+			changeTags={changeTags}
+			isPublicViewer={isPublicViewer}
 			fetchIssue={fetchIssue}
 		/>
 	);

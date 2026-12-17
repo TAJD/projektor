@@ -1342,3 +1342,248 @@ describe("IssueDetail — serialized assignee saves", () => {
 		expect(maxInFlight).toBe(1);
 	});
 });
+
+describe("IssueDetail — tags in the sidebar (PROJ-1165)", () => {
+	const TAGGED = {
+		...PLAIN_ISSUE_DATA,
+		project_id: "p1",
+		labels: ["bug", "ui"],
+		tags: [
+			{ id: "t1", name: "bug", color: "#e5484d" },
+			{ id: "t2", name: "ui", color: "#0090ff" },
+		],
+	};
+	const PROJECT_TAGS = [
+		{ id: "t1", name: "bug", color: "#e5484d", usageCount: 3 },
+		{ id: "t2", name: "ui", color: "#0090ff", usageCount: 1 },
+		{ id: "t3", name: "docs", color: "#46a758", usageCount: 0 },
+	];
+
+	function stubTagFetch(patch: () => Promise<unknown> = () => Promise.resolve({})) {
+		const respond = (body: unknown) =>
+			Promise.resolve({ ok: true, json: () => Promise.resolve(body) });
+		const fetchMock = vi.fn().mockImplementation((url: string, opts?: RequestInit) => {
+			const u = String(url);
+			if (opts?.method === "PATCH") return patch();
+			if (u.includes("/api/projects/p1/tags")) return respond({ items: PROJECT_TAGS });
+			if (u.includes("/api/workspaces/")) return respond({ members: [] });
+			if (u.includes("/api/sprints")) return respond({ items: [] });
+			if (u.includes("/comments") || u.includes("/links")) return respond([]);
+			if (u.includes("task-statuses") || u.includes("task-types")) return respond([]);
+			if (u.includes("?parentId=")) return respond({ items: [] });
+			return respond(TAGGED);
+		});
+		vi.stubGlobal("fetch", fetchMock);
+		return fetchMock;
+	}
+
+	function patchBodies(fetchMock: ReturnType<typeof vi.fn>) {
+		return (fetchMock.mock.calls as [string, RequestInit | undefined][])
+			.filter(([, opts]) => opts?.method === "PATCH")
+			.map(([, opts]) => JSON.parse(String(opts?.body)));
+	}
+
+	function tagListCalls(fetchMock: ReturnType<typeof vi.fn>) {
+		return (fetchMock.mock.calls as [string][]).filter(([u]) =>
+			String(u).includes("/api/projects/p1/tags")
+		).length;
+	}
+
+	it("shows the issue's tags as chips in the sidebar", async () => {
+		stubTagFetch();
+		render(<IssueDetail issueId="plain-1" workspaceSlug="my-ws" />);
+		const sidebar = await screen.findByTestId("issue-sidebar");
+		const chips = within(
+			await within(sidebar).findByRole("list", { name: "Selected tags" })
+		).getAllByRole("listitem");
+		expect(chips.map((c) => c.textContent)).toEqual(["bug", "ui"]);
+	});
+
+	it("removing a chip saves the remaining tags", async () => {
+		const fetchMock = stubTagFetch();
+		render(<IssueDetail issueId="plain-1" workspaceSlug="my-ws" />);
+		fireEvent.click(await screen.findByRole("button", { name: "Remove tag bug" }));
+		await waitFor(() => expect(patchBodies(fetchMock)).toEqual([{ labels: ["ui"] }]));
+		expect(screen.queryByRole("button", { name: "Remove tag bug" })).toBeNull();
+	});
+
+	it("adds a project tag from the picker", async () => {
+		const fetchMock = stubTagFetch();
+		render(<IssueDetail issueId="plain-1" workspaceSlug="my-ws" />);
+		fireEvent.click(await screen.findByRole("combobox", { name: "Tags" }));
+		fireEvent.click(await screen.findByRole("option", { name: "docs" }));
+		await waitFor(() =>
+			expect(patchBodies(fetchMock)).toEqual([{ labels: ["bug", "ui", "docs"] }])
+		);
+	});
+
+	it("creating a tag saves it and reloads the project's tags for its colour", async () => {
+		const fetchMock = stubTagFetch();
+		render(<IssueDetail issueId="plain-1" workspaceSlug="my-ws" />);
+		fireEvent.click(await screen.findByRole("combobox", { name: "Tags" }));
+		await screen.findByRole("option", { name: "docs" });
+		const before = tagListCalls(fetchMock);
+		fireEvent.input(screen.getByRole("combobox", { name: "Filter tags" }), {
+			target: { value: "perf" },
+		});
+		fireEvent.click(screen.getByRole("option", { name: 'Create "perf"' }));
+		await waitFor(() =>
+			expect(patchBodies(fetchMock)).toEqual([{ labels: ["bug", "ui", "perf"] }])
+		);
+		await waitFor(() => expect(tagListCalls(fetchMock)).toBe(before + 1));
+	});
+
+	it("a rejected save shows why and restores the saved tags", async () => {
+		stubTagFetch(() =>
+			Promise.resolve({
+				ok: false,
+				status: 403,
+				json: () => Promise.resolve({ error: "Viewers can't edit issues" }),
+			})
+		);
+		render(<IssueDetail issueId="plain-1" workspaceSlug="my-ws" />);
+		fireEvent.click(await screen.findByRole("button", { name: "Remove tag bug" }));
+		expect((await screen.findByRole("alert")).textContent).toContain("Viewers can't edit issues");
+		expect(await screen.findByRole("button", { name: "Remove tag bug" })).toBeTruthy();
+	});
+});
+
+describe("IssueDetail — tags review fixes (PROJ-1165)", () => {
+	const TAGGED = {
+		...PLAIN_ISSUE_DATA,
+		project_id: "p1",
+		labels: ["bug"],
+		tags: [{ id: "t1", name: "bug", color: "#e5484d" }],
+	};
+	const BEFORE = [
+		{ id: "t1", name: "bug", color: "#e5484d", usageCount: 1 },
+		{ id: "t3", name: "docs", color: "#46a758", usageCount: 0 },
+	];
+	const AFTER = [...BEFORE, { id: "t9", name: "perf", color: "#8e4ec6", usageCount: 1 }];
+
+	function stub(
+		overrides: {
+			tagList?: (call: number) => Promise<unknown> | undefined;
+			me?: { id: string; email: string };
+			patchGate?: (call: number) => Promise<void>;
+		} = {}
+	) {
+		const respond = (body: unknown) =>
+			Promise.resolve({ ok: true, json: () => Promise.resolve(body) });
+		let tagCalls = 0;
+		let patchCalls = 0;
+		const fetchMock = vi.fn().mockImplementation(async (url: string, opts?: RequestInit) => {
+			const u = String(url);
+			if (opts?.method === "PATCH") {
+				const { labels } = JSON.parse(String(opts.body)) as { labels: string[] };
+				const tags = AFTER.filter((t) => labels.includes(t.name)).map(({ id, name, color }) => ({
+					id,
+					name,
+					color,
+				}));
+				await overrides.patchGate?.(patchCalls++);
+				return respond({ ok: true, tags });
+			}
+			if (u.includes("/api/projects/p1/tags")) {
+				return overrides.tagList?.(tagCalls++) ?? respond({ items: BEFORE });
+			}
+			if (u.includes("/auth/me") && overrides.me) return respond({ user: overrides.me });
+			if (u.includes("/api/workspaces/")) return respond({ members: [] });
+			if (u.includes("/api/sprints")) return respond({ items: [] });
+			if (u.includes("/comments") || u.includes("/links")) return respond([]);
+			if (u.includes("task-statuses") || u.includes("task-types")) return respond([]);
+			if (u.includes("?parentId=")) return respond({ items: [] });
+			return respond(TAGGED);
+		});
+		vi.stubGlobal("fetch", fetchMock);
+		return fetchMock;
+	}
+
+	it("colours a created tag's chip from the PATCH response and keeps the option list while the tags reload", async () => {
+		let reloadStarted = false;
+		stub({
+			tagList: (call) => {
+				if (call === 0) return undefined;
+				reloadStarted = true;
+				return new Promise(() => {});
+			},
+		});
+		render(<IssueDetail issueId="plain-1" workspaceSlug="my-ws" />);
+		fireEvent.click(await screen.findByRole("combobox", { name: "Tags" }));
+		await screen.findByRole("option", { name: "docs" });
+		fireEvent.input(screen.getByRole("combobox", { name: "Filter tags" }), {
+			target: { value: "perf" },
+		});
+		fireEvent.click(screen.getByRole("option", { name: 'Create "perf"' }));
+
+		await waitFor(() => expect(reloadStarted).toBe(true));
+		expect(screen.getByRole("option", { name: "docs" })).toBeTruthy();
+		expect(screen.getByRole("option", { name: "perf" }).getAttribute("aria-selected")).toBe("true");
+		const chip = screen.getByText("perf", { selector: "li > span" });
+		await waitFor(() =>
+			expect(chip.parentElement?.getAttribute("style")).toContain("rgb(142, 78, 198)")
+		);
+	});
+
+	it("queues a change made while a save is in flight and ignores that save's stale tags", async () => {
+		const gates: Array<() => void> = [];
+		const order: string[] = [];
+		const fetchMock = stub({
+			patchGate: (call) =>
+				new Promise<void>((release) => {
+					order.push(`start ${call}`);
+					gates.push(() => {
+						order.push(`release ${call}`);
+						release();
+					});
+				}),
+		});
+		const patchBodies = () =>
+			(fetchMock.mock.calls as [string, RequestInit | undefined][])
+				.filter(([, opts]) => opts?.method === "PATCH")
+				.map(([, opts]) => JSON.parse(String(opts?.body)));
+		const chipNames = () =>
+			within(screen.getByRole("list", { name: "Selected tags" }))
+				.getAllByRole("listitem")
+				.map((li) => li.textContent);
+
+		render(<IssueDetail issueId="plain-1" workspaceSlug="my-ws" />);
+		fireEvent.click(await screen.findByRole("combobox", { name: "Tags" }));
+		fireEvent.click(await screen.findByRole("option", { name: "docs" }));
+		await waitFor(() => expect(gates).toHaveLength(1));
+
+		fireEvent.input(screen.getByRole("combobox", { name: "Filter tags" }), {
+			target: { value: "perf" },
+		});
+		fireEvent.click(screen.getByRole("option", { name: 'Create "perf"' }));
+		expect(chipNames()).toEqual(["bug", "docs", "perf"]);
+
+		gates[0]();
+		await waitFor(() => expect(gates).toHaveLength(2));
+		expect(order).toEqual(["start 0", "release 0", "start 1"]);
+		expect(chipNames()).toEqual(["bug", "docs", "perf"]);
+		expect(patchBodies()).toEqual([
+			{ labels: ["bug", "docs"] },
+			{ labels: ["bug", "docs", "perf"] },
+		]);
+
+		gates[1]();
+		await waitFor(() =>
+			expect(
+				screen.getByText("perf", { selector: "li > span" }).parentElement?.getAttribute("style")
+			).toContain("rgb(142, 78, 198)")
+		);
+		expect(chipNames()).toEqual(["bug", "docs", "perf"]);
+	});
+
+	it("shows the public viewer the tags as chips with no picker", async () => {
+		stub({ me: { id: "pv", email: "public-viewer@projektor.local" } });
+		render(<IssueDetail issueId="plain-1" workspaceSlug="my-ws" />);
+		const sidebar = await screen.findByTestId("issue-sidebar");
+		await waitFor(() =>
+			expect(within(sidebar).queryByRole("combobox", { name: "Tags" })).toBeNull()
+		);
+		expect(within(sidebar).getByText("bug")).toBeTruthy();
+		expect(within(sidebar).queryByRole("button", { name: "Remove tag bug" })).toBeNull();
+	});
+});

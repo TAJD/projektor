@@ -52,6 +52,19 @@ export interface IssueData {
 	updated_at: number;
 	customFields: CustomFieldValue[];
 	rollup?: { total: number; done: number; remaining: number; byStatus: Record<string, number> };
+	labels?: string[];
+	tags?: IssueTagRef[];
+}
+
+export interface IssueTagRef {
+	id: string;
+	name: string;
+	color: string | null;
+}
+
+/** The issue's tag names; `labels` covers a payload that predates `tags`. */
+export function issueTagNames(issue: Pick<IssueData, "labels" | "tags">): string[] {
+	return issue.tags?.map((t) => t.name) ?? issue.labels ?? [];
 }
 
 /** A sprint option for the issue Sprint selector (id + name + status). */

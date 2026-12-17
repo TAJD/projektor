@@ -21,6 +21,7 @@ import type {
 import {
 	formatBytes,
 	formatDate,
+	issueTagNames,
 	LINK_TYPE_LABELS,
 	LINK_TYPE_OPTIONS,
 	PRIORITY_COLORS,
@@ -43,6 +44,8 @@ import {
 } from "./ui/icons";
 import MultiSelect from "./ui/MultiSelect";
 import Select from "./ui/Select";
+import { type TagChipData, TagChips } from "./ui/TagChips";
+import TagPicker from "./ui/TagPicker";
 
 const MERMAID_PROSE_STYLES = `
 	/* PROJ-603: the .prose box itself no longer scrolls (that forced overflow-y
@@ -1976,6 +1979,10 @@ export function SidebarPanel({
 	changeAssignees,
 	changeSprint,
 	changeType,
+	projectTags,
+	tagsError,
+	changeTags,
+	canEditTags = true,
 	fetchIssue,
 }: {
 	issue: IssueData;
@@ -1996,6 +2003,11 @@ export function SidebarPanel({
 	changeAssignees: (assigneeIds: string[]) => void;
 	changeSprint: (sprintId: string) => void;
 	changeType: (typeId: string) => void;
+	projectTags: ReadonlyArray<TagChipData> | null;
+	tagsError: string | null;
+	changeTags: (names: string[]) => void;
+	/** False for the read-only public viewer: chips only, no picker. */
+	canEditTags?: boolean;
 	fetchIssue: () => Promise<void>;
 }) {
 	const priorityStyle = PRIORITY_COLORS[issue.priority] ?? PRIORITY_COLORS.none;
@@ -2061,6 +2073,27 @@ export function SidebarPanel({
 								? "—"
 								: assigneeLabel(issueAssignees(issue))}
 						</span>
+					)}
+				</SidebarField>
+
+				<SidebarField label="Tags">
+					{canEditTags ? (
+						<TagPicker
+							ariaLabel="Tags"
+							values={issueTagNames(issue)}
+							knownTags={[...(projectTags ?? []), ...(issue.tags ?? [])]}
+							onChange={changeTags}
+							compact
+						/>
+					) : issue.tags?.length ? (
+						<TagChips tags={issue.tags} />
+					) : (
+						<span class="text-sm text-text-base">—</span>
+					)}
+					{tagsError && (
+						<p role="alert" class="mt-1 text-xs text-danger-text">
+							{tagsError}
+						</p>
 					)}
 				</SidebarField>
 

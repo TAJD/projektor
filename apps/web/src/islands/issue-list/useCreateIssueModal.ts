@@ -1,5 +1,6 @@
 import type { Dispatch, StateUpdater } from "preact/hooks";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
+import { foldTagName, useProjectTags } from "../../lib/project-tags";
 import { ApiOfflineError, apiFetch } from "../../utils/api-client";
 import { resolveWorkspaceSlug } from "../../utils/workspace";
 import type { Issue, TaskStatus } from "../board-utils";
@@ -36,6 +37,12 @@ export function useCreateIssueModal({
 	const [createTypeId, setCreateTypeId] = useState("");
 	const [createAssigneeIds, setCreateAssigneeIds] = useState<string[]>([]);
 	const [createSprintId, setCreateSprintId] = useState("");
+	const [createTags, setCreateTags] = useState<string[]>([]);
+	const { tags: projectTags, error: projectTagsError } = useProjectTags(
+		createProjectId,
+		workspaceSlug
+	);
+	const carriedTags = useRef<string[] | null>(null);
 	const [members, setMembers] = useState<Member[]>([]);
 	const [sprints, setSprints] = useState<SprintOption[]>([]);
 	const [submittingCreate, setSubmittingCreate] = useState(false);
@@ -82,17 +89,36 @@ export function useCreateIssueModal({
 		};
 	}, [workspaceSlug, createProjectId]);
 
+	useEffect(() => {
+		const carried = carriedTags.current;
+		if (!carried || !(projectTags || projectTagsError)) return;
+		carriedTags.current = null;
+		const kept = carried.flatMap((name) => {
+			const tag = projectTags?.find((t) => foldTagName(t.name) === foldTagName(name));
+			return tag ? [tag.name] : [];
+		});
+		if (kept.length === 0) return;
+		setCreateTags((prev) => [
+			...kept,
+			...prev.filter((name) => !kept.some((k) => foldTagName(k) === foldTagName(name))),
+		]);
+	}, [projectTags, projectTagsError]);
+
 	// Escape closes the create modal
 	useEffect(() => {
 		if (!showCreateModal) return;
 		const handler = (e: KeyboardEvent) => {
-			if (e.key === "Escape") setShowCreateModal(false);
+			if (e.key === "Escape" && !e.defaultPrevented) setShowCreateModal(false);
 		};
 		window.addEventListener("keydown", handler);
 		return () => window.removeEventListener("keydown", handler);
 	}, [showCreateModal]);
 
 	function changeCreateProject(projectId: string) {
+		if (projectId !== createProjectId) {
+			carriedTags.current = [...(carriedTags.current ?? []), ...createTags];
+			setCreateTags([]);
+		}
 		setCreateProjectId(projectId);
 		setCreateSprintId("");
 	}
@@ -109,6 +135,8 @@ export function useCreateIssueModal({
 		setCreateTypeId("");
 		setCreateAssigneeIds([]);
 		setCreateSprintId(activeSprint?.id ?? "");
+		setCreateTags([]);
+		carriedTags.current = null;
 		setCreateError(null);
 		setShowCreateModal(true);
 	}
@@ -127,6 +155,7 @@ export function useCreateIssueModal({
 			createTypeId,
 			createAssigneeIds,
 			createSprintId,
+			createTags,
 		};
 		try {
 			const created = await apiFetch<{ id: string; number: number }>("/api/issues", {
@@ -173,6 +202,9 @@ export function useCreateIssueModal({
 		setCreateAssigneeIds,
 		createSprintId,
 		setCreateSprintId,
+		createTags,
+		setCreateTags,
+		projectTags,
 		members,
 		sprints,
 		submittingCreate,

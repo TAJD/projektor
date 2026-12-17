@@ -29,6 +29,10 @@ keep the full shape.
   exact case only.
 - **Issues carry `tags`.** The full view (and REST) adds `tags: [{id, name, color}]`
   next to `labels`.
+- **`update_issue` returns `tags` when `labels` is set.** The result adds the issue's
+  tags after the update, as `tags: [{id, name, color}]`, including any tag the call
+  created, so you don't need a `get_issue` to learn a new tag's id or colour. Calls that
+  don't set `labels` return what they did before.
 - **`labels` come back sorted by name, ignoring case,** not in the order they were given
   or stored. `tags` uses the same order. Don't rely on a label's position.
 - **`labels: ""` is still a validation error.** Pass `[]` to clear an issue's labels.

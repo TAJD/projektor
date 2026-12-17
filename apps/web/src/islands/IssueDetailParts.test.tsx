@@ -472,6 +472,9 @@ describe("SidebarPanel — multiple assignees", () => {
 				changeAssignees={changeAssignees}
 				changeSprint={() => {}}
 				changeType={() => {}}
+				projectTags={null}
+				tagsError={null}
+				changeTags={() => {}}
 				fetchIssue={async () => {}}
 			/>
 		);
@@ -540,6 +543,9 @@ describe("SidebarPanel — multiple assignees", () => {
 				changeAssignees={() => {}}
 				changeSprint={() => {}}
 				changeType={() => {}}
+				projectTags={null}
+				tagsError={null}
+				changeTags={() => {}}
 				fetchIssue={async () => {}}
 			/>
 		);
@@ -570,6 +576,9 @@ describe("SidebarPanel — story points", () => {
 				changeAssignees={() => {}}
 				changeSprint={() => {}}
 				changeType={() => {}}
+				projectTags={null}
+				tagsError={null}
+				changeTags={() => {}}
 				fetchIssue={async () => {}}
 			/>
 		);
