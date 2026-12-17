@@ -65,7 +65,8 @@ const LabelsFilter = (paging: string) =>
 	d(
 		ListIssuesSchema.shape.labels,
 		"Only issues carrying these labels (whole name, ASCII case ignored; max 20). All of them " +
-			`by default — set labelsMode:"any" for at least one.${paging}`
+			`by default — set labelsMode:"any" for at least one. Over REST a comma separates names; to ` +
+			`filter by a name that contains a comma, pass the labels as a JSON array string, e.g. ["a,b"].${paging}`
 	);
 
 const LabelsMode = d(

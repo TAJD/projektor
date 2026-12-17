@@ -30,9 +30,9 @@ describe("applyTagFilterParams (PROJ-1167)", () => {
 		expect(qs.has("labelsMode")).toBe(false);
 	});
 
-	it("keeps a lone tag with a comma whole by sending labels as a list", () => {
+	it("keeps a lone tag with a comma whole by sending labels as a JSON array", () => {
 		const qs = applyTagFilterParams(new URLSearchParams(), ["a,b"], "all");
-		expect(qs.toString()).toBe("labels=a%2Cb&labels=");
+		expect(qs.getAll("labels")).toEqual(['["a,b"]']);
 		expect(applyTagFilterParams(new URLSearchParams(), ["bug"], "all").toString()).toBe(
 			"labels=bug"
 		);

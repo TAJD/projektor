@@ -24,6 +24,10 @@ keep the full shape.
   label. A label whose text is itself a JSON array is a validation error. Labels that
   had been stored as a JSON array string were split into their names. Leading and
   trailing spaces are trimmed, and blank labels are dropped.
+- **The `labels` filter of `list_issues` and `search_issues` reads a JSON-array string
+  too** (PROJ-1170). A plain string is still split on commas, so `"a,b"` means two tags.
+  To filter by one tag whose name contains a comma, pass `["a,b"]` as an array, or as the
+  string `"[\"a,b\"]"` over REST.
 - **Label filters and the exact-label search hit ignore case.** `list_issues` and
   `search_issues` with `labels: ["Bug"]` match issues tagged `bug`. They used to match
   exact case only.

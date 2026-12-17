@@ -7,7 +7,7 @@ export function trimTagName(name: string): string {
 	return name.replace(/^[ \t\n\r]+|[ \t\n\r]+$/g, "");
 }
 
-function parseJsonArray(value: string): unknown[] | undefined {
+export function parseJsonArray(value: string): unknown[] | undefined {
 	const trimmed = value.trim();
 	if (!trimmed.startsWith("[")) return undefined;
 	try {

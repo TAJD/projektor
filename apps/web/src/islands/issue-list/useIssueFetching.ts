@@ -17,8 +17,8 @@ export function applyTagFilterParams(
 	mode: TagsMode | undefined
 ): URLSearchParams {
 	if (!tags || tags.length === 0) return qs;
-	for (const t of tags) qs.append("labels", t);
-	if (tags.length === 1 && tags[0].includes(",")) qs.append("labels", "");
+	if (tags.length === 1 && tags[0].includes(",")) qs.append("labels", JSON.stringify(tags));
+	else for (const t of tags) qs.append("labels", t);
 	if (mode === "any" && tags.length > 1) qs.set("labelsMode", "any");
 	return qs;
 }
