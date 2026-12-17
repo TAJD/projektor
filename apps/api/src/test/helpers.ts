@@ -1,5 +1,4 @@
 import { env, SELF } from "cloudflare:test";
-import m0079 from "../../../../packages/db/migrations/0079_issue_labels.sql?raw";
 
 export type JsonRpcResult<T = unknown> = { jsonrpc: "2.0"; id: unknown; result: T };
 export type JsonRpcError = {
@@ -537,16 +536,4 @@ export function toolError(response: unknown): ToolErrorBody | undefined {
 	const text = result.content?.[0]?.text;
 	if (typeof text !== "string") return undefined;
 	return (JSON.parse(text) as { error: ToolErrorBody }).error;
-}
-
-export async function restorePre0090LabelSchema(): Promise<void> {
-	const column = await env.DB.prepare(
-		"SELECT 1 AS present FROM pragma_table_info('issues') WHERE name = 'labels'"
-	).first<{ present: number }>();
-	if (!column) {
-		await env.DB.prepare("ALTER TABLE issues ADD COLUMN labels TEXT DEFAULT '[]' NOT NULL").run();
-	}
-	for (const stmt of m0079.split(";").map((s) => s.trim())) {
-		if (stmt) await env.DB.prepare(stmt).run();
-	}
 }

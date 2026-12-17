@@ -91,7 +91,6 @@ import m0086 from "../../../../packages/db/migrations/0086_wiki_project_required
 import m0087 from "../../../../packages/db/migrations/0087_wiki_templates_per_project.sql?raw";
 import m0088 from "../../../../packages/db/migrations/0088_project_tags.sql?raw";
 import m0089 from "../../../../packages/db/migrations/0089_wiki_project_sweep.sql?raw";
-import m0090 from "../../../../packages/db/migrations/0090_drop_issue_labels.sql?raw";
 
 export const MIGRATIONS = [
 	m0000,
@@ -185,5 +184,4 @@ export const MIGRATIONS = [
 	m0087,
 	m0088,
 	m0089,
-	m0090,
 ];

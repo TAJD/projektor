@@ -3,14 +3,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import m0088 from "../../../../packages/db/migrations/0088_project_tags.sql?raw";
 import { createIssue, updateIssue } from "../services/issues";
 import type { ServiceCtx } from "../services/types";
-import {
-	restorePre0090LabelSchema,
-	seedIssue,
-	seedMember,
-	seedProject,
-	seedUser,
-	seedWorkspace,
-} from "./helpers";
+import { seedIssue, seedMember, seedProject, seedUser, seedWorkspace } from "./helpers";
 
 function splitStatements(sql: string): string[] {
 	return sql
@@ -53,7 +46,6 @@ describe("0088 project tags backfill", () => {
 	let userId: string;
 
 	beforeEach(async () => {
-		await restorePre0090LabelSchema();
 		await env.DB.prepare("DROP TABLE IF EXISTS issue_tags").run();
 		await env.DB.prepare("DROP TABLE IF EXISTS project_tags").run();
 		userId = (await seedUser(`u-${crypto.randomUUID().slice(0, 8)}@example.com`)).id;
