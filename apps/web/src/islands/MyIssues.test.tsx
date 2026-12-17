@@ -306,3 +306,19 @@ describe("MyIssues — workspace-slug header contract", () => {
 		}
 	});
 });
+
+describe("MyIssues — tags", () => {
+	it("shows an issue's tags as tinted chips in the table and on the card", async () => {
+		vi.stubGlobal(
+			"fetch",
+			setupFetch([{ ...OPEN_ISSUE_PROJ_A, tags: [{ id: "t1", name: "bug", color: "#e5484d" }] }])
+		);
+		render(<MyIssues />);
+		await waitForLoaded();
+
+		const chips = screen.getAllByText("bug");
+		expect(chips).toHaveLength(2);
+		expect(chips[0].closest("td")).not.toBeNull();
+		for (const chip of chips) expect(chip.style.borderColor).toBe("rgb(229, 72, 77)");
+	});
+});

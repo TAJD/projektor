@@ -219,3 +219,40 @@ describe("ListSection — editing assignees and status", () => {
 		expect(changeAssignees).toHaveBeenCalledWith("i1", []);
 	});
 });
+
+describe("ListSection — tags", () => {
+	const TAGS = [
+		{ id: "t1", name: "bug", color: "#e5484d" },
+		{ id: "t2", name: "frontend", color: "#0090ff" },
+	];
+
+	afterEach(() => {
+		vi.unstubAllGlobals();
+	});
+
+	it("shows a desktop row's tags as tinted chips in the title cell", () => {
+		renderList([makeIssue({ tags: TAGS })], []);
+
+		const chip = screen.getByText("bug");
+		expect(chip.style.borderColor).toBe("rgb(229, 72, 77)");
+		expect(chip.closest("td")).toBe(screen.getByText("Alpha issue").closest("td"));
+		expect(screen.getByText("frontend")).toBeTruthy();
+	});
+
+	it("shows a phone-width card's tags under its title", () => {
+		vi.stubGlobal(
+			"matchMedia",
+			vi.fn().mockImplementation((q: string) => ({
+				matches: true,
+				media: q,
+				addEventListener: () => {},
+				removeEventListener: () => {},
+			}))
+		);
+		renderList([makeIssue({ tags: TAGS })], []);
+
+		expect(screen.queryByRole("table")).toBeNull();
+		expect(screen.getByText("bug").style.borderColor).toBe("rgb(229, 72, 77)");
+		expect(screen.getByText("frontend")).toBeTruthy();
+	});
+});

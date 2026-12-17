@@ -5,6 +5,7 @@ import { projectColorForIssue, projectRefStyle } from "../../utils/project-color
 import { useMediaQuery } from "../../utils/use-media-query";
 import type { AssigneeRef, Issue, SortKey, TaskStatus } from "../board-utils";
 import type { Member } from "../issue-detail-helpers";
+import { TagChips } from "../ui/TagChips";
 import {
 	AssigneeSelect,
 	getStoryPoints,
@@ -127,6 +128,7 @@ function DesktopTable({
 									>
 										{issue.title}
 									</a>
+									<TagChips tags={issue.tags} class="mt-1" />
 								</td>
 								<td class="px-3 py-2 align-middle whitespace-nowrap">
 									<div class="flex items-center gap-[0.375rem]">
@@ -191,6 +193,7 @@ function MobileCards({
 							{issue.title}
 						</span>
 					</a>
+					<TagChips tags={issue.tags} class="mb-2" />
 					<div class="flex gap-2 flex-wrap items-center">
 						<PrioritySelect
 							issue={issue}

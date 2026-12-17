@@ -1,10 +1,16 @@
 import { useEffect, useState } from "preact/hooks";
 import { formatIssueRef } from "../lib/issue-ref";
-import { statusDisplayName } from "../lib/status";
 import { issueUrl } from "../utils/issue-url";
 import { fetchAllIssues } from "../utils/paginate";
-import { categoryColor, type Issue } from "./board-utils";
+import type { Issue } from "./board-utils";
+import {
+	getStoryPoints,
+	priorityBadge,
+	spBadge,
+	statusBadge,
+} from "./issue-list/issue-render-helpers";
 import { Switch } from "./ui/Switch";
+import { TagChips } from "./ui/TagChips";
 
 interface Props {
 	workspaceSlug?: string;
@@ -12,46 +18,8 @@ interface Props {
 
 const OPEN_CATEGORIES = new Set(["todo", "in_progress", "in_review"]);
 
-function getStoryPoints(issue: Issue): string | null {
-	const field = (issue.customFields ?? []).find((f) => f.key === "story_points");
-	return field?.value ?? null;
-}
-
-function spBadge(pts: string) {
-	return (
-		<span
-			class="text-[0.68rem] text-text-muted bg-surface border border-border rounded-[3px]
-				px-[0.3rem] font-semibold whitespace-nowrap leading-[1.6]"
-		>
-			{pts} SP
-		</span>
-	);
-}
-
-function priorityBadge(issue: Issue) {
-	return (
-		<span
-			class="inline-flex items-center px-1.5 py-0.5 rounded text-[0.7rem] font-semibold capitalize whitespace-nowrap"
-			style={{
-				background: `var(--priority-${issue.priority}-bg, var(--priority-low-bg))`,
-				color: `var(--priority-${issue.priority}-text, var(--text-muted))`,
-			}}
-		>
-			{issue.priority === "none" ? "–" : issue.priority}
-		</span>
-	);
-}
-
 function isVisible(issue: Issue, includeDone: boolean): boolean {
 	return includeDone ? true : OPEN_CATEGORIES.has(issue.status_category ?? "");
-}
-
-function statusBadge(issue: Issue) {
-	return (
-		<span class="font-medium text-sm" style={{ color: categoryColor(issue.status_category) }}>
-			{statusDisplayName(issue.status_name, issue.status_key)}
-		</span>
-	);
 }
 
 interface ProjectGroup {
@@ -125,6 +93,7 @@ function ProjectIssuesSection({ name, issues }: { name: string; issues: Issue[] 
 										>
 											{issue.title}
 										</a>
+										<TagChips tags={issue.tags} class="mt-1" />
 									</td>
 									<td class="px-3 py-2 align-middle whitespace-nowrap">
 										<div class="flex items-center gap-[0.375rem]">
@@ -156,6 +125,7 @@ function ProjectIssuesSection({ name, issues }: { name: string; issues: Issue[] 
 						>
 							<div class="text-[0.9rem] text-text-base font-medium mb-2">{issue.title}</div>
 						</a>
+						<TagChips tags={issue.tags} class="mb-2" />
 						<div class="flex gap-[0.375rem] flex-wrap items-center">
 							{priorityBadge(issue)}
 							{statusBadge(issue)}
