@@ -1,6 +1,17 @@
 import { useCallback, useEffect, useState } from "preact/hooks";
 import { apiFetch } from "../utils/api-client";
 
+export const TAG_NAME_MAX = 50;
+export const MAX_LABELS = 20;
+
+export function foldTagName(name: string): string {
+	return name.replace(/[A-Z]/g, (c) => c.toLowerCase());
+}
+
+export function trimTagName(name: string): string {
+	return name.replace(/^[ \t\n\r]+|[ \t\n\r]+$/g, "");
+}
+
 export interface ProjectTag {
 	id: string;
 	name: string;

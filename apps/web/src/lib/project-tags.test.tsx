@@ -1,7 +1,20 @@
 import { act, render, screen } from "@testing-library/preact";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { __resetApiFetchStateForTests } from "../utils/api-client";
-import { useProjectTags } from "./project-tags";
+import { foldTagName, trimTagName, useProjectTags } from "./project-tags";
+
+describe("tag name rules match the API", () => {
+	it("folds A-Z only, like the server", () => {
+		expect(foldTagName("BUG")).toBe("bug");
+		expect(foldTagName("Ärger")).toBe("Ärger");
+		expect(foldTagName("Ärger")).not.toBe(foldTagName("ärger"));
+	});
+
+	it("trims space, tab, CR and LF only", () => {
+		expect(trimTagName(" \t\r\nbug \n")).toBe("bug");
+		expect(trimTagName("\u00a0nb")).toBe("\u00a0nb");
+	});
+});
 
 function Harness({ projectId }: Readonly<{ projectId: string | null }>) {
 	const { tags, error, reload } = useProjectTags(projectId);
