@@ -9,6 +9,8 @@
 // fields), apply a view back to filter state, and compare filters for the
 // "active view" indicator. The IssueList island wires these to component state.
 
+import { foldTagName, MAX_LABELS, TAG_NAME_MAX, trimTagName } from "../lib/project-tags";
+
 export interface SavedViewFilters {
 	statuses: string[];
 	priorities: string[];
@@ -24,6 +26,28 @@ export interface SavedViewFilters {
 	/** Inclusive range bounds as YYYY-MM-DD date-input strings ("" when unset). */
 	dateFrom: string;
 	dateTo: string;
+	tags: string[];
+	tagsMode: TagsMode;
+}
+
+export type TagsMode = "all" | "any";
+
+export function parseTagsMode(v: unknown): TagsMode {
+	return v === "any" ? "any" : "all";
+}
+
+export function cleanTagFilter(names: readonly string[]): string[] {
+	const seen = new Set<string>();
+	const out: string[] = [];
+	for (const raw of names) {
+		const name = trimTagName(raw);
+		const key = foldTagName(name);
+		if (!name || name.length > TAG_NAME_MAX || seen.has(key)) continue;
+		seen.add(key);
+		out.push(name);
+		if (out.length === MAX_LABELS) break;
+	}
+	return out;
 }
 
 export interface SavedView {
@@ -57,6 +81,8 @@ function normalizeFilters(raw: Partial<SavedViewFilters> | null | undefined): Sa
 		dateField: str(r.dateField),
 		dateFrom: str(r.dateFrom),
 		dateTo: str(r.dateTo),
+		tags: cleanTagFilter(strings(r.tags)),
+		tagsMode: parseTagsMode(r.tagsMode),
 	};
 }
 
@@ -113,6 +139,8 @@ export function filtersMatch(a: SavedViewFilters, b: SavedViewFilters): boolean 
 		a.hideEpics === b.hideEpics &&
 		a.dateField === b.dateField &&
 		a.dateFrom === b.dateFrom &&
-		a.dateTo === b.dateTo
+		a.dateTo === b.dateTo &&
+		sameSet(a.tags, b.tags) &&
+		(a.tags.length < 2 || a.tagsMode === b.tagsMode)
 	);
 }

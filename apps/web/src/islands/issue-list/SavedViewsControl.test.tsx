@@ -17,6 +17,8 @@ const EMPTY_FILTERS: SavedViewFilters = {
 	dateField: "",
 	dateFrom: "",
 	dateTo: "",
+	tags: [],
+	tagsMode: "all",
 };
 
 function seedViews(names: string[]) {

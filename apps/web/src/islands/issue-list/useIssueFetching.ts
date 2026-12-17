@@ -2,10 +2,26 @@ import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { apiFetch } from "../../utils/api-client";
 import type { Issue } from "../board-utils";
 import { buildFilterQueryParams, type FilterQueryFilters } from "../IssueList-helpers";
+import type { TagsMode } from "../saved-views";
 import type { ProjectMeta } from "./types";
 import type { ViewMode } from "./types-view";
 
-type FilterInputs = FilterQueryFilters;
+type FilterInputs = FilterQueryFilters & {
+	filterTags?: readonly string[];
+	filterTagsMode?: TagsMode;
+};
+
+export function applyTagFilterParams(
+	qs: URLSearchParams,
+	tags: readonly string[] | undefined,
+	mode: TagsMode | undefined
+): URLSearchParams {
+	if (!tags || tags.length === 0) return qs;
+	for (const t of tags) qs.append("labels", t);
+	if (tags.length === 1 && tags[0].includes(",")) qs.append("labels", "");
+	if (mode === "any" && tags.length > 1) qs.set("labelsMode", "any");
+	return qs;
+}
 
 // PROJ-862: board/backlog page through at most this many 100-issue pages (5,000 issues).
 const BOARD_MAX_PAGES = 50;
@@ -71,7 +87,11 @@ export function useIssueFetching(
 	// lists get fresh identities on mount/arrival without changing the resulting
 	// query, and each identity change used to refire the issues fetch — 4
 	// byte-identical GETs per page load.
-	const filterQs = buildFilterQueryParams(filters, projects, taskTypes).toString();
+	const filterQs = applyTagFilterParams(
+		buildFilterQueryParams(filters, projects, taskTypes),
+		filters.filterTags,
+		filters.filterTagsMode
+	).toString();
 	const buildFilterParams = useCallback(() => new URLSearchParams(filterQs), [filterQs]);
 
 	// List view paginates 30 at a time (PROJ-201). Board/backlog operate on the

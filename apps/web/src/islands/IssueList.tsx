@@ -107,7 +107,6 @@ function ProjectIssueList({ workspaceSlug }: Props) {
 
 	const gate = useAccessGate(workspaceSlug);
 	const filters = useIssueFilters();
-	const search = useIssueSearch(workspaceSlug);
 	const data = useIssueListData(workspaceSlug, view, {
 		filterStatuses: filters.filterStatuses,
 		filterPriorities: filters.filterPriorities,
@@ -119,7 +118,10 @@ function ProjectIssueList({ workspaceSlug }: Props) {
 		filterDateField: filters.filterDateField,
 		filterDateFrom: filters.filterDateFrom,
 		filterDateTo: filters.filterDateTo,
+		filterTags: filters.filterTags,
+		filterTagsMode: filters.filterTagsMode,
 	});
+	const search = useIssueSearch(workspaceSlug, filters.filterTags, filters.filterTagsMode);
 	const saved = useSavedViews(filters.filterProject, filters.filtersBundle, filters.applyFilters);
 	const createModal = useCreateIssueModal({
 		workspaceSlug,
@@ -137,13 +139,8 @@ function ProjectIssueList({ workspaceSlug }: Props) {
 	const filtered = sortIssues(data.issues, filters.sortBy, filters.sortDir);
 
 	if (gate.pending) return <AccessPending />;
-	if (data.loading && !data.hasLoadedOnce.current) return <p aria-live="polite">Loading issues…</p>;
-	if (data.error) {
-		return (
-			<p role="alert" class="text-danger-text">
-				Failed to load issues: {data.error}
-			</p>
-		);
+	if (data.loading && !data.hasLoadedOnce.current && !data.error) {
+		return <p aria-live="polite">Loading issues…</p>;
 	}
 
 	return (

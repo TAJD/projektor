@@ -23,6 +23,8 @@ function makeFilters(overrides: Partial<SavedViewFilters> = {}): SavedViewFilter
 		dateField: "",
 		dateFrom: "",
 		dateTo: "",
+		tags: [],
+		tagsMode: "all",
 		...overrides,
 	};
 }
@@ -70,6 +72,36 @@ describe("parseSavedViews", () => {
 		expect(view.filters.hideEpics).toBe(false);
 	});
 
+	it("loads a view saved before tags existed with no tag filter (PROJ-1167)", () => {
+		const legacy = JSON.stringify([
+			{
+				name: "pre-tags",
+				filters: { statuses: ["s1"], project: "PROJ", dateField: "", dateFrom: "", dateTo: "" },
+			},
+		]);
+		const [view] = parseSavedViews(legacy);
+		expect(view.filters.tags).toEqual([]);
+		expect(view.filters.tagsMode).toBe("all");
+	});
+
+	it("keeps saved tags and an 'any' mode, and drops an unknown mode", () => {
+		const raw = JSON.stringify([
+			{ name: "a", filters: { tags: ["bug", 3, "ui"], tagsMode: "any" } },
+			{ name: "b", filters: { tags: ["bug"], tagsMode: "some" } },
+		]);
+		const [a, b] = parseSavedViews(raw);
+		expect(a.filters.tags).toEqual(["bug", "ui"]);
+		expect(a.filters.tagsMode).toBe("any");
+		expect(b.filters.tagsMode).toBe("all");
+	});
+
+	it("drops saved tags the API would reject, so applying the view can't fail the list", () => {
+		const tags = ["x".repeat(51), "Bug", "bug", ...Array.from({ length: 25 }, (_, i) => `t${i}`)];
+		const [view] = parseSavedViews(JSON.stringify([{ name: "v", filters: { tags } }]));
+		expect(view.filters.tags).toHaveLength(20);
+		expect(view.filters.tags.slice(0, 2)).toEqual(["Bug", "t0"]);
+	});
+
 	it("ignores non-string entries inside the list-valued filters", () => {
 		const raw = JSON.stringify([{ name: "v", filters: { statuses: ["ok", 5, null] } }]);
 		const [view] = parseSavedViews(raw);
@@ -88,6 +120,8 @@ describe("save/apply round-trip", () => {
 			type: "bug",
 			sprintId: "sprint-1",
 			hideEpics: true,
+			tags: ["bug", "needs design"],
+			tagsMode: "any",
 		});
 		const view = captureView("combo", filters);
 
@@ -126,6 +160,28 @@ describe("filtersMatch", () => {
 		expect(filtersMatch(makeFilters({ hideEpics: true }), makeFilters({ hideEpics: false }))).toBe(
 			false
 		);
+	});
+
+	it("distinguishes on tags, ignoring their order (PROJ-1167)", () => {
+		expect(
+			filtersMatch(makeFilters({ tags: ["bug", "ui"] }), makeFilters({ tags: ["ui", "bug"] }))
+		).toBe(true);
+		expect(filtersMatch(makeFilters({ tags: ["bug"] }), makeFilters({ tags: [] }))).toBe(false);
+	});
+
+	it("compares the tag mode only once two or more tags are chosen", () => {
+		expect(
+			filtersMatch(
+				makeFilters({ tags: ["bug"], tagsMode: "any" }),
+				makeFilters({ tags: ["bug"], tagsMode: "all" })
+			)
+		).toBe(true);
+		expect(
+			filtersMatch(
+				makeFilters({ tags: ["bug", "ui"], tagsMode: "any" }),
+				makeFilters({ tags: ["bug", "ui"], tagsMode: "all" })
+			)
+		).toBe(false);
 	});
 
 	it("distinguishes on a scalar filter", () => {

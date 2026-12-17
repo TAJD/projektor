@@ -86,6 +86,14 @@ function IssueListTop({
 				setFilterDateFrom={filters.setFilterDateFrom}
 				filterDateTo={filters.filterDateTo}
 				setFilterDateTo={filters.setFilterDateTo}
+				tagFilter={{
+					filterTags: filters.filterTags,
+					setFilterTags: filters.setFilterTags,
+					filterTagsMode: filters.filterTagsMode,
+					setFilterTagsMode: filters.setFilterTagsMode,
+					filterProject: filters.filterProject,
+					workspaceSlug,
+				}}
 				setFilterSprintId={filters.setFilterSprintId}
 				sprints={data.sprints}
 				filterSprintId={filters.filterSprintId}
@@ -133,38 +141,44 @@ function IssueListMain({
 }: IssueListLayoutProps) {
 	return (
 		<>
-			<MainContent
-				isSearchActive={search.isSearchActive}
-				searchLoading={search.searchLoading}
-				searchResults={search.searchResults}
-				searchError={search.searchError}
-				searchQuery={search.searchQuery}
-				view={view}
-				issues={filtered}
-				sprints={data.sprintsScoped ? data.sprints : null}
-				projectKey={filters.filterProject}
-				projects={data.projects}
-				statuses={data.statuses}
-				members={createModal.members}
-				updatingId={data.updatingId}
-				updatingPriorityId={data.updatingPriorityId}
-				changeStatus={data.changeStatus}
-				changePriority={data.changePriority}
-				changeAssignees={data.changeAssignees}
-				sortBy={filters.sortBy}
-				sortDir={filters.sortDir}
-				onSort={filters.handleHeaderClick}
-				onShowBacklog={() => setView("backlog")}
-				onShowDone={() => {
-					filters.setFilterStatuses(
-						data.statuses.filter((s) => s.category === "done").map((s) => s.id)
-					);
-					setView("list");
-				}}
-				nextCursor={data.nextCursor}
-				loadingMore={data.loadingMore}
-				loadMore={data.loadMore}
-			/>
+			{data.error ? (
+				<p role="alert" class="text-danger-text">
+					Failed to load issues: {data.error}
+				</p>
+			) : (
+				<MainContent
+					isSearchActive={search.isSearchActive}
+					searchLoading={search.searchLoading}
+					searchResults={search.searchResults}
+					searchError={search.searchError}
+					searchQuery={search.searchQuery}
+					view={view}
+					issues={filtered}
+					sprints={data.sprintsScoped ? data.sprints : null}
+					projectKey={filters.filterProject}
+					projects={data.projects}
+					statuses={data.statuses}
+					members={createModal.members}
+					updatingId={data.updatingId}
+					updatingPriorityId={data.updatingPriorityId}
+					changeStatus={data.changeStatus}
+					changePriority={data.changePriority}
+					changeAssignees={data.changeAssignees}
+					sortBy={filters.sortBy}
+					sortDir={filters.sortDir}
+					onSort={filters.handleHeaderClick}
+					onShowBacklog={() => setView("backlog")}
+					onShowDone={() => {
+						filters.setFilterStatuses(
+							data.statuses.filter((s) => s.category === "done").map((s) => s.id)
+						);
+						setView("list");
+					}}
+					nextCursor={data.nextCursor}
+					loadingMore={data.loadingMore}
+					loadMore={data.loadMore}
+				/>
+			)}
 
 			{/* Create issue modal (PROJ-62) */}
 			{createModal.showCreateModal && (

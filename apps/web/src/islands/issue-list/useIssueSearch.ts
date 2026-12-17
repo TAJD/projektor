@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { apiFetch } from "../../utils/api-client";
+import type { TagsMode } from "../saved-views";
+import { applyTagFilterParams } from "./useIssueFetching";
 
 export interface SearchResult {
 	id: string;
@@ -13,7 +15,12 @@ export interface SearchResult {
 }
 
 /** Debounced issue search (PROJ-110), isolated from the parent list's fetch/filter state. */
-export function useIssueSearch(workspaceSlug: string | undefined) {
+export function useIssueSearch(
+	workspaceSlug: string | undefined,
+	tags: readonly string[] = [],
+	tagsMode: TagsMode = "all"
+) {
+	const tagQs = applyTagFilterParams(new URLSearchParams(), tags, tagsMode).toString();
 	const [searchQuery, setSearchQuery] = useState("");
 	const [searchResults, setSearchResults] = useState<SearchResult[] | null>(null);
 	const [searchLoading, setSearchLoading] = useState(false);
@@ -32,7 +39,8 @@ export function useIssueSearch(workspaceSlug: string | undefined) {
 		let cancelled = false;
 		const timer = setTimeout(async () => {
 			try {
-				const params = new URLSearchParams({ q });
+				const params = new URLSearchParams(tagQs);
+				params.set("q", q);
 				const data = await apiFetch<SearchResult[]>(`/api/issues/search?${params}`, {
 					workspaceSlug,
 				});
@@ -50,7 +58,7 @@ export function useIssueSearch(workspaceSlug: string | undefined) {
 			cancelled = true;
 			clearTimeout(timer);
 		};
-	}, [searchQuery, workspaceSlug]);
+	}, [searchQuery, workspaceSlug, tagQs]);
 
 	const isSearchActive = searchQuery.trim().length > 0;
 

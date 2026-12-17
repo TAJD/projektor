@@ -68,4 +68,16 @@ describe("useIssueSearch", () => {
 		expect(result.current.searchResults).toBeNull();
 		expect(result.current.searchLoading).toBe(false);
 	});
+
+	it("narrows the search to the active tag filter (PROJ-1167)", async () => {
+		vi.mocked(apiFetch).mockResolvedValue([] as never);
+		const { result } = renderHook(() => useIssueSearch("ws", ["bug", "ui"], "any"));
+
+		await typeQuery(result.current.setSearchQuery, "crash");
+
+		const qs = new URL(vi.mocked(apiFetch).mock.calls[0][0] as string, "http://x").searchParams;
+		expect(qs.get("q")).toBe("crash");
+		expect(qs.getAll("labels")).toEqual(["bug", "ui"]);
+		expect(qs.get("labelsMode")).toBe("any");
+	});
 });
