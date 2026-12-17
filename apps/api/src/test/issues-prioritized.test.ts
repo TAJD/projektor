@@ -28,8 +28,8 @@ async function seedWorkspaceWithIssues(n: number) {
 		stmts.push(
 			env.DB.prepare(
 				`INSERT INTO issues (id, workspace_id, project_id, number, title, body, status, priority,
-				   labels, created_by_id, created_at, updated_at)
-				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, '[]', ?, ?, ?)`
+				   created_by_id, created_at, updated_at)
+				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 			).bind(
 				id,
 				workspace.id,

@@ -110,10 +110,6 @@ export const issues = sqliteTable(
 		// for the set; assignee_id is the FIRST assignee, kept in sync by the service
 		// on every write so single-assignee reads keep working. Never write one
 		// without the other.
-		labels: text("labels", { mode: "json" })
-			.$type<string[]>()
-			.notNull()
-			.$defaultFn(() => []),
 		parentId: text("parent_id"),
 		typeId: text("type_id").references(() => taskTypes.id, { onDelete: "set null" }),
 		statusId: text("status_id").references(() => taskStatuses.id, { onDelete: "set null" }),

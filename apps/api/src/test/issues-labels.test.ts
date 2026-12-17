@@ -196,16 +196,6 @@ describe("PROJ-960: label filtering", () => {
 			expect(any.data.items).toHaveLength(3);
 		});
 
-		it("a row with malformed labels JSON doesn't break the list", async () => {
-			const broken = await seedIssue(workspaceId, projectId, userId, { title: "broken-labels" });
-			await env.DB.prepare("UPDATE issues SET labels = 'not json' WHERE id = ?")
-				.bind(broken.id)
-				.run();
-			const { status, body } = await list("labels=bug");
-			expect(status).toBe(200);
-			expect(titles(body.items)).toEqual(["bug-a", "feature"]);
-		});
-
 		it("never returns issues from a project the caller can't see", async () => {
 			const hidden = await seedProject(workspaceId, "HIDN");
 			await createIssue("secret", ["bug"], projectId); // visible control

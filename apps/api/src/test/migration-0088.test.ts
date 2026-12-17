@@ -1,10 +1,16 @@
 import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import m0088 from "../../../../packages/db/migrations/0088_project_tags.sql?raw";
-import { backfillProjectTagsFromLegacyLabels } from "../lib/project-tags-backfill";
 import { createIssue, updateIssue } from "../services/issues";
 import type { ServiceCtx } from "../services/types";
-import { seedIssue, seedMember, seedProject, seedUser, seedWorkspace } from "./helpers";
+import {
+	restorePre0090LabelSchema,
+	seedIssue,
+	seedMember,
+	seedProject,
+	seedUser,
+	seedWorkspace,
+} from "./helpers";
 
 function splitStatements(sql: string): string[] {
 	return sql
@@ -47,6 +53,7 @@ describe("0088 project tags backfill", () => {
 	let userId: string;
 
 	beforeEach(async () => {
+		await restorePre0090LabelSchema();
 		await env.DB.prepare("DROP TABLE IF EXISTS issue_tags").run();
 		await env.DB.prepare("DROP TABLE IF EXISTS project_tags").run();
 		userId = (await seedUser(`u-${crypto.randomUUID().slice(0, 8)}@example.com`)).id;
@@ -214,39 +221,5 @@ describe("0088 project tags backfill", () => {
 		})) as { id: string };
 		expect(await tagNamesOf(created.id)).toEqual(["\u00a0nb"]);
 		expect(await tagsOf(p1)).toHaveLength(1);
-	});
-
-	it("the post-deploy job builds the same tags and links as the migration", async () => {
-		const p1 = (await seedProject(workspaceId, "ONE")).id;
-		const p2 = (await seedProject(otherWorkspaceId, "TWO")).id;
-		const issues = [
-			await issueWithLabels(p1, workspaceId, 100, JSON.stringify(["Bug", "  ui  ", ""])),
-			await issueWithLabels(p1, workspaceId, 200, JSON.stringify(["bug", "UI", "z".repeat(70)])),
-			await issueWithLabels(p1, workspaceId, 300, JSON.stringify(['["import","x"]', "\u00a0nb"])),
-			await issueWithLabels(p1, workspaceId, 400, '[1, null, "ok", ["nested"]]'),
-			await issueWithLabels(p1, workspaceId, 500, "not json"),
-			...(await Promise.all(
-				Array.from({ length: 10 }, (_, i) =>
-					issueWithLabels(p1, workspaceId, 600 + i, JSON.stringify([`p${i}`]))
-				)
-			)),
-			await issueWithLabels(p2, otherWorkspaceId, 50, JSON.stringify(["Bug"])),
-		];
-		const snapshot = async () => ({
-			tags: [
-				...(await tagsOf(p1)).map((t) => [t.name, t.name_fold, t.color]),
-				...(await tagsOf(p2)).map((t) => [t.name, t.name_fold, t.color, t.workspace_id]),
-			],
-			links: await Promise.all(issues.map(tagNamesOf)),
-		});
-
-		await runMigration();
-		const fromMigration = await snapshot();
-		await env.DB.prepare("DELETE FROM issue_tags").run();
-		await env.DB.prepare("DELETE FROM project_tags").run();
-		await backfillProjectTagsFromLegacyLabels(env.DB);
-
-		expect(await snapshot()).toEqual(fromMigration);
-		expect(fromMigration.tags.length).toBeGreaterThan(8);
 	});
 });

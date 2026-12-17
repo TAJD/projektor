@@ -1812,9 +1812,9 @@ describe("Issue reads are never cached (PROJ-1018)", () => {
 		// (fresh title), the rollup is re-read too (child counted).
 		await env.DB.prepare("UPDATE issues SET title = 'D1 was read' WHERE id = ?").bind(id).run();
 		await env.DB.prepare(
-			`INSERT INTO issues (id, workspace_id, project_id, number, title, status, priority, labels,
+			`INSERT INTO issues (id, workspace_id, project_id, number, title, status, priority,
 			   parent_id, created_by_id, created_at, updated_at)
-			 SELECT ?, workspace_id, project_id, number + 1000, 'sneaky child', 'todo', 'none', '[]',
+			 SELECT ?, workspace_id, project_id, number + 1000, 'sneaky child', 'todo', 'none',
 			   id, created_by_id, created_at, updated_at FROM issues WHERE id = ?`
 		)
 			.bind(crypto.randomUUID(), id)
@@ -1908,9 +1908,9 @@ describe("Issue reads are never cached (PROJ-1018)", () => {
 		// (fresh title), the rollup is re-read too (child counted).
 		await env.DB.prepare("UPDATE issues SET title = 'D1 was read' WHERE id = ?").bind(id).run();
 		await env.DB.prepare(
-			`INSERT INTO issues (id, workspace_id, project_id, number, title, status, priority, labels,
+			`INSERT INTO issues (id, workspace_id, project_id, number, title, status, priority,
 			   parent_id, created_by_id, created_at, updated_at)
-			 SELECT ?, workspace_id, project_id, number + 1000, 'sneaky child', 'todo', 'none', '[]',
+			 SELECT ?, workspace_id, project_id, number + 1000, 'sneaky child', 'todo', 'none',
 			   id, created_by_id, created_at, updated_at FROM issues WHERE id = ?`
 		)
 			.bind(crypto.randomUUID(), id)

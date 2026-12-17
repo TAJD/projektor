@@ -178,20 +178,6 @@ async function tagWithUsage(ctx: ServiceCtx, tagId: string) {
 	return row;
 }
 
-function clearLegacyLabelsStatement(
-	ctx: ServiceCtx,
-	tagId: string,
-	guard?: { sql: string; params: unknown[] }
-): D1PreparedStatement {
-	return ctx.db
-		.prepare(
-			`UPDATE issues SET labels = '[]'
-			 WHERE id IN (SELECT issue_id FROM issue_tags WHERE workspace_id = ? AND tag_id = ?)
-			   AND +workspace_id = ? AND labels <> '[]'${guard ? ` AND ${guard.sql}` : ""}`
-		)
-		.bind(ctx.workspaceId, tagId, ctx.workspaceId, ...(guard?.params ?? []));
-}
-
 function isUniqueViolation(err: unknown): boolean {
 	return /UNIQUE constraint failed/i.test(String(err));
 }
@@ -276,7 +262,6 @@ export async function updateProjectTag(ctx: ServiceCtx, raw: unknown) {
 					 WHERE id = ? AND workspace_id = ? AND name_fold = ?`
 				)
 				.bind(name, fold, color, ts, target.id, ctx.workspaceId, fold),
-			clearLegacyLabelsStatement(ctx, tag.id, guard),
 			ctx.db
 				.prepare(
 					`INSERT OR IGNORE INTO issue_tags (issue_id, tag_id, workspace_id, project_id)
@@ -300,14 +285,12 @@ export async function updateProjectTag(ctx: ServiceCtx, raw: unknown) {
 	}
 
 	try {
-		const rename = ctx.db
+		await ctx.db
 			.prepare(
 				"UPDATE project_tags SET name = ?, name_fold = ?, color = COALESCE(?, color), updated_at = ? WHERE id = ? AND workspace_id = ?"
 			)
-			.bind(name, fold, color, ts, tag.id, ctx.workspaceId);
-		await ctx.db.batch(
-			name === tag.name ? [rename] : [clearLegacyLabelsStatement(ctx, tag.id), rename]
-		);
+			.bind(name, fold, color, ts, tag.id, ctx.workspaceId)
+			.run();
 	} catch (err) {
 		if (isUniqueViolation(err)) {
 			throw new ConflictError(`A tag "${name}" was just created in this project; retry to merge`);
@@ -322,8 +305,7 @@ export async function deleteProjectTag(ctx: ServiceCtx, raw: unknown) {
 	if (!parsed.success) throw new ValidationError(parsed.error.flatten());
 	const projectId = await requireTagAdmin(ctx, parsed.data.projectId);
 	const tag = await loadTag(ctx, projectId, parsed.data.tagId);
-	const [, removed] = await ctx.db.batch([
-		clearLegacyLabelsStatement(ctx, tag.id),
+	const [removed] = await ctx.db.batch([
 		ctx.db
 			.prepare("DELETE FROM issue_tags WHERE workspace_id = ? AND tag_id = ?")
 			.bind(ctx.workspaceId, tag.id),
