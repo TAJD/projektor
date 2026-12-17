@@ -34,6 +34,11 @@ function focusFirstButton(el: HTMLElement | null) {
 	el?.querySelector<HTMLButtonElement>("button:not([disabled])")?.focus();
 }
 
+function focusIsFree(scope: Element | null) {
+	const active = document.activeElement;
+	return !active || active === document.body || Boolean(scope?.contains(active));
+}
+
 function findMergeTarget(
 	list: readonly ProjectTag[],
 	tag: ProjectTag,
@@ -170,10 +175,14 @@ function TagEditForm({
 	const [error, setError] = useState<string | null>(null);
 	const inputRef = useRef<HTMLInputElement>(null);
 	const confirmRef = useRef<HTMLDivElement>(null);
+	const formRef = useRef<HTMLFormElement>(null);
+	const focusedOnce = useRef(false);
 	useSwallowEscape(busy);
 
 	useEffect(() => {
 		if (busy) return;
+		if (focusedOnce.current && !focusIsFree(formRef.current)) return;
+		focusedOnce.current = true;
 		if (merge) focusFirstButton(confirmRef.current);
 		else inputRef.current?.focus();
 	}, [merge, busy, error]);
@@ -238,6 +247,7 @@ function TagEditForm({
 	const locked = busy || merge !== null;
 	return (
 		<form
+			ref={formRef}
 			class="flex flex-col gap-2 w-full"
 			aria-label={`Edit tag ${tag.name}`}
 			onSubmit={(e) => {
@@ -308,10 +318,14 @@ function TagDeleteConfirm({
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const ref = useRef<HTMLFieldSetElement>(null);
+	const focusedOnce = useRef(false);
 	useSwallowEscape(busy);
 
 	useEffect(() => {
-		if (!busy) focusFirstButton(ref.current);
+		if (busy) return;
+		if (focusedOnce.current && !focusIsFree(ref.current)) return;
+		focusedOnce.current = true;
+		focusFirstButton(ref.current);
 	}, [busy, error]);
 
 	async function confirm() {
@@ -322,7 +336,6 @@ function TagDeleteConfirm({
 			onDone(`Deleted “${tag.name}”.`);
 		} catch (e) {
 			if (errorStatus(e) === 404) return onDone(`“${tag.name}” was already deleted.`);
-			if (errorStatus(e) === 409) actions.reload();
 			setError(errorText(e));
 			setBusy(false);
 		}
@@ -380,7 +393,7 @@ function TagRow({
 	canManage: boolean;
 	actions: TagActions;
 	onStart: () => void;
-	onChanged: (notice: string) => void;
+	onChanged: (notice: string, takeFocus: boolean) => void;
 }>) {
 	const [mode, setMode] = useState<"view" | "edit" | "delete">("view");
 	const rowRef = useRef<HTMLLIElement>(null);
@@ -399,9 +412,10 @@ function TagRow({
 	}
 
 	function done(notice: string | null) {
-		returnFocus.current = notice === null;
+		const focusFree = focusIsFree(rowRef.current);
+		returnFocus.current = notice === null && focusFree;
 		setMode("view");
-		if (notice !== null) onChanged(notice);
+		if (notice !== null) onChanged(notice, focusFree);
 	}
 
 	return (
@@ -459,6 +473,8 @@ function AddTagForm({
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const inputRef = useRef<HTMLInputElement>(null);
+	const formRef = useRef<HTMLFormElement>(null);
+	useSwallowEscape(busy);
 
 	async function add() {
 		const trimmed = trimTagName(name);
@@ -479,12 +495,15 @@ function AddTagForm({
 			setError(errorText(e));
 		} finally {
 			setBusy(false);
-			setTimeout(() => inputRef.current?.focus(), 0);
+			setTimeout(() => {
+				if (focusIsFree(formRef.current)) inputRef.current?.focus();
+			}, 0);
 		}
 	}
 
 	return (
 		<form
+			ref={formRef}
 			class="mb-2"
 			aria-label="Add a tag"
 			onSubmit={(e) => {
@@ -542,10 +561,10 @@ export default function ProjectTagSettings({
 
 	const clearNotice = () => setNotice("");
 
-	function rowChanged(message: string) {
+	function rowChanged(message: string, takeFocus: boolean) {
 		setNotice(message);
 		reload();
-		headingRef.current?.focus();
+		if (takeFocus) headingRef.current?.focus();
 	}
 
 	function added(message: string) {
