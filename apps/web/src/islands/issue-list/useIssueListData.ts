@@ -1,10 +1,9 @@
-import type { FilterQueryFilters } from "../IssueList-helpers";
 import type { ViewMode } from "./types-view";
 import { useIssueFetching } from "./useIssueFetching";
 import { useIssueLookups } from "./useIssueLookups";
 import { useIssueMutations } from "./useIssueMutations";
 
-type FilterInputs = FilterQueryFilters;
+type FilterInputs = Parameters<typeof useIssueFetching>[2];
 
 /**
  * Owns all server-backed data for the issue list: the paginated issue set,

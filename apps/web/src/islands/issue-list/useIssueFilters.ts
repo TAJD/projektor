@@ -1,8 +1,13 @@
 import { useState } from "preact/hooks";
 import type { SortKey } from "../board-utils";
-import type { SavedViewFilters } from "../saved-views";
+import { parseTagsMode, type SavedViewFilters, type TagsMode } from "../saved-views";
 import type { DateField } from "./FiltersPopover";
-import { parseDateField, parseListParam, useFilterUrlSync } from "./useFilterUrlSync";
+import {
+	parseDateField,
+	parseListParam,
+	parseTagParams,
+	useFilterUrlSync,
+} from "./useFilterUrlSync";
 
 function readInitialFilters() {
 	const params = new URLSearchParams(typeof window === "undefined" ? "" : window.location.search);
@@ -16,6 +21,8 @@ function readInitialFilters() {
 		dateField: parseDateField(params.get("dateField")),
 		dateFrom: params.get("dateFrom") ?? "",
 		dateTo: params.get("dateTo") ?? "",
+		tags: parseTagParams(params),
+		tagsMode: parseTagsMode(params.get("tagsMode")),
 	};
 }
 
@@ -34,6 +41,8 @@ export function useIssueFilters() {
 	const [filterDateFrom, setFilterDateFrom] = useState(initial.dateFrom);
 	const [filterDateTo, setFilterDateTo] = useState(initial.dateTo);
 	const [filterSprintId, setFilterSprintId] = useState(initial.sprintId);
+	const [filterTags, setFilterTags] = useState<string[]>(initial.tags);
+	const [filterTagsMode, setFilterTagsMode] = useState<TagsMode>(initial.tagsMode);
 	const [sortBy, setSortBy] = useState<SortKey>("created_at");
 	const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
 
@@ -55,6 +64,8 @@ export function useIssueFilters() {
 		setFilterDateFrom,
 		filterDateTo,
 		setFilterDateTo,
+		filterTags,
+		filterTagsMode,
 	});
 
 	function handleHeaderClick(key: SortKey) {
@@ -77,6 +88,8 @@ export function useIssueFilters() {
 		dateField: filterDateField,
 		dateFrom: filterDateFrom,
 		dateTo: filterDateTo,
+		tags: filterTags,
+		tagsMode: filterTagsMode,
 	};
 
 	function applyFilters(filters: SavedViewFilters) {
@@ -90,6 +103,8 @@ export function useIssueFilters() {
 		setFilterDateField(parseDateField(filters.dateField));
 		setFilterDateFrom(filters.dateFrom);
 		setFilterDateTo(filters.dateTo);
+		setFilterTags(filters.tags);
+		setFilterTagsMode(filters.tagsMode);
 	}
 
 	return {
@@ -113,6 +128,10 @@ export function useIssueFilters() {
 		setFilterDateTo,
 		filterSprintId,
 		setFilterSprintId,
+		filterTags,
+		setFilterTags,
+		filterTagsMode,
+		setFilterTagsMode,
 		sortBy,
 		setSortBy,
 		sortDir,

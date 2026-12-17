@@ -1,7 +1,9 @@
 import type { Dispatch, StateUpdater } from "preact/hooks";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
+import { type ProjectTag, useProjectTags } from "../../lib/project-tags";
 import { categoryColor, type TaskStatus } from "../board-utils";
 import { XMarkIcon } from "../ui/icons";
+import { ActiveTagFilters, TagFilterSection, type TagFilterState } from "./TagFilter";
 
 export type DateField = "" | "completed" | "updated";
 
@@ -190,7 +192,14 @@ interface FiltersPopoverProps {
 	setFilterDateFrom: Dispatch<StateUpdater<string>>;
 	filterDateTo: string;
 	setFilterDateTo: Dispatch<StateUpdater<string>>;
+	tagFilter?: TagFilterState;
 	isSearchActive: boolean;
+}
+
+interface LoadedTagFilter {
+	state: TagFilterState;
+	projectTags: ProjectTag[] | null;
+	tagsError: string | null;
 }
 
 function FiltersToggleButton({
@@ -235,7 +244,7 @@ function FiltersPopoverContent(
 		| "setFilterDateFrom"
 		| "filterDateTo"
 		| "setFilterDateTo"
-	> & { activeFilterCount: number }
+	> & { activeFilterCount: number; tags?: LoadedTagFilter }
 ) {
 	const {
 		derivedStatuses,
@@ -270,6 +279,7 @@ function FiltersPopoverContent(
 				filterDateTo={props.filterDateTo}
 				setFilterDateTo={props.setFilterDateTo}
 			/>
+			{props.tags && <TagFilterSection {...props.tags} />}
 			{activeFilterCount > 0 && (
 				<div class="border-t border-border pt-2 mt-3">
 					<button
@@ -280,6 +290,8 @@ function FiltersPopoverContent(
 							props.setFilterDateField("");
 							props.setFilterDateFrom("");
 							props.setFilterDateTo("");
+							props.tags?.state.setFilterTags([]);
+							props.tags?.state.setFilterTagsMode("all");
 						}}
 						class="bg-transparent border-none text-text-muted cursor-pointer text-[0.8rem] p-0 inline-flex items-center gap-1"
 					>
@@ -303,9 +315,21 @@ export default function FiltersPopover({
 	setFilterDateFrom,
 	filterDateTo,
 	setFilterDateTo,
+	tagFilter,
 	isSearchActive,
 }: FiltersPopoverProps) {
 	const [showFiltersPopover, setShowFiltersPopover] = useState(false);
+	const [hasOpened, setHasOpened] = useState(false);
+	const filterTags = tagFilter?.filterTags ?? [];
+	const { tags: projectTags, error: tagsError } = useProjectTags(
+		hasOpened || filterTags.length > 0 ? tagFilter?.filterProject : null,
+		tagFilter?.workspaceSlug
+	);
+	const tags: LoadedTagFilter | undefined = tagFilter && {
+		state: tagFilter,
+		projectTags,
+		tagsError,
+	};
 	const containerRef = useRef<HTMLDivElement>(null);
 	const popoverRef = useRef<HTMLDivElement>(null);
 	const buttonRef = useRef<HTMLButtonElement>(null);
@@ -336,49 +360,57 @@ export default function FiltersPopover({
 
 	const dateFilterActive = !!(filterDateField && (filterDateFrom || filterDateTo));
 	const activeFilterCount =
-		filterStatuses.length + filterPriorities.length + (dateFilterActive ? 1 : 0);
+		filterStatuses.length +
+		filterPriorities.length +
+		(dateFilterActive ? 1 : 0) +
+		filterTags.length;
 
 	return (
-		<div class="relative" ref={containerRef}>
-			<FiltersToggleButton
-				buttonRef={buttonRef}
-				isSearchActive={isSearchActive}
-				activeFilterCount={activeFilterCount}
-				onToggle={() => {
-					if (showFiltersPopover) {
-						setShowFiltersPopover(false);
-					} else {
-						reposition();
-						setShowFiltersPopover(true);
-					}
-				}}
-			/>
-			{showFiltersPopover && popoverPos && (
-				<div
-					ref={popoverRef}
-					class="fixed z-[200] bg-surface border border-border rounded-lg p-3 shadow-elevation-sm min-w-64 max-w-[calc(100vw-16px)] overflow-y-auto overscroll-contain"
-					style={{
-						top: `${popoverPos.top}px`,
-						left: `${popoverPos.left}px`,
-						maxHeight: `${popoverPos.maxHeight}px`,
+		<>
+			<div class="relative" ref={containerRef}>
+				<FiltersToggleButton
+					buttonRef={buttonRef}
+					isSearchActive={isSearchActive}
+					activeFilterCount={activeFilterCount}
+					onToggle={() => {
+						if (showFiltersPopover) {
+							setShowFiltersPopover(false);
+						} else {
+							reposition();
+							setHasOpened(true);
+							setShowFiltersPopover(true);
+						}
 					}}
-				>
-					<FiltersPopoverContent
-						derivedStatuses={derivedStatuses}
-						filterStatuses={filterStatuses}
-						setFilterStatuses={setFilterStatuses}
-						filterPriorities={filterPriorities}
-						setFilterPriorities={setFilterPriorities}
-						filterDateField={filterDateField}
-						setFilterDateField={setFilterDateField}
-						filterDateFrom={filterDateFrom}
-						setFilterDateFrom={setFilterDateFrom}
-						filterDateTo={filterDateTo}
-						setFilterDateTo={setFilterDateTo}
-						activeFilterCount={activeFilterCount}
-					/>
-				</div>
-			)}
-		</div>
+				/>
+				{showFiltersPopover && popoverPos && (
+					<div
+						ref={popoverRef}
+						class="fixed z-[200] bg-surface border border-border rounded-lg p-3 shadow-elevation-sm min-w-64 max-w-[calc(100vw-16px)] overflow-y-auto overscroll-contain"
+						style={{
+							top: `${popoverPos.top}px`,
+							left: `${popoverPos.left}px`,
+							maxHeight: `${popoverPos.maxHeight}px`,
+						}}
+					>
+						<FiltersPopoverContent
+							derivedStatuses={derivedStatuses}
+							filterStatuses={filterStatuses}
+							setFilterStatuses={setFilterStatuses}
+							filterPriorities={filterPriorities}
+							setFilterPriorities={setFilterPriorities}
+							filterDateField={filterDateField}
+							setFilterDateField={setFilterDateField}
+							filterDateFrom={filterDateFrom}
+							setFilterDateFrom={setFilterDateFrom}
+							filterDateTo={filterDateTo}
+							setFilterDateTo={setFilterDateTo}
+							tags={tags}
+							activeFilterCount={activeFilterCount}
+						/>
+					</div>
+				)}
+			</div>
+			{tags && <ActiveTagFilters {...tags} />}
+		</>
 	);
 }

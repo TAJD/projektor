@@ -127,7 +127,13 @@ function setupFetch(issues = ISSUES, statuses = STATUSES) {
 			Promise.resolve({
 				ok: true,
 				json: () =>
-					Promise.resolve(String(url).includes("task-statuses") ? statuses : { items: issues }),
+					Promise.resolve(
+						String(url).includes("task-statuses")
+							? statuses
+							: String(url).includes("/tags")
+								? { items: [] }
+								: { items: issues }
+					),
 			})
 		)
 	);
@@ -872,7 +878,13 @@ function setupDateFetch() {
 		Promise.resolve({
 			ok: true,
 			json: () =>
-				Promise.resolve(String(url).includes("task-statuses") ? STATUSES : { items: ISSUES }),
+				Promise.resolve(
+					String(url).includes("task-statuses")
+						? STATUSES
+						: String(url).includes("/tags")
+							? { items: [] }
+							: { items: ISSUES }
+				),
 		})
 	);
 	vi.stubGlobal("fetch", mock);
@@ -1094,5 +1106,46 @@ describe("issues page loading (PROJ-862)", () => {
 		await waitForLoaded();
 		await waitFor(() => expect(container.querySelector("table")).toBeTruthy());
 		expect(container.querySelector(".max-sm\\:flex")).toBeNull();
+	});
+});
+
+describe("a rejected tag filter keeps the toolbar (PROJ-1167 review)", () => {
+	it("shows the error under the toolbar so the tag can be removed and the list recovers", async () => {
+		history.replaceState(null, "", "/?project=PROJ&tag=bug");
+		vi.stubGlobal(
+			"fetch",
+			vi.fn().mockImplementation((url: string) => {
+				const u = String(url);
+				if (u.startsWith("/api/issues?") && u.includes("labels=")) {
+					return Promise.resolve({
+						ok: false,
+						status: 400,
+						json: () => Promise.resolve({ error: "labels: too many" }),
+					});
+				}
+				return Promise.resolve({
+					ok: true,
+					json: () =>
+						Promise.resolve(
+							u.includes("task-statuses")
+								? STATUSES
+								: u.includes("/tags")
+									? { items: [] }
+									: { items: ISSUES }
+						),
+				});
+			})
+		);
+		render(<IssueList />);
+
+		await waitFor(() =>
+			expect(screen.getByRole("alert").textContent).toMatch(/Failed to load issues/)
+		);
+		expect(screen.getByRole("button", { name: /^Filters \(1\)/ })).toBeTruthy();
+
+		fireEvent.click(screen.getByRole("button", { name: "Remove tag filter bug" }));
+
+		await waitFor(() => expect(screen.getByText("Alpha issue")).toBeTruthy());
+		expect(screen.queryByText(/Failed to load issues/)).toBeNull();
 	});
 });

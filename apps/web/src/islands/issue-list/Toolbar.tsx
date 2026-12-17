@@ -10,6 +10,7 @@ import type { DateField } from "./FiltersPopover";
 import FiltersPopover from "./FiltersPopover";
 import SavedViewsControl from "./SavedViewsControl";
 import SearchBox from "./SearchBox";
+import type { TagFilterState } from "./TagFilter";
 import type { useSavedViews } from "./useSavedViews";
 
 interface FilterSelectsProps {
@@ -154,6 +155,7 @@ interface ToolbarProps extends FilterSelectsProps {
 	setFilterDateFrom: Dispatch<StateUpdater<string>>;
 	filterDateTo: string;
 	setFilterDateTo: Dispatch<StateUpdater<string>>;
+	tagFilter: TagFilterState;
 
 	saved: ReturnType<typeof useSavedViews>;
 
@@ -180,6 +182,7 @@ export default function Toolbar(props: ToolbarProps) {
 		setFilterDateFrom,
 		filterDateTo,
 		setFilterDateTo,
+		tagFilter,
 		saved,
 		sortBy,
 		setSortBy,
@@ -212,6 +215,7 @@ export default function Toolbar(props: ToolbarProps) {
 				setFilterDateFrom={setFilterDateFrom}
 				filterDateTo={filterDateTo}
 				setFilterDateTo={setFilterDateTo}
+				tagFilter={tagFilter}
 				isSearchActive={isSearchActive}
 			/>
 
