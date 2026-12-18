@@ -16,9 +16,9 @@ cover this case.
 
 ## Goals / non-goals
 
-- **Goals:** detect 5xx responses and uncaught exceptions in Workers with no code change
-  in the producer; group them by error; link each incident to the deploy (script version)
-  that introduced it; send email and webhook alerts with dedupe, cooldown and
+- **Goals:** detect 5xx responses and uncaught exceptions in Workers on the free plan
+  (in-app middleware), with a no-code Tail Worker option on Workers Paid; group them by error; link each incident to the deploy (script version)
+  that introduced it; send email alerts with dedupe, cooldown and
   auto-resolve; accept errors from producers that are not Workers over HTTP.
 - **Non-goals:** full log search or APM tracing (use Workers Logs or Logpush for that),
   on-call schedules or escalation trees (v2 at the earliest), and storing request bodies.
@@ -26,18 +26,17 @@ cover this case.
 ## Architecture
 
 ```
- producer Worker(s)                      non-Worker apps
-  (tail_consumers = ["flarebell-tail"])     │ POST /v1/events (scoped token)
-        │ TraceItem per invocation          │
+ producer Worker (same account)          other apps (Elixir, Node, …)
+  Hono middleware, ctx.waitUntil            │ POST /v1/events (scoped token)
+        │ service binding (free)            │
         ▼                                   ▼
- ┌──────────────┐  every invocation  ┌──────────────┐
- │ flarebell-tail│ ─────────────────▶ │ Analytics    │  request + error counts
- │ (Tail Worker)│                    │ Engine       │  (error-rate denominators)
- └──────┬───────┘                    └──────────────┘
-        │ errors only, scrubbed
+ ┌────────────────────────────────────────────────┐
+ │ flarebell report entrypoint / ingest API       │◀── flarebell-tail (optional
+ │ validate · scrub · fingerprint                 │    Tail Worker, Workers Paid)
+ └──────┬─────────────────────────────────────────┘
         ▼
-   Queue: error-events ──(DLQ)
-        │ batch consumer: flarebell-api
+   Queue: error-events ──(DLQ)      (if full: straight to the DO)
+        │ batch consumer
         ▼
  Durable Object: Incident (one per service+fingerprint)
    counts in a sliding window, state machine, cooldown, alarms
@@ -46,38 +45,40 @@ cover this case.
    Queue: notifications ──(DLQ)
         │ consumer: notifier
         ▼
-   send_email binding · webhook (Slack, Discord, generic) · Projektor issue (optional)
+   send_email binding (alerts subdomain) → every verified team member
 
- D1: services, rules, channels, incidents, notification log
- R2: sampled raw events (stack, scrubbed request metadata), 30-day lifecycle
- Cron: 1-minute synthetic probes; daily digest
+ D1: services, teams, rules, incidents, notification log
+ KV: rules cache, token revocation · R2: sampled raw events, 30-day lifecycle
+ Analytics Engine: request counts for error-rate rules (phase 2)
+ Cron: 1-minute synthetic probes (phase 4); daily digest
 ```
 
 ### Cloudflare building blocks
 
 | Need | Abstraction | Why |
 |---|---|---|
-| Capture errors with no producer code | **Tail Worker** (`tail_consumers`) | Gets `outcome`, `exceptions[]`, `logs[]`, response `status` and `scriptVersion` for every invocation of the producer |
+| Capture from Workers (default) | Hono middleware + **service binding** | Free plan, private (no public URL or key), no extra request fee; sends in `ctx.waitUntil` |
+| Capture from Workers (optional) | **Tail Worker** (`tail_consumers`) | Workers Paid only; no code change; also sees CPU and memory limit kills |
 | Capture from anything else | Worker `POST /v1/events` | Same event shape; short-lived scoped tokens from a GitHub-App-style key exchange |
-| Error rate (not just count) | **Workers Analytics Engine** | Cheap writes for every invocation; only errors go further |
+| Error rate (not just count) | **Workers Analytics Engine** | The middleware counts every request cheaply; only errors go further |
 | Absorb bursts, retry | **Queues** + dead-letter queues | Decouples ingest from alerting; a 500 storm becomes batches |
 | Per-incident state, dedupe, timers | **Durable Objects** + alarms | One serialized writer per fingerprint, so there are no race conditions on "first occurrence"; alarms run cooldown, auto-resolve and digests |
 | Config and history | **D1** | Relational: services → rules → channels |
 | Sample payloads | **R2** | Stacks are large and rarely read |
 | Email | **`send_email` binding** (Cloudflare Email Service) | Native. Fallback: verified Email Routing destinations, or a provider such as Resend behind the same `Notifier` interface |
-| "Is it down at all?" | **Cron Triggers** | Probes catch total outages where no invocation, and so no tail event, happens |
+| "Is it down at all?" | **Cron Triggers** | Probes catch total outages, where the app never runs and so reports nothing |
 | Dashboard and auth | Workers Static Assets + **Cloudflare Access** | Same pattern Projektor uses |
 
 ## Event pipeline
 
-1. **Tail Worker** gets `TraceItem[]`. For each item it:
-   - writes one Analytics Engine data point `(service, scriptVersion, route, status)`;
-   - treats the item as an error if `outcome !== "ok"`, `exceptions.length > 0`, or
-     `response.status >= 500`, and only then continues;
-   - scrubs the item: drops query strings, `authorization`/`cookie` headers and emails
-     in messages; caps the stack at 4 KB;
-   - normalizes it into an `ErrorEvent` and sends it in batches to `error-events`.
-2. The **queue consumer** looks up the service and its rules (cached in KV for 60s), adds
+1. **App middleware** runs after each request. If `c.error` is set or the status is 5xx,
+   it scrubs the event (drops query strings, `authorization`/`cookie` headers and emails in
+   messages; caps the stack at 4 KB), dedupes in the isolate (1 event per fingerprint per
+   10s, with a skipped count) and calls the Flarebell service binding inside
+   `ctx.waitUntil`. The optional Tail Worker and the ingest API produce the same
+   `ErrorEvent`.
+2. The **report entrypoint** validates and scrubs again, then queues the event. The
+   **queue consumer** looks up the service and its rules (cached in KV for 60s), adds
    a fingerprint, writes about 1% of events (and always the first per fingerprint) to R2,
    and calls `Incident.record(events[])` on the DO with id `service:fingerprint`.
 3. The **Incident DO** updates its counters and runs the state machine (below). A state
@@ -308,16 +309,16 @@ Counting happens in the DO, and D1 gets an update once per transition plus once 
 
 ## Failure modes
 
-- **Tail delivery is best-effort,** and a producer that never runs produces no tail
-  event. Cron probes and the Analytics Engine "traffic dropped to zero" rule cover this.
+- **An app can't report its own death.** A Worker killed for exceeding its CPU or
+  memory limit, or one that never runs, sends nothing. Cron probes and the "traffic dropped
+  to zero" rule cover outages; the optional Tail Worker covers limit kills.
 - **Bursts:** queue batches of 100 and one DO call per fingerprint per batch. The
   1,000-event-per-second hot spot is one DO, which is fine for counter increments.
 - **Notifier outage:** queue retries, then the DLQ, then the digest. Alerts are never
   silently dropped.
-- **Alerting on itself:** Flarebell's own Workers send their errors to a second, minimal
-  Tail Worker that emails directly with no queue or DO, so a bug in the main pipeline
-  can't hide its own failures.
-- **PII:** scrubbing happens in the Tail Worker before anything is stored. R2 samples
+- **Alerting on itself:** Flarebell's own middleware emails its errors directly, skipping
+  the queue and the DO, so a bug in the main pipeline can't hide its own failures.
+- **PII:** scrubbing happens in the app middleware (and again in Flarebell) before anything is stored. R2 samples
   expire after 30 days.
 
 ## Rollout
@@ -326,13 +327,14 @@ Counting happens in the DO, and D1 gets an update once per transition plus once 
    to every verified member of the service's team. Rule parameters are editable from day
    one (CLI or a small admin endpoint), with no UI yet. Projektor `apps/api` is the first producer: add the middleware and a
    `flarebell` service binding.
-2. **Deploy correlation and error rate:** Analytics Engine, the `deployments` table, the
-   "new after deploy" rule, and ack/snooze links.
-3. **Channels and UI:** webhook/Slack (deferred; email is enough for now), a Projektor issue channel (opens an issue through
-   MCP `create_issue` with the stack and version), a read-only incident dashboard behind
-   Access.
-4. **Ingest API:** integrations, token exchange, `/v1/events`, rate limits, audit log.
-5. **Probes:** cron synthetic checks.
+2. **Smarter rules:** Analytics Engine error rate, the `deployments` table, the
+   "new after deploy" rule, ack and snooze links, maintenance windows.
+3. **Ingest API:** integrations, token exchange, `/v1/events`, rate limits, audit log,
+   `flarebell` key CLI. Elixir and other non-Worker apps can report from here on.
+4. **Probes:** cron health checks, the "traffic dropped" rule, inhibition.
+5. **UI and channels:** a read-only incident dashboard behind Access; Slack, webhooks and
+   a Projektor issue channel later.
+6. **Status page (proposed, optional):** public read-only status per service.
 
 ## Decisions
 
