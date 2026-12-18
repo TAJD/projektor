@@ -972,8 +972,9 @@ function buildIssueUrl(issueRecord: Record<string, unknown>): string | null {
 
 // PROJ-1018: getIssue is two D1 round trips. The first reads the issue row, scoped by
 // project visibility so an issue the caller can't see reads as not found. The second is
-// one batch: child rollup, custom field values, links with the other end's metadata, and
-// the assignees (folded in here, not a separate query, so the count stays at two).
+// one batch: child rollup, custom field values, links with the other end's metadata, the
+// assignees and the source feedback (folded in here, not separate queries, so the count
+// stays at two).
 // Nothing is cached: the per-issue KV cache (PROJ-863) cost a KV get, put and deletes
 // on every read and write, and had served stale data before.
 export async function getIssue(ctx: ServiceCtx, raw: unknown) {

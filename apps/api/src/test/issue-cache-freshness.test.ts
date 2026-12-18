@@ -107,7 +107,7 @@ describe("PROJ-863: no stale embedded data", () => {
 });
 
 describe("PROJ-863: a cache hit stays cheap", () => {
-	it("getIssue by ref makes <= 5 D1 queries on a hit", async () => {
+	it("getIssue by ref makes <= 6 D1 queries on a hit", async () => {
 		const ctx: ServiceCtx = {
 			db: env.DB,
 			kv: env.KV,
@@ -127,6 +127,6 @@ describe("PROJ-863: a cache hit stays cheap", () => {
 			return orig(q);
 		});
 		await getIssue(ctx, { ref: `${project_key}-${number}` });
-		expect(queries).toBeLessThanOrEqual(5);
+		expect(queries).toBeLessThanOrEqual(6);
 	});
 });
