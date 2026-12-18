@@ -1,6 +1,6 @@
 # Design: Flarebell, error alerting on Cloudflare
 
-Status: proposal · 2026-12-18
+Status: proposal v2 · 2026-12-18
 
 ## Problem
 
@@ -287,6 +287,63 @@ claims = %{"iss" => integration_id, "aud" => "flarebell",
 
 A thin SDK can wrap this later without any change to the API.
 
+## Sentry-compatible and OTLP ingest (phase 3)
+
+Apps already instrumented with a Sentry SDK or OpenTelemetry only change the destination
+URL. Both formats are translated into the same `ErrorEvent` at the edge.
+
+**Compatibility keys (open decision).** Sentry SDKs and most OTLP exporters can only send
+a static key, not a refreshed token. Proposal: opt-in, write-only `fbk_` keys per
+integration. They are stored hashed and shown once, rate-limited, can be IP-allowlisted,
+and revocation takes effect within about 60s. This is an explicit exception to
+"signed keys only". Apps that can do the token exchange keep using it.
+
+- **Sentry:** `POST /api/<integration>/envelope/`, with the key in `X-Sentry-Auth`. The DSN is
+  `https://fbk_…@flarebell.example/<integration>`. Only `event` items are read; sessions,
+  transactions, replays and attachments are acknowledged and dropped. Mapping:
+  `exception.values[]` (type, value, frames; the last frame is the crash site) → error;
+  `release` → version; `environment` → environment; `transaction` → route;
+  `request.method` → method; `fingerprint` is used as-is when set. This covers every Sentry
+  SDK, including `@sentry/cloudflare`. The community Workers SDK toucan-js was archived in
+  January 2026.
+- **OTLP over HTTP:** `POST /v1/traces` and `/v1/logs`. JSON first, protobuf later. Auth is a
+  bearer token, or a compatibility key in a header. `exception` span events
+  (`exception.type`, `.message`, `.stacktrace`) and server spans with
+  `http.response.status_code >= 500` become errors, as do log records at ERROR or above
+  with `exception.*` attributes. Mapping: `http.route` → route; `service.name` → service;
+  `service.version` → deploy; `deployment.environment.name` → environment. Successful
+  spans are counted, not stored, so they feed error-rate rules.
+
+## MCP server (phase 5)
+
+A remote MCP server, served by the same Worker over streamable HTTP and signed in with
+Cloudflare Access. Read-only by default; write tools need `flarebell-admins`. Tools:
+
+| Tool | What it does | Access |
+|---|---|---|
+| `list_incidents` | Open or recent incidents, filtered by service and state | read |
+| `get_incident` | Stack, sample event, first-seen version, count timeline, notifications sent | read |
+| `list_deployments` | Versions seen per service, with error counts before and after | read |
+| `search_errors` | Search incidents by text, route or exception type | read |
+| `ack_incident` / `snooze_incident` | The same actions as the email links | write |
+| `create_projektor_issue` | File the incident as a Projektor issue with the stack and version | write |
+| `get_rules` / `update_rule` | Inspect or change thresholds for a service | admin |
+
+## Deploy to Cloudflare button (phase 3)
+
+The README carries Cloudflare's "Deploy to Cloudflare" button, pointing at the flarebell
+repo:
+1. Click the button.
+2. Cloudflare copies the repo and creates the Worker, D1, KV, R2 and Queues declared in
+   `wrangler.toml`.
+3. The build runs the D1 migrations, then deploys.
+4. A `/setup` page creates the first admin and team, and checks Access, the email domain
+   and DNS.
+5. Copy the middleware into a Worker, or create an integration key for other apps.
+
+Two steps stay manual: DNS for the email domain, and the Access application. When
+building this, check which binding types the button provisions automatically.
+
 ## Data model (D1)
 
 ```
@@ -322,20 +379,53 @@ Counting happens in the DO, and D1 gets an update once per transition plus once 
 - **PII:** scrubbing happens in the app middleware (and again in Flarebell) before anything is stored. R2 samples
   expire after 30 days.
 
-## Rollout
+## Landscape (Dec 2026)
 
-1. **MVP (about 1 week):** middleware → service binding → Queue → DO (count-threshold rule only) → email
-   to every verified member of the service's team. Rule parameters are editable from day
-   one (CLI or a small admin endpoint), with no UI yet. Projektor `apps/api` is the first producer: add the middleware and a
-   `flarebell` service binding.
-2. **Smarter rules:** Analytics Engine error rate, the `deployments` table, the
-   "new after deploy" rule, ack and snooze links, maintenance windows.
-3. **Ingest API:** integrations, token exchange, `/v1/events`, rate limits, audit log,
-   `flarebell` key CLI. Elixir and other non-Worker apps can report from here on.
-4. **Probes:** cron health checks, the "traffic dropped" rule, inhibition.
-5. **UI and channels:** a read-only incident dashboard behind Access; Slack, webhooks and
-   a Projektor issue channel later.
-6. **Status page (proposed, optional):** public read-only status per service.
+- **Cloudflare Workers Issues** (open beta since Sep 2026, free during beta) groups Workers
+  exceptions and 5xx with no SDK, and sends issues to agents and webhooks. It has the
+  biggest overlap for Workers. Its docs don't mention email alerts, deploy correlation or
+  apps outside Workers.
+- **Open-source trackers on Cloudflare** (Bicho, errorcloud, workers-sentinel, KVWN) are
+  early, and none of them alerts.
+- **Sentry** is source-available (FSL) and heavy to self-host. **GlitchTip** (MIT) needs
+  Postgres.
+- **Routing tools are shrinking:** Opsgenie reaches end of support in Apr 2027, and Grafana
+  OnCall OSS was archived in Mar 2026.
+- **Where Flarebell fits:** alerting, email to the owning team, deploy correlation, apps
+  beyond Workers, an OSI licence, and near-zero cost when idle.
+
+## Roadmap
+
+1. **MVP (FB-1):** middleware → entrypoint → Queue → Incident DO (count rule) → email to a
+   verified team; admin API; end-to-end test; Projektor as the first service.
+2. **Smarter rules:** error rate from Analytics Engine, the deployments table, the
+   new-after-deploy rule, ack and snooze links, maintenance windows.
+3. **Open ingest:** the signed-key API and `flarebell` key CLI, the Sentry envelope
+   endpoint, OTLP over HTTP (JSON), the Deploy to Cloudflare button and a public README.
+4. **Coverage:** cron probes, the traffic-dropped rule, inhibition, the Tail Worker option,
+   and a Workers Issues webhook adapter (explore).
+5. **Interfaces:** the MCP server, a read-only dashboard behind Access, and a Projektor
+   issue channel.
+6. **Channels and public (optional):** Slack and webhooks, coding-agent handoff, a status
+   page, OTLP protobuf.
+
+**To explore after the roadmap:**
+- source maps per release;
+- suspect commits;
+- burn-rate and SLO alerts;
+- anomaly detection;
+- browser errors;
+- a multi-tenant hosted option;
+- a usage and cost view;
+- export to R2 Parquet or Logpush.
+
+## Open questions
+
+1. **Compatibility keys for Sentry and OTLP:** allow opt-in `fbk_` keys as an exception to
+   signed-keys-only? Recommended. Needed before phase 3.
+2. **Workers Issues as an input:** keep the middleware as the default and prototype an Issues
+   adapter in phase 4? Recommended. Needed before phase 4.
+3. **Alert domain name:** needed before FB-13.
 
 ## Decisions
 
