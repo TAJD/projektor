@@ -46,7 +46,7 @@ async function seedFeedback(
 	await env.DB.prepare(
 		`INSERT INTO feedback (id, source_id, workspace_id, project_id, rating, rating_scale, body,
 		   submitter_label, app_version, status, linked_issue_id, created_at)
-		 VALUES (?, ?, ?, ?, 4, 'stars', ?, ?, '1.2.0', 'actioned', ?, ?)`
+		 VALUES (?, ?, ?, ?, 4, 'five_star', ?, ?, '1.2.0', 'actioned', ?, ?)`
 	)
 		.bind(
 			id,
@@ -125,7 +125,7 @@ describe("PROJ-1176: feedback on getIssue", () => {
 				{
 					id: fbId,
 					rating: 4,
-					ratingScale: "stars",
+					ratingScale: "five_star",
 					body: "Great",
 					submitterLabel: "alice@example.com",
 					appVersion: "1.2.0",

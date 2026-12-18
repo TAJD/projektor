@@ -5,7 +5,7 @@ import { IssueFeedbackSection } from "./IssueFeedbackSection";
 const item = (n: number, over: Record<string, unknown> = {}) => ({
 	id: `f${n}`,
 	rating: 4,
-	ratingScale: "stars",
+	ratingScale: "five_star",
 	body: `Comment ${n}`,
 	submitterLabel: "alice@example.com",
 	appVersion: "1.2.0",
