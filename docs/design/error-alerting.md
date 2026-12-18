@@ -107,14 +107,20 @@ segments collapsed.
                                      recurs ─▶ REGRESSED (= OPEN, notify "regressed")
 ```
 
-A rule fires when **any** of these hold (configured per service in D1):
+A rule fires when **any** of these hold. Every number below is a per-rule setting in D1,
+editable per service (and per route pattern), not a constant; the values shown are only
+the defaults a new service starts with:
 
-- `count >= N` within `W` minutes (default: 5 in 5m);
+- `count >= N` within `W` minutes (default N=5, W=5);
 - error rate `>= P%` over `W` with at least `M` requests (rate from Analytics Engine,
-  default 2% with at least 50 requests);
-- **new after deploy**: first seen on a `scriptVersion` deployed less than 30 minutes ago
-  (fires on the first event, because that is the "deploy broke it" signal);
-- probe failure: 2 consecutive failed probes.
+  default P=2, M=50);
+- **new after deploy**: first seen on a `scriptVersion` deployed less than `D` minutes ago
+  (default D=30; fires on the first event, because that is the "deploy broke it" signal);
+- probe failure: `K` consecutive failed probes (default K=2).
+
+Cooldown, resolve-after quiet period and per-channel hourly cap are configurable per rule
+in the same way. Rules can be set to off, and a per-route override wins over the service
+rule (for example, a noisy `/api/import` with a higher threshold).
 
 Noise controls: one notification per transition, no matter how many events arrive.
 While an incident is open, a 30-minute cooldown allows at most one "still firing, ×1,240"
@@ -152,10 +158,12 @@ work from a phone with no login.
 ## Data model (D1)
 
 ```
-services(id, name, worker_script, ingest_token_hash, route_patterns_json)
-channels(id, kind['email'|'webhook'|'slack'|'projektor'], target, verified_at)
-rules(id, service_id, kind, threshold_json, enabled)
-subscriptions(service_id, channel_id, min_severity)
+services(id, name, worker_script, ingest_token_hash, route_patterns_json, team_id)
+teams(id, name)
+team_members(team_id, email, verified_at)          -- alert recipients
+channels(id, kind['email'|'webhook'|'slack'|'projektor'], target, verified_at)  -- v1: email only, derived from team_members
+rules(id, service_id, route_pattern NULL, kind, params_json, cooldown_min,
+      resolve_after_min, channel_hourly_cap, enabled)
 incidents(id, service_id, fingerprint, title, state, first_seen_at, last_seen_at,
           first_seen_version, count, sample_r2_key)
 deployments(service_id, version_id, tag, first_seen_at)
@@ -181,22 +189,26 @@ Counting happens in the DO, and D1 gets an update once per transition plus once 
 
 ## Rollout
 
-1. **MVP (about 1 week):** Tail Worker → Queue → DO (count-threshold rule only) → email.
-   D1 config is seeded by hand. Projektor `apps/api` is the first producer: add
+1. **MVP (about 1 week):** Tail Worker → Queue → DO (count-threshold rule only) → email
+   to every verified member of the service's team. Rule parameters are editable from day
+   one (CLI or a small admin endpoint), with no UI yet. Projektor `apps/api` is the first producer: add
    `tail_consumers = [{ service = "tripwire-tail" }]` to `apps/api/wrangler.toml`.
 2. **Deploy correlation and error rate:** Analytics Engine, the `deployments` table, the
    "new after deploy" rule, and ack/snooze links.
-3. **Channels and UI:** webhook/Slack, a Projektor issue channel (opens an issue through
+3. **Channels and UI:** webhook/Slack (deferred; email is enough for now), a Projektor issue channel (opens an issue through
    MCP `create_issue` with the stack and version), a read-only incident dashboard behind
    Access.
 4. **Ingest API and probes:** `POST /ingest` for producers that are not Workers, and
    cron synthetic checks.
 
-## Open questions
+## Decisions
 
-1. Who gets alerts? One owner per service, or a team list? (This decides whether
-   v1 needs `subscriptions` at all.)
-2. Is email enough for v1, or is Slack/webhook needed from the start?
-3. Should Tripwire live in this monorepo (`apps/tripwire`) or in its own repo? It falls
-   outside Projektor's product scope, so its own repo is the default.
-4. Are the default thresholds (5 in 5m, or 2% with at least 50 requests) about right?
+1. **Recipients:** alerts go to a **team list**. Each service belongs to one team, and
+   every verified member gets the email. Recipients verify by confirmation link before
+   they receive alerts.
+2. **Channels:** **email only** for v1. The notifier keeps a `Notifier` interface so
+   webhook and Slack can be added later without touching the pipeline.
+3. **Home:** Tripwire gets **its own repo**. Projektor only adds a `tail_consumers`
+   entry to `apps/api/wrangler.toml`.
+4. **Thresholds:** **fully customizable** per service and per route; the numbers in this
+   doc are only starting defaults.
