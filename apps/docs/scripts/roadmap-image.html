@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Projektor roadmap</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=block">
+<style>
+*{box-sizing:border-box;min-width:0}
+body{margin:0;width:1200px;background:#00474f;color:#0b2327;font:18px/1.36 "IBM Plex Sans",sans-serif}
+main{padding:48px 44px 40px}
+h1,h2,h3,p,ul{margin:0}ul{padding:0;list-style:none}li{text-wrap:balance}
+h1{font-size:60px;line-height:1;font-weight:700;letter-spacing:-.02em;color:#fff}
+.sub{font-size:25px;line-height:1.3;color:#d3ebec;margin:14px 0 30px}
+.row{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+.who li{border:1.5px solid #6fb3b9;border-radius:8px;padding:13px 16px;color:#d3ebec}
+.who b{display:block;font-size:20px;color:#fff}
+.stages{display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(4,auto);gap:0 12px;margin-top:12px}
+.stage{display:grid;grid-row:span 4;grid-template-rows:subgrid}
+.stage h2{background:#8fdde0;color:#06292e;font-size:30px;line-height:1.1;padding:17px 10px 17px 38px;margin-right:-18px;clip-path:polygon(0 0,calc(100% - 22px) 0,100% 50%,calc(100% - 22px) 100%,0 100%,22px 50%)}
+.stage h2 span{display:block;font-size:18px;font-weight:500;margin-top:5px}
+.stage:first-child h2{padding-left:20px;clip-path:polygon(0 0,calc(100% - 22px) 0,100% 50%,calc(100% - 22px) 100%,0 100%)}
+.stage:last-child h2{margin-right:0}
+.cell{background:#fff;padding:16px 18px 18px;margin-top:5px;display:flex;flex-direction:column;gap:13px}
+.stage .cell:last-child{border-radius:0 0 8px 8px}
+.cell h3{font-size:21px;line-height:1.2;margin-bottom:7px}
+.cell li+li{margin-top:4px}
+.add{border:2.5px dashed #b8351a;border-radius:8px;padding:10px 13px 11px;margin-top:auto}
+.add b{display:block;color:#b8351a;font-size:17px;margin-bottom:2px}
+.loop{display:flex;align-items:center;gap:16px;color:#fff;font-size:20px;font-weight:500;margin:16px 4px}
+.loop svg{flex:1;height:22px}
+.base .cell{border-radius:8px;margin:0;padding:15px 16px 16px}
+.plat{background:#021b1f;color:#d3ebec;border-radius:8px;padding:16px 18px;margin-top:12px;display:flex;justify-content:space-between}
+.plat b{color:#fff;font-size:20px;line-height:1.2}
+.foot{display:flex;justify-content:space-between;color:#d3ebec;margin-top:22px}
+</style>
+</head>
+<body><main>
+<h1>Projektor roadmap</h1>
+<p class="sub">How people and AI agents coordinate work, deliver it and learn from feedback</p>
+<ul class="who row">
+<li><b>People</b>Web app, on desktop or phone</li>
+<li><b>AI agents</b>MCP, from any machine or cloud session</li>
+<li><b>Your product's users</b>Feedback form in your own app</li>
+<li><b>CI and scripts</b>MCP or REST, with a token</li>
+</ul>
+<div class="stages" id="stages"></div>
+<div class="loop"><svg width="10" height="22"><path id="left" fill="none" stroke="#8fdde0" stroke-width="3"/></svg><span>What was learned sets the next round of work</span><svg width="10" height="22"><path id="right" fill="none" stroke="#8fdde0" stroke-width="3"/></svg></div>
+<div class="base row" id="base"></div>
+<div class="plat"><b>One Cloudflare Worker in your own account</b><span>D1 database</span><span>R2 files</span><span>KV cache</span><span>Durable Objects</span></div>
+<div class="foot"><span>Works today: v0.14, December 2026. Roadmap items are plans and may change.</span><span>Open source, MIT licence</span></div>
+</main>
+<script>{
+const cell=([t,now,add=[]])=>`<div class="cell"><div><h3>${t}</h3><ul>${now.map(x=>`<li>${x}</li>`).join("")}</ul></div>${add.length?`<div class="add"><b>On the roadmap</b><ul>${add.map(x=>`<li>${x}</li>`).join("")}</ul></div>`:""}</div>`;
+const stages=[
+["Coordinate","Agree what matters and who does it",[
+ ["Plan",["Epics, stories, tasks and bugs","Sprints and story points","Specs and decisions in the wiki","Custom fields, types and statuses"],["Recurring work and sprint capacity"]],
+ ["Choose what is next",["Rules for when an issue is ready","Ranked list of next work","Blocking links between issues"],["Required fields for each type of work"]],
+ ["Share out the work",["Issue leases that expire","File claims that prevent clashes","Limits on agent work in progress","Agent messages and built-in playbooks"],["Playbooks your team writes","Ownership of whole folders"]]]],
+["Deliver","Do the work and show that it is right",[
+ ["Follow the work",["Board, backlog and sprint views","Live agent sessions, for agents to query","Activity record for each project"],["Control room for people","Cost, time and outcome of agent runs"]],
+ ["Review",["Review step, with work sent back","Reports of what changed and how it was checked, with a pull request link","Closures with weak evidence flagged"],["Approvals in the control room","Repeated failures flagged for a person"]],
+ ["Finish",["Unfinished work filed as a follow-up","Claims and leases released on close","Live checks by your own agents, reported over MCP"]]]],
+["Feedback","See what happened and act on it",[
+ ["Listen",["Feedback form for any app or site","Ratings and comments inbox","Feedback turned into issues, by people or agents"],["New comments added to existing issues"]],
+ ["Answer",["Ratings split by app version"],["Source feedback shown on its issue","Feedback resolved when the work is done"]],
+ ["Learn",["Lead time, cycle time and throughput","Where people's attention goes","Code hotspots","Runbooks with review dates"],["Cost of each feature"]]]]];
+document.getElementById("stages").innerHTML=stages.map(([n,s,c])=>`<section class="stage"><h2>${n}<span>${s}</span></h2>${c.map(cell).join("")}</section>`).join("");
+document.getElementById("base").innerHTML=[
+["Shared knowledge",["Wiki with history and search","Public links to pages and issues","Stale pages flagged"],["Backlinks and page alerts in the web app"]],
+["Open interfaces",["MCP server for agents","REST API, same actions","OpenAPI spec"],["Smaller core toolset for agents"]],
+["Access and trust",["Single sign-on","Groups with project access","Revocable tokens"],["Agent tokens limited by role"]],
+["Scale",["No servers to size or patch","Free-plan limits shown in settings"],["Faster reads","Growth beyond one database"]]].map(cell).join("");
+document.fonts.ready.then(()=>{
+ const w=document.querySelector(".loop svg").getBoundingClientRect().width;
+ document.getElementById("left").setAttribute("d",`M${w} 11H3M14 2L3 11l11 9`);
+ document.getElementById("right").setAttribute("d",`M0 11H${w-2}V0`);
+});
+}</script>
+</body></html>
