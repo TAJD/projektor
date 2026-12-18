@@ -1,4 +1,4 @@
-# Design: Tripwire, error alerting on Cloudflare
+# Design: Flarebell, error alerting on Cloudflare
 
 Status: proposal · 2026-12-18
 
@@ -27,17 +27,17 @@ cover this case.
 
 ```
  producer Worker(s)                      non-Worker apps
-  (tail_consumers = ["tripwire-tail"])     │ POST /ingest (token)
+  (tail_consumers = ["flarebell-tail"])     │ POST /ingest (token)
         │ TraceItem per invocation          │
         ▼                                   ▼
  ┌──────────────┐  every invocation  ┌──────────────┐
- │ tripwire-tail│ ─────────────────▶ │ Analytics    │  request + error counts
+ │ flarebell-tail│ ─────────────────▶ │ Analytics    │  request + error counts
  │ (Tail Worker)│                    │ Engine       │  (error-rate denominators)
  └──────┬───────┘                    └──────────────┘
         │ errors only, scrubbed
         ▼
    Queue: error-events ──(DLQ)
-        │ batch consumer: tripwire-api
+        │ batch consumer: flarebell-api
         ▼
  Durable Object: Incident (one per service+fingerprint)
    counts in a sliding window, state machine, cooldown, alarms
@@ -138,7 +138,7 @@ previous version."* It includes a `wrangler rollback` hint.
 ## Example alert (email)
 
 ```
-Subject: [tripwire] projektor-api: TypeError in GET /api/projects/:id (new after v0.14.0)
+Subject: [flarebell] projektor-api: TypeError in GET /api/projects/:id (new after v0.14.0)
 
 312 errors in 5 min (4.1% of requests) since 14:02 UTC.
 First seen on version v0.14.0, deployed 14:00 UTC. None on v0.13.2.
@@ -146,14 +146,64 @@ First seen on version v0.14.0, deployed 14:00 UTC. None on v0.13.2.
 TypeError: Cannot read properties of undefined (reading 'slug')
   at projectRoute (src/routes/projects.ts)
 
-Acknowledge:  https://tripwire.example/a/<signed-token>
-Snooze 1h:    https://tripwire.example/s/<signed-token>
-Details:      https://tripwire.example/incidents/<id>
+Acknowledge:  https://flarebell.example/a/<signed-token>
+Snooze 1h:    https://flarebell.example/s/<signed-token>
+Details:      https://flarebell.example/incidents/<id>
 Rollback:     wrangler rollback --name projektor-api
 ```
 
 The ack and snooze links are single-purpose HMAC tokens that expire after 7 days, so they
 work from a phone with no login.
+
+## Adding a service
+
+Every source produces the same `ErrorEvent`, so everything after ingest (Queue →
+Incident DO → email) is identical.
+
+| Where it runs | How it connects | App change |
+|---|---|---|
+| Cloudflare Worker | Tail Worker | `tail_consumers = [{ service = "flarebell-tail" }]` in `wrangler.toml` |
+| Server (Node, Python, Go, Elixir, VMs, containers) | Small SDK → `POST /ingest` with a per-service token | Install the SDK; a few lines of config |
+| Server, no code change | Log shipper (Vector, Fluent Bit) → `/ingest` | Shipper config only; less detail |
+| Any HTTP service ("is it down?") | Cron health probe from Flarebell | None; register a URL |
+
+SDK rules for every language: batch errors in memory, send them in the background
+without blocking the app, keep a bounded buffer that drops the oldest events when full,
+scrub before sending, and attach a `release` (version or git SHA) so server errors get
+the same deploy correlation as Workers.
+
+### Elixir / Phoenix
+
+The `flarebell` Hex package (the name is free on Hex) hooks into the BEAM's own error
+reporting, so it catches errors outside HTTP requests too:
+
+- **Process crashes** (GenServer, Task, supervised processes): an Erlang `:logger`
+  handler, added on application start, reads `crash_reason` from logger metadata.
+- **Phoenix / Plug requests:** a telemetry handler on
+  `[:phoenix, :router_dispatch, :exception]` and `[:plug, :router_dispatch, :exception]`
+  for exceptions, plus `[:phoenix, :endpoint, :stop]` for responses with status 5xx.
+  The route template comes from `conn.private.phoenix_route` or the `:route` telemetry
+  metadata, so grouping uses `/projects/:id`, not raw paths.
+- **Oban jobs:** a telemetry handler on `[:oban, :job, :exception]` (opt in).
+- **Fingerprint:** the exception module plus the top app stack frame from
+  `Exception.format_stacktrace`.
+- **Transport:** one `GenServer` buffer that flushes every 5s or 100 events using
+  `Req`/`Finch`. It is started under the app's supervision tree and never crashes it.
+- **Release:** `RELEASE_VSN` (set by `mix release`) or `Application.spec(:my_app, :vsn)`.
+
+```elixir
+# mix.exs
+{:flarebell, "~> 0.1"}
+
+# config/runtime.exs
+config :flarebell,
+  dsn: System.fetch_env!("FLAREBELL_DSN"),   # ingest URL + service token
+  environment: config_env(),
+  integrations: [:logger, :phoenix, :oban]
+```
+
+No changes are needed in Endpoint or Router: the telemetry and logger handlers attach
+when the `:flarebell` application starts.
 
 ## Data model (D1)
 
@@ -181,7 +231,7 @@ Counting happens in the DO, and D1 gets an update once per transition plus once 
   1,000-event-per-second hot spot is one DO, which is fine for counter increments.
 - **Notifier outage:** queue retries, then the DLQ, then the digest. Alerts are never
   silently dropped.
-- **Alerting on itself:** Tripwire's own Workers send their errors to a second, minimal
+- **Alerting on itself:** Flarebell's own Workers send their errors to a second, minimal
   Tail Worker that emails directly with no queue or DO, so a bug in the main pipeline
   can't hide its own failures.
 - **PII:** scrubbing happens in the Tail Worker before anything is stored. R2 samples
@@ -192,14 +242,14 @@ Counting happens in the DO, and D1 gets an update once per transition plus once 
 1. **MVP (about 1 week):** Tail Worker → Queue → DO (count-threshold rule only) → email
    to every verified member of the service's team. Rule parameters are editable from day
    one (CLI or a small admin endpoint), with no UI yet. Projektor `apps/api` is the first producer: add
-   `tail_consumers = [{ service = "tripwire-tail" }]` to `apps/api/wrangler.toml`.
+   `tail_consumers = [{ service = "flarebell-tail" }]` to `apps/api/wrangler.toml`.
 2. **Deploy correlation and error rate:** Analytics Engine, the `deployments` table, the
    "new after deploy" rule, and ack/snooze links.
 3. **Channels and UI:** webhook/Slack (deferred; email is enough for now), a Projektor issue channel (opens an issue through
    MCP `create_issue` with the stack and version), a read-only incident dashboard behind
    Access.
-4. **Ingest API and probes:** `POST /ingest` for producers that are not Workers, and
-   cron synthetic checks.
+4. **Ingest API and SDKs:** `POST /ingest`, then Elixir and Node SDKs.
+5. **Probes:** cron synthetic checks.
 
 ## Decisions
 
@@ -208,7 +258,8 @@ Counting happens in the DO, and D1 gets an update once per transition plus once 
    they receive alerts.
 2. **Channels:** **email only** for v1. The notifier keeps a `Notifier` interface so
    webhook and Slack can be added later without touching the pipeline.
-3. **Home:** Tripwire gets **its own repo**. Projektor only adds a `tail_consumers`
+3. **Home:** Flarebell (renamed from Tripwire, a registered trademark in security
+   monitoring) gets **its own repo**. Projektor only adds a `tail_consumers`
    entry to `apps/api/wrangler.toml`.
 4. **Thresholds:** **fully customizable** per service and per route; the numbers in this
    doc are only starting defaults.
