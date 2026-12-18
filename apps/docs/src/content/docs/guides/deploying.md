@@ -370,6 +370,21 @@ app name or icons — tracked as a known follow-up, not blocking for a v1.
 if you rely on subdomain-based tenant routing; otherwise clients must send the
 `X-Workspace-Slug` header.
 
+**Upgrade through v0.14 before going further.** v0.14.0 turned issue labels into
+per-project tags. That night's cron run copies any labels the previous Worker wrote
+during the upgrade into tags, then sets the KV key `maint:project-tags-backfill-0088`.
+The release after v0.14.0 removes that copy, and a later one drops the old label column. If you are
+on v0.13 or earlier:
+
+1. Pin `projektor.version` to `v0.14.0` and deploy.
+2. Wait for the next nightly run (03:00 UTC), then check that the key exists:
+   `wrangler kv key list --binding KV --prefix maint: --remote`.
+3. Go back to `latest` (or your next pin) and deploy again.
+
+Skipping step 2 can lose labels set during the upgrade's few minutes. Going straight to
+the release that drops the column also makes issue creates and deletes fail until the
+new Worker is live.
+
 ## Cutting a release (maintainers)
 
 Releases go through a version-bump PR; don't tag by hand. In the `projektor` repo:
