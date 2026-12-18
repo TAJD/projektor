@@ -60,6 +60,7 @@ export const ISSUE_FIELD_NAMES = [
 	"rollup",
 	"links",
 	"customFields",
+	"feedback",
 	"url",
 ] as const;
 

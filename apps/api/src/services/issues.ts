@@ -42,6 +42,7 @@ import {
 } from "./errors";
 import { isExternallyVerifiableEvidence } from "./evidence-classification";
 import { buildReleaseClaimsForClosedIssueStatement } from "./file-claims";
+import { buildIssueFeedbackStatement, mapIssueFeedback } from "./issue-feedback";
 import {
 	type AgentWorkFlags,
 	buildReleaseLeaseForClosedIssueStatement,
@@ -935,8 +936,9 @@ function buildIssueUrl(issueRecord: Record<string, unknown>): string | null {
 
 // PROJ-1018: getIssue is two D1 round trips. The first reads the issue row, scoped by
 // project visibility so an issue the caller can't see reads as not found. The second is
-// one batch: child rollup, custom field values, links with the other end's metadata, and
-// the assignees (folded in here, not a separate query, so the count stays at two).
+// one batch: child rollup, custom field values, links with the other end's metadata, the
+// assignees and the source feedback (folded in here, not separate queries, so the count
+// stays at two).
 // Nothing is cached: the per-issue KV cache (PROJ-863) cost a KV get, put and deletes
 // on every read and write, and had served stale data before.
 export async function getIssue(ctx: ServiceCtx, raw: unknown) {
@@ -953,40 +955,45 @@ export async function getIssue(ctx: ServiceCtx, raw: unknown) {
 	const issueId = issueRecord.id as string;
 
 	const childVisible = visibleProjectSqlFragment(ctx, "c.project_id");
-	const [childResult, customFieldResult, linkResult, assigneeResult] = await ctx.db.batch([
-		// PROJ-1029: only children in projects the caller can see are counted.
-		ctx.db
-			.prepare(
-				// PROJ-1099: pinned to issues_parent_idx. Without stats SQLite picks a
-				// workspace_id index; with stats it sees that most issues share parent_id NULL
-				// and scans. Either way it walked every issue in the workspace.
-				`SELECT c.status, COUNT(*) AS count FROM issues c INDEXED BY issues_parent_idx
+	const [childResult, customFieldResult, linkResult, assigneeResult, feedbackResult] =
+		await ctx.db.batch([
+			// PROJ-1029: only children in projects the caller can see are counted.
+			ctx.db
+				.prepare(
+					// PROJ-1099: pinned to issues_parent_idx. Without stats SQLite picks a
+					// workspace_id index; with stats it sees that most issues share parent_id NULL
+					// and scans. Either way it walked every issue in the workspace.
+					`SELECT c.status, COUNT(*) AS count FROM issues c INDEXED BY issues_parent_idx
 				WHERE c.parent_id = ? AND c.workspace_id = ? ${childVisible ? `AND ${childVisible.sql}` : ""}
 				GROUP BY c.status`
-			)
-			.bind(issueId, ctx.workspaceId, ...(childVisible?.params ?? [])),
-		ctx.db
-			.prepare(
-				`SELECT d.key, d.label, d.type, v.value FROM custom_field_values v
+				)
+				.bind(issueId, ctx.workspaceId, ...(childVisible?.params ?? [])),
+			ctx.db
+				.prepare(
+					`SELECT d.key, d.label, d.type, v.value FROM custom_field_values v
 				JOIN custom_field_definitions d ON d.id = v.field_id
 				WHERE v.issue_id = ? AND d.workspace_id = ?`
-			)
-			.bind(issueId, ctx.workspaceId),
-		buildLinksForIssueStatement(ctx, issueId),
-		// Multiple assignees (Dec 2026): folded into this batch (PROJ-1018) —
-		// a separate query here would make getIssue a 3-round-trip read.
-		ctx.db
-			.prepare(
-				`SELECT a.user_id AS id, u.name AS name FROM issue_assignees a
+				)
+				.bind(issueId, ctx.workspaceId),
+			buildLinksForIssueStatement(ctx, issueId),
+			// Multiple assignees (Dec 2026): folded into this batch (PROJ-1018) —
+			// a separate query here would make getIssue a 3-round-trip read.
+			ctx.db
+				.prepare(
+					`SELECT a.user_id AS id, u.name AS name FROM issue_assignees a
 				JOIN users u ON u.id = a.user_id
 				WHERE a.issue_id = ? AND a.workspace_id = ? ORDER BY a.position`
-			)
-			.bind(issueId, ctx.workspaceId),
-	]);
+				)
+				.bind(issueId, ctx.workspaceId),
+			buildIssueFeedbackStatement(ctx, issueId),
+		]);
+
+	const feedback = mapIssueFeedback(feedbackResult.results);
 
 	return {
 		...issueRecord,
 		...tagFields(parseTagsJson(tags_json)),
+		...(feedback ? { feedback } : {}),
 		rollup: computeChildRollup(childResult.results as Array<{ status: string; count: number }>),
 		links: mapLinksForIssue(issueId, linkResult.results as Parameters<typeof mapLinksForIssue>[1]),
 		customFields: customFieldResult.results,

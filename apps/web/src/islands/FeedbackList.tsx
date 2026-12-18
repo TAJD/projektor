@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { apiFetch } from "../utils/api-client";
+import { Rating as FeedbackRating, formatDate, ratingLabel, StatusPill } from "./feedback-format";
 import { Button } from "./ui/Button";
 import { EmptyState } from "./ui/EmptyState";
 import Select from "./ui/Select";
@@ -41,36 +42,10 @@ const STATUS_OPTIONS = [
 	{ value: "actioned", label: "Actioned" },
 ];
 
-const STATUS_LABELS: Record<string, string> = {
-	new: "New",
-	reviewed: "Reviewed",
-	actioned: "Actioned",
-};
-
 const TD = "px-3 py-2 border-b border-border align-top text-[0.875rem]";
 const TH =
 	"text-left px-3 py-2 border-b-2 border-border font-semibold text-text-base whitespace-nowrap";
 const META = "text-[0.75rem] text-text-muted";
-
-function ratingDisplay(rating: number | null, scale: string | null): string {
-	if (rating === null) return "—";
-	if (scale === "thumbs") return rating > 0 ? "👍" : "👎";
-	const stars = Math.max(0, Math.min(5, rating));
-	return "★".repeat(stars) + "☆".repeat(5 - stars);
-}
-
-function ratingLabel(rating: number | null, scale: string | null): string {
-	if (rating === null) return "No rating";
-	if (scale === "thumbs") return rating > 0 ? "Thumbs up" : "Thumbs down";
-	return `${rating} out of 5 stars`;
-}
-
-function formatDate(ts: number): string {
-	return new Date(ts * 1000).toLocaleString(undefined, {
-		dateStyle: "medium",
-		timeStyle: "short",
-	});
-}
 
 function parseContext(
 	sourceUrl: string | null
@@ -85,22 +60,8 @@ function parseContext(
 	}
 }
 
-function StatusPill({ status }: Readonly<{ status: string }>) {
-	const tone =
-		status === "new" ? "border-accent text-accent font-semibold" : "border-border text-text-muted";
-	return (
-		<span class={`inline-block text-[0.7rem] px-1.5 py-0.5 rounded border bg-bg ${tone}`}>
-			{STATUS_LABELS[status] ?? status}
-		</span>
-	);
-}
-
 function Rating({ row }: Readonly<{ row: Feedback }>) {
-	return (
-		<span role="img" aria-label={ratingLabel(row.rating, row.ratingScale)}>
-			{ratingDisplay(row.rating, row.ratingScale)}
-		</span>
-	);
+	return <FeedbackRating rating={row.rating} scale={row.ratingScale} />;
 }
 
 function RowMeta({ row, showSource }: Readonly<{ row: Feedback; showSource: boolean }>) {
