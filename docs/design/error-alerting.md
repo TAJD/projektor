@@ -58,7 +58,7 @@ cover this case.
 | Need | Abstraction | Why |
 |---|---|---|
 | Capture errors with no producer code | **Tail Worker** (`tail_consumers`) | Gets `outcome`, `exceptions[]`, `logs[]`, response `status` and `scriptVersion` for every invocation of the producer |
-| Capture from anything else | Worker `POST /ingest` | Same event shape; a per-service bearer token stored hashed in D1 |
+| Capture from anything else | Worker `POST /v1/events` | Same event shape; short-lived scoped tokens from a GitHub-App-style key exchange |
 | Error rate (not just count) | **Workers Analytics Engine** | Cheap writes for every invocation; only errors go further |
 | Absorb bursts, retry | **Queues** + dead-letter queues | Decouples ingest from alerting; a 500 storm becomes batches |
 | Per-incident state, dedupe, timers | **Durable Objects** + alarms | One serialized writer per fingerprint, so there are no race conditions on "first occurrence"; alarms run cooldown, auto-resolve and digests |
