@@ -1591,3 +1591,61 @@ describe("IssueDetail — tags review fixes (PROJ-1165)", () => {
 		expect(within(sidebar).queryByRole("button", { name: "Remove tag bug" })).toBeNull();
 	});
 });
+
+// PROJ-1177: the server moves linked feedback when the issue closes; the page shows it.
+describe("IssueDetail — feedback follows a status change", () => {
+	afterEach(() => vi.unstubAllGlobals());
+
+	it("refetches the issue after a status change so the feedback status updates", async () => {
+		const feedback = (status: string) => ({
+			total: 1,
+			items: [
+				{
+					id: "f1",
+					rating: 5,
+					ratingScale: "five_star",
+					body: "Love it",
+					submitterLabel: null,
+					appVersion: null,
+					sourceName: null,
+					status,
+					createdAt: 1000,
+				},
+			],
+		});
+		let closed = false;
+		const fetchMock = vi.fn().mockImplementation((url: string, opts?: RequestInit) => {
+			const u = String(url);
+			const respond = (body: unknown) =>
+				Promise.resolve({ ok: true, json: () => Promise.resolve(body) });
+			if (u.includes("/api/task-statuses"))
+				return respond([
+					{ id: "st-todo", key: "todo", name: "Todo", category: "todo", position: 0 },
+					{ id: "st-done", key: "done", name: "Done", category: "done", position: 1 },
+				]);
+			if (u.includes("/comments") || u.includes("/links")) return respond([]);
+			if (u.includes("?parentId=")) return respond({ items: [] });
+			if (opts?.method === "PATCH") {
+				closed = true;
+				return respond({});
+			}
+			if (u.includes("/api/issues/plain-1"))
+				return respond({
+					...PLAIN_ISSUE_DATA,
+					feedback: feedback(closed ? "resolved" : "actioned"),
+				});
+			return respond({ items: [] });
+		});
+		vi.stubGlobal("fetch", fetchMock);
+		render(<IssueDetail issueId="plain-1" />);
+
+		const section = await screen.findByText("Feedback (1)");
+		expect(section.closest("section")?.textContent).toContain("Actioned");
+		fireEvent.click(await screen.findByRole("combobox", { name: "Change status" }));
+		fireEvent.click(await screen.findByRole("option", { name: "Done" }));
+
+		await waitFor(() =>
+			expect(section.closest("section")?.textContent ?? "").toContain("Resolved")
+		);
+	});
+});

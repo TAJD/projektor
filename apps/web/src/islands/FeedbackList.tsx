@@ -64,6 +64,18 @@ const STATUS_OPTIONS = [
 			return t("feedback.itemStatus.actioned");
 		},
 	},
+	{
+		value: "resolved",
+		get label() {
+			return t("feedback.itemStatus.resolved");
+		},
+	},
+	{
+		value: "declined",
+		get label() {
+			return t("feedback.itemStatus.declined");
+		},
+	},
 ];
 
 const META = "text-xs text-text-muted";

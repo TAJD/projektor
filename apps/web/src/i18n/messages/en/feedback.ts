@@ -38,6 +38,8 @@ export const feedback = {
 	"feedback.inbox.memberHint": "Workspace owners and admins create and configure sources.",
 	"feedback.inbox.sourcesHeading": "Sources",
 	"feedback.itemStatus.actioned": "Actioned",
+	"feedback.itemStatus.resolved": "Resolved",
+	"feedback.itemStatus.declined": "Declined",
 	"feedback.itemStatus.new": "New",
 	"feedback.itemStatus.reviewed": "Reviewed",
 	"feedback.issueSection.openInbox": "Open the feedback inbox",

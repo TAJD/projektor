@@ -2016,6 +2016,8 @@ async function applyStatusFields(
 	// no custom task_statuses row backing this key has category === null (see
 	// resolveStatus), so status_category alone would miss the legacy-key case.
 	closing: boolean;
+	// PROJ-1177: the status linked feedback moves to, or null when done/cancelled/open is unchanged.
+	feedbackStatus: string | null;
 }> {
 	if (data.status === undefined && !("statusId" in data)) {
 		return {
@@ -2025,6 +2027,7 @@ async function applyStatusFields(
 			enteringClosed: false,
 			gateRejectionStatement: null,
 			closing: false,
+			feedbackStatus: null,
 		};
 	}
 
@@ -2098,7 +2101,29 @@ async function applyStatusFields(
 		closing:
 			isDoneState(newStatusCategory, resolvedStatusKey) ||
 			isCancelledState(newStatusCategory, resolvedStatusKey),
+		feedbackStatus: feedbackStatusForChange(
+			closeState(existing.statusCategory, existing.status),
+			closeState(newStatusCategory, resolvedStatusKey)
+		),
 	};
+}
+
+function closeState(
+	category: string | null | undefined,
+	key: string | null | undefined
+): "done" | "cancelled" | "open" {
+	if (isDoneState(category, key)) return "done";
+	return isCancelledState(category, key) ? "cancelled" : "open";
+}
+
+// PROJ-1177: not `enteringClosed`, which is false for done <-> cancelled.
+function feedbackStatusForChange(
+	from: ReturnType<typeof closeState>,
+	to: ReturnType<typeof closeState>
+): string | null {
+	if (from === to) return null;
+	if (to === "done") return "resolved";
+	return to === "cancelled" ? "declined" : "actioned";
 }
 
 function now(): number {
@@ -2201,6 +2226,7 @@ async function buildUpdateSetValues(
 	enteringClosed: boolean;
 	gateRejectionStatement: D1PreparedStatement | null;
 	closing: boolean;
+	feedbackStatus: string | null;
 }> {
 	const setValues: SetValues = { updatedAt: now(), ...buildSimpleFields(data) };
 	const statusFields = await applyStatusFields(ctx, data, existing, reads);
@@ -2248,6 +2274,7 @@ async function buildUpdateSetValues(
 		enteringClosed: statusFields.enteringClosed,
 		gateRejectionStatement: statusFields.gateRejectionStatement,
 		closing: statusFields.closing,
+		feedbackStatus: statusFields.feedbackStatus,
 	};
 }
 
@@ -2526,6 +2553,7 @@ export async function updateIssue(ctx: ServiceCtx, rawId: string, raw: unknown) 
 		enteringClosed,
 		gateRejectionStatement,
 		closing,
+		feedbackStatus,
 	} = await buildUpdateSetValues(ctx, orm, data, existing, statusReads);
 
 	const { writes: cfWrites } = settledValue(customFieldsRead);
@@ -2650,6 +2678,15 @@ export async function updateIssue(ctx: ServiceCtx, rawId: string, raw: unknown) 
 		statements.push(
 			buildReleaseLeaseForClosedIssueStatement(ctx, id),
 			buildReleaseClaimsForClosedIssueStatement(ctx, id)
+		);
+	}
+
+	// PROJ-1177: linked feedback follows the issue's done/cancelled/open state, only when it changes.
+	if (feedbackStatus) {
+		statements.push(
+			ctx.db
+				.prepare("UPDATE feedback SET status = ? WHERE linked_issue_id = ? AND workspace_id = ?")
+				.bind(feedbackStatus, id, ctx.workspaceId)
 		);
 	}
 

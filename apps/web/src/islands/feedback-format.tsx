@@ -12,6 +12,12 @@ export const STATUS_LABELS: Record<string, string> = {
 	get actioned() {
 		return t("feedback.itemStatus.actioned");
 	},
+	get resolved() {
+		return t("feedback.itemStatus.resolved");
+	},
+	get declined() {
+		return t("feedback.itemStatus.declined");
+	},
 };
 
 export function ratingDisplay(rating: number | null, scale: string | null): string {

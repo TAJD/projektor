@@ -147,7 +147,8 @@ export const feedbackOperations = [
 		summary:
 			"List a project's submitted feedback (read/triage, not source management). Each entry " +
 			"includes rating, ratingScale, body, submitterLabel, sourceUrl, appVersion, status " +
-			"('new'/'reviewed'/'actioned'), linkedIssueId (set once converted to an issue), and " +
+			"('new'/'reviewed'/'actioned'/'resolved'/'declined'; the last two follow the linked issue " +
+			"closing as done or cancelled), linkedIssueId (set once converted to an issue), and " +
 			"createdAt. Optionally filter by status or sourceId. Any project member (including " +
 			"viewer) can read.",
 		input: ListFeedbackSchema,
@@ -161,7 +162,7 @@ export const feedbackOperations = [
 		tier: "write",
 		minRole: "viewer",
 		summary:
-			"Update a feedback item's triage status ('new'/'reviewed'/'actioned'). Member+ (not viewer).",
+			"Update a feedback item's triage status ('new'/'reviewed'/'actioned'/'resolved'/'declined'). Member+ (not viewer).",
 		input: UpdateFeedbackSchema,
 		run: (ctx, input) => updateFeedbackStatus(ctx, input),
 	}),
