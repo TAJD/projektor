@@ -234,7 +234,8 @@ Each item moves through three statuses:
 - **New**: just submitted.
 - **Reviewed**: someone has read it (**Mark reviewed**).
 - **Actioned**: it became an issue (**Convert to issue**). The issue's title comes
-  from the comment, and the item links to the issue.
+  from the comment, and the item links to the issue. The issue shows the feedback
+  it came from in a **Feedback** section, and \`get_issue\` returns it as \`feedback\`.
 
 Select several items to mark them reviewed or convert them in one go.
 
