@@ -91,9 +91,9 @@ cover this case.
 
 `sha1(service, exception.name, normalize(message), topFrame(stack), routeTemplate)`.
 `normalize` replaces ids, UUIDs, numbers and quoted strings with placeholders. A 5xx with
-no exception uses `(service, method, routeTemplate, status)`. Route templates come from
-a per-service list of patterns. Without them, we fall back to the path with id-like
-segments collapsed.
+no exception uses `(service, method, routeTemplate, status)`. Workers send the matched
+Hono route (`c.req.routePath`); API clients send it in the event. Without one, we fall
+back to the path with id-like segments collapsed.
 
 ### Incident state machine
 
@@ -130,8 +130,9 @@ single summary. Snooze and mute are stored on the DO.
 
 ### Deploy correlation
 
-Each tail event includes `scriptVersion.id` (and `.tag`/`.message` when the deploy sets
-them, e.g. `wrangler deploy --tag v0.14.0`). The DO stores `first_seen_version`, and the
+The middleware reads the Worker's version from the `CF_VERSION_METADATA` binding (id, and
+tag when the deploy sets one, e.g. `wrangler deploy --tag v0.14.0`); Tail Worker events
+carry `scriptVersion`, and API events carry `release`. The DO stores `first_seen_version`, and the
 consumer keeps a `deployments` table up to date (first time each version is seen). The
 alert then says: *"Started 3 minutes after deploy v0.14.0 (a1b2c3). 0 occurrences on the
 previous version."* It includes a `wrangler rollback` hint.
@@ -229,7 +230,7 @@ environment (for example `projektor-api / production`).
        header  { alg: EdDSA, kid: <key id> }
        claims  { iss: <integration id>, aud: "flarebell", iat, exp: iat+≤10m, jti }
    Flarebell: verify signature with the stored public key (WebCrypto Ed25519),
-              check exp/aud, reject a reused jti (KV, TTL = 10m),
+              check exp/aud, reject a reused jti (Durable Object per integration, 10m window),
               check the integration and key are active.
    ← 201 { token: "fbt_…", expires_at: +1h, service, environment, permissions }
 
@@ -344,8 +345,8 @@ Counting happens in the DO, and D1 gets an update once per transition plus once 
 2. **Channels:** **email only** for v1. The notifier keeps a `Notifier` interface so
    webhook and Slack can be added later without touching the pipeline.
 3. **Home:** Flarebell (renamed from Tripwire, a registered trademark in security
-   monitoring) gets **its own repo**. Projektor only adds a `tail_consumers`
-   entry to `apps/api/wrangler.toml`.
+   monitoring) gets **its own repo**. Projektor only adds the middleware and a
+   `flarebell` service binding to `apps/api`.
 4. **Ingest auth:** **signed-key flow only** (no static API keys).
 5. **Capture:** **in-app reporting by default** (free plan). The Tail Worker is an optional upgrade.
 6. **Email:** sent through Cloudflare Email Service from an **alerts subdomain** (SPF, DKIM, DMARC), with Resend as a fallback behind the `Notifier` interface.
