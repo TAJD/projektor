@@ -1,0 +1,202 @@
+# Design: Tripwire, error alerting on Cloudflare
+
+Status: proposal · 2026-12-18
+
+## Problem
+
+A deployment starts returning 500s and nobody finds out until a user complains. Today
+`apps/api` `app.onError` writes the error to `console.error` and nothing else happens.
+We want a small, serverless service that notices errors in a deployment, groups them, and
+tells the right person (by email first, then webhook or Slack) within about a minute,
+without paging them 400 times for one bug.
+
+Cloudflare's built-in Notifications cover zone-level origin error rates only. They don't
+group by error, link an error to a deploy, or route alerts per service, so they don't
+cover this case.
+
+## Goals / non-goals
+
+- **Goals:** detect 5xx responses and uncaught exceptions in Workers with no code change
+  in the producer; group them by error; link each incident to the deploy (script version)
+  that introduced it; send email and webhook alerts with dedupe, cooldown and
+  auto-resolve; accept errors from producers that are not Workers over HTTP.
+- **Non-goals:** full log search or APM tracing (use Workers Logs or Logpush for that),
+  on-call schedules or escalation trees (v2 at the earliest), and storing request bodies.
+
+## Architecture
+
+```
+ producer Worker(s)                      non-Worker apps
+  (tail_consumers = ["tripwire-tail"])     │ POST /ingest (token)
+        │ TraceItem per invocation          │
+        ▼                                   ▼
+ ┌──────────────┐  every invocation  ┌──────────────┐
+ │ tripwire-tail│ ─────────────────▶ │ Analytics    │  request + error counts
+ │ (Tail Worker)│                    │ Engine       │  (error-rate denominators)
+ └──────┬───────┘                    └──────────────┘
+        │ errors only, scrubbed
+        ▼
+   Queue: error-events ──(DLQ)
+        │ batch consumer: tripwire-api
+        ▼
+ Durable Object: Incident (one per service+fingerprint)
+   counts in a sliding window, state machine, cooldown, alarms
+        │ on state transition
+        ▼
+   Queue: notifications ──(DLQ)
+        │ consumer: notifier
+        ▼
+   send_email binding · webhook (Slack, Discord, generic) · Projektor issue (optional)
+
+ D1: services, rules, channels, incidents, notification log
+ R2: sampled raw events (stack, scrubbed request metadata), 30-day lifecycle
+ Cron: 1-minute synthetic probes; daily digest
+```
+
+### Cloudflare building blocks
+
+| Need | Abstraction | Why |
+|---|---|---|
+| Capture errors with no producer code | **Tail Worker** (`tail_consumers`) | Gets `outcome`, `exceptions[]`, `logs[]`, response `status` and `scriptVersion` for every invocation of the producer |
+| Capture from anything else | Worker `POST /ingest` | Same event shape; a per-service bearer token stored hashed in D1 |
+| Error rate (not just count) | **Workers Analytics Engine** | Cheap writes for every invocation; only errors go further |
+| Absorb bursts, retry | **Queues** + dead-letter queues | Decouples ingest from alerting; a 500 storm becomes batches |
+| Per-incident state, dedupe, timers | **Durable Objects** + alarms | One serialized writer per fingerprint, so there are no race conditions on "first occurrence"; alarms run cooldown, auto-resolve and digests |
+| Config and history | **D1** | Relational: services → rules → channels |
+| Sample payloads | **R2** | Stacks are large and rarely read |
+| Email | **`send_email` binding** (Cloudflare Email Service) | Native. Fallback: verified Email Routing destinations, or a provider such as Resend behind the same `Notifier` interface |
+| "Is it down at all?" | **Cron Triggers** | Probes catch total outages where no invocation, and so no tail event, happens |
+| Dashboard and auth | Workers Static Assets + **Cloudflare Access** | Same pattern Projektor uses |
+
+## Event pipeline
+
+1. **Tail Worker** gets `TraceItem[]`. For each item it:
+   - writes one Analytics Engine data point `(service, scriptVersion, route, status)`;
+   - treats the item as an error if `outcome !== "ok"`, `exceptions.length > 0`, or
+     `response.status >= 500`, and only then continues;
+   - scrubs the item: drops query strings, `authorization`/`cookie` headers and emails
+     in messages; caps the stack at 4 KB;
+   - normalizes it into an `ErrorEvent` and sends it in batches to `error-events`.
+2. The **queue consumer** looks up the service and its rules (cached in KV for 60s), adds
+   a fingerprint, writes about 1% of events (and always the first per fingerprint) to R2,
+   and calls `Incident.record(events[])` on the DO with id `service:fingerprint`.
+3. The **Incident DO** updates its counters and runs the state machine (below). A state
+   change enqueues one message to `notifications`.
+4. The **notifier** renders the alert, applies per-channel rate limits, sends it, and
+   logs the result to D1. Failures retry with backoff, then go to the DLQ, where a cron
+   job reports them in the daily digest.
+
+### Fingerprint
+
+`sha1(service, exception.name, normalize(message), topFrame(stack), routeTemplate)`.
+`normalize` replaces ids, UUIDs, numbers and quoted strings with placeholders. A 5xx with
+no exception uses `(service, method, routeTemplate, status)`. Route templates come from
+a per-service list of patterns. Without them, we fall back to the path with id-like
+segments collapsed.
+
+### Incident state machine
+
+```
+         first event                 threshold met                      ack link / UI
+ (none) ───────────▶ observing ───────────────────▶ OPEN ──notify──▶ ACKED
+                        │ quiet 30m                  │  ▲                │
+                        ▼                            │  │ recurs after   │ quiet for resolve_after
+                    (expired)        quiet for       ▼  │ resolve        ▼
+                                     resolve_after  RESOLVED ◀──────────┘
+                                                    (notify "resolved")
+                                     recurs ─▶ REGRESSED (= OPEN, notify "regressed")
+```
+
+A rule fires when **any** of these hold (configured per service in D1):
+
+- `count >= N` within `W` minutes (default: 5 in 5m);
+- error rate `>= P%` over `W` with at least `M` requests (rate from Analytics Engine,
+  default 2% with at least 50 requests);
+- **new after deploy**: first seen on a `scriptVersion` deployed less than 30 minutes ago
+  (fires on the first event, because that is the "deploy broke it" signal);
+- probe failure: 2 consecutive failed probes.
+
+Noise controls: one notification per transition, no matter how many events arrive.
+While an incident is open, a 30-minute cooldown allows at most one "still firing, ×1,240"
+update. Each channel gets at most 20 messages an hour, and anything over that goes to a
+single summary. Snooze and mute are stored on the DO.
+
+### Deploy correlation
+
+Each tail event includes `scriptVersion.id` (and `.tag`/`.message` when the deploy sets
+them, e.g. `wrangler deploy --tag v0.14.0`). The DO stores `first_seen_version`, and the
+consumer keeps a `deployments` table up to date (first time each version is seen). The
+alert then says: *"Started 3 minutes after deploy v0.14.0 (a1b2c3). 0 occurrences on the
+previous version."* It includes a `wrangler rollback` hint.
+
+## Example alert (email)
+
+```
+Subject: [tripwire] projektor-api: TypeError in GET /api/projects/:id (new after v0.14.0)
+
+312 errors in 5 min (4.1% of requests) since 14:02 UTC.
+First seen on version v0.14.0, deployed 14:00 UTC. None on v0.13.2.
+
+TypeError: Cannot read properties of undefined (reading 'slug')
+  at projectRoute (src/routes/projects.ts)
+
+Acknowledge:  https://tripwire.example/a/<signed-token>
+Snooze 1h:    https://tripwire.example/s/<signed-token>
+Details:      https://tripwire.example/incidents/<id>
+Rollback:     wrangler rollback --name projektor-api
+```
+
+The ack and snooze links are single-purpose HMAC tokens that expire after 7 days, so they
+work from a phone with no login.
+
+## Data model (D1)
+
+```
+services(id, name, worker_script, ingest_token_hash, route_patterns_json)
+channels(id, kind['email'|'webhook'|'slack'|'projektor'], target, verified_at)
+rules(id, service_id, kind, threshold_json, enabled)
+subscriptions(service_id, channel_id, min_severity)
+incidents(id, service_id, fingerprint, title, state, first_seen_at, last_seen_at,
+          first_seen_version, count, sample_r2_key)
+deployments(service_id, version_id, tag, first_seen_at)
+notifications(id, incident_id, channel_id, transition, status, sent_at, error)
+```
+
+Counting happens in the DO, and D1 gets an update once per transition plus once every
+5 minutes while an incident is open. This keeps writes to D1 limited during a storm.
+
+## Failure modes
+
+- **Tail delivery is best-effort,** and a producer that never runs produces no tail
+  event. Cron probes and the Analytics Engine "traffic dropped to zero" rule cover this.
+- **Bursts:** queue batches of 100 and one DO call per fingerprint per batch. The
+  1,000-event-per-second hot spot is one DO, which is fine for counter increments.
+- **Notifier outage:** queue retries, then the DLQ, then the digest. Alerts are never
+  silently dropped.
+- **Alerting on itself:** Tripwire's own Workers send their errors to a second, minimal
+  Tail Worker that emails directly with no queue or DO, so a bug in the main pipeline
+  can't hide its own failures.
+- **PII:** scrubbing happens in the Tail Worker before anything is stored. R2 samples
+  expire after 30 days.
+
+## Rollout
+
+1. **MVP (about 1 week):** Tail Worker → Queue → DO (count-threshold rule only) → email.
+   D1 config is seeded by hand. Projektor `apps/api` is the first producer: add
+   `tail_consumers = [{ service = "tripwire-tail" }]` to `apps/api/wrangler.toml`.
+2. **Deploy correlation and error rate:** Analytics Engine, the `deployments` table, the
+   "new after deploy" rule, and ack/snooze links.
+3. **Channels and UI:** webhook/Slack, a Projektor issue channel (opens an issue through
+   MCP `create_issue` with the stack and version), a read-only incident dashboard behind
+   Access.
+4. **Ingest API and probes:** `POST /ingest` for producers that are not Workers, and
+   cron synthetic checks.
+
+## Open questions
+
+1. Who gets alerts? One owner per service, or a team list? (This decides whether
+   v1 needs `subscriptions` at all.)
+2. Is email enough for v1, or is Slack/webhook needed from the start?
+3. Should Tripwire live in this monorepo (`apps/tripwire`) or in its own repo? It falls
+   outside Projektor's product scope, so its own repo is the default.
+4. Are the default thresholds (5 in 5m, or 2% with at least 50 requests) about right?
