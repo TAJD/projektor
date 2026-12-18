@@ -346,5 +346,7 @@ Counting happens in the DO, and D1 gets an update once per transition plus once 
    entry to `apps/api/wrangler.toml`.
 4. **Ingest auth:** **signed-key flow only** (no static API keys).
 5. **Capture:** **in-app reporting by default** (free plan). The Tail Worker is an optional upgrade.
-6. **Thresholds:** **fully customizable** per service and per route; the numbers in this
+6. **Email:** sent through Cloudflare Email Service from an **alerts subdomain** (SPF, DKIM, DMARC), with Resend as a fallback behind the `Notifier` interface.
+7. **Free-plan ceilings:** the middleware sends at most 1 event per fingerprint per 10s (with a skipped count), and the entrypoint writes straight to the Incident DO when the queue is full.
+8. **Thresholds:** **fully customizable** per service and per route; the numbers in this
    doc are only starting defaults.

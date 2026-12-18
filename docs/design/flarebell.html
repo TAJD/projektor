@@ -151,6 +151,7 @@ ul{padding-left:1.2em}
 <div class="card"><span class="k">Home</span><h3>Own repo: flarebell</h3><p>Renamed from Tripwire, which is a registered trademark in security monitoring. The name is free on GitHub, npm, Hex and PyPI. Projektor only adds a small middleware and a service binding.</p></div>
 <div class="card"><span class="k">Rules</span><h3>Fully configurable</h3><p>Count, rate, deploy window, cooldown, resolve time and hourly cap can be set per service and per route. The defaults below are only starting values.</p></div>
 <div class="card"><span class="k">Ingest auth</span><h3>Signed keys only</h3><p>Works like GitHub Apps: a private key signs a short assertion that is exchanged for a 1-hour scoped token. No static API keys.</p></div>
+<div class="card"><span class="k">Email</span><h3>Alerts subdomain</h3><p>Sent through Cloudflare Email Service from an alerts subdomain with SPF, DKIM and DMARC. Resend is the fallback behind the same interface.</p></div>
 <div class="card"><span class="k">Capture</span><h3>In-app reporting by default</h3><p>The app reports its own errors and 500s, as Sentry and Datadog do. It works on the free plan. A Tail Worker is an optional upgrade on Workers Paid.</p></div>
 <div class="card"><span class="k">Clients</span><h3>API first, no SDKs yet</h3><p>Apps call the HTTP API directly. An Elixir app needs about 30 lines. SDKs can wrap the API later without changing it.</p></div>
 </div>
@@ -175,7 +176,7 @@ ul{padding-left:1.2em}
 
 <section class="band panel" id="open">
 <div class="in">
-<h2>Still to settle: one question blocks the first build, the rest can wait</h2>
+<h2>Still to settle: no design blockers left, only a domain name for the first email</h2>
 <p>Each item has a recommendation, so a yes is enough to close it. Moving to in-app reporting settled two former blockers: Projektor’s onError hiding exceptions from the tail, and needing Workers Paid.</p>
 <div class="scrollt">
 <table class="stack">
@@ -426,8 +427,8 @@ const borrow=[
 document.getElementById('borrow').innerHTML=borrow.map(([h,p])=>`<div class="card"><h3>${esc(h)}</h3><p>${esc(p)}</p></div>`).join('');
 
 const open=[
-['Sending domain and email service','The send_email binding needs Cloudflare Email Service on the account, with SPF, DKIM and DMARC set up on a sending domain. Without it nothing is delivered.','Use a subdomain such as alerts.yourdomain. Keep Resend as a fallback behind the Notifier interface.','Blocks MVP'],
-['Free-plan ceilings','Queues on the free plan allow 10,000 operations a day, about 3,300 messages. An error storm could hit that.','The middleware dedupes and samples in the isolate (at most 1 event per fingerprint per 10 s, with a count), and the entrypoint sends straight to the Incident DO when the queue is full.','Phase 1'],
+['Sending domain and email service','The send_email binding needs Cloudflare Email Service on the account, with SPF, DKIM and DMARC set up on a sending domain. Without it nothing is delivered.','Agreed: send from an alerts subdomain, with Resend as a fallback behind the Notifier interface. Still needed: the actual domain name.','Agreed · name domain'],
+['Free-plan ceilings','Queues on the free plan allow 10,000 operations a day, about 3,300 messages. An error storm could hit that.','Agreed: the middleware sends at most 1 event per fingerprint per 10 s, with a count of what it skipped, and the entrypoint writes straight to the Incident DO when the queue is full.','Agreed'],
 ['Route templates for Workers','Without help, events carry the raw URL, not the matched route, so /projects/42 and /projects/43 would fingerprint apart.','The Hono middleware reads the matched route (c.req.routePath), so Workers get it for free. Other apps send it in the API.','Phase 1'],
 ['What counts as an error','Should 429s, client disconnects (outcome "canceled") and CPU-limit kills alert?','Alert on 5xx, exceptions and exceededCpu or exceededMemory. Ignore canceled and 4xx. Make it configurable per service.','Phase 1'],
 ['Who administers teams','Someone must add members, services and integrations. The admin API sits behind Access, but which identity provider and group?','Use the same Access app and IdP as Projektor, with one "flarebell-admins" group.','Phase 1'],
