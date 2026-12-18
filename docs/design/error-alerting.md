@@ -155,6 +155,38 @@ Rollback:     wrangler rollback --name projektor-api
 The ack and snooze links are single-purpose HMAC tokens that expire after 7 days, so they
 work from a phone with no login.
 
+## Capture: in-app reporting by default
+
+Apps report their own errors and 5xx responses as they happen, which is how Sentry,
+Rollbar, Honeybadger and Datadog Error Tracking work. For a Cloudflare Worker this is
+a few lines of Hono middleware that call Flarebell over a **service binding** inside
+`ctx.waitUntil`. The user's response is never delayed, a failed report is swallowed, and
+it runs on the **Workers Free plan**. Queues, Durable Objects, D1 and KV all have free
+tiers.
+
+```ts
+// Hono catches handler errors itself and exposes them as c.error
+app.use(async (c, next) => {
+  await next()
+  if (!c.error && c.res.status < 500) return
+  const e = c.error
+  c.executionCtx.waitUntil(c.env.FLAREBELL.report({
+    route: c.req.routePath, method: c.req.method, status: c.res.status,
+    error: e && { name: e.name, message: e.message, stack: e.stack },
+    version: c.env.CF_VERSION_METADATA,
+  }).catch(() => {}))   // reporting never breaks the app
+})
+```
+
+**Tail Worker becomes an optional upgrade.** Tail Workers are only available on Workers
+Paid and Enterprise. They need no code change and also catch CPU and memory limit kills,
+which in-app code cannot see. Both paths emit the same `ErrorEvent`.
+
+Free-plan ceiling: Queues on the free plan allow 10,000 operations a day, about 3,300
+messages. The middleware dedupes in the isolate (at most 1 event per fingerprint per
+10s, with a count), and the entrypoint writes straight to the Incident DO if the queue
+is full.
+
 ## Adding a service
 
 Every source produces the same `ErrorEvent`, so everything after ingest (Queue →
@@ -163,7 +195,8 @@ Worker calls the ingest API directly.
 
 | Where it runs | How it connects | App change |
 |---|---|---|
-| Cloudflare Worker | Tail Worker | `tail_consumers = [{ service = "flarebell-tail" }]` in `wrangler.toml` |
+| Cloudflare Worker (default, free) | Middleware → service binding | About 5 lines of middleware plus a `services` binding |
+| Cloudflare Worker (optional, Workers Paid) | Tail Worker | `tail_consumers = [{ service = "flarebell-tail" }]` in `wrangler.toml` |
 | Anything else (Elixir, Node, Python, Go, VMs, containers) | Ingest API, authenticated as an *integration* (below) | Hold a private key; sign a token; POST events |
 | Any HTTP service ("is it down?") | Cron health probe from Flarebell | None; register a URL |
 
@@ -289,10 +322,10 @@ Counting happens in the DO, and D1 gets an update once per transition plus once 
 
 ## Rollout
 
-1. **MVP (about 1 week):** Tail Worker → Queue → DO (count-threshold rule only) → email
+1. **MVP (about 1 week):** middleware → service binding → Queue → DO (count-threshold rule only) → email
    to every verified member of the service's team. Rule parameters are editable from day
-   one (CLI or a small admin endpoint), with no UI yet. Projektor `apps/api` is the first producer: add
-   `tail_consumers = [{ service = "flarebell-tail" }]` to `apps/api/wrangler.toml`.
+   one (CLI or a small admin endpoint), with no UI yet. Projektor `apps/api` is the first producer: add the middleware and a
+   `flarebell` service binding.
 2. **Deploy correlation and error rate:** Analytics Engine, the `deployments` table, the
    "new after deploy" rule, and ack/snooze links.
 3. **Channels and UI:** webhook/Slack (deferred; email is enough for now), a Projektor issue channel (opens an issue through
@@ -312,5 +345,6 @@ Counting happens in the DO, and D1 gets an update once per transition plus once 
    monitoring) gets **its own repo**. Projektor only adds a `tail_consumers`
    entry to `apps/api/wrangler.toml`.
 4. **Ingest auth:** **signed-key flow only** (no static API keys).
-5. **Thresholds:** **fully customizable** per service and per route; the numbers in this
+5. **Capture:** **in-app reporting by default** (free plan). The Tail Worker is an optional upgrade.
+6. **Thresholds:** **fully customizable** per service and per route; the numbers in this
    doc are only starting defaults.

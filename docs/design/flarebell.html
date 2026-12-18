@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Flarebell design</title>
-<meta name="claude:search" content="Design and architecture proposal for Flarebell, an open-source error alerting service built on Cloudflare Workers, Queues, Durable Objects and D1. It shows the pipeline from a failing deployment to an email to a team, the GitHub-App-style signed-key ingest API, decisions made, a comparison with tools such as Datadog, Sentry, PagerDuty and Alertmanager, and the open questions still to settle. Steel-grey engineering document with an architecture diagram.">
+<meta name="claude:search" content="Design and architecture proposal for Flarebell, an open-source error alerting service built on Cloudflare Workers, Queues, Durable Objects and D1. It shows the pipeline from a failing deployment to an email to a team, the GitHub-App-style signed-key ingest API, decisions made, a comparison with tools such as Datadog, Sentry, PagerDuty and Alertmanager, and the open questions still to settle. It covers in-app error reporting over a service binding. Steel-grey engineering document with an architecture diagram.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
@@ -64,9 +64,9 @@ ul{padding-left:1.2em}
 <div class="in">
 <p class="meta">Design proposal · open source · deploys to your own Cloudflare account · 18 Dec 2026 · draft for review</p>
 <h1>Flarebell: a 500 in production becomes one email to the right team within a minute</h1>
-<p class="lede">A serverless error alerting service built on Cloudflare. Workers report errors with a one-line config change. Other servers, including Elixir apps, send them through a signed-key API. Errors are grouped by fingerprint, linked to the deploy that caused them, and emailed to a team once per incident.</p>
+<p class="lede">A serverless error alerting service built on Cloudflare. Apps report their own errors and 500s as they happen. A Cloudflare Worker needs a few lines of middleware and runs on the free plan, with a Tail Worker as an optional upgrade on Workers Paid. Other servers, including Elixir apps, send them through a signed-key API. Errors are grouped by fingerprint, linked to the deploy that caused them, and emailed to a team once per incident.</p>
 <figure class="dia">
-<svg viewBox="0 0 1200 490" role="img" aria-label="Architecture: Workers send trace events to a Tail Worker and servers post to the ingest API; both feed the error-events queue, which batches events to one Incident Durable Object per fingerprint; state changes go through a notifications queue to the notifier, which emails the team.">
+<svg viewBox="0 0 1200 490" role="img" aria-label="Architecture: Workers report errors from middleware over a service binding and servers post to the ingest API; both feed the error-events queue, which batches events to one Incident Durable Object per fingerprint; state changes go through a notifications queue to the notifier, which emails the team.">
 <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
 <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#e8251a"/></marker></defs>
 <g font-family="Inter Tight,Inter,sans-serif" font-size="13" fill="currentColor" font-weight="700">
@@ -86,10 +86,10 @@ ul{padding-left:1.2em}
 </g>
 <rect x="770" y="390" width="170" height="64" fill="#e8251a"/>
 <g font-family="Inter,sans-serif" font-size="13" fill="currentColor" text-anchor="middle">
-<text x="105" y="78" font-weight="600">Cloudflare Worker</text><text x="105" y="96" font-size="11.5">tail_consumers = 1 line</text>
+<text x="105" y="78" font-weight="600">Cloudflare Worker</text><text x="105" y="96" font-size="11.5">middleware · 5 lines</text>
 <text x="105" y="248" font-weight="600">Server (Elixir, Node…)</text><text x="105" y="266" font-size="11.5">holds private key</text>
 <text x="105" y="418" font-weight="600">Any HTTP URL</text><text x="105" y="436" font-size="11.5">health endpoint</text>
-<text x="360" y="78" font-weight="600">Tail Worker</text><text x="360" y="96" font-size="11.5">filter · scrub · normalise</text>
+<text x="360" y="78" font-weight="600">Report entrypoint</text><text x="360" y="96" font-size="11.5">free · Tail Worker optional</text>
 <text x="360" y="248" font-weight="600">Ingest API</text><text x="360" y="266" font-size="11.5">/v1/auth/token · /v1/events</text>
 <text x="360" y="418" font-weight="600">Cron Trigger</text><text x="360" y="436" font-size="11.5">probes every 1 min</text>
 <text x="615" y="78" font-weight="600">Analytics Engine</text><text x="615" y="96" font-size="11.5">request counts</text>
@@ -118,10 +118,10 @@ ul{padding-left:1.2em}
 <line x1="855" y1="116" x2="855" y2="218" marker-start="url(#a)" marker-end="url(#a)"/>
 </g>
 <g font-family="Inter,sans-serif" font-size="11.5" fill="currentColor">
-<text x="229" y="74" text-anchor="middle">traces</text>
+<text x="229" y="74" text-anchor="middle">binding</text>
 <text x="229" y="244" text-anchor="middle">signed</text>
 <text x="229" y="414" text-anchor="middle">GET</text>
-<text x="489" y="74" text-anchor="middle">every req</text>
+<text x="489" y="74" text-anchor="middle">counts</text>
 <text x="478" y="168">errors</text>
 <text x="489" y="244" text-anchor="middle">events</text>
 <text x="478" y="350">failures</text>
@@ -148,9 +148,10 @@ ul{padding-left:1.2em}
 <div class="grid">
 <div class="card"><span class="k">Recipients</span><h3>Team list</h3><p>Each service belongs to one team. Every member who has verified their address gets the email.</p></div>
 <div class="card"><span class="k">Channels</span><h3>Email only for v1</h3><p>Slack and webhooks come later behind the same <code>Notifier</code> interface.</p></div>
-<div class="card"><span class="k">Home</span><h3>Own repo: flarebell</h3><p>Renamed from Tripwire, which is a registered trademark in security monitoring. The name is free on GitHub, npm, Hex and PyPI. Projektor only adds a <code>tail_consumers</code> line.</p></div>
+<div class="card"><span class="k">Home</span><h3>Own repo: flarebell</h3><p>Renamed from Tripwire, which is a registered trademark in security monitoring. The name is free on GitHub, npm, Hex and PyPI. Projektor only adds a small middleware and a service binding.</p></div>
 <div class="card"><span class="k">Rules</span><h3>Fully configurable</h3><p>Count, rate, deploy window, cooldown, resolve time and hourly cap can be set per service and per route. The defaults below are only starting values.</p></div>
 <div class="card"><span class="k">Ingest auth</span><h3>Signed keys only</h3><p>Works like GitHub Apps: a private key signs a short assertion that is exchanged for a 1-hour scoped token. No static API keys.</p></div>
+<div class="card"><span class="k">Capture</span><h3>In-app reporting by default</h3><p>The app reports its own errors and 500s, as Sentry and Datadog do. It works on the free plan. A Tail Worker is an optional upgrade on Workers Paid.</p></div>
 <div class="card"><span class="k">Clients</span><h3>API first, no SDKs yet</h3><p>Apps call the HTTP API directly. An Elixir app needs about 30 lines. SDKs can wrap the API later without changing it.</p></div>
 </div>
 </div>
@@ -174,8 +175,8 @@ ul{padding-left:1.2em}
 
 <section class="band panel" id="open">
 <div class="in">
-<h2>Still to settle: three questions block the first build, the rest can wait</h2>
-<p>Each item has a recommendation, so a yes is enough to close it.</p>
+<h2>Still to settle: one question blocks the first build, the rest can wait</h2>
+<p>Each item has a recommendation, so a yes is enough to close it. Moving to in-app reporting settled two former blockers: Projektor’s onError hiding exceptions from the tail, and needing Workers Paid.</p>
 <div class="scrollt">
 <table class="stack">
 <thead><tr><th>Question</th><th>Why it matters</th><th>Recommendation</th><th>When</th></tr></thead>
@@ -187,14 +188,14 @@ ul{padding-left:1.2em}
 
 <section class="band" id="pipeline">
 <div class="in">
-<h2>Pipeline: only errors leave the Tail Worker, and only state changes leave the Incident</h2>
+<h2>Pipeline: the app reports only errors, and only state changes leave the Incident</h2>
 <div class="steps" id="pipe"></div>
 <div class="two" style="margin-top:28px">
 <div>
 <h3>Fingerprint</h3>
 <p><code>sha1(service, exception.name, normalize(message), topFrame(stack), routeTemplate)</code>. <code>normalize</code> replaces IDs, UUIDs, numbers and quoted strings. A 5xx with no exception uses <code>(service, method, routeTemplate, status)</code>.</p>
 <h3>Deploy correlation</h3>
-<p>Tail events carry <code>scriptVersion.id</code>, and <code>.tag</code> when the deploy sets one with <code>wrangler deploy --tag</code>. API events carry <code>release</code>. Each incident stores its first-seen version, so the email can say "started 3 minutes after v0.14.0, none on v0.13.2".</p>
+<p>The middleware reads the Worker's version from the <code>CF_VERSION_METADATA</code> binding (id and tag, as set by <code>wrangler deploy --tag</code>). API events carry <code>release</code>. Each incident stores its first-seen version, so the email can say "started 3 minutes after v0.14.0, none on v0.13.2".</p>
 </div>
 <div>
 <h3>Example alert</h3>
@@ -213,6 +214,19 @@ Rollback      wrangler rollback --name projektor-api</pre>
 <p class="meta">Sample content.</p>
 </div>
 </div>
+<div class="codehead"><h3 style="margin:0">Worker middleware (Hono)</h3><button type="button" id="copy2">Copy</button></div>
+<pre id="mw">// Hono catches handler errors itself and exposes them as c.error
+app.use(async (c, next) =&gt; {
+  await next()
+  if (!c.error &amp;&amp; c.res.status &lt; 500) return
+  const e = c.error
+  c.executionCtx.waitUntil(c.env.FLAREBELL.report({
+    route: c.req.routePath, method: c.req.method, status: c.res.status,
+    error: e &amp;&amp; { name: e.name, message: e.message, stack: e.stack },
+    version: c.env.CF_VERSION_METADATA,
+  }).catch(() =&gt; {}))   // reporting never breaks the app
+})</pre>
+<p class="meta">Sketch. The final version ships as a copy-paste file, not an SDK.</p>
 </div>
 </section>
 
@@ -299,7 +313,8 @@ Req.post!("https://flarebell.example/v1/events",
 <table class="stack">
 <thead><tr><th>Where it runs</th><th>How it connects</th><th>App change</th></tr></thead>
 <tbody>
-<tr><td>Cloudflare Worker (same account)</td><td>Tail Worker</td><td><code>tail_consumers = [{ service = "flarebell-tail" }]</code></td></tr>
+<tr><td>Cloudflare Worker (same account), default</td><td>Middleware → service binding. Free plan.</td><td>About 5 lines of middleware plus a <code>services</code> binding to <code>flarebell</code></td></tr>
+<tr><td>Cloudflare Worker, Workers Paid (optional)</td><td>Tail Worker</td><td><code>tail_consumers = [{ service = "flarebell-tail" }]</code>, no code change. Also catches CPU and memory limit kills.</td></tr>
 <tr><td>Elixir, Node, Python, Go, VMs, containers, Workers in other accounts</td><td>Ingest API as an integration</td><td>Hold a private key, sign an assertion, POST events</td></tr>
 <tr><td>Any HTTP service</td><td>Cron probe from Flarebell</td><td>None: register a URL</td></tr>
 </tbody>
@@ -336,10 +351,10 @@ audit_log(id, actor, action, target, at, detail_json)</pre>
 <div class="in">
 <h2>Failure modes: alerts are retried, never silently dropped</h2>
 <div class="grid">
-<div class="card"><h3>Tail is best-effort</h3><p>A Worker that never runs produces no tail events. Cron probes and a "traffic fell to zero" rule on Analytics Engine cover that case.</p></div>
+<div class="card"><h3>An app can’t report its own death</h3><p>If a Worker is killed for exceeding its CPU or memory limit, or never runs at all, the middleware sends nothing. Cron probes catch outages, and the optional Tail Worker catches limit kills.</p></div>
 <div class="card"><h3>Error storms</h3><p>The queue batches 100 events and makes one DO call per fingerprint per batch. One hot DO can handle increments at about 1,000 events/s.</p></div>
 <div class="card"><h3>Email outage</h3><p>Sends are retried with backoff, then go to the DLQ, which shows up in the daily digest.</p></div>
-<div class="card"><h3>Flarebell breaks</h3><p>Its own Workers send errors to a second, minimal Tail Worker that emails directly, with no queue or DO in between.</p></div>
+<div class="card"><h3>Flarebell breaks</h3><p>Its own middleware sends its errors straight to email, skipping the queue and the DO, so a bug in the pipeline can’t hide itself.</p></div>
 <div class="card"><h3>PII</h3><p>Query strings, auth headers, cookies and email addresses are scrubbed before anything is stored. Samples expire after 30 days.</p></div>
 </div>
 </div>
@@ -358,7 +373,8 @@ const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'
 const steps=(id,a)=>{document.getElementById(id).innerHTML=a.map(([b,s])=>`<div><b>${b}</b><span>${s}</span></div>`).join('')};
 
 steps('pipe',[
-['Tail Worker','Counts every request in Analytics Engine. Keeps 5xx responses, exceptions and failed outcomes, scrubs them and queues them in batches.'],
+['App middleware','Catches exceptions and 5xx responses, scrubs them and sends them in the background with ctx.waitUntil over a service binding. The user’s response is never delayed.'],
+['Report entrypoint','Flarebell’s side of the binding: validates, adds the fingerprint and queues. The optional Tail Worker feeds the same queue.'],
 ['Ingest API','Checks the scoped token, validates against the schema, scrubs, then queues to the same place.'],
 ['Queue consumer','Loads rules (KV cache), adds a fingerprint, samples to R2 and sends each batch to its Incident.'],
 ['Incident DO','Counts in a sliding window, applies the rules and runs the state machine. Timers handle cooldown and auto-resolve.'],
@@ -378,7 +394,7 @@ steps('tok',[
 ['4 · Send','POST /v1/events with that token: up to 100 events, answered with 202.']
 ]);
 steps('phases',[
-['1 · MVP','Tail Worker → Queue → DO with the count rule → email to the team. Rules editable from an admin endpoint. Projektor API is the first service.'],
+['1 · MVP','Middleware → service binding → Queue → DO with the count rule → email to the team. Rules editable from an admin endpoint. Projektor API is the first service.'],
 ['2 · Smarter rules','Analytics Engine error rate, deployments table, the new-after-deploy rule, ack and snooze links.'],
 ['3 · Ingest API','Integrations, token exchange, /v1/events, rate limits, audit log. Elixir apps can report from here on.'],
 ['4 · Probes','Cron health checks and the traffic-dropped rule.'],
@@ -386,7 +402,7 @@ steps('phases',[
 ]);
 
 const cmp=[
-['Capture','Datadog: Agent plus tracing libraries. Sentry, Rollbar, Honeybadger: an SDK in every app.','Tail Worker for Workers with no code change. Signed-key HTTP API for everything else, with no SDK required.','v1'],
+['Capture','Datadog: Agent plus tracing libraries. Sentry, Rollbar, Honeybadger: an SDK in every app.','In-app middleware for Workers, free plan; Tail Worker optional on Paid. Signed-key HTTP API for everything else, with no SDK required.','v1'],
 ['Grouping','Sentry and Datadog Error Tracking: a fingerprint from the stack trace, with custom fingerprint rules.','Fingerprint from exception, normalised message, top frame and route.','v1 · custom rules later'],
 ['Deploy correlation','Sentry: releases, regressions and suspect commits. Datadog: deployment tracking by version tag, with faulty deployment detection.','Worker version or release on every event, and the new-after-deploy rule. No suspect commits yet.','Phase 2'],
 ['Alert rules','Datadog monitors: threshold, change, anomaly, composite. Sentry: issue and metric alerts.','Count, error rate, new-after-deploy and probe rules, all configurable. No anomaly detection or ML.','v1–2'],
@@ -411,9 +427,8 @@ document.getElementById('borrow').innerHTML=borrow.map(([h,p])=>`<div class="car
 
 const open=[
 ['Sending domain and email service','The send_email binding needs Cloudflare Email Service on the account, with SPF, DKIM and DMARC set up on a sending domain. Without it nothing is delivered.','Use a subdomain such as alerts.yourdomain. Keep Resend as a fallback behind the Notifier interface.','Blocks MVP'],
-['Hono catches the exceptions','Projektor’s app.onError turns exceptions into a 500 response, so the tail event has no exceptions[] entry, only a console.error log. Grouping would then fall back to the route only.','Parse the structured "unhandled error" log line in the Tail Worker. This is a documented convention, and the producer needs no code change.','Blocks MVP'],
-['Cloudflare plan and cost','Tail Workers need Workers Paid, and every producer request also invokes the tail. Queues, DOs and Analytics Engine are billed by usage.','Confirm the account is on Workers Paid. Estimate cost from Projektor’s current request volume before turning it on.','Blocks MVP'],
-['Route templates for Workers','Tail events carry the raw URL, not the matched route, so /projects/42 and /projects/43 would fingerprint apart.','Collapse ID-like segments by default, with optional route patterns per service.','Phase 1'],
+['Free-plan ceilings','Queues on the free plan allow 10,000 operations a day, about 3,300 messages. An error storm could hit that.','The middleware dedupes and samples in the isolate (at most 1 event per fingerprint per 10 s, with a count), and the entrypoint sends straight to the Incident DO when the queue is full.','Phase 1'],
+['Route templates for Workers','Without help, events carry the raw URL, not the matched route, so /projects/42 and /projects/43 would fingerprint apart.','The Hono middleware reads the matched route (c.req.routePath), so Workers get it for free. Other apps send it in the API.','Phase 1'],
 ['What counts as an error','Should 429s, client disconnects (outcome "canceled") and CPU-limit kills alert?','Alert on 5xx, exceptions and exceededCpu or exceededMemory. Ignore canceled and 4xx. Make it configurable per service.','Phase 1'],
 ['Who administers teams','Someone must add members, services and integrations. The admin API sits behind Access, but which identity provider and group?','Use the same Access app and IdP as Projektor, with one "flarebell-admins" group.','Phase 1'],
 ['Single-tenant or SaaS','Serving other organisations would need tenant isolation, sign-up and billing, and would change admin auth.','Single-tenant (your org only) for now, with an org_id column so a later move costs little.','Before phase 3'],
@@ -427,6 +442,7 @@ const open=[
 ];
 document.getElementById('open-rows').innerHTML=open.map(([q,w,r,t])=>`<tr><td>${esc(q)}</td><td>${esc(w)}</td><td>${esc(r)}</td><td><span class="tag${t==='Blocks MVP'?'':' lo'}">${esc(t)}</span></td></tr>`).join('');
 
+document.getElementById('copy2').addEventListener('click',async e=>{try{await navigator.clipboard.writeText(document.getElementById('mw').textContent);e.target.textContent='Copied'}catch{e.target.textContent='Select and copy'}});
 document.getElementById('copy').addEventListener('click',async e=>{try{await navigator.clipboard.writeText(document.getElementById('ex').textContent);e.target.textContent='Copied'}catch{e.target.textContent='Select and copy'}});
 }
 </script>
