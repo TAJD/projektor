@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Flarebell design</title>
-<meta name="claude:search" content="Design and architecture proposal for Flarebell, an error alerting service built on Cloudflare Workers, Queues, Durable Objects and D1. It shows the pipeline from a failing deployment to an email to a team, the GitHub-App-style signed-key ingest API, decisions made, and the open questions still to settle. Steel-grey engineering document with an architecture diagram.">
+<meta name="claude:search" content="Design and architecture proposal for Flarebell, an open-source error alerting service built on Cloudflare Workers, Queues, Durable Objects and D1. It shows the pipeline from a failing deployment to an email to a team, the GitHub-App-style signed-key ingest API, decisions made, a comparison with tools such as Datadog, Sentry, PagerDuty and Alertmanager, and the open questions still to settle. Steel-grey engineering document with an architecture diagram.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
@@ -62,7 +62,7 @@ ul{padding-left:1.2em}
 
 <header class="band panel">
 <div class="in">
-<p class="meta">Design proposal · 18 Dec 2026 · status: draft for review</p>
+<p class="meta">Design proposal · open source · deploys to your own Cloudflare account · 18 Dec 2026 · draft for review</p>
 <h1>Flarebell: a 500 in production becomes one email to the right team within a minute</h1>
 <p class="lede">A serverless error alerting service built on Cloudflare. Workers report errors with a one-line config change. Other servers, including Elixir apps, send them through a signed-key API. Errors are grouped by fingerprint, linked to the deploy that caused them, and emailed to a team once per incident.</p>
 <figure class="dia">
@@ -139,7 +139,7 @@ ul{padding-left:1.2em}
 </header>
 
 <nav class="scroll" aria-label="Sections">
-<a href="#decisions">Decisions</a><a href="#open">Still to settle</a><a href="#pipeline">Pipeline</a><a href="#incidents">Incidents</a><a href="#auth">Ingest auth</a><a href="#onboard">Adding a service</a><a href="#data">Data model</a><a href="#failure">Failure modes</a><a href="#rollout">Rollout</a>
+<a href="#decisions">Decisions</a><a href="#compare">Compared</a><a href="#open">Still to settle</a><a href="#pipeline">Pipeline</a><a href="#incidents">Incidents</a><a href="#auth">Ingest auth</a><a href="#onboard">Adding a service</a><a href="#data">Data model</a><a href="#failure">Failure modes</a><a href="#rollout">Rollout</a>
 </nav>
 
 <section class="band" id="decisions">
@@ -153,6 +153,22 @@ ul{padding-left:1.2em}
 <div class="card"><span class="k">Ingest auth</span><h3>Signed keys only</h3><p>Works like GitHub Apps: a private key signs a short assertion that is exchanged for a 1-hour scoped token. No static API keys.</p></div>
 <div class="card"><span class="k">Clients</span><h3>API first, no SDKs yet</h3><p>Apps call the HTTP API directly. An Elixir app needs about 30 lines. SDKs can wrap the API later without changing it.</p></div>
 </div>
+</div>
+</section>
+
+<section class="band" id="compare" style="border-top:1px solid var(--line)">
+<div class="in">
+<h2>Compared with existing tools: Sentry-style grouping and Alertmanager-style noise control, with no servers to run</h2>
+<p>Hosted tools (Datadog, Sentry SaaS, PagerDuty, Better Stack) bill per host, event or seat. Self-hosted Sentry is source-available under FSL and needs Kafka, ClickHouse, Postgres and Redis. Open-source options are either Sentry-compatible collectors (GlitchTip) or routers that need metrics from somewhere else (Prometheus Alertmanager). Flarebell's niche: open source, installed into your own Cloudflare account with <code>wrangler deploy</code>, and zero-code for Workers.</p>
+<div class="scrollt">
+<table class="stack">
+<thead><tr><th>Capability</th><th>How existing tools do it</th><th>Flarebell</th><th>Status</th></tr></thead>
+<tbody id="cmp-rows"></tbody>
+</table>
+</div>
+<h3>Worth borrowing (added to "Still to settle")</h3>
+<div class="grid" id="borrow"></div>
+<p class="meta">Based on the tools' public docs and general knowledge as of late 2026. Check pricing and licences before quoting them.</p>
 </div>
 </section>
 
@@ -369,6 +385,30 @@ steps('phases',[
 ['5 · UI and channels','Read-only incident dashboard behind Access. Slack, webhooks and Projektor issues later.']
 ]);
 
+const cmp=[
+['Capture','Datadog: Agent plus tracing libraries. Sentry, Rollbar, Honeybadger: an SDK in every app.','Tail Worker for Workers with no code change. Signed-key HTTP API for everything else, with no SDK required.','v1'],
+['Grouping','Sentry and Datadog Error Tracking: a fingerprint from the stack trace, with custom fingerprint rules.','Fingerprint from exception, normalised message, top frame and route.','v1 · custom rules later'],
+['Deploy correlation','Sentry: releases, regressions and suspect commits. Datadog: deployment tracking by version tag, with faulty deployment detection.','Worker version or release on every event, and the new-after-deploy rule. No suspect commits yet.','Phase 2'],
+['Alert rules','Datadog monitors: threshold, change, anomaly, composite. Sentry: issue and metric alerts.','Count, error rate, new-after-deploy and probe rules, all configurable. No anomaly detection or ML.','v1–2'],
+['Noise control','Alertmanager: grouping, repeat interval, inhibition, silences. Datadog: renotify and downtimes. PagerDuty: dedup keys.','One email per state change, cooldown, hourly cap, snooze and mute. No inhibition or maintenance windows yet.','v1 · gaps below'],
+['Routing and ownership','Sentry ownership rules by path or code owner. Alertmanager routing tree. Datadog @team handles.','Each service belongs to one team, and every member is emailed.','v1'],
+['Escalation and on-call','PagerDuty, Opsgenie, Grafana OnCall: schedules, escalation policies, phone and SMS.','Not in scope. Send to a PagerDuty email address if needed.','Non-goal'],
+['Uptime checks','Better Stack, Uptime Kuma, Datadog Synthetics.','Cron probes every minute, plus a rule for traffic dropping to zero.','Phase 4'],
+['Status pages','Better Stack, Atlassian Statuspage.','Not in scope.','Non-goal'],
+['Logs, APM and tracing','Datadog, Honeycomb, Grafana.','Not in scope. Use Workers Logs or Logpush.','Non-goal'],
+['Ingest auth','Sentry: a public DSN key that can only write. Datadog: a static API key.','Signed-key exchange for 1-hour scoped tokens. Stricter, but standard Sentry SDKs cannot send to it.','Phase 3'],
+['Hosting and cost','SaaS priced per host, event or seat. Self-hosted Sentry needs a cluster.','Runs in your own Cloudflare account. You pay only Workers, Queues, DO and D1 usage. No servers.','Core']
+];
+document.getElementById('cmp-rows').innerHTML=cmp.map(r=>`<tr>${r.map((c,i)=>i===3?`<td><span class="tag lo">${esc(c)}</span></td>`:`<td>${esc(c)}</td>`).join('')}</tr>`).join('');
+const borrow=[
+['Inhibition','From Alertmanager: while a service’s probe is failing, hold back its per-error alerts and send one "service down" email instead.'],
+['Maintenance windows','From Datadog downtimes: scheduled quiet periods per service, for example during migrations.'],
+['Custom fingerprint rules','From Sentry: per-service rules that merge or split groups when the default grouping is wrong.'],
+['Suspect commits','From Sentry: if the deploy tag maps to a git SHA, link the compare view between the last good release and the bad one.'],
+['Sentry-compatible ingest','From GlitchTip: accept the Sentry envelope format so existing SDKs work. This conflicts with signed-keys-only, so it is not planned unless you reopen that decision.']
+];
+document.getElementById('borrow').innerHTML=borrow.map(([h,p])=>`<div class="card"><h3>${esc(h)}</h3><p>${esc(p)}</p></div>`).join('');
+
 const open=[
 ['Sending domain and email service','The send_email binding needs Cloudflare Email Service on the account, with SPF, DKIM and DMARC set up on a sending domain. Without it nothing is delivered.','Use a subdomain such as alerts.yourdomain. Keep Resend as a fallback behind the Notifier interface.','Blocks MVP'],
 ['Hono catches the exceptions','Projektor’s app.onError turns exceptions into a 500 response, so the tail event has no exceptions[] entry, only a console.error log. Grouping would then fall back to the route only.','Parse the structured "unhandled error" log line in the Tail Worker. This is a documented convention, and the producer needs no code change.','Blocks MVP'],
@@ -381,6 +421,8 @@ const open=[
 ['Key setup tooling','With no SDK, people still need a safe way to create key pairs and register them.','A small flarebell CLI: keygen, register and rotate. It runs locally, so the private key never leaves the machine.','Phase 3'],
 ['Forwarded ack links','Anyone holding a forwarded email can ack or snooze.','Acceptable for v1 because the links expire and are logged. Add Access login for acks later if needed.','Later'],
 ['Retention','Incidents, notifications and audit logs grow without limit.','Incidents 180 days, audit log 1 year, samples 30 days, via a daily cron purge.','Later'],
+['Open-source licence','The licence decides whether companies can adopt and fork it freely.','Apache-2.0: permissive, with a patent grant. Publish an install guide built around wrangler deploy into your own account.','Before release'],
+['Inhibition and maintenance windows','Without them, an outage or a planned migration triggers an email for every failing route.','Add inhibition when probes land in phase 4, and maintenance windows in phase 2.','Phase 2–4'],
 ['Staging and other environments','Errors from non-production environments could flood the team.','Alert only on production by default. Other environments are recorded but muted unless enabled.','Phase 1']
 ];
 document.getElementById('open-rows').innerHTML=open.map(([q,w,r,t])=>`<tr><td>${esc(q)}</td><td>${esc(w)}</td><td>${esc(r)}</td><td><span class="tag${t==='Blocks MVP'?'':' lo'}">${esc(t)}</span></td></tr>`).join('');
