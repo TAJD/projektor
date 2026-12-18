@@ -1192,11 +1192,11 @@ function buildInsertIssueStatement(
 		.prepare(
 			`INSERT INTO issues
 			   (id, workspace_id, project_id, number, title, body, status, status_id,
-			    status_category, priority, assignee_id, sprint_id, labels, parent_id, type_id,
+			    status_category, priority, assignee_id, sprint_id, parent_id, type_id,
 			    created_by_id, author_kind, created_at, updated_at, dor_ready, dor_missing, ready_at)
 			 VALUES
 			   (?, ?, ?, (SELECT COALESCE(MAX(number), 0) + 1 FROM issues WHERE project_id = ?),
-			    ?, ?, ?, ?, ?, ?, ?, ?, '[]', ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 			 RETURNING number`
 		)
 		.bind(
@@ -1679,7 +1679,6 @@ function buildSimpleFields(data: UpdateIssueData): SetValues {
 		setValues.dorMissing = dorMissing;
 	}
 	if (data.priority !== undefined) setValues.priority = data.priority;
-	if (data.labels !== undefined) setValues.labels = [];
 	if ("assigneeId" in data) setValues.assigneeId = data.assigneeId ?? null;
 	if ("sprintId" in data) setValues.sprintId = data.sprintId ?? null;
 	if ("parentId" in data) setValues.parentId = data.parentId ?? null;
@@ -2800,9 +2799,6 @@ export async function deleteIssue(ctx: ServiceCtx, rawId: string) {
 			.bind(id, ctx.workspaceId),
 		ctx.db
 			.prepare("DELETE FROM issue_tags WHERE issue_id = ? AND +workspace_id = ?")
-			.bind(id, ctx.workspaceId),
-		ctx.db
-			.prepare("DELETE FROM issue_labels WHERE issue_id = ? AND workspace_id = ?")
 			.bind(id, ctx.workspaceId),
 		// Multiple assignees (Dec 2026): the join rows go with the issue — never
 		// rely on the FK cascade (PROJ-407/918).

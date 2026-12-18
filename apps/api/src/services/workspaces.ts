@@ -283,7 +283,6 @@ const WS_GROUPS = "SELECT id FROM user_groups WHERE workspace_id = ?1";
 const WORKSPACE_CLEANUP_SQL: readonly string[] = [
 	"DELETE FROM wiki_fts WHERE workspace_id = ?1",
 	"DELETE FROM issues_fts WHERE workspace_id = ?1",
-	"DELETE FROM issue_labels WHERE workspace_id = ?1",
 	"DELETE FROM issue_tags WHERE workspace_id = ?1",
 	"DELETE FROM project_tags WHERE workspace_id = ?1",
 	"DELETE FROM issue_assignees WHERE workspace_id = ?1",

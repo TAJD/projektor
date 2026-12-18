@@ -124,8 +124,8 @@ describe("PROJ-866: bucket-rewrite fidelity (snapshot on a representative fixtur
 			const id = crypto.randomUUID();
 			await env.DB.prepare(
 				`INSERT INTO issues (id, workspace_id, project_id, number, title, body, status, priority,
-					labels, created_by_id, created_at, updated_at, ready_at, claimed_at, in_review_at, done_at)
-				SELECT ?, ?, ?, COALESCE(MAX(number), 0) + 1, ?, '', 'backlog', 'none', '[]', ?, ?, ?, ?, ?, ?, ?
+					created_by_id, created_at, updated_at, ready_at, claimed_at, in_review_at, done_at)
+				SELECT ?, ?, ?, COALESCE(MAX(number), 0) + 1, ?, '', 'backlog', 'none', ?, ?, ?, ?, ?, ?, ?
 				FROM issues WHERE project_id = ?`
 			)
 				.bind(
@@ -229,8 +229,8 @@ describe("PROJ-866: D1 query bound at scale", () => {
 			statements.push(
 				env.DB.prepare(
 					`INSERT INTO issues (id, workspace_id, project_id, number, title, body, status, priority,
-						labels, created_by_id, created_at, updated_at, claimed_at, done_at)
-					VALUES (?, ?, ?, ?, ?, '', 'done', 'none', '[]', ?, ?, ?, ?, ?)`
+						created_by_id, created_at, updated_at, claimed_at, done_at)
+					VALUES (?, ?, ?, ?, ?, '', 'done', 'none', ?, ?, ?, ?, ?)`
 				).bind(
 					id,
 					workspaceId,
@@ -353,8 +353,8 @@ describe("PROJ-866 review: window defaults and aging WIP", () => {
 			const id = crypto.randomUUID();
 			await env.DB.prepare(
 				`INSERT INTO issues (id, workspace_id, project_id, number, title, body, status, priority,
-					labels, created_by_id, created_at, updated_at, claimed_at, done_at)
-				SELECT ?, ?, ?, COALESCE(MAX(number), 0) + 1, ?, '', 'in_progress', 'none', '[]', ?, ?, ?, ?, ?
+					created_by_id, created_at, updated_at, claimed_at, done_at)
+				SELECT ?, ?, ?, COALESCE(MAX(number), 0) + 1, ?, '', 'in_progress', 'none', ?, ?, ?, ?, ?
 				FROM issues WHERE project_id = ?`
 			)
 				.bind(

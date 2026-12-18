@@ -5,7 +5,6 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { logger } from "hono/logger";
 import { serviceErrToResponse } from "./http/error-adapter";
-import { backfillProjectTagsFromLegacyLabels } from "./lib/project-tags-backfill";
 import { safeDecodeURIComponent } from "./lib/urls";
 import { injectWikiMetadata, resolveWikiPageForSsr } from "./lib/wiki-ssr";
 import { authMiddleware } from "./middleware/auth";
@@ -441,7 +440,6 @@ export async function scheduled(
 	ctx.waitUntil(purgeExpiredRetentionData(env));
 	ctx.waitUntil(runFtsDedupeOnce(env));
 	ctx.waitUntil(runIssueFtsAdoptOnce(env));
-	ctx.waitUntil(runProjectTagsBackfillOnce(env));
 }
 
 // PROJ-816 follow-up: migration 0065 rebuilt wiki_fts keyed by wiki_pages.search_rowid, but
@@ -501,21 +499,6 @@ export async function runIssueFtsAdoptOnce(env: Env): Promise<void> {
 		});
 	} catch (err) {
 		console.error("one-off issues_fts adopt failed (PROJ-1069)", {
-			err: err instanceof Error ? `${err.name}: ${err.message}` : String(err),
-		});
-	}
-}
-
-const PROJECT_TAGS_BACKFILL_ONCE_KV_KEY = "maint:project-tags-backfill-0088";
-
-export async function runProjectTagsBackfillOnce(env: Env): Promise<void> {
-	try {
-		if (await env.KV.get(PROJECT_TAGS_BACKFILL_ONCE_KV_KEY)) return;
-		const counts = await backfillProjectTagsFromLegacyLabels(env.DB);
-		await env.KV.put(PROJECT_TAGS_BACKFILL_ONCE_KV_KEY, "1");
-		console.log("one-off project tags backfill complete (PROJ-1163)", counts);
-	} catch (err) {
-		console.error("one-off project tags backfill failed (PROJ-1163)", {
 			err: err instanceof Error ? `${err.name}: ${err.message}` : String(err),
 		});
 	}

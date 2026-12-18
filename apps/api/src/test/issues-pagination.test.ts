@@ -11,8 +11,8 @@ describe("PROJ-857: issue list cursor", () => {
 		const createdAt = Math.floor(Date.now() / 1000);
 		for (let n = 2; n <= 35; n++) {
 			await env.DB.prepare(
-				`INSERT INTO issues (id, workspace_id, project_id, number, title, status, priority, labels, created_by_id, created_at, updated_at)
-				 VALUES (?, ?, ?, ?, ?, 'todo', 'none', '[]', ?, ?, ?)`
+				`INSERT INTO issues (id, workspace_id, project_id, number, title, status, priority, created_by_id, created_at, updated_at)
+				 VALUES (?, ?, ?, ?, ?, 'todo', 'none', ?, ?, ?)`
 			)
 				.bind(
 					crypto.randomUUID(),

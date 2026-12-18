@@ -650,8 +650,8 @@ describe("PROJ-197: batchLoadCustomFields is workspace-scoped", () => {
 			issueIds.flatMap((id, i) => [
 				env.DB.prepare(
 					`INSERT INTO issues (id, workspace_id, project_id, number, title, body, status, priority,
-					   labels, created_by_id, created_at, updated_at)
-					 VALUES (?, ?, ?, ?, 'Seeded issue', '', 'backlog', 'none', '[]', ?, ?, ?)`
+					   created_by_id, created_at, updated_at)
+					 VALUES (?, ?, ?, ?, 'Seeded issue', '', 'backlog', 'none', ?, ?, ?)`
 				).bind(id, ws.workspace.id, proj.id, i + 1, ws.user.id, now, now),
 				env.DB.prepare(
 					"INSERT INTO custom_field_values (issue_id, field_id, value) VALUES (?, ?, ?)"

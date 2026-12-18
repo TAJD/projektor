@@ -252,8 +252,8 @@ export async function seedIssue(
 	const now = opts?.createdAt ?? Math.floor(Date.now() / 1000);
 	await env.DB.prepare(
 		`INSERT INTO issues (id, workspace_id, project_id, number, title, body, status, status_id, priority,
-       assignee_id, labels, parent_id, type_id, created_by_id, created_at, updated_at)
-     SELECT ?, ?, ?, COALESCE(MAX(number), 0) + 1, ?, '', ?, ?, ?, ?, '[]', ?, ?, ?, ?, ?
+       assignee_id, parent_id, type_id, created_by_id, created_at, updated_at)
+     SELECT ?, ?, ?, COALESCE(MAX(number), 0) + 1, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?
      FROM issues WHERE project_id = ?`
 	)
 		.bind(
@@ -306,8 +306,8 @@ export async function seedIssues(
 		rows.map((row, i) =>
 			env.DB.prepare(
 				`INSERT INTO issues (id, workspace_id, project_id, number, title, body, status, status_id, priority,
-       assignee_id, labels, parent_id, type_id, created_by_id, created_at, updated_at, status_category)
-     SELECT ?, ?, ?, COALESCE(MAX(number), 0) + 1, ?, '', 'backlog', NULL, 'none', NULL, '[]', NULL, NULL, ?, ?, ?, ''
+       assignee_id, parent_id, type_id, created_by_id, created_at, updated_at, status_category)
+     SELECT ?, ?, ?, COALESCE(MAX(number), 0) + 1, ?, '', 'backlog', NULL, 'none', NULL, NULL, NULL, ?, ?, ?, ''
      FROM issues WHERE project_id = ?`
 			).bind(
 				ids[i],

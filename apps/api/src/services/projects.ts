@@ -370,7 +370,6 @@ const PAGES_OF_PROJECT = "SELECT id FROM wiki_pages WHERE project_id = ?1 AND wo
 const PROJECT_CLEANUP_SQL: readonly string[] = [
 	// Issue dependents.
 	"DELETE FROM issues_fts WHERE rowid IN (SELECT search_rowid FROM issues WHERE project_id = ?1 AND workspace_id = ?2)",
-	`DELETE FROM issue_labels WHERE issue_id IN (${ISSUES_OF_PROJECT})`,
 	"DELETE FROM issue_tags WHERE workspace_id = ?2 AND project_id = ?1",
 	`DELETE FROM issue_assignees WHERE issue_id IN (${ISSUES_OF_PROJECT})`,
 	`DELETE FROM issue_comments WHERE issue_id IN (${ISSUES_OF_PROJECT})`,

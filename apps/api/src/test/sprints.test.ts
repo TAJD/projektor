@@ -273,8 +273,8 @@ describe("Sprints API", () => {
 				issueIds.map((id, i) =>
 					env.DB.prepare(
 						`INSERT INTO issues (id, workspace_id, project_id, number, title, body, status, priority,
-               labels, created_by_id, created_at, updated_at)
-             SELECT ?, ?, ?, COALESCE(MAX(number), 0) + 1, ?, '', 'backlog', 'none', '[]', ?, ?, ?
+               created_by_id, created_at, updated_at)
+             SELECT ?, ?, ?, COALESCE(MAX(number), 0) + 1, ?, '', 'backlog', 'none', ?, ?, ?
              FROM issues WHERE project_id = ?`
 					).bind(id, workspaceId, projectId, `Bulk ${i}`, userId, now, now, projectId)
 				)
