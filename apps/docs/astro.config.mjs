@@ -103,6 +103,7 @@ export default defineConfig({
 						{ label: "Deploying & operating", slug: "guides/deploying" },
 						{ label: "Live demo", slug: "guides/live-demo" },
 						{ label: "FAQ", slug: "faq" },
+						{ label: "Roadmap", slug: "roadmap" },
 						{ label: "Releases & changelog", link: "https://github.com/TAJD/projektor/releases" },
 					],
 				},
