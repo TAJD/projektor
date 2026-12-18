@@ -348,5 +348,6 @@ Counting happens in the DO, and D1 gets an update once per transition plus once 
 5. **Capture:** **in-app reporting by default** (free plan). The Tail Worker is an optional upgrade.
 6. **Email:** sent through Cloudflare Email Service from an **alerts subdomain** (SPF, DKIM, DMARC), with Resend as a fallback behind the `Notifier` interface.
 7. **Free-plan ceilings:** the middleware sends at most 1 event per fingerprint per 10s (with a skipped count), and the entrypoint writes straight to the Incident DO when the queue is full.
-8. **Thresholds:** **fully customizable** per service and per route; the numbers in this
+8. **Route templates:** the Hono middleware sends the matched route (`c.req.routePath`); other apps send it in the API.
+9. **Thresholds:** **fully customizable** per service and per route; the numbers in this
    doc are only starting defaults.
