@@ -102,7 +102,7 @@ ul{padding-left:1.2em}
 <text x="105" y="378" font-weight="600">Sentry SDK · OTel</text><text x="105" y="396" font-size="11.5">existing instrumentation</text>
 <text x="105" y="478" font-weight="600">Any HTTP URL</text><text x="105" y="496" font-size="11.5">health endpoint</text>
 <text x="355" y="78" font-weight="600">Report entrypoint</text><text x="355" y="96" font-size="11.5">RPC over service binding</text>
-<text x="355" y="178" font-weight="600">Tail / Issues adapter</text><text x="355" y="196" font-size="11.5">optional · explore</text>
+<text x="355" y="178" font-weight="600">Tail / Issues adapter</text><text x="355" y="196" font-size="11.5">optional · prototype</text>
 <text x="355" y="278" font-weight="600">Ingest API</text><text x="355" y="296" font-size="11.5">signed key → 1 h token</text>
 <text x="355" y="378" font-weight="600">Compat ingest</text><text x="355" y="396" font-size="11.5">Sentry envelope · OTLP</text>
 <text x="355" y="478" font-weight="600">Cron Trigger</text><text x="355" y="496" font-size="11.5">probe every minute</text>
@@ -147,7 +147,7 @@ ul{padding-left:1.2em}
 </header>
 
 <nav class="scroll" aria-label="Sections">
-<a href="#decisions">Decisions</a><a href="#pipeline">Pipeline</a><a href="#incidents">Incidents</a><a href="#capture">Capture</a><a href="#auth">Auth</a><a href="#compat">Sentry &amp; OTLP</a><a href="#mcp">MCP server</a><a href="#deploy">Deploy button</a><a href="#data">Data</a><a href="#failure">Failure modes</a><a href="#landscape">Landscape</a><a href="#roadmap">Roadmap</a><a href="#open">Open questions</a>
+<a href="#decisions">Decisions</a><a href="#pipeline">Pipeline</a><a href="#incidents">Incidents</a><a href="#capture">Capture</a><a href="#auth">Auth</a><a href="#compat">Sentry &amp; OTLP</a><a href="#mcp">MCP server</a><a href="#deploy">Deploy button</a><a href="#data">Data</a><a href="#failure">Failure modes</a><a href="#landscape">Landscape</a><a href="#roadmap">Roadmap</a><a href="#open">Decisions log</a>
 </nav>
 
 <section class="band" id="decisions">
@@ -335,7 +335,7 @@ app.use(async (c, next) =&gt; {
 <h2>Sentry and OTLP: existing instrumentation sends errors to Flarebell unchanged</h2>
 <p>Apps already instrumented with a Sentry SDK or OpenTelemetry change only the destination URL. Both are translated into the same <code>ErrorEvent</code> at the edge, so everything downstream is unchanged.</p>
 <div class="callout">
-<p><b>This needs one exception to "signed keys only".</b> Sentry SDKs and most OTLP exporters can only send a fixed key with each request, not a token they refresh. The proposal is <b>compatibility keys</b> (<code>fbk_…</code>):</p>
+<p><b>Agreed 18 Dec 2026: one exception to "signed keys only".</b> Sentry SDKs and most OTLP exporters can only send a fixed key with each request, not a token they refresh. The proposal is <b>compatibility keys</b> (<code>fbk_…</code>):</p>
 <ul>
 <li>opt-in per integration;</li>
 <li>write-only;</li>
@@ -344,7 +344,7 @@ app.use(async (c, next) =&gt; {
 <li>optionally IP-allowlisted;</li>
 <li>revocable within about 60 s.</li>
 </ul>
-<p>They work like a Sentry DSN key. Apps that can do the token exchange should keep using it. This decision is open for you: see Open questions.</p>
+<p>They work like a Sentry DSN key. Apps that can do the token exchange should keep using it.</p>
 </div>
 <div class="two">
 <div>
@@ -472,10 +472,10 @@ audit_log(id, actor, action, target, at, detail_json)</pre>
 
 <section class="band" id="open">
 <div class="in">
-<h2>Open questions: three decisions for you, the rest is settled</h2>
+<h2>Decisions log: everything is settled, and the email domain follows the deployment</h2>
 <div class="scrollt">
 <table class="stack">
-<thead><tr><th>Question</th><th>Why it matters</th><th>Recommendation</th><th>Needed by</th></tr></thead>
+<thead><tr><th>Question</th><th>Why it matters</th><th>Agreed</th><th>When</th></tr></thead>
 <tbody id="open-rows"></tbody>
 </table>
 </div>
@@ -497,8 +497,8 @@ const cards=(id,a)=>{$(id).innerHTML=a.map(([k,h,p])=>`<div class="card">${k?`<s
 cards('dec',[
 ['Capture','In-app reporting by default','The app reports its own errors and 500s, as Sentry and Datadog do, over a private service binding. It runs on the free plan. A Tail Worker is an optional upgrade on Workers Paid.'],
 ['Recipients','Team list','Each service belongs to one team. Every member who has verified their address gets the email.'],
-['Channels','Email first','Sent through Cloudflare Email Service from an alerts subdomain, with Resend as the fallback. Slack and webhooks come later behind the same interface.'],
-['Ingest auth','Signed keys','Works like GitHub Apps: a private key signs a short assertion that is exchanged for a 1-hour scoped token. Compatibility keys for Sentry and OTLP are proposed below.'],
+['Channels','Email first','Sent through Cloudflare Email Service from the domain Flarebell is deployed on, for example alerts@flarebell.yourdomain, with Resend as the fallback. Slack and webhooks come later behind the same interface.'],
+['Ingest auth','Signed keys','Works like GitHub Apps: a private key signs a short assertion that is exchanged for a 1-hour scoped token. Opt-in compatibility keys are allowed for Sentry and OTLP senders.'],
 ['Rules','Fully configurable','Count, rate, deploy window, cooldown, resolve time and hourly cap can be set per service and per route.'],
 ['Project','Open source, own repo','Apache-2.0. Written in TypeScript on Workers, Queues, Durable Objects, D1, KV and R2. Single-tenant, with org_id ready for multi-tenant later. Tracked in Projektor as FB.']
 ]);
@@ -516,7 +516,7 @@ rows('cap-rows',[
 ['Any server app (Elixir, Node, Go…)','Signed-key API, /v1/events','Hold a key, sign, POST. About 30 lines in Elixir','Free','3'],
 ['Apps with a Sentry SDK','Sentry envelope endpoint','Change the DSN','Free','3'],
 ['Apps with OpenTelemetry','OTLP over HTTP (traces, logs)','Change the exporter endpoint','Free','3'],
-['Worker, no code change','Tail Worker, or a Workers Issues webhook (to explore)','Config only','Paid / beta','4'],
+['Worker, no code change','Tail Worker, or a Workers Issues webhook (prototype)','Config only','Paid / beta','4'],
 ['Any HTTP URL','Cron probe from Flarebell','None','Free','4']
 ]);
 
@@ -562,7 +562,7 @@ const road=[
 ['Phase 1 · MVP','FB-1, about a week',[['Pipeline','Middleware, entrypoint, queue, Incident DO, notifier'],['Rules','Count rule, editable via the admin API'],['Alerting','Email to a verified team'],['Quality','End-to-end test, Projektor as first service']]],
 ['Phase 2 · Smarter rules','After MVP',[['Rules','Error rate from Analytics Engine'],['Deploys','Deployments table, new-after-deploy rule'],['Alerting','Ack and snooze links, maintenance windows']]],
 ['Phase 3 · Open ingest','Opens Flarebell to apps beyond Workers',[['Ingest','Signed-key API and the flarebell key CLI'],['Ingest','Sentry envelope endpoint',1],['Ingest','OTLP over HTTP, JSON first',1],['Release','Deploy to Cloudflare button, public README',1]]],
-['Phase 4 · Coverage','Catch what apps can’t report',[['Probes','Cron health checks, traffic-dropped rule'],['Noise','Inhibition while a probe is failing'],['Capture','Tail Worker option; Workers Issues webhook (explore)']]],
+['Phase 4 · Coverage','Catch what apps can’t report',[['Probes','Cron health checks, traffic-dropped rule'],['Noise','Inhibition while a probe is failing'],['Capture','Tail Worker option; Workers Issues webhook adapter (prototype)']]],
 ['Phase 5 · Interfaces','People and agents',[['Agents','MCP server: list, inspect, ack, file Projektor issue',1],['UI','Read-only incident dashboard behind Access'],['Channels','Projektor issue channel']]],
 ['Phase 6 · Channels and public','Optional',[['Channels','Slack and generic webhooks; coding-agent handoff'],['Public','Status page per service'],['Ingest','OTLP protobuf']]]
 ];
@@ -580,9 +580,9 @@ cards('explore',[
 ]);
 
 rows('open-rows',[
-['Compatibility keys for Sentry and OTLP','Sentry SDKs and most OTLP exporters can only send a fixed key. Without one, the phase 3 compatibility ingest can’t work.','Allow opt-in, write-only, rate-limited fbk_ keys per integration, as an explicit exception to signed-keys-only.','You, before phase 3'],
-['Workers Issues as an input','Cloudflare already groups Workers errors for free. Its webhook could replace our middleware for Workers.','Keep the middleware as the default, since Issues is in beta and its pricing is unknown. Prototype an Issues adapter in phase 4.','You, before phase 4'],
-['Alert domain name','Needed before the first real email can be sent (FB-13).','A subdomain such as alerts.yourdomain, with SPF, DKIM and DMARC.','You, now']
+['Compatibility keys for Sentry and OTLP','Sentry SDKs and most OTLP exporters can only send a fixed key.','Opt-in, write-only, rate-limited fbk_ keys per integration, as an explicit exception to signed-keys-only.','Phase 3'],
+['Workers Issues as an input','Cloudflare already groups Workers errors for free.','The middleware stays the default. Prototype an Issues webhook adapter in phase 4.','Phase 4'],
+['Alert email domain','Email Service sends only from a domain whose DNS is on Cloudflare, so a workers.dev address cannot send.','Send from the custom domain Flarebell is deployed on, for example alerts@flarebell.yourdomain. The setup page reads it from the Worker’s route and adds the SPF, DKIM and DMARC records. Configurable.','Phase 1 (FB-13)']
 ],3);
 
 rows('settled-rows',[

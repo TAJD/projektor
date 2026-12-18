@@ -292,7 +292,7 @@ A thin SDK can wrap this later without any change to the API.
 Apps already instrumented with a Sentry SDK or OpenTelemetry only change the destination
 URL. Both formats are translated into the same `ErrorEvent` at the edge.
 
-**Compatibility keys (open decision).** Sentry SDKs and most OTLP exporters can only send
+**Compatibility keys (agreed).** Sentry SDKs and most OTLP exporters can only send
 a static key, not a refreshed token. Proposal: opt-in, write-only `fbk_` keys per
 integration. They are stored hashed and shown once, rate-limited, can be IP-allowlisted,
 and revocation takes effect within about 60s. This is an explicit exception to
@@ -419,13 +419,17 @@ Counting happens in the DO, and D1 gets an update once per transition plus once 
 - a usage and cost view;
 - export to R2 Parquet or Logpush.
 
-## Open questions
+## Decisions added in v2 (18 Dec 2026)
 
-1. **Compatibility keys for Sentry and OTLP:** allow opt-in `fbk_` keys as an exception to
-   signed-keys-only? Recommended. Needed before phase 3.
-2. **Workers Issues as an input:** keep the middleware as the default and prototype an Issues
-   adapter in phase 4? Recommended. Needed before phase 4.
-3. **Alert domain name:** needed before FB-13.
+1. **Compatibility keys:** opt-in, write-only `fbk_` keys per integration are allowed for
+   Sentry and OTLP senders, as an explicit exception to signed-keys-only.
+2. **Workers Issues:** the middleware stays the default. A Workers Issues webhook adapter is
+   prototyped in phase 4.
+3. **Alert email domain:** alerts are sent from the custom domain Flarebell is deployed on,
+   for example `alerts@flarebell.yourdomain`. The setup page reads the domain from the
+   Worker's route and adds the SPF, DKIM and DMARC records. It is configurable.
+   Flarebell needs a custom domain on a Cloudflare zone, because email can't be sent
+   from `workers.dev`.
 
 ## Decisions
 
@@ -439,7 +443,7 @@ Counting happens in the DO, and D1 gets an update once per transition plus once 
    `flarebell` service binding to `apps/api`.
 4. **Ingest auth:** **signed-key flow only** (no static API keys).
 5. **Capture:** **in-app reporting by default** (free plan). The Tail Worker is an optional upgrade.
-6. **Email:** sent through Cloudflare Email Service from an **alerts subdomain** (SPF, DKIM, DMARC), with Resend as a fallback behind the `Notifier` interface.
+6. **Email:** sent through Cloudflare Email Service from the **domain Flarebell is deployed on** (see v2 decisions) (SPF, DKIM, DMARC), with Resend as a fallback behind the `Notifier` interface.
 7. **Free-plan ceilings:** the middleware sends at most 1 event per fingerprint per 10s (with a skipped count), and the entrypoint writes straight to the Incident DO when the queue is full.
 8. **Route templates:** the Hono middleware sends the matched route (`c.req.routePath`); other apps send it in the API.
 9. **Everything else in the open list (18 Dec 2026):**
