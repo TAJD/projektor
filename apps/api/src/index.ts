@@ -9,6 +9,7 @@ import { safeDecodeURIComponent } from "./lib/urls";
 import { injectWikiMetadata, resolveWikiPageForSsr } from "./lib/wiki-ssr";
 import { authMiddleware } from "./middleware/auth";
 import { etagMiddleware } from "./middleware/etag";
+import { flarebell } from "./middleware/flarebell";
 import {
 	mcpRateLimitGate,
 	mcpRateLimitMiddleware,
@@ -87,6 +88,8 @@ app.onError((err, c) => {
 	});
 	return c.json({ error: "Internal Server Error" }, 500);
 });
+
+app.use(flarebell<HonoEnv>({ service: "projektor-api", environment: (env) => env.ENVIRONMENT }));
 
 // PROJ-378: anonymous feedback ingestion. Mounted ahead of the global logger()
 // and cors() calls below — not merely ahead of auth — the same "register before

@@ -75,6 +75,14 @@ class_name = "RateLimiter"
 tag = "v2"
 new_sqlite_classes = ["RateLimiter"]
 
+[[services]]
+binding = "FLAREBELL"
+service = "flarebell"
+entrypoint = "ReportEntrypoint"
+
+[version_metadata]
+binding = "CF_VERSION_METADATA"
+
 [vars]
 ENVIRONMENT = "development"
 CF_ACCESS_TEAM_DOMAIN = ""
