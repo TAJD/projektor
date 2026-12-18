@@ -27,7 +27,7 @@ cover this case.
 
 ```
  producer Worker(s)                      non-Worker apps
-  (tail_consumers = ["flarebell-tail"])     │ POST /ingest (token)
+  (tail_consumers = ["flarebell-tail"])     │ POST /v1/events (scoped token)
         │ TraceItem per invocation          │
         ▼                                   ▼
  ┌──────────────┐  every invocation  ┌──────────────┐
@@ -158,57 +158,107 @@ work from a phone with no login.
 ## Adding a service
 
 Every source produces the same `ErrorEvent`, so everything after ingest (Queue →
-Incident DO → email) is identical.
+Incident DO → email) is identical. For now there are **no SDKs**: anything that isn't a
+Worker calls the ingest API directly.
 
 | Where it runs | How it connects | App change |
 |---|---|---|
 | Cloudflare Worker | Tail Worker | `tail_consumers = [{ service = "flarebell-tail" }]` in `wrangler.toml` |
-| Server (Node, Python, Go, Elixir, VMs, containers) | Small SDK → `POST /ingest` with a per-service token | Install the SDK; a few lines of config |
-| Server, no code change | Log shipper (Vector, Fluent Bit) → `/ingest` | Shipper config only; less detail |
+| Anything else (Elixir, Node, Python, Go, VMs, containers) | Ingest API, authenticated as an *integration* (below) | Hold a private key; sign a token; POST events |
 | Any HTTP service ("is it down?") | Cron health probe from Flarebell | None; register a URL |
 
-SDK rules for every language: batch errors in memory, send them in the background
-without blocking the app, keep a bounded buffer that drops the oldest events when full,
-scrub before sending, and attach a `release` (version or git SHA) so server errors get
-the same deploy correlation as Workers.
+## Ingest API and authentication
 
-### Elixir / Phoenix
+Modelled on GitHub Apps: a long-lived **private key that never leaves the client** is
+used only to obtain **short-lived, narrowly scoped access tokens**. No long-lived bearer
+secret is ever sent with event traffic.
 
-The `flarebell` Hex package (the name is free on Hex) hooks into the BEAM's own error
-reporting, so it catches errors outside HTTP requests too:
+### Integrations
 
-- **Process crashes** (GenServer, Task, supervised processes): an Erlang `:logger`
-  handler, added on application start, reads `crash_reason` from logger metadata.
-- **Phoenix / Plug requests:** a telemetry handler on
-  `[:phoenix, :router_dispatch, :exception]` and `[:plug, :router_dispatch, :exception]`
-  for exceptions, plus `[:phoenix, :endpoint, :stop]` for responses with status 5xx.
-  The route template comes from `conn.private.phoenix_route` or the `:route` telemetry
-  metadata, so grouping uses `/projects/:id`, not raw paths.
-- **Oban jobs:** a telemetry handler on `[:oban, :job, :exception]` (opt in).
-- **Fingerprint:** the exception module plus the top app stack frame from
-  `Exception.format_stacktrace`.
-- **Transport:** one `GenServer` buffer that flushes every 5s or 100 events using
-  `Req`/`Finch`. It is started under the app's supervision tree and never crashes it.
-- **Release:** `RELEASE_VSN` (set by `mix release`) or `Application.spec(:my_app, :vsn)`.
+An *integration* is a registered sender, owned by a team and bound to one service and
+environment (for example `projektor-api / production`).
 
-```elixir
-# mix.exs
-{:flarebell, "~> 0.1"}
+- The team admin creates it in the admin API and **uploads an Ed25519 public key**. The
+  client generates the key pair; Flarebell never sees the private key. (A "generate for me"
+  option can return the private key once, like GitHub's `.pem` download, and store only
+  the public half.)
+- Up to **two active keys** per integration, so rotation needs no downtime: add the new
+  key, deploy, remove the old one.
+- Permissions are fixed per integration: `events:write` for one service and environment.
+  An ingest token can never read incidents, change rules or send to another service.
 
-# config/runtime.exs
-config :flarebell,
-  dsn: System.fetch_env!("FLAREBELL_DSN"),   # ingest URL + service token
-  environment: config_env(),
-  integrations: [:logger, :phoenix, :oban]
+### Token exchange
+
+```
+1. client → POST /v1/auth/token
+     Authorization: Bearer <assertion JWT>
+       header  { alg: EdDSA, kid: <key id> }
+       claims  { iss: <integration id>, aud: "flarebell", iat, exp: iat+≤10m, jti }
+   Flarebell: verify signature with the stored public key (WebCrypto Ed25519),
+              check exp/aud, reject a reused jti (KV, TTL = 10m),
+              check the integration and key are active.
+   ← 201 { token: "fbt_…", expires_at: +1h, service, environment, permissions }
+
+2. client → POST /v1/events            (batch of ≤100 events, ≤256 KB)
+     Authorization: Bearer fbt_…
+   ← 202 { accepted, dropped }
 ```
 
-No changes are needed in Endpoint or Router: the telemetry and logger handlers attach
-when the `:flarebell` application starts.
+- **Access tokens** are signed by Flarebell (Ed25519, `kid` for its own key rotation) and
+  checked in the Worker with no database read. They last 1 hour; clients refresh
+  them ahead of time.
+- **Revocation:** disabling an integration or key writes `revoked_before:<integration>`
+  to KV, and each request checks it (cached at the edge for 60s), so revocation takes
+  effect within about a minute.
+- **Prefixes** (`fbt_` for access tokens) let GitHub secret scanning and log scrubbers
+  spot leaked tokens.
+
+### Protecting the endpoint
+
+- **Rate limits** per integration through the Workers Rate Limiting binding (default
+  1,000 events/min, configurable); over the limit returns 429 with `Retry-After`, and the
+  Incident records that events were dropped.
+- **Validation:** a strict schema (zod) with size caps per field, unknown fields
+  dropped, and Flarebell **scrubs again on the server** rather than trusting the client.
+- **Separate surfaces:** `/v1/auth/token` and `/v1/events` are the only public routes.
+  The **admin API** (services, teams, rules, integrations) sits behind **Cloudflare
+  Access**: SSO for people and Access service tokens for automation. Ingest credentials
+  have no admin rights.
+- **Audit log** in D1: integration and key created, rotated or revoked; token issued
+  (sampled); auth failures. A burst of auth failures is itself an alert to the owning
+  team.
+- **Optional hardening:** Cloudflare API Shield mTLS for senders that can hold a client
+  certificate, and an IP allowlist per integration.
+
+### Elixir example (no SDK)
+
+About 30 lines in the app with `JOSE` and `Req`: a GenServer caches the access token and
+refreshes it 5 minutes before expiry. Errors are sent from an Erlang `:logger` handler
+(process crashes) and a telemetry handler on
+`[:phoenix, :router_dispatch, :exception]` (request errors, with the route template from
+telemetry metadata). The release comes from `RELEASE_VSN`. Events are batched in the
+background with a capped buffer so the app never blocks on Flarebell.
+
+```elixir
+jwk = JOSE.JWK.from_pem(System.fetch_env!("FLAREBELL_PRIVATE_KEY"))
+now = System.system_time(:second)
+claims = %{"iss" => integration_id, "aud" => "flarebell",
+           "iat" => now, "exp" => now + 300, "jti" => Ecto.UUID.generate()}
+{_, assertion} = JOSE.JWT.sign(jwk, %{"alg" => "EdDSA", "kid" => key_id}, claims)
+                 |> JOSE.JWS.compact()
+%{body: %{"token" => token}} =
+  Req.post!("https://flarebell.example/v1/auth/token", auth: {:bearer, assertion})
+```
+
+A thin SDK can wrap this later without any change to the API.
 
 ## Data model (D1)
 
 ```
-services(id, name, worker_script, ingest_token_hash, route_patterns_json, team_id)
+services(id, name, worker_script, route_patterns_json, team_id)
+integrations(id, team_id, service_id, environment, status, created_at)
+integration_keys(id, integration_id, public_key_jwk, status, created_at, last_used_at)
+audit_log(id, actor, action, target, at, detail_json)
 teams(id, name)
 team_members(team_id, email, verified_at)          -- alert recipients
 channels(id, kind['email'|'webhook'|'slack'|'projektor'], target, verified_at)  -- v1: email only, derived from team_members
@@ -248,7 +298,7 @@ Counting happens in the DO, and D1 gets an update once per transition plus once 
 3. **Channels and UI:** webhook/Slack (deferred; email is enough for now), a Projektor issue channel (opens an issue through
    MCP `create_issue` with the stack and version), a read-only incident dashboard behind
    Access.
-4. **Ingest API and SDKs:** `POST /ingest`, then Elixir and Node SDKs.
+4. **Ingest API:** integrations, token exchange, `/v1/events`, rate limits, audit log.
 5. **Probes:** cron synthetic checks.
 
 ## Decisions
