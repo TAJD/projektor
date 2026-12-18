@@ -311,5 +311,6 @@ Counting happens in the DO, and D1 gets an update once per transition plus once 
 3. **Home:** Flarebell (renamed from Tripwire, a registered trademark in security
    monitoring) gets **its own repo**. Projektor only adds a `tail_consumers`
    entry to `apps/api/wrangler.toml`.
-4. **Thresholds:** **fully customizable** per service and per route; the numbers in this
+4. **Ingest auth:** **signed-key flow only** (no static API keys).
+5. **Thresholds:** **fully customizable** per service and per route; the numbers in this
    doc are only starting defaults.

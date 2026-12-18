@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flarebell design</title>
+<meta name="claude:search" content="Design and architecture proposal for Flarebell, an error alerting service built on Cloudflare Workers, Queues, Durable Objects and D1. It shows the pipeline from a failing deployment to an email to a team, the GitHub-App-style signed-key ingest API, decisions made, and the open questions still to settle. Steel-grey engineering document with an architecture diagram.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#16191c);--ink:light-dark(#111,#eef0f2);--soft:light-dark(#4a5057,#a9b0b7);--panel:light-dark(#d5dbe0,#22272c);--line:light-dark(#b9c1c8,#363d44);--red:light-dark(#d81f14,#ff4a3d);--box:light-dark(#fff,#1b1f23)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Inter Tight",Inter,system-ui,sans-serif;font-weight:700;line-height:1.1;margin:0 0 .5em}
+h1{font-size:clamp(32px,5vw,50px);line-height:1.05}
+h2{font-size:clamp(24px,3vw,32px)}
+h3{font-size:18px;margin-top:1.2em}
+p,li{max-width:70ch}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.in{max-width:1240px;margin:0 auto}
+.panel{background:var(--panel)}
+.lede{font-size:18px;color:var(--soft);margin:0 0 20px}
+.meta{font-size:14px;color:var(--soft)}
+figure{margin:0}
+figcaption{font-size:14px;color:var(--soft);margin-top:10px;max-width:90ch}
+.dia{overflow-x:auto}
+.dia svg{display:block;width:100%;min-width:760px;height:auto;color:var(--ink)}
+nav.scroll{display:flex;gap:6px 18px;flex-wrap:nowrap;overflow-x:auto;padding:12px max(5vw,16px);border-bottom:1px solid var(--line);font-size:15px;position:sticky;top:0;background:var(--bg);z-index:2}
+nav a{color:var(--ink);text-decoration:none;white-space:nowrap;padding:8px 0}
+nav a:hover,nav a:focus-visible{color:var(--red)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:16px}
+.card{background:var(--box);border:1px solid var(--line);padding:18px 20px}
+.card h3{margin-top:0}
+.card p{margin:.3em 0 0;font-size:15px}
+.k{font-family:"Inter Tight",sans-serif;font-weight:700;font-size:15px;color:var(--red)}
+.steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:0;counter-reset:s}
+.steps div{border-top:4px solid var(--ink);padding:12px 16px 12px 0}
+.steps div:last-child{border-color:var(--red)}
+.steps b{display:block;font-family:"Inter Tight",sans-serif;font-size:17px}
+.steps span{font-size:15px;color:var(--soft)}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;vertical-align:top;padding:10px 12px 10px 0;border-bottom:1px solid var(--line)}
+th{font-weight:600;font-size:14px;color:var(--soft)}
+td:first-child{font-weight:600}
+.tag{display:inline-block;font-size:13px;font-weight:600;padding:1px 8px;border-radius:3px;background:var(--red);color:#fff;white-space:nowrap}
+.tag.lo{background:var(--panel);color:var(--ink)}
+code{font:14px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;overflow-wrap:anywhere}
+pre{overflow-x:auto;background:var(--panel);padding:14px 16px;font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;margin:0}
+.codehead{display:flex;justify-content:space-between;align-items:center;margin-top:16px}
+button{font:inherit;font-size:14px;min-height:44px;padding:0 14px;border:1px solid var(--line);background:var(--box);color:var(--ink);cursor:pointer}
+button:focus-visible,a:focus-visible{outline:2px solid var(--red);outline-offset:2px}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:32px}
+ul{padding-left:1.2em}
+.scrollt{overflow-x:auto}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;font-weight:600;color:var(--soft)}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band panel">
+<div class="in">
+<p class="meta">Design proposal · 18 Dec 2026 · status: draft for review</p>
+<h1>Flarebell: a 500 in production becomes one email to the right team within a minute</h1>
+<p class="lede">A serverless error alerting service built on Cloudflare. Workers report errors with a one-line config change. Other servers, including Elixir apps, send them through a signed-key API. Errors are grouped by fingerprint, linked to the deploy that caused them, and emailed to a team once per incident.</p>
+<figure class="dia">
+<svg viewBox="0 0 1200 490" role="img" aria-label="Architecture: Workers send trace events to a Tail Worker and servers post to the ingest API; both feed the error-events queue, which batches events to one Incident Durable Object per fingerprint; state changes go through a notifications queue to the notifier, which emails the team.">
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
+<marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#e8251a"/></marker></defs>
+<g font-family="Inter Tight,Inter,sans-serif" font-size="13" fill="currentColor" font-weight="700">
+<text x="105" y="26" text-anchor="middle">Your apps</text>
+<text x="360" y="26" text-anchor="middle">Ingest</text>
+<text x="735" y="26" text-anchor="middle">Pipeline</text>
+<text x="1095" y="26" text-anchor="middle">Alerting</text>
+</g>
+<line x1="230" y1="40" x2="230" y2="470" stroke="currentColor" stroke-opacity=".25" stroke-dasharray="4 4"/>
+<text x="240" y="480" font-size="11" fill="currentColor" fill-opacity=".7" font-family="Inter,sans-serif">Flarebell's Cloudflare account →</text>
+<g fill="none" stroke="currentColor" stroke-width="1.5">
+<rect x="20" y="50" width="170" height="64"/><rect x="20" y="220" width="170" height="64"/><rect x="20" y="390" width="170" height="64"/>
+<rect x="270" y="50" width="180" height="64"/><rect x="270" y="220" width="180" height="64"/><rect x="270" y="390" width="180" height="64"/>
+<rect x="530" y="50" width="170" height="64" stroke-dasharray="5 3"/><rect x="530" y="220" width="170" height="64"/>
+<rect x="770" y="50" width="170" height="64" stroke-dasharray="5 3"/><rect x="770" y="220" width="170" height="64" stroke-width="2.5"/>
+<rect x="1010" y="220" width="170" height="64"/><rect x="1010" y="390" width="170" height="64"/>
+</g>
+<rect x="770" y="390" width="170" height="64" fill="#e8251a"/>
+<g font-family="Inter,sans-serif" font-size="13" fill="currentColor" text-anchor="middle">
+<text x="105" y="78" font-weight="600">Cloudflare Worker</text><text x="105" y="96" font-size="11.5">tail_consumers = 1 line</text>
+<text x="105" y="248" font-weight="600">Server (Elixir, Node…)</text><text x="105" y="266" font-size="11.5">holds private key</text>
+<text x="105" y="418" font-weight="600">Any HTTP URL</text><text x="105" y="436" font-size="11.5">health endpoint</text>
+<text x="360" y="78" font-weight="600">Tail Worker</text><text x="360" y="96" font-size="11.5">filter · scrub · normalise</text>
+<text x="360" y="248" font-weight="600">Ingest API</text><text x="360" y="266" font-size="11.5">/v1/auth/token · /v1/events</text>
+<text x="360" y="418" font-weight="600">Cron Trigger</text><text x="360" y="436" font-size="11.5">probes every 1 min</text>
+<text x="615" y="78" font-weight="600">Analytics Engine</text><text x="615" y="96" font-size="11.5">request counts</text>
+<text x="615" y="248" font-weight="600">Queue: error-events</text><text x="615" y="266" font-size="11.5">consumer + DLQ</text>
+<text x="855" y="78" font-weight="600">D1 + KV + R2</text><text x="855" y="96" font-size="11.5">config · history · samples</text>
+<text x="855" y="248" font-weight="700">Incident DO</text><text x="855" y="266" font-size="11.5">one per fingerprint</text>
+<text x="1095" y="248" font-weight="600">Queue: notifications</text><text x="1095" y="266" font-size="11.5">retry + DLQ</text>
+<text x="1095" y="418" font-weight="600">Notifier</text><text x="1095" y="436" font-size="11.5">render · rate-limit</text>
+<text x="855" y="418" font-weight="700" fill="#fff">Team inbox</text><text x="855" y="436" font-size="11.5" fill="#fff">each verified member</text>
+</g>
+<g stroke="currentColor" stroke-width="1.5" fill="none" marker-end="url(#a)">
+<line x1="190" y1="82" x2="268" y2="82"/>
+<line x1="190" y1="252" x2="268" y2="252"/>
+<line x1="270" y1="422" x2="192" y2="422"/>
+<line x1="450" y1="82" x2="528" y2="82"/>
+<line x1="450" y1="104" x2="528" y2="226"/>
+<line x1="450" y1="252" x2="528" y2="252"/>
+<line x1="450" y1="400" x2="528" y2="278"/>
+<line x1="700" y1="252" x2="768" y2="252"/>
+<line x1="940" y1="252" x2="1008" y2="252"/>
+<line x1="1095" y1="284" x2="1095" y2="388"/>
+</g>
+<line x1="1010" y1="422" x2="942" y2="422" stroke="#e8251a" stroke-width="2.5" marker-end="url(#ar)"/>
+<g stroke="currentColor" stroke-width="1.2" fill="none" stroke-dasharray="4 3">
+<line x1="700" y1="104" x2="790" y2="218" marker-end="url(#a)"/>
+<line x1="855" y1="116" x2="855" y2="218" marker-start="url(#a)" marker-end="url(#a)"/>
+</g>
+<g font-family="Inter,sans-serif" font-size="11.5" fill="currentColor">
+<text x="229" y="74" text-anchor="middle">traces</text>
+<text x="229" y="244" text-anchor="middle">signed</text>
+<text x="229" y="414" text-anchor="middle">GET</text>
+<text x="489" y="74" text-anchor="middle">every req</text>
+<text x="478" y="168">errors</text>
+<text x="489" y="244" text-anchor="middle">events</text>
+<text x="478" y="350">failures</text>
+<text x="734" y="244" text-anchor="middle">batch</text>
+<text x="752" y="160">error rate</text>
+<text x="864" y="170">rules · state</text>
+<text x="974" y="244" text-anchor="middle">change</text>
+<text x="1104" y="340">retries</text>
+<text x="976" y="412" text-anchor="middle">send_email</text>
+</g>
+</svg>
+<figcaption>Every source becomes the same <code>ErrorEvent</code> on one queue. The Incident Durable Object is the only place that decides whether to alert, so a storm of 10,000 errors from one bug produces one email. Dashed boxes are stores. Dashed arrows are reads.</figcaption>
+</figure>
+</div>
+</header>
+
+<nav class="scroll" aria-label="Sections">
+<a href="#decisions">Decisions</a><a href="#open">Still to settle</a><a href="#pipeline">Pipeline</a><a href="#incidents">Incidents</a><a href="#auth">Ingest auth</a><a href="#onboard">Adding a service</a><a href="#data">Data model</a><a href="#failure">Failure modes</a><a href="#rollout">Rollout</a>
+</nav>
+
+<section class="band" id="decisions">
+<div class="in">
+<h2>Decided: team lists, email only, its own repo, every threshold configurable</h2>
+<div class="grid">
+<div class="card"><span class="k">Recipients</span><h3>Team list</h3><p>Each service belongs to one team. Every member who has verified their address gets the email.</p></div>
+<div class="card"><span class="k">Channels</span><h3>Email only for v1</h3><p>Slack and webhooks come later behind the same <code>Notifier</code> interface.</p></div>
+<div class="card"><span class="k">Home</span><h3>Own repo: flarebell</h3><p>Renamed from Tripwire, which is a registered trademark in security monitoring. The name is free on GitHub, npm, Hex and PyPI. Projektor only adds a <code>tail_consumers</code> line.</p></div>
+<div class="card"><span class="k">Rules</span><h3>Fully configurable</h3><p>Count, rate, deploy window, cooldown, resolve time and hourly cap can be set per service and per route. The defaults below are only starting values.</p></div>
+<div class="card"><span class="k">Ingest auth</span><h3>Signed keys only</h3><p>Works like GitHub Apps: a private key signs a short assertion that is exchanged for a 1-hour scoped token. No static API keys.</p></div>
+<div class="card"><span class="k">Clients</span><h3>API first, no SDKs yet</h3><p>Apps call the HTTP API directly. An Elixir app needs about 30 lines. SDKs can wrap the API later without changing it.</p></div>
+</div>
+</div>
+</section>
+
+<section class="band panel" id="open">
+<div class="in">
+<h2>Still to settle: three questions block the first build, the rest can wait</h2>
+<p>Each item has a recommendation, so a yes is enough to close it.</p>
+<div class="scrollt">
+<table class="stack">
+<thead><tr><th>Question</th><th>Why it matters</th><th>Recommendation</th><th>When</th></tr></thead>
+<tbody id="open-rows"></tbody>
+</table>
+</div>
+</div>
+</section>
+
+<section class="band" id="pipeline">
+<div class="in">
+<h2>Pipeline: only errors leave the Tail Worker, and only state changes leave the Incident</h2>
+<div class="steps" id="pipe"></div>
+<div class="two" style="margin-top:28px">
+<div>
+<h3>Fingerprint</h3>
+<p><code>sha1(service, exception.name, normalize(message), topFrame(stack), routeTemplate)</code>. <code>normalize</code> replaces IDs, UUIDs, numbers and quoted strings. A 5xx with no exception uses <code>(service, method, routeTemplate, status)</code>.</p>
+<h3>Deploy correlation</h3>
+<p>Tail events carry <code>scriptVersion.id</code>, and <code>.tag</code> when the deploy sets one with <code>wrangler deploy --tag</code>. API events carry <code>release</code>. Each incident stores its first-seen version, so the email can say "started 3 minutes after v0.14.0, none on v0.13.2".</p>
+</div>
+<div>
+<h3>Example alert</h3>
+<pre>Subject: [flarebell] projektor-api: TypeError in
+  GET /api/projects/:id (new after v0.14.0)
+
+312 errors in 5 min (4.1% of requests) since 14:02 UTC.
+First seen on v0.14.0, deployed 14:00. None on v0.13.2.
+
+TypeError: Cannot read properties of undefined (reading 'slug')
+  at projectRoute (src/routes/projects.ts)
+
+Acknowledge   https://flarebell.example/a/…
+Snooze 1h     https://flarebell.example/s/…
+Rollback      wrangler rollback --name projektor-api</pre>
+<p class="meta">Sample content.</p>
+</div>
+</div>
+</div>
+</section>
+
+<section class="band panel" id="incidents">
+<div class="in">
+<h2>Incidents: one email when the state changes, not one per error</h2>
+<div class="steps" id="states"></div>
+<div class="two" style="margin-top:28px">
+<div>
+<h3>Rules (any one fires)</h3>
+<table>
+<thead><tr><th>Rule</th><th>Default</th></tr></thead>
+<tbody>
+<tr><td>Count</td><td>≥ 5 errors in 5 min</td></tr>
+<tr><td>Error rate</td><td>≥ 2% over 5 min, with at least 50 requests</td></tr>
+<tr><td>New after deploy</td><td>First seen on a version deployed under 30 min ago. Fires on the first error.</td></tr>
+<tr><td>Probe</td><td>2 failed probes in a row</td></tr>
+</tbody>
+</table>
+</div>
+<div>
+<h3>Noise controls</h3>
+<ul>
+<li>One email per state change, however many errors arrive.</li>
+<li>While open, at most one "still firing, ×1,240" update per 30 min cooldown.</li>
+<li>Each recipient gets at most 20 emails an hour. Anything over that goes into one summary email.</li>
+<li>Snooze and mute are stored on the Incident. Ack and snooze links are HMAC tokens for a single action that expire after 7 days.</li>
+<li>A route override beats the service rule, for example a higher threshold on a noisy <code>/api/import</code>.</li>
+</ul>
+</div>
+</div>
+</div>
+</section>
+
+<section class="band" id="auth">
+<div class="in">
+<h2>Ingest auth: the private key never leaves the app, and tokens last an hour</h2>
+<div class="steps" id="tok"></div>
+<div class="two" style="margin-top:28px">
+<div>
+<h3>Integrations</h3>
+<ul>
+<li>An integration is owned by a team and bound to one service and environment, for example <code>projektor-api / production</code>.</li>
+<li>The admin uploads an Ed25519 public key. Up to two keys can be active at once, so rotation needs no downtime.</li>
+<li>The only permission is <code>events:write</code> for that service. An ingest token cannot read incidents or change rules.</li>
+</ul>
+<h3>Endpoint protection</h3>
+<ul>
+<li>Rate limit per integration (default 1,000 events/min, configurable). Over the limit returns 429 with <code>Retry-After</code>.</li>
+<li>Strict schema with size caps: at most 100 events and 256 KB per batch. Flarebell scrubs again on its side.</li>
+<li>Revocation writes <code>revoked_before</code> to KV and takes effect within about 60 s.</li>
+<li>The admin API sits behind Cloudflare Access: SSO for people, service tokens for automation.</li>
+<li>Audit log of key changes and auth failures. A burst of auth failures is itself an alert.</li>
+<li>Optional: mTLS through API Shield, and an IP allowlist per integration.</li>
+</ul>
+</div>
+<div>
+<div class="codehead"><h3 style="margin:0">Elixir, no SDK</h3><button type="button" id="copy">Copy</button></div>
+<pre id="ex">jwk = JOSE.JWK.from_pem(System.fetch_env!("FLAREBELL_PRIVATE_KEY"))
+now = System.system_time(:second)
+claims = %{"iss" =&gt; integration_id, "aud" =&gt; "flarebell",
+           "iat" =&gt; now, "exp" =&gt; now + 300,
+           "jti" =&gt; Ecto.UUID.generate()}
+{_, assertion} =
+  JOSE.JWT.sign(jwk, %{"alg" =&gt; "EdDSA", "kid" =&gt; key_id}, claims)
+  |&gt; JOSE.JWS.compact()
+
+%{body: %{"token" =&gt; token}} =
+  Req.post!("https://flarebell.example/v1/auth/token",
+            auth: {:bearer, assertion})
+
+Req.post!("https://flarebell.example/v1/events",
+          auth: {:bearer, token}, json: %{events: batch})</pre>
+<p>A GenServer caches the token and refreshes it 5 minutes before it expires. Errors are captured by an Erlang <code>:logger</code> handler for process crashes, and by telemetry on <code>[:phoenix, :router_dispatch, :exception]</code> for request errors. The release comes from <code>RELEASE_VSN</code>. Events go into a capped buffer that is sent in the background, so the app never blocks on Flarebell.</p>
+</div>
+</div>
+</div>
+</section>
+
+<section class="band panel" id="onboard">
+<div class="in">
+<h2>Adding a service: one config line for Workers, one key pair for everything else</h2>
+<div class="scrollt">
+<table class="stack">
+<thead><tr><th>Where it runs</th><th>How it connects</th><th>App change</th></tr></thead>
+<tbody>
+<tr><td>Cloudflare Worker (same account)</td><td>Tail Worker</td><td><code>tail_consumers = [{ service = "flarebell-tail" }]</code></td></tr>
+<tr><td>Elixir, Node, Python, Go, VMs, containers, Workers in other accounts</td><td>Ingest API as an integration</td><td>Hold a private key, sign an assertion, POST events</td></tr>
+<tr><td>Any HTTP service</td><td>Cron probe from Flarebell</td><td>None: register a URL</td></tr>
+</tbody>
+</table>
+</div>
+</div>
+</section>
+
+<section class="band" id="data">
+<div class="in two">
+<div>
+<h2>Data model: counts live in the Durable Object, history in D1</h2>
+<p>D1 is written once per state change, plus every 5 min while an incident is open, so error storms don't turn into storms of writes. KV caches rules for 60 s and holds token revocations. R2 keeps about 1% of raw events, plus the first for each fingerprint, for 30 days.</p>
+</div>
+<pre>services(id, name, worker_script, route_patterns_json, team_id)
+teams(id, name)
+team_members(team_id, email, verified_at)
+integrations(id, team_id, service_id, environment, status)
+integration_keys(id, integration_id, public_key_jwk, status,
+                 last_used_at)
+rules(id, service_id, route_pattern, kind, params_json,
+      cooldown_min, resolve_after_min, hourly_cap, enabled)
+incidents(id, service_id, fingerprint, title, state,
+          first_seen_at, last_seen_at, first_seen_version,
+          count, sample_r2_key)
+deployments(service_id, version_id, tag, first_seen_at)
+notifications(id, incident_id, recipient, transition,
+              status, sent_at, error)
+audit_log(id, actor, action, target, at, detail_json)</pre>
+</div>
+</section>
+
+<section class="band panel" id="failure">
+<div class="in">
+<h2>Failure modes: alerts are retried, never silently dropped</h2>
+<div class="grid">
+<div class="card"><h3>Tail is best-effort</h3><p>A Worker that never runs produces no tail events. Cron probes and a "traffic fell to zero" rule on Analytics Engine cover that case.</p></div>
+<div class="card"><h3>Error storms</h3><p>The queue batches 100 events and makes one DO call per fingerprint per batch. One hot DO can handle increments at about 1,000 events/s.</p></div>
+<div class="card"><h3>Email outage</h3><p>Sends are retried with backoff, then go to the DLQ, which shows up in the daily digest.</p></div>
+<div class="card"><h3>Flarebell breaks</h3><p>Its own Workers send errors to a second, minimal Tail Worker that emails directly, with no queue or DO in between.</p></div>
+<div class="card"><h3>PII</h3><p>Query strings, auth headers, cookies and email addresses are scrubbed before anything is stored. Samples expire after 30 days.</p></div>
+</div>
+</div>
+</section>
+
+<section class="band" id="rollout">
+<div class="in">
+<h2>Rollout: email alerts for Projektor's API in about a week</h2>
+<div class="steps" id="phases"></div>
+</div>
+</section>
+
+<script>
+{
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const steps=(id,a)=>{document.getElementById(id).innerHTML=a.map(([b,s])=>`<div><b>${b}</b><span>${s}</span></div>`).join('')};
+
+steps('pipe',[
+['Tail Worker','Counts every request in Analytics Engine. Keeps 5xx responses, exceptions and failed outcomes, scrubs them and queues them in batches.'],
+['Ingest API','Checks the scoped token, validates against the schema, scrubs, then queues to the same place.'],
+['Queue consumer','Loads rules (KV cache), adds a fingerprint, samples to R2 and sends each batch to its Incident.'],
+['Incident DO','Counts in a sliding window, applies the rules and runs the state machine. Timers handle cooldown and auto-resolve.'],
+['Notifier','Renders the email, applies the hourly cap, sends it with send_email and logs the result to D1.']
+]);
+steps('states',[
+['Observing','First error seen. Expires after 30 min with no more errors.'],
+['Open','A rule fired. The team is emailed.'],
+['Acked','Someone clicked the ack link. No further updates are sent.'],
+['Resolved','No errors for the resolve-after period. A "resolved" email is sent.'],
+['Regressed','The error came back after being resolved. Treated as open again and emailed.']
+]);
+steps('tok',[
+['1 · Register','Team admin creates an integration and uploads the app’s public key.'],
+['2 · Sign','The app signs an assertion: iss, aud, exp of 10 min or less, and a unique jti.'],
+['3 · Exchange','POST /v1/auth/token checks the signature, expiry and replay, and returns a 1-hour fbt_ token.'],
+['4 · Send','POST /v1/events with that token: up to 100 events, answered with 202.']
+]);
+steps('phases',[
+['1 · MVP','Tail Worker → Queue → DO with the count rule → email to the team. Rules editable from an admin endpoint. Projektor API is the first service.'],
+['2 · Smarter rules','Analytics Engine error rate, deployments table, the new-after-deploy rule, ack and snooze links.'],
+['3 · Ingest API','Integrations, token exchange, /v1/events, rate limits, audit log. Elixir apps can report from here on.'],
+['4 · Probes','Cron health checks and the traffic-dropped rule.'],
+['5 · UI and channels','Read-only incident dashboard behind Access. Slack, webhooks and Projektor issues later.']
+]);
+
+const open=[
+['Sending domain and email service','The send_email binding needs Cloudflare Email Service on the account, with SPF, DKIM and DMARC set up on a sending domain. Without it nothing is delivered.','Use a subdomain such as alerts.yourdomain. Keep Resend as a fallback behind the Notifier interface.','Blocks MVP'],
+['Hono catches the exceptions','Projektor’s app.onError turns exceptions into a 500 response, so the tail event has no exceptions[] entry, only a console.error log. Grouping would then fall back to the route only.','Parse the structured "unhandled error" log line in the Tail Worker. This is a documented convention, and the producer needs no code change.','Blocks MVP'],
+['Cloudflare plan and cost','Tail Workers need Workers Paid, and every producer request also invokes the tail. Queues, DOs and Analytics Engine are billed by usage.','Confirm the account is on Workers Paid. Estimate cost from Projektor’s current request volume before turning it on.','Blocks MVP'],
+['Route templates for Workers','Tail events carry the raw URL, not the matched route, so /projects/42 and /projects/43 would fingerprint apart.','Collapse ID-like segments by default, with optional route patterns per service.','Phase 1'],
+['What counts as an error','Should 429s, client disconnects (outcome "canceled") and CPU-limit kills alert?','Alert on 5xx, exceptions and exceededCpu or exceededMemory. Ignore canceled and 4xx. Make it configurable per service.','Phase 1'],
+['Who administers teams','Someone must add members, services and integrations. The admin API sits behind Access, but which identity provider and group?','Use the same Access app and IdP as Projektor, with one "flarebell-admins" group.','Phase 1'],
+['Single-tenant or SaaS','Serving other organisations would need tenant isolation, sign-up and billing, and would change admin auth.','Single-tenant (your org only) for now, with an org_id column so a later move costs little.','Before phase 3'],
+['jti replay store','KV is eventually consistent, so an assertion replayed in another region within about 60 s could be accepted twice.','Track used jti values in a Durable Object keyed by integration. The bounded risk of KV is acceptable only because tokens are scoped to writing events.','Phase 3'],
+['Key setup tooling','With no SDK, people still need a safe way to create key pairs and register them.','A small flarebell CLI: keygen, register and rotate. It runs locally, so the private key never leaves the machine.','Phase 3'],
+['Forwarded ack links','Anyone holding a forwarded email can ack or snooze.','Acceptable for v1 because the links expire and are logged. Add Access login for acks later if needed.','Later'],
+['Retention','Incidents, notifications and audit logs grow without limit.','Incidents 180 days, audit log 1 year, samples 30 days, via a daily cron purge.','Later'],
+['Staging and other environments','Errors from non-production environments could flood the team.','Alert only on production by default. Other environments are recorded but muted unless enabled.','Phase 1']
+];
+document.getElementById('open-rows').innerHTML=open.map(([q,w,r,t])=>`<tr><td>${esc(q)}</td><td>${esc(w)}</td><td>${esc(r)}</td><td><span class="tag${t==='Blocks MVP'?'':' lo'}">${esc(t)}</span></td></tr>`).join('');
+
+document.getElementById('copy').addEventListener('click',async e=>{try{await navigator.clipboard.writeText(document.getElementById('ex').textContent);e.target.textContent='Copied'}catch{e.target.textContent='Select and copy'}});
+}
+</script>
+</body>
+</html>
