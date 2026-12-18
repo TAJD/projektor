@@ -139,7 +139,7 @@ ul{padding-left:1.2em}
 </header>
 
 <nav class="scroll" aria-label="Sections">
-<a href="#decisions">Decisions</a><a href="#compare">Compared</a><a href="#open">Still to settle</a><a href="#pipeline">Pipeline</a><a href="#incidents">Incidents</a><a href="#auth">Ingest auth</a><a href="#onboard">Adding a service</a><a href="#data">Data model</a><a href="#failure">Failure modes</a><a href="#rollout">Rollout</a>
+<a href="#decisions">Decisions</a><a href="#compare">Compared</a><a href="#open">Settled</a><a href="#pipeline">Pipeline</a><a href="#incidents">Incidents</a><a href="#auth">Ingest auth</a><a href="#onboard">Adding a service</a><a href="#data">Data model</a><a href="#failure">Failure modes</a><a href="#rollout">Rollout</a>
 </nav>
 
 <section class="band" id="decisions">
@@ -168,7 +168,7 @@ ul{padding-left:1.2em}
 <tbody id="cmp-rows"></tbody>
 </table>
 </div>
-<h3>Worth borrowing (added to "Still to settle")</h3>
+<h3>Worth borrowing (added to "Settled")</h3>
 <div class="grid" id="borrow"></div>
 <p class="meta">Based on the tools' public docs and general knowledge as of late 2026. Check pricing and licences before quoting them.</p>
 </div>
@@ -176,8 +176,8 @@ ul{padding-left:1.2em}
 
 <section class="band panel" id="open">
 <div class="in">
-<h2>Still to settle: no design blockers left, only a domain name for the first email</h2>
-<p>Each item has a recommendation, so a yes is enough to close it. Moving to in-app reporting settled two former blockers: Projektor’s onError hiding exceptions from the tail, and needing Workers Paid.</p>
+<h2>Settled: every recommendation is agreed, and only the alert domain name is still needed</h2>
+<p>All recommendations below were agreed on 18 Dec 2026. The tag shows when each one gets built. Moving to in-app reporting settled two former blockers: Projektor’s onError hiding exceptions from the tail, and needing Workers Paid.</p>
 <div class="scrollt">
 <table class="stack">
 <thead><tr><th>Question</th><th>Why it matters</th><th>Recommendation</th><th>When</th></tr></thead>
@@ -430,18 +430,18 @@ const open=[
 ['Sending domain and email service','The send_email binding needs Cloudflare Email Service on the account, with SPF, DKIM and DMARC set up on a sending domain. Without it nothing is delivered.','Agreed: send from an alerts subdomain, with Resend as a fallback behind the Notifier interface. Still needed: the actual domain name.','Agreed · name domain'],
 ['Free-plan ceilings','Queues on the free plan allow 10,000 operations a day, about 3,300 messages. An error storm could hit that.','Agreed: the middleware sends at most 1 event per fingerprint per 10 s, with a count of what it skipped, and the entrypoint writes straight to the Incident DO when the queue is full.','Agreed'],
 ['Route templates for Workers','Without help, events carry the raw URL, not the matched route, so /projects/42 and /projects/43 would fingerprint apart.','Agreed: the Hono middleware reads the matched route (c.req.routePath), so Workers get it for free. Other apps send it in the API.','Agreed'],
-['What counts as an error','Should 429s, client disconnects (outcome "canceled") and CPU-limit kills alert?','Alert on 5xx, exceptions and exceededCpu or exceededMemory. Ignore canceled and 4xx. Make it configurable per service.','Phase 1'],
-['Who administers teams','Someone must add members, services and integrations. The admin API sits behind Access, but which identity provider and group?','Use the same Access app and IdP as Projektor, with one "flarebell-admins" group.','Phase 1'],
-['Single-tenant or SaaS','Serving other organisations would need tenant isolation, sign-up and billing, and would change admin auth.','Single-tenant (your org only) for now, with an org_id column so a later move costs little.','Before phase 3'],
-['jti replay store','KV is eventually consistent, so an assertion replayed in another region within about 60 s could be accepted twice.','Track used jti values in a Durable Object keyed by integration. The bounded risk of KV is acceptable only because tokens are scoped to writing events.','Phase 3'],
-['Key setup tooling','With no SDK, people still need a safe way to create key pairs and register them.','A small flarebell CLI: keygen, register and rotate. It runs locally, so the private key never leaves the machine.','Phase 3'],
-['Forwarded ack links','Anyone holding a forwarded email can ack or snooze.','Acceptable for v1 because the links expire and are logged. Add Access login for acks later if needed.','Later'],
-['Retention','Incidents, notifications and audit logs grow without limit.','Incidents 180 days, audit log 1 year, samples 30 days, via a daily cron purge.','Later'],
-['Open-source licence','The licence decides whether companies can adopt and fork it freely.','Apache-2.0: permissive, with a patent grant. Publish an install guide built around wrangler deploy into your own account.','Before release'],
-['Inhibition and maintenance windows','Without them, an outage or a planned migration triggers an email for every failing route.','Add inhibition when probes land in phase 4, and maintenance windows in phase 2.','Phase 2–4'],
-['Staging and other environments','Errors from non-production environments could flood the team.','Alert only on production by default. Other environments are recorded but muted unless enabled.','Phase 1']
+['What counts as an error','Should 429s, client disconnects (outcome "canceled") and CPU-limit kills alert?','Agreed: alert on 5xx, exceptions and exceededCpu or exceededMemory. Ignore canceled and 4xx. Make it configurable per service.','Agreed · Phase 1'],
+['Who administers teams','Someone must add members, services and integrations. The admin API sits behind Access, but which identity provider and group?','Agreed: use the same Access app and IdP as Projektor, with one "flarebell-admins" group.','Agreed · Phase 1'],
+['Single-tenant or SaaS','Serving other organisations would need tenant isolation, sign-up and billing, and would change admin auth.','Agreed: single-tenant (your org only) for now, with an org_id column so a later move costs little.','Agreed · Before phase 3'],
+['jti replay store','KV is eventually consistent, so an assertion replayed in another region within about 60 s could be accepted twice.','Agreed: track used jti values in a Durable Object keyed by integration. The bounded risk of KV is acceptable only because tokens are scoped to writing events.','Agreed · Phase 3'],
+['Key setup tooling','With no SDK, people still need a safe way to create key pairs and register them.','Agreed: A small flarebell CLI: keygen, register and rotate. It runs locally, so the private key never leaves the machine.','Agreed · Phase 3'],
+['Forwarded ack links','Anyone holding a forwarded email can ack or snooze.','Agreed: acceptable for v1 because the links expire and are logged. Add Access login for acks later if needed.','Agreed · Later'],
+['Retention','Incidents, notifications and audit logs grow without limit.','Agreed: incidents 180 days, audit log 1 year, samples 30 days, via a daily cron purge.','Agreed · Later'],
+['Open-source licence','The licence decides whether companies can adopt and fork it freely.','Agreed: Apache-2.0: permissive, with a patent grant. Publish an install guide built around wrangler deploy into your own account.','Agreed · Before release'],
+['Inhibition and maintenance windows','Without them, an outage or a planned migration triggers an email for every failing route.','Agreed: add inhibition when probes land in phase 4, and maintenance windows in phase 2.','Agreed · Phase 2–4'],
+['Staging and other environments','Errors from non-production environments could flood the team.','Agreed: alert only on production by default. Other environments are recorded but muted unless enabled.','Agreed · Phase 1']
 ];
-document.getElementById('open-rows').innerHTML=open.map(([q,w,r,t])=>`<tr><td>${esc(q)}</td><td>${esc(w)}</td><td>${esc(r)}</td><td><span class="tag${t==='Blocks MVP'?'':' lo'}">${esc(t)}</span></td></tr>`).join('');
+document.getElementById('open-rows').innerHTML=open.map(([q,w,r,t])=>`<tr><td>${esc(q)}</td><td>${esc(w)}</td><td>${esc(r)}</td><td><span class="tag${t.includes('domain')?'':' lo'}">${esc(t)}</span></td></tr>`).join('');
 
 document.getElementById('copy2').addEventListener('click',async e=>{try{await navigator.clipboard.writeText(document.getElementById('mw').textContent);e.target.textContent='Copied'}catch{e.target.textContent='Select and copy'}});
 document.getElementById('copy').addEventListener('click',async e=>{try{await navigator.clipboard.writeText(document.getElementById('ex').textContent);e.target.textContent='Copied'}catch{e.target.textContent='Select and copy'}});

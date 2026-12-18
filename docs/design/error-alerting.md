@@ -349,5 +349,16 @@ Counting happens in the DO, and D1 gets an update once per transition plus once 
 6. **Email:** sent through Cloudflare Email Service from an **alerts subdomain** (SPF, DKIM, DMARC), with Resend as a fallback behind the `Notifier` interface.
 7. **Free-plan ceilings:** the middleware sends at most 1 event per fingerprint per 10s (with a skipped count), and the entrypoint writes straight to the Incident DO when the queue is full.
 8. **Route templates:** the Hono middleware sends the matched route (`c.req.routePath`); other apps send it in the API.
-9. **Thresholds:** **fully customizable** per service and per route; the numbers in this
+9. **Everything else in the open list (18 Dec 2026):**
+   - alerts fire on 5xx, exceptions, and CPU or memory limit kills, but not on cancelled requests or 4xx;
+   - admins are managed by the same Access identity provider as Projektor, in a `flarebell-admins` group;
+   - single-tenant for now, with an `org_id` column so SaaS is possible later;
+   - jti replay protection uses a Durable Object;
+   - a local `flarebell` CLI handles keygen, register and rotate;
+   - forwarded ack links are acceptable for v1;
+   - retention: incidents 180 days, audit log 1 year, samples 30 days;
+   - the licence is Apache-2.0;
+   - maintenance windows come in phase 2 and inhibition in phase 4;
+   - non-production environments are recorded but muted by default.
+10. **Thresholds:** **fully customizable** per service and per route; the numbers in this
    doc are only starting defaults.
