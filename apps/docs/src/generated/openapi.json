@@ -3517,7 +3517,7 @@
 					"issues"
 				],
 				"summary": "Get a single issue by ID or project key + number (e.g",
-				"description": "Get a single issue by ID or project key + number (e.g. \"PROJ-42\"). `body` is returned up to 16000 chars; if it is longer the result has `bodyTruncated:true`, `bodyTotalChars` and `next` — pass `next` back as `cursor` for the rest. Each of `links` is {type, ref, title, status?} (raw objects under verbose or fields); list_issue_links returns link ids. Omitted keys are null/empty/false; pass verbose:true for the raw shape. See /projektor/agents/response-conventions/.",
+				"description": "Get a single issue by ID or project key + number (e.g. \"PROJ-42\"). `body` is returned up to 16000 chars; if it is longer the result has `bodyTruncated:true`, `bodyTotalChars` and `next` — pass `next` back as `cursor` for the rest. Each of `links` is {type, ref, title, status?} (raw objects under verbose or fields); list_issue_links returns link ids. `feedback` ({total, items}, newest 20) is the user feedback this issue was made from; it is absent when there is none. Omitted keys are null/empty/false; pass verbose:true for the raw shape. See /projektor/agents/response-conventions/.",
 				"parameters": [
 					{
 						"name": "id",

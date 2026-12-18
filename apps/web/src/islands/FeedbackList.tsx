@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
-import { formatDateTime } from "../lib/date";
 import { apiFetch } from "../utils/api-client";
-import { Badge } from "./ui/Badge";
+import { Rating as FeedbackRating, formatDate, ratingLabel, StatusPill } from "./feedback-format";
 import { Button } from "./ui/Button";
 import { EmptyState } from "./ui/EmptyState";
 import { FormError } from "./ui/FormError";
@@ -46,30 +45,7 @@ const STATUS_OPTIONS = [
 	{ value: "actioned", label: "Actioned" },
 ];
 
-const STATUS_LABELS: Record<string, string> = {
-	new: "New",
-	reviewed: "Reviewed",
-	actioned: "Actioned",
-};
-
 const META = "text-xs text-text-muted";
-
-function ratingDisplay(rating: number | null, scale: string | null): string {
-	if (rating === null) return "—";
-	if (scale === "thumbs") return rating > 0 ? "👍" : "👎";
-	const stars = Math.max(0, Math.min(5, rating));
-	return "★".repeat(stars) + "☆".repeat(5 - stars);
-}
-
-function ratingLabel(rating: number | null, scale: string | null): string {
-	if (rating === null) return "No rating";
-	if (scale === "thumbs") return rating > 0 ? "Thumbs up" : "Thumbs down";
-	return `${rating} out of 5 stars`;
-}
-
-function formatDate(ts: number): string {
-	return formatDateTime(ts, { dateStyle: "medium", timeStyle: "short" });
-}
 
 function parseContext(
 	sourceUrl: string | null
@@ -84,18 +60,8 @@ function parseContext(
 	}
 }
 
-function StatusPill({ status }: Readonly<{ status: string }>) {
-	const tone =
-		status === "new" ? "border-accent text-accent font-semibold" : "border-border text-text-muted";
-	return <Badge class={`border bg-bg ${tone}`}>{STATUS_LABELS[status] ?? status}</Badge>;
-}
-
 function Rating({ row }: Readonly<{ row: Feedback }>) {
-	return (
-		<span role="img" aria-label={ratingLabel(row.rating, row.ratingScale)}>
-			{ratingDisplay(row.rating, row.ratingScale)}
-		</span>
-	);
+	return <FeedbackRating rating={row.rating} scale={row.ratingScale} />;
 }
 
 function RowMeta({ row, showSource }: Readonly<{ row: Feedback; showSource: boolean }>) {

@@ -70,7 +70,7 @@ const MERMAID_PROSE_STYLES = `
 	}
 `;
 
-function SectionDivider({ title }: { title: string }) {
+export function SectionDivider({ title }: { title: string }) {
 	return (
 		<div class="flex items-center gap-3 mb-4">
 			<span class="text-xs font-semibold uppercase tracking-wider text-text-muted whitespace-nowrap">

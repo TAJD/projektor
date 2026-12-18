@@ -457,6 +457,8 @@ export const issueOperations = [
 			`\`bodyTotalChars\` and \`next\` — pass \`next\` back as \`cursor\` for the rest. ` +
 			"Each of `links` is {type, ref, title, status?} (raw objects under verbose or fields); " +
 			"list_issue_links returns link ids. " +
+			"`feedback` ({total, items}, newest 20) is the user feedback this issue was made from; " +
+			"it is absent when there is none. " +
 			OMISSION_NOTE,
 		input: z.object({
 			id: IssueIdOrRef,
