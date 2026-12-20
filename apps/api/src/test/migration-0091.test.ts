@@ -11,8 +11,8 @@ function splitStatements(sql: string): string[] {
 		.filter((s) => s.length > 0);
 }
 
-// The test DB already has the column (migrations.ts applies 0091), so replay everything
-// after the ALTER: a pre-migration database has every number at the column default, 0.
+// The test DB already has the columns (migrations.ts applies 0091), so replay everything
+// after the ALTERs: a pre-migration database has every number and counter at the default, 0.
 async function runBackfill() {
 	for (const stmt of splitStatements(m0091)) {
 		if (/^ALTER TABLE/i.test(stmt)) continue;
@@ -42,7 +42,15 @@ describe("0091 sprint number backfill (PROJ-1187)", () => {
 	beforeEach(async () => {
 		await env.DB.prepare("DROP INDEX IF EXISTS sprints_ws_project_number_uq").run();
 		await env.DB.prepare("DELETE FROM sprints").run();
+		await env.DB.prepare("UPDATE projects SET sprint_seq = 0").run();
 	});
+
+	async function seqOf(projectId: string): Promise<number> {
+		const row = await env.DB.prepare("SELECT sprint_seq FROM projects WHERE id = ?")
+			.bind(projectId)
+			.first<{ sprint_seq: number }>();
+		return row?.sprint_seq ?? -1;
+	}
 
 	it("numbers each project's sprints from 1 in created_at order, per workspace", async () => {
 		const ws = (await seedWorkspace()).id;
@@ -66,6 +74,19 @@ describe("0091 sprint number backfill (PROJ-1187)", () => {
 		]);
 		expect(await numberOf(solo)).toBe(1);
 		expect([await numberOf(otherA), await numberOf(otherB)]).toEqual([1, 2]);
+	});
+
+	it("starts each project's counter at its highest backfilled number, 0 with no sprints", async () => {
+		const ws = (await seedWorkspace()).id;
+		const three = (await seedProject(ws, "THR")).id;
+		const one = (await seedProject(ws, "ONE")).id;
+		const none = (await seedProject(ws, "NON")).id;
+		for (const t of [10, 20, 30]) await insertUnnumbered(ws, three, t);
+		await insertUnnumbered(ws, one, 5);
+
+		await runBackfill();
+
+		expect([await seqOf(three), await seqOf(one), await seqOf(none)]).toEqual([3, 1, 0]);
 	});
 
 	it("breaks a created_at tie deterministically and leaves the unique index in place", async () => {

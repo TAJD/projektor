@@ -55,16 +55,29 @@ describe("sprint numbers (PROJ-1187)", () => {
 		expect(x.number).toBe(1);
 	});
 
-	it("doesn't reuse a deleted sprint's number while a later one exists", async () => {
+	it("never reuses a number, even after the newest sprint is deleted", async () => {
 		const f = await seedProjectFixture();
-		const first = await createSprint(f, { projectId: f.projectId, name: "One" });
-		await createSprint(f, { projectId: f.projectId, name: "Two" });
-		await SELF.fetch(`http://localhost/api/sprints/${first.id}`, {
+		const created = [];
+		for (const name of ["One", "Two", "Three"]) {
+			created.push(await createSprint(f, { projectId: f.projectId, name }));
+		}
+		expect(created.map((s) => s.number)).toEqual([1, 2, 3]);
+		const del = await SELF.fetch(`http://localhost/api/sprints/${created[2].id}`, {
 			method: "DELETE",
 			headers: authHeaders(f.token, f.slug),
 		});
-		const third = await createSprint(f, { projectId: f.projectId, name: "Three" });
-		expect(third.number).toBe(3);
+		expect(del.status).toBe(200);
+
+		const next = await createSprint(f, { projectId: f.projectId, name: "Four" });
+		expect(next.number).toBe(4);
+		// The deleted sprint's link stays dead instead of opening the new sprint. (Checked in
+		// the DB: one more request here would trip the /api write-burst rate limiter.)
+		const holders = await env.DB.prepare(
+			"SELECT name FROM sprints WHERE project_id = ? AND number = 3"
+		)
+			.bind(f.projectId)
+			.all();
+		expect(holders.results).toEqual([]);
 	});
 
 	it("gives concurrent creates in the same project distinct numbers", async () => {

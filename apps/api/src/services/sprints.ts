@@ -119,33 +119,39 @@ export async function createSprint(ctx: ServiceCtx, raw: unknown) {
 	const id = crypto.randomUUID();
 	const now = Math.floor(Date.now() / 1000);
 
-	// PROJ-1187: the number is allocated inside the INSERT, one statement, exactly like
-	// issue numbers (services/issues.ts); the unique (workspace_id, project_id, number)
-	// index is the backstop. A separate read then write would race.
-	// RETURNING always yields the inserted row.
-	const row = (await ctx.db
-		.prepare(
-			`INSERT INTO sprints
-			   (id, workspace_id, project_id, number, name, goal, status, start_date, end_date, created_at, updated_at)
-			 VALUES
-			   (?, ?, ?, (SELECT COALESCE(MAX(number), 0) + 1 FROM sprints WHERE workspace_id = ? AND project_id = ?),
-			    ?, ?, 'planned', ?, ?, ?, ?)
-			 RETURNING number`
-		)
-		.bind(
-			id,
-			ctx.workspaceId,
-			projectId,
-			ctx.workspaceId,
-			projectId,
-			name,
-			goal ?? null,
-			startDate ?? null,
-			endDate ?? null,
-			now,
-			now
-		)
-		.first<{ number: number }>()) as { number: number };
+	// PROJ-1187: numbers are never reused (sprints are hard-deleted, and a reused number
+	// would repoint every shared /projects/KEY/sprints/N link). projects.sprint_seq is the
+	// last number handed out; bump it and insert with it in one batch, which D1 runs as a
+	// single transaction, so concurrent creates can't interleave. The unique
+	// (workspace_id, project_id, number) index is the backstop.
+	const [, inserted] = await ctx.db.batch([
+		ctx.db
+			.prepare("UPDATE projects SET sprint_seq = sprint_seq + 1 WHERE id = ? AND workspace_id = ?")
+			.bind(projectId, ctx.workspaceId),
+		ctx.db
+			.prepare(
+				`INSERT INTO sprints
+				   (id, workspace_id, project_id, number, name, goal, status, start_date, end_date, created_at, updated_at)
+				 VALUES
+				   (?, ?, ?, (SELECT sprint_seq FROM projects WHERE id = ? AND workspace_id = ?),
+				    ?, ?, 'planned', ?, ?, ?, ?)
+				 RETURNING number`
+			)
+			.bind(
+				id,
+				ctx.workspaceId,
+				projectId,
+				projectId,
+				ctx.workspaceId,
+				name,
+				goal ?? null,
+				startDate ?? null,
+				endDate ?? null,
+				now,
+				now
+			),
+	]);
+	const row = (inserted.results as Array<{ number: number }>)[0];
 
 	return { id, number: row.number };
 }

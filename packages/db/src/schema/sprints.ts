@@ -12,7 +12,7 @@ export const sprints = sqliteTable(
 		projectId: text("project_id")
 			.notNull()
 			.references(() => projects.id, { onDelete: "cascade" }),
-		/** PROJ-1187: per-project, allocated as MAX+1 inside the INSERT (services/sprints.ts). */
+		/** PROJ-1187: per-project, never reused; allocated from projects.sprint_seq (services/sprints.ts). */
 		number: integer("number").notNull(),
 		name: text("name").notNull(),
 		goal: text("goal"),
