@@ -12,7 +12,7 @@ interface McpInfo {
 }
 
 const URL_CODE_CLASS =
-	"flex-1 font-mono text-[0.8rem] px-2 py-[0.375rem] bg-bg border border-border rounded text-text-base break-all";
+	"flex-1 font-mono text-ui px-2 py-[0.375rem] bg-bg border border-border rounded-sm text-text-base break-all";
 
 async function copyToClipboard(text: string) {
 	try {
@@ -47,7 +47,7 @@ export default function ConnectAgentGuide({ workspaceSlug: propWorkspaceSlug }: 
 			{mcpUrl && (
 				<div class="flex items-center gap-2">
 					<code class={URL_CODE_CLASS}>{mcpUrl}</code>
-					<Button variant="outline" size="sm" onClick={() => copyToClipboard(mcpUrl)}>
+					<Button variant="outline" onClick={() => copyToClipboard(mcpUrl)}>
 						Copy
 					</Button>
 				</div>

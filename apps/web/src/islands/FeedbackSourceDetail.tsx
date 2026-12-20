@@ -25,7 +25,7 @@ const TAB_LABELS: Record<TabId, string> = {
 
 const TAB_LIST = "flex gap-1 border-b border-border mb-4";
 const tabBtnClass = (active: boolean) =>
-	"px-4 py-2 text-[0.85rem] font-semibold border-b-2 -mb-px bg-transparent cursor-pointer " +
+	"px-4 py-2 text-ui font-semibold border-b-2 -mb-px bg-transparent cursor-pointer " +
 	(active
 		? "border-accent text-text-base"
 		: "border-transparent text-text-muted hover:text-text-base");
@@ -48,7 +48,7 @@ function FeedbackSourceHeader({
 		<div class="flex flex-wrap items-center justify-between gap-3 mb-4">
 			<div class="flex items-center gap-2">
 				<h1 class="text-xl font-bold text-text-base m-0">{source.name}</h1>
-				<span class="text-[0.7rem] font-medium px-1.5 py-0.5 rounded bg-surface border border-border text-text-muted">
+				<span class="text-xs font-medium px-1.5 py-0.5 rounded-sm bg-surface border border-border text-text-muted">
 					{statusLabel(source)}
 				</span>
 			</div>

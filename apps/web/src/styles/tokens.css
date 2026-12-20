@@ -43,7 +43,10 @@
 	--row-py: 0.625rem;
 	--font-size-base: 0.875rem;
 	--space-unit: 0.625rem;
+	/* Shell only (shell.css). Buttons, selects and fields are a fixed 36px: components.css. */
 	--control-height: 2.5rem;
+	--disabled-opacity: 0.45;
+	--focus-ring: 2px solid var(--accent);
 
 	--priority-urgent-solid: #dc2626;
 	--priority-high-solid: #d97706;
@@ -63,6 +66,8 @@
 	--light-accent: oklch(52% 0.11 205);
 	--light-on-accent: #fff;
 	--light-elevation-sm: 0 1px 3px rgba(0, 0, 0, 0.08), 0 1px 2px rgba(0, 0, 0, 0.05);
+	--light-elevation-md: 0 4px 12px rgba(0, 0, 0, 0.1);
+	--light-elevation-lg: 0 12px 32px rgba(0, 0, 0, 0.16);
 	--light-priority-urgent-text: #b91c1c;
 	--light-priority-urgent-bg: rgba(220, 38, 38, 0.15);
 	--light-priority-high-text: #a14a04;
@@ -88,6 +93,7 @@
 	--light-sprint-completed-border: rgba(22, 163, 74, 0.3);
 	--light-status-done-bg: rgba(22, 163, 74, 0.12);
 	--light-danger-text: #b91c1c;
+	--light-success-text: #15803d;
 	--light-danger-bg: rgba(220, 38, 38, 0.1);
 	--light-danger-border: rgba(220, 38, 38, 0.3);
 	--light-warning-bg: rgba(251, 191, 36, 0.12);
@@ -115,6 +121,8 @@
 	--dark-accent: oklch(73% 0.12 205);
 	--dark-on-accent: oklch(18% 0.03 205);
 	--dark-elevation-sm: 0 1px 3px rgba(0, 0, 0, 0.45);
+	--dark-elevation-md: 0 4px 12px rgba(0, 0, 0, 0.5);
+	--dark-elevation-lg: 0 12px 32px rgba(0, 0, 0, 0.6);
 	--dark-priority-urgent-text: #fca5a5;
 	--dark-priority-urgent-bg: rgba(248, 113, 113, 0.18);
 	--dark-priority-high-text: #fcd34d;
@@ -140,6 +148,7 @@
 	--dark-sprint-completed-border: rgba(74, 222, 128, 0.4);
 	--dark-status-done-bg: rgba(74, 222, 128, 0.18);
 	--dark-danger-text: #f87171;
+	--dark-success-text: #4ade80;
 	--dark-danger-bg: rgba(248, 113, 113, 0.12);
 	--dark-danger-border: rgba(248, 113, 113, 0.32);
 	--dark-warning-bg: rgba(252, 211, 77, 0.18);
@@ -181,6 +190,8 @@
 	--accent: var(--light-accent);
 	--on-accent: var(--light-on-accent);
 	--elevation-sm: var(--light-elevation-sm);
+	--elevation-md: var(--light-elevation-md);
+	--elevation-lg: var(--light-elevation-lg);
 	--priority-urgent-text: var(--light-priority-urgent-text);
 	--priority-urgent-bg: var(--light-priority-urgent-bg);
 	--priority-high-text: var(--light-priority-high-text);
@@ -206,6 +217,7 @@
 	--sprint-completed-border: var(--light-sprint-completed-border);
 	--status-done-bg: var(--light-status-done-bg);
 	--danger-text: var(--light-danger-text);
+	--success-text: var(--light-success-text);
 	--danger-bg: var(--light-danger-bg);
 	--danger-border: var(--light-danger-border);
 	--warning-bg: var(--light-warning-bg);
@@ -234,6 +246,8 @@
 	--accent: var(--dark-accent);
 	--on-accent: var(--dark-on-accent);
 	--elevation-sm: var(--dark-elevation-sm);
+	--elevation-md: var(--dark-elevation-md);
+	--elevation-lg: var(--dark-elevation-lg);
 	--priority-urgent-text: var(--dark-priority-urgent-text);
 	--priority-urgent-bg: var(--dark-priority-urgent-bg);
 	--priority-high-text: var(--dark-priority-high-text);
@@ -259,6 +273,7 @@
 	--sprint-completed-border: var(--dark-sprint-completed-border);
 	--status-done-bg: var(--dark-status-done-bg);
 	--danger-text: var(--dark-danger-text);
+	--success-text: var(--dark-success-text);
 	--danger-bg: var(--dark-danger-bg);
 	--danger-border: var(--dark-danger-border);
 	--warning-bg: var(--dark-warning-bg);
@@ -288,6 +303,8 @@
 		--accent: var(--dark-accent);
 		--on-accent: var(--dark-on-accent);
 		--elevation-sm: var(--dark-elevation-sm);
+		--elevation-md: var(--dark-elevation-md);
+		--elevation-lg: var(--dark-elevation-lg);
 		--priority-urgent-text: var(--dark-priority-urgent-text);
 		--priority-urgent-bg: var(--dark-priority-urgent-bg);
 		--priority-high-text: var(--dark-priority-high-text);
@@ -313,6 +330,7 @@
 		--sprint-completed-border: var(--dark-sprint-completed-border);
 		--status-done-bg: var(--dark-status-done-bg);
 		--danger-text: var(--dark-danger-text);
+		--success-text: var(--dark-success-text);
 		--danger-bg: var(--dark-danger-bg);
 		--danger-border: var(--dark-danger-border);
 		--warning-bg: var(--dark-warning-bg);

@@ -6,13 +6,13 @@ describe("Table", () => {
 	it("renders a table with the base class", () => {
 		render(<Table>content</Table>);
 		const table = screen.getByRole("table");
-		expect(table.className).toBe("w-full border-collapse text-[0.9rem]");
+		expect(table.className).toBe("w-full border-collapse text-sm");
 	});
 
 	it("passes through an extra class", () => {
 		render(<Table class="extra">content</Table>);
 		const table = screen.getByRole("table");
-		expect(table.className).toBe("w-full border-collapse text-[0.9rem] extra");
+		expect(table.className).toBe("w-full border-collapse text-sm extra");
 	});
 });
 
@@ -47,7 +47,7 @@ describe("TableCell", () => {
 		);
 		const cell = screen.getByRole("cell", { name: "Value" });
 		expect(cell.className).toBe(
-			"px-3 py-2 border-b border-border align-middle [tr:last-child_&]:border-b-0 font-mono text-[0.8rem] text-text-muted"
+			"px-3 py-2 border-b border-border align-middle [tr:last-child_&]:border-b-0 font-mono text-ui text-text-muted"
 		);
 	});
 

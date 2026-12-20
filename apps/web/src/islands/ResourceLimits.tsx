@@ -1,4 +1,5 @@
 import { useEffect, useState } from "preact/hooks";
+import { formatDateTime } from "../lib/date";
 import { ApiError, apiFetch } from "../utils/api-client";
 
 interface LimitEntry {
@@ -194,8 +195,8 @@ export default function ResourceLimits({ workspaceSlug }: { workspaceSlug?: stri
 			))}
 			<p class="text-xs text-text-muted">
 				Free-plan limits as of {data.limitsAsOf}. Usage measured at{" "}
-				{new Date(data.generatedAt * 1000).toLocaleString()} and refreshed every 6 hours; limits are
-				Cloudflare's published Free-plan numbers, not live quotas.
+				{formatDateTime(data.generatedAt)} and refreshed every 6 hours; limits are Cloudflare's
+				published Free-plan numbers, not live quotas.
 			</p>
 		</div>
 	);

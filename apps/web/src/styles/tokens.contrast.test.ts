@@ -89,6 +89,13 @@ describe.each(["light", "dark"])("%s theme contrast floors", (theme) => {
 		expect(contrast(text, tint)).toBeGreaterThanOrEqual(4.5);
 	});
 
+	it("success text is ≥4.5:1 on the page and the success tint (WCAG 1.4.3)", () => {
+		const tint = over(parseColor(token(`${theme}-success-bg`)), bg);
+		const text = parseColor(token(`${theme}-success-text`)).rgb;
+		expect(contrast(text, bg)).toBeGreaterThanOrEqual(4.5);
+		expect(contrast(text, tint)).toBeGreaterThanOrEqual(4.5);
+	});
+
 	it("text on the accent colour (--on-accent) is ≥4.5:1 (WCAG 1.4.3)", () => {
 		const accent = parseColor(token(`${theme}-accent`)).rgb;
 		const onAccent = parseColor(token(`${theme}-on-accent`)).rgb;

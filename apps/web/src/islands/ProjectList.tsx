@@ -38,7 +38,7 @@ function deriveKey(name: string): string {
 }
 
 const KEY_BADGE_CLASS =
-	"font-mono text-[0.7rem] font-medium px-1.5 py-0.5 rounded bg-surface border border-border" +
+	"font-mono text-xs font-medium px-1.5 py-0.5 rounded-sm bg-surface border border-border" +
 	" text-text-muted leading-6";
 
 interface ProjectCreateFormProps {
@@ -111,16 +111,16 @@ function ProjectCreateForm({
 			</div>
 
 			{formError && (
-				<p role="alert" class="m-0 text-xs text-red-600">
+				<p role="alert" class="m-0 text-xs text-danger-text">
 					{formError}
 				</p>
 			)}
 
 			<div class="flex gap-2 justify-end">
-				<Button type="button" variant="outline" size="sm" onClick={onCancel} disabled={submitting}>
+				<Button type="button" variant="outline" onClick={onCancel} disabled={submitting}>
 					Cancel
 				</Button>
-				<Button type="submit" variant="primary" size="sm" disabled={submitting}>
+				<Button type="submit" variant="primary" disabled={submitting}>
 					{submitting ? "Creating…" : "Create project"}
 				</Button>
 			</div>
@@ -262,7 +262,7 @@ function ProjectCard({ project }: { project: Project }) {
 					: `/projects/view?projectId=${encodeURIComponent(project.id)}`
 			}
 			interactive
-			class={`shadow-xs${archived ? " opacity-60" : ""}`}
+			class={`shadow-elevation-sm${archived ? " opacity-60" : ""}`}
 		>
 			<div class="flex items-center gap-2">
 				<span class="font-bold text-text-base text-base">{project.name}</span>
@@ -322,7 +322,7 @@ export default function ProjectList({ workspaceSlug }: { workspaceSlug?: string 
 	if (loading) return <p aria-live="polite">Loading projects…</p>;
 	if (error)
 		return (
-			<p role="alert" class="text-red-600">
+			<p role="alert" class="text-danger-text">
 				Failed to load projects: {error}
 			</p>
 		);
@@ -337,7 +337,7 @@ export default function ProjectList({ workspaceSlug }: { workspaceSlug?: string 
 					</p>
 				) : (
 					!createForm.formOpen && (
-						<Button type="button" variant="primary" size="sm" onClick={createForm.open}>
+						<Button type="button" variant="primary" onClick={createForm.open}>
 							<PlusIcon className="h-4 w-4" aria-hidden="true" /> New project
 						</Button>
 					)

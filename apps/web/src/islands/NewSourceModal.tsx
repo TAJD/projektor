@@ -69,7 +69,7 @@ function NewSourceForm({
 			{projects && projects.length > 1 && (
 				<div class="mb-[0.875rem]">
 					{/* biome-ignore lint/a11y/noLabelWithoutControl: Select uses ariaLabel for accessibility */}
-					<label class="block text-[0.78rem] font-semibold text-text-muted mb-[0.3rem] uppercase tracking-[0.04em]">
+					<label class="block text-ui font-semibold text-text-muted mb-[0.3rem] uppercase tracking-[0.04em]">
 						Project
 					</label>
 					<Select
@@ -82,7 +82,7 @@ function NewSourceForm({
 			)}
 			<div class="mb-[0.875rem]">
 				<label
-					class="block text-[0.78rem] font-semibold text-text-muted mb-[0.3rem] uppercase tracking-[0.04em]"
+					class="block text-ui font-semibold text-text-muted mb-[0.3rem] uppercase tracking-[0.04em]"
 					for="fs-name"
 				>
 					Name *
@@ -97,7 +97,7 @@ function NewSourceForm({
 			</div>
 			<div class="mb-[0.875rem]">
 				<label
-					class="block text-[0.78rem] font-semibold text-text-muted mb-[0.3rem] uppercase tracking-[0.04em]"
+					class="block text-ui font-semibold text-text-muted mb-[0.3rem] uppercase tracking-[0.04em]"
 					for="fs-desc"
 				>
 					Description
@@ -111,7 +111,7 @@ function NewSourceForm({
 			</div>
 			<div class="mb-[0.875rem]">
 				<label
-					class="block text-[0.78rem] font-semibold text-text-muted mb-[0.3rem] uppercase tracking-[0.04em]"
+					class="block text-ui font-semibold text-text-muted mb-[0.3rem] uppercase tracking-[0.04em]"
 					for="fs-origins"
 				>
 					Allowed origins (one per line, optional)
@@ -130,10 +130,10 @@ function NewSourceForm({
 				</p>
 			</div>
 			<div class="flex gap-2">
-				<Button type="submit" variant="primary" size="sm" disabled={creating || !name.trim()}>
+				<Button type="submit" variant="primary" disabled={creating || !name.trim()}>
 					{creating ? "Creating…" : "Create source"}
 				</Button>
-				<Button type="button" variant="outline" size="sm" onClick={onCancel} disabled={creating}>
+				<Button type="button" variant="outline" onClick={onCancel} disabled={creating}>
 					Cancel
 				</Button>
 			</div>
@@ -199,11 +199,11 @@ export default function NewSourceModal({
 
 			{newToken ? (
 				<div class="flex flex-col gap-3">
-					<p class="m-0 text-[0.8rem] text-danger-text">
+					<p class="m-0 text-ui text-danger-text">
 						Copy the token now. It is shown only once; rotate the source if you lose it.
 					</p>
 					<FeedbackSetupSnippet token={newToken} />
-					<Button type="button" variant="primary" size="sm" class="w-fit" onClick={onClose}>
+					<Button type="button" variant="primary" class="w-fit" onClick={onClose}>
 						Done
 					</Button>
 				</div>

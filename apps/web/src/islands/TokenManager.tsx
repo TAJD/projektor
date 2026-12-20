@@ -4,7 +4,9 @@ import { apiFetch } from "../utils/api-client";
 import { formatUnixDate } from "../utils/date-input";
 import { resolveWorkspaceSlug } from "../utils/workspace";
 import { Button } from "./ui/Button";
+import { ConfirmDialog } from "./ui/ConfirmDialog";
 import { EmptyState } from "./ui/EmptyState";
+import { FormError } from "./ui/FormError";
 import { Input } from "./ui/Input";
 import { ExclamationTriangleIcon, PlusIcon } from "./ui/icons";
 import { Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRow } from "./ui/Table";
@@ -36,9 +38,9 @@ const SCOPE_READ = ["read"];
 const SCOPE_READWRITE = ["read", "write"];
 
 const TOKEN_CODE_CLASS =
-	"flex-1 font-mono text-[0.8rem] px-2 py-[0.375rem] bg-bg border border-border rounded text-text-base break-all";
+	"flex-1 font-mono text-ui px-2 py-[0.375rem] bg-bg border border-border rounded-sm text-text-base break-all";
 const MCP_COMMAND_CLASS =
-	"font-mono text-xs px-3 py-2 bg-bg border border-border rounded text-text-muted break-all " +
+	"font-mono text-xs px-3 py-2 bg-bg border border-border rounded-sm text-text-muted break-all " +
 	"whitespace-pre-wrap leading-[1.6]";
 
 function parseScopes(raw: string): string[] {
@@ -249,27 +251,25 @@ function NewTokenPanel({
 	const command = buildMcpCommand(mcpCommandTemplate, mcpUrl, workspaceSlug, newToken.token);
 	return (
 		<div class="bg-surface border border-border rounded-md p-4 mt-4">
-			<p class="m-0 mb-2 font-semibold text-[0.9rem] text-text-base">
-				Token created: <span class="font-mono text-[0.8rem] text-text-muted">{newToken.name}</span>
+			<p class="m-0 mb-2 font-semibold text-sm text-text-base">
+				Token created: <span class="font-mono text-ui text-text-muted">{newToken.name}</span>
 			</p>
-			<p class="text-danger-text text-[0.8rem] my-1 flex items-center gap-1.5">
+			<p class="text-danger-text text-ui my-1 flex items-center gap-1.5">
 				<ExclamationTriangleIcon className="h-4 w-4" aria-hidden="true" /> Copy this token now — you
 				won't be able to see it again.
 			</p>
 			<div class="flex items-center gap-2 my-2">
 				<code class={TOKEN_CODE_CLASS}>{newToken.token}</code>
-				<Button variant="outline" size="sm" onClick={() => copyToClipboard(newToken.token)}>
+				<Button variant="outline" onClick={() => copyToClipboard(newToken.token)}>
 					Copy
 				</Button>
 			</div>
 
 			{(mcpCommandTemplate || mcpUrl) && (
 				<div class="mt-4">
-					<p class="m-0 mb-[0.375rem] text-[0.8rem] font-semibold text-text-muted">
-						Connect to Claude:
-					</p>
+					<p class="m-0 mb-[0.375rem] text-ui font-semibold text-text-muted">Connect to Claude:</p>
 					<div class={MCP_COMMAND_CLASS}>{command}</div>
-					<Button variant="outline" size="sm" class="mt-2" onClick={() => copyToClipboard(command)}>
+					<Button variant="outline" class="mt-2" onClick={() => copyToClipboard(command)}>
 						Copy command
 					</Button>
 					<p class="m-0 mt-[0.375rem] text-xs text-text-muted">
@@ -279,7 +279,7 @@ function NewTokenPanel({
 			)}
 
 			<div class="mt-4">
-				<Button variant="outline" size="sm" onClick={onDone}>
+				<Button variant="outline" onClick={onDone}>
 					Done
 				</Button>
 			</div>
@@ -319,7 +319,7 @@ function CreateTokenForm({
 			<h3 class="m-0 mb-4 text-base font-semibold text-text-base">New API token</h3>
 
 			<div class="flex flex-col gap-1 mb-[0.875rem]">
-				<label class="text-[0.8rem] font-semibold text-text-muted" for="tok-name">
+				<label class="text-ui font-semibold text-text-muted" for="tok-name">
 					Name *
 				</label>
 				<Input
@@ -335,7 +335,7 @@ function CreateTokenForm({
 			</div>
 
 			<div class="flex flex-col gap-1 mb-[0.875rem]">
-				<span class="text-[0.8rem] font-semibold text-text-muted">Scope</span>
+				<span class="text-ui font-semibold text-text-muted">Scope</span>
 				<div class="flex flex-col gap-[0.375rem]">
 					<label class="flex items-center gap-2 cursor-pointer text-sm text-text-base">
 						<input
@@ -359,7 +359,7 @@ function CreateTokenForm({
 			</div>
 
 			<div class="flex flex-col gap-1 mb-[0.875rem]">
-				<label class="text-[0.8rem] font-semibold text-text-muted" for="tok-expiry">
+				<label class="text-ui font-semibold text-text-muted" for="tok-expiry">
 					Expires in (days, optional)
 				</label>
 				<Input
@@ -376,16 +376,16 @@ function CreateTokenForm({
 			</div>
 
 			{createError && (
-				<p role="alert" class="text-danger-text text-[0.8rem] m-0 mb-3">
+				<p role="alert" class="text-danger-text text-ui m-0 mb-3">
 					{createError}
 				</p>
 			)}
 
 			<div class="flex gap-2">
-				<Button type="submit" variant="primary" size="sm" disabled={creating || !createName.trim()}>
+				<Button type="submit" variant="primary" disabled={creating || !createName.trim()}>
 					{creating ? "Creating…" : "Create token"}
 				</Button>
-				<Button variant="outline" size="sm" onClick={onCancel} disabled={creating}>
+				<Button variant="outline" onClick={onCancel} disabled={creating}>
 					Cancel
 				</Button>
 			</div>
@@ -444,24 +444,11 @@ function CreateTokenSection(props: CreateTokenSectionProps) {
 
 interface TokenTableRowProps {
 	tok: ApiToken;
-	revokeId: string | null;
-	revoking: boolean;
-	revokeError: string | null;
 	onSelectRevoke: (id: string) => void;
-	onCancelRevoke: () => void;
-	onConfirmRevoke: (id: string) => void;
 }
 
-function TokenTableRow({
-	tok,
-	revokeId,
-	revoking,
-	revokeError,
-	onSelectRevoke,
-	onCancelRevoke,
-	onConfirmRevoke,
-}: TokenTableRowProps) {
-	const expiresClass = `text-[0.8rem] ${
+function TokenTableRow({ tok, onSelectRevoke }: TokenTableRowProps) {
+	const expiresClass = `text-ui ${
 		tok.expiresAt && tok.expiresAt < Date.now() / 1000 ? "text-danger-text" : "text-text-muted"
 	}`;
 	return (
@@ -474,75 +461,27 @@ function TokenTableRow({
 			</TableCell>
 			<TableCell muted>{formatDate(tok.lastUsedAt)}</TableCell>
 			<TableCell class="whitespace-nowrap">
-				<TokenRevokeControl
-					tok={tok}
-					revokeId={revokeId}
-					revoking={revoking}
-					revokeError={revokeError}
-					onSelectRevoke={onSelectRevoke}
-					onCancelRevoke={onCancelRevoke}
-					onConfirmRevoke={onConfirmRevoke}
-				/>
+				<TokenRevokeControl tok={tok} onSelectRevoke={onSelectRevoke} />
 			</TableCell>
 		</TableRow>
 	);
 }
 
-function TokenRevokeControl({
-	tok,
-	revokeId,
-	revoking,
-	revokeError,
-	onSelectRevoke,
-	onCancelRevoke,
-	onConfirmRevoke,
-}: TokenTableRowProps) {
-	if (revokeId === tok.id) {
-		return (
-			<span class="inline-flex gap-[0.375rem] items-center flex-wrap">
-				<span class="text-[0.8rem] text-text-muted">Revoke?</span>
-				<Button
-					variant="danger"
-					size="sm"
-					disabled={revoking}
-					onClick={() => onConfirmRevoke(tok.id)}
-				>
-					{revoking ? "…" : "Yes"}
-				</Button>
-				<Button variant="outline" size="sm" disabled={revoking} onClick={onCancelRevoke}>
-					No
-				</Button>
-				{revokeError && <span class="text-danger-text text-xs">{revokeError}</span>}
-			</span>
-		);
-	}
+function TokenRevokeControl({ tok, onSelectRevoke }: TokenTableRowProps) {
 	return (
-		<Button
-			variant="outline"
-			size="sm"
-			class="text-danger-text border-danger-border"
-			onClick={() => onSelectRevoke(tok.id)}
-		>
+		<Button variant="danger" size="sm" onClick={() => onSelectRevoke(tok.id)}>
 			Revoke
 		</Button>
 	);
 }
 
-function TokenMobileCards({
-	tokens,
-	revokeId,
-	revoking,
-	revokeError,
-	onSelectRevoke,
-	onCancelRevoke,
-	onConfirmRevoke,
-}: TokenTableProps) {
+function TokenMobileCards({ tokens, onSelectRevoke }: TokenTableProps) {
 	return (
 		<div class="hidden max-sm:flex max-sm:flex-col max-sm:gap-3">
 			{tokens.map((tok) => (
 				<div key={tok.id} class="py-3 px-4 border border-border rounded-md bg-surface">
-					<div class="text-[0.9rem] text-text-base font-medium mb-2">{tok.name}</div>
-					<dl class="grid grid-cols-[auto_1fr] gap-x-2 gap-y-1 text-[0.8rem] text-text-muted mb-3">
+					<div class="text-sm text-text-base font-medium mb-2">{tok.name}</div>
+					<dl class="grid grid-cols-[auto_1fr] gap-x-2 gap-y-1 text-ui text-text-muted mb-3">
 						<dt class="font-semibold">Scope</dt>
 						<dd class="m-0">{formatScopes(tok.scopes)}</dd>
 						<dt class="font-semibold">Created</dt>
@@ -556,15 +495,7 @@ function TokenMobileCards({
 						<dt class="font-semibold">Last used</dt>
 						<dd class="m-0">{formatDate(tok.lastUsedAt)}</dd>
 					</dl>
-					<TokenRevokeControl
-						tok={tok}
-						revokeId={revokeId}
-						revoking={revoking}
-						revokeError={revokeError}
-						onSelectRevoke={onSelectRevoke}
-						onCancelRevoke={onCancelRevoke}
-						onConfirmRevoke={onConfirmRevoke}
-					/>
+					<TokenRevokeControl tok={tok} onSelectRevoke={onSelectRevoke} />
 				</div>
 			))}
 		</div>
@@ -573,23 +504,10 @@ function TokenMobileCards({
 
 interface TokenTableProps {
 	tokens: ApiToken[];
-	revokeId: string | null;
-	revoking: boolean;
-	revokeError: string | null;
 	onSelectRevoke: (id: string) => void;
-	onCancelRevoke: () => void;
-	onConfirmRevoke: (id: string) => void;
 }
 
-function TokenTable({
-	tokens,
-	revokeId,
-	revoking,
-	revokeError,
-	onSelectRevoke,
-	onCancelRevoke,
-	onConfirmRevoke,
-}: TokenTableProps) {
+function TokenTable({ tokens, onSelectRevoke }: TokenTableProps) {
 	if (tokens.length === 0) {
 		return (
 			<EmptyState
@@ -615,29 +533,12 @@ function TokenTable({
 					</TableHead>
 					<TableBody>
 						{tokens.map((tok) => (
-							<TokenTableRow
-								key={tok.id}
-								tok={tok}
-								revokeId={revokeId}
-								revoking={revoking}
-								revokeError={revokeError}
-								onSelectRevoke={onSelectRevoke}
-								onCancelRevoke={onCancelRevoke}
-								onConfirmRevoke={onConfirmRevoke}
-							/>
+							<TokenTableRow key={tok.id} tok={tok} onSelectRevoke={onSelectRevoke} />
 						))}
 					</TableBody>
 				</Table>
 			</div>
-			<TokenMobileCards
-				tokens={tokens}
-				revokeId={revokeId}
-				revoking={revoking}
-				revokeError={revokeError}
-				onSelectRevoke={onSelectRevoke}
-				onCancelRevoke={onCancelRevoke}
-				onConfirmRevoke={onConfirmRevoke}
-			/>
+			<TokenMobileCards tokens={tokens} onSelectRevoke={onSelectRevoke} />
 		</>
 	);
 }
@@ -661,12 +562,7 @@ interface TokenManagerContentProps {
 	creating: boolean;
 	onSubmit: (e: Event) => void;
 	closeCreate: () => void;
-	revokeId: string | null;
-	revoking: boolean;
-	revokeError: string | null;
 	onSelectRevoke: (id: string) => void;
-	onCancelRevoke: () => void;
-	onConfirmRevoke: (id: string) => void;
 }
 
 function TokenManagerContent({
@@ -688,12 +584,7 @@ function TokenManagerContent({
 	creating,
 	onSubmit,
 	closeCreate,
-	revokeId,
-	revoking,
-	revokeError,
 	onSelectRevoke,
-	onCancelRevoke,
-	onConfirmRevoke,
 }: TokenManagerContentProps) {
 	return (
 		<div>
@@ -702,7 +593,7 @@ function TokenManagerContent({
 					{tokens.length} token{tokens.length !== 1 ? "s" : ""}
 				</p>
 				{!showCreate && (
-					<Button variant="primary" size="sm" onClick={openCreate}>
+					<Button variant="primary" onClick={openCreate}>
 						<PlusIcon className="h-4 w-4" aria-hidden="true" /> New token
 					</Button>
 				)}
@@ -729,15 +620,7 @@ function TokenManagerContent({
 				/>
 			)}
 
-			<TokenTable
-				tokens={tokens}
-				revokeId={revokeId}
-				revoking={revoking}
-				revokeError={revokeError}
-				onSelectRevoke={onSelectRevoke}
-				onCancelRevoke={onCancelRevoke}
-				onConfirmRevoke={onConfirmRevoke}
-			/>
+			<TokenTable tokens={tokens} onSelectRevoke={onSelectRevoke} />
 		</div>
 	);
 }
@@ -842,34 +725,43 @@ export default function TokenManager({ workspaceSlug: propWorkspaceSlug }: Props
 	}
 
 	return (
-		<TokenManagerContent
-			tokens={tokens}
-			showCreate={showCreate}
-			openCreate={openCreate}
-			newToken={newToken}
-			mcpCommandTemplate={mcpCommandTemplate}
-			mcpUrl={mcpUrl}
-			workspaceSlug={workspaceSlug}
-			nameInputRef={nameInputRef}
-			createName={createName}
-			setCreateName={setCreateName}
-			createScope={createScope}
-			setCreateScope={setCreateScope}
-			createExpiry={createExpiry}
-			setCreateExpiry={setCreateExpiry}
-			createError={createError}
-			creating={creating}
-			onSubmit={handleCreate}
-			closeCreate={closeCreate}
-			revokeId={revokeId}
-			revoking={revoking}
-			revokeError={revokeError}
-			onSelectRevoke={(id) => {
-				setRevokeId(id);
-				setRevokeError(null);
-			}}
-			onCancelRevoke={() => setRevokeId(null)}
-			onConfirmRevoke={handleRevoke}
-		/>
+		<>
+			<ConfirmDialog
+				open={revokeId !== null}
+				title="Revoke token?"
+				confirmLabel={revoking ? "…" : "Yes"}
+				cancelLabel="No"
+				busy={revoking}
+				onConfirm={() => revokeId && handleRevoke(revokeId)}
+				onCancel={() => setRevokeId(null)}
+			>
+				Revoke “{tokens.find((t) => t.id === revokeId)?.name}”? Anything using it stops working.
+				{revokeError && <FormError class="mt-2">{revokeError}</FormError>}
+			</ConfirmDialog>
+			<TokenManagerContent
+				tokens={tokens}
+				showCreate={showCreate}
+				openCreate={openCreate}
+				newToken={newToken}
+				mcpCommandTemplate={mcpCommandTemplate}
+				mcpUrl={mcpUrl}
+				workspaceSlug={workspaceSlug}
+				nameInputRef={nameInputRef}
+				createName={createName}
+				setCreateName={setCreateName}
+				createScope={createScope}
+				setCreateScope={setCreateScope}
+				createExpiry={createExpiry}
+				setCreateExpiry={setCreateExpiry}
+				createError={createError}
+				creating={creating}
+				onSubmit={handleCreate}
+				closeCreate={closeCreate}
+				onSelectRevoke={(id) => {
+					setRevokeId(id);
+					setRevokeError(null);
+				}}
+			/>
+		</>
 	);
 }

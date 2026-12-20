@@ -24,13 +24,13 @@ const TABS: Array<{ label: string; path: string }> = [
 ];
 
 const KEY_BADGE_CLASS =
-	"font-mono text-[0.72rem] font-medium px-[0.4rem] py-[0.1rem] rounded-[3px] bg-surface border border-border" +
+	"font-mono text-xs font-medium px-[0.4rem] py-[0.1rem] rounded-sm bg-surface border border-border" +
 	" text-text-muted";
 
 const TAB_BASE_CLASS =
 	"inline-flex items-center shrink-0 whitespace-nowrap px-3 py-2 rounded-t-md text-sm font-medium no-underline" +
 	" border border-b-0 -mb-px transition-[color,background] duration-100 max-sm:px-2.5 max-sm:py-1.5" +
-	" max-sm:text-[0.8125rem]";
+	" max-sm:text-ui";
 
 function tabClass(active: boolean): string {
 	return `${TAB_BASE_CLASS} ${
@@ -266,9 +266,7 @@ export default function ProjectNav({ workspaceSlug, pageLabel }: Props) {
 		<div class="border-b border-border bg-nav-bg">
 			<div class="flex items-center gap-2 px-6 pt-3 pb-[0.375rem] max-sm:px-3 max-sm:pt-1.5 max-sm:pb-1">
 				<a href={overviewHref} class="no-underline">
-					<h2 class="m-0 text-[0.9375rem] max-sm:text-[0.8125rem] font-semibold text-text-base">
-						{project.name}
-					</h2>
+					<h2 class="m-0 text-sm max-sm:text-ui font-semibold text-text-base">{project.name}</h2>
 				</a>
 				<span class={KEY_BADGE_CLASS} style={projectBadgeStyle(project.color)}>
 					{project.key}
@@ -318,7 +316,7 @@ export default function ProjectNav({ workspaceSlug, pageLabel }: Props) {
 								id={moreMenuId}
 								role="menu"
 								aria-label="More project sections"
-								class="absolute right-0 top-full z-10 mt-1 flex min-w-[10rem] flex-col rounded-md border border-border bg-bg py-1 shadow-md"
+								class="absolute right-0 top-full z-10 mt-1 flex min-w-[10rem] flex-col rounded-md border border-border bg-bg py-1 shadow-elevation-md"
 							>
 								{overflowTabs.map((tab) => {
 									const active = isTabActive(tab.path, activePath);

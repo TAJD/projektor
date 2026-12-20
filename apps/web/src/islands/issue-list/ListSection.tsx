@@ -64,7 +64,7 @@ function DesktopTable({
 }: RowsProps & { sortBy: SortKey; sortDir: "asc" | "desc"; onSort: (key: SortKey) => void }) {
 	return (
 		<div class="overflow-x-auto max-sm:hidden">
-			<table class="w-full border-collapse text-[0.9rem]">
+			<table class="w-full border-collapse text-sm">
 				<thead>
 					<tr class="bg-surface">
 						<SortableHeader
@@ -113,7 +113,7 @@ function DesktopTable({
 								<td class="px-3 py-2 align-middle whitespace-nowrap">
 									<a
 										href={issueUrl(issue.project_key, issue.number, issue.title, issue.id)}
-										class="text-text-muted font-mono text-[0.8rem] no-underline hover:underline focus:underline"
+										class="text-text-muted font-mono text-ui no-underline hover:underline focus:underline"
 										style={projectRefStyle(
 											projectColorForIssue(projects, issue.project_id ?? null)
 										)}
@@ -184,12 +184,12 @@ function MobileCards({
 						class="block no-underline mb-2 group"
 					>
 						<span
-							class="block font-mono text-[0.75rem] text-text-muted mb-0.5"
+							class="block font-mono text-xs text-text-muted mb-0.5"
 							style={projectRefStyle(projectColorForIssue(projects, issue.project_id ?? null))}
 						>
 							{formatIssueRef(issue.project_key, issue.number)}
 						</span>
-						<span class="block text-[0.95rem] leading-snug text-text-base font-medium group-hover:underline group-focus:underline">
+						<span class="block text-sm leading-snug text-text-base font-medium group-hover:underline group-focus:underline">
 							{issue.title}
 						</span>
 					</a>

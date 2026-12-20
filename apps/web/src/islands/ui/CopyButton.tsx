@@ -17,7 +17,7 @@ export function CopyButton({
 		}
 	}
 	return (
-		<Button type="button" variant="outline" size="sm" onClick={copy} aria-label={label}>
+		<Button type="button" variant="outline" onClick={copy} aria-label={label}>
 			{copied ? "Copied" : idleText}
 		</Button>
 	);

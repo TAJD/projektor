@@ -7,6 +7,7 @@ import type { Member, SprintOption } from "../issue-detail-helpers";
 import MarkdownEditor from "../LazyMarkdownEditor";
 import { Button } from "../ui/Button";
 import { useModalFocus } from "../ui/Dialog";
+import { Input } from "../ui/Input";
 import MultiSelect from "../ui/MultiSelect";
 import Select from "../ui/Select";
 import TagPicker from "../ui/TagPicker";
@@ -17,7 +18,7 @@ import type { ProjectMeta } from "./types";
 // menu's own <li> options (not interactive content) forwarded their clicks to it too.
 // Matches EpicList.tsx's create-epic form; the Select names itself via `ariaLabel`.
 const FIELD_CAPTION_CLASS =
-	"block text-[0.78rem] font-semibold text-text-muted mb-[0.3rem] uppercase tracking-[0.04em]";
+	"block text-ui font-semibold text-text-muted mb-[0.3rem] uppercase tracking-[0.04em]";
 
 interface CreateIssueModalProps {
 	createTitle: string;
@@ -254,9 +255,9 @@ export default function CreateIssueModal(props: CreateIssueModalProps) {
 						)}
 
 						<div class="mb-[0.875rem]">
-							<label class="block text-[0.78rem] font-semibold text-text-muted uppercase tracking-[0.04em]">
+							<label class="block text-ui font-semibold text-text-muted uppercase tracking-[0.04em]">
 								Title *
-								<input
+								<Input
 									type="text"
 									value={createTitle}
 									onInput={(e) => setCreateTitle((e.target as HTMLInputElement).value)}
@@ -268,10 +269,7 @@ export default function CreateIssueModal(props: CreateIssueModalProps) {
 									// non-touch/desktop is a UX behaviour change and needs a human call.
 									// biome-ignore lint/a11y/noAutofocus: intentional — modal opens on user action
 									autoFocus
-									class={[
-										"w-full px-3 py-2 border border-border rounded bg-bg text-text-base box-border text-[0.9rem]",
-										"font-normal normal-case tracking-normal mt-[0.3rem]",
-									].join(" ")}
+									class="w-full font-normal normal-case tracking-normal mt-[0.3rem]"
 								/>
 							</label>
 						</div>
@@ -282,7 +280,7 @@ export default function CreateIssueModal(props: CreateIssueModalProps) {
 							    here the editor toolbar's Bold button — so every tap in the editor body ran
 							    Bold. The editor names itself via ariaLabel instead. */}
 							{/* biome-ignore lint/a11y/noLabelWithoutControl: caption for MarkdownEditor, which has no associable control */}
-							<label class="block text-[0.78rem] font-semibold text-text-muted mb-[0.3rem] uppercase tracking-[0.04em]">
+							<label class="block text-ui font-semibold text-text-muted mb-[0.3rem] uppercase tracking-[0.04em]">
 								Description
 							</label>
 							<MarkdownEditor

@@ -25,10 +25,10 @@ function EditorFallback({
 	autoFocus,
 }: Props) {
 	return (
-		<div class="flex flex-col border border-border rounded overflow-hidden bg-bg normal-case font-normal">
+		<div class="flex flex-col border border-border rounded-sm overflow-hidden bg-bg normal-case font-normal">
 			<div
 				class={
-					"px-2 py-[2px] text-[0.7rem] text-text-muted bg-surface border-b border-border " +
+					"px-2 py-[2px] text-xs text-text-muted bg-surface border-b border-border " +
 					"shrink-0 uppercase tracking-[0.06em]"
 				}
 			>
@@ -42,7 +42,7 @@ function EditorFallback({
 				autoFocus={autoFocus}
 				style={{ minHeight }}
 				class="w-full px-3 py-2 border-0 resize-y box-border bg-bg text-text-base font-mono
-					text-base sm:text-sm leading-[1.6] focus:outline-hidden"
+					text-base sm:text-sm leading-[1.6]"
 			/>
 		</div>
 	);

@@ -170,7 +170,7 @@ function EpicListHeader(props: EpicListHeaderProps) {
 				isSearchActive={false}
 			/>
 			{props.epicTypeId && (
-				<Button variant="primary" size="sm" onClick={props.onOpenCreate}>
+				<Button variant="primary" onClick={props.onOpenCreate}>
 					<PlusIcon className="h-4 w-4" aria-hidden="true" /> New epic
 				</Button>
 			)}
@@ -573,7 +573,7 @@ function EpicMobileCard({ ep, rollup }: EpicRowProps) {
 				{ep.title}
 			</a>
 			<div class="flex justify-between items-center gap-2">
-				<span class="font-medium text-[0.8rem]" style={{ color: statusColor }}>
+				<span class="font-medium text-ui" style={{ color: statusColor }}>
 					{statusDisplayName(ep.status_name, ep.status_key)}
 				</span>
 				<span class="text-xs font-medium">{PRIORITY_LABEL[ep.priority] ?? ep.priority}</span>
@@ -605,12 +605,12 @@ function EpicRow({ ep, rollup }: EpicRowProps) {
 				</a>
 			</td>
 			<td class={CELL_CLASS}>
-				<span class="font-medium text-[0.8rem]" style={{ color: statusColor }}>
+				<span class="font-medium text-ui" style={{ color: statusColor }}>
 					{statusDisplayName(ep.status_name, ep.status_key)}
 				</span>
 			</td>
 			<td class={CELL_CLASS}>
-				<span class="inline-flex items-center px-[0.45rem] py-[0.1rem] rounded-[3px] text-xs font-medium">
+				<span class="inline-flex items-center px-[0.45rem] py-[0.1rem] rounded-sm text-xs font-medium">
 					{PRIORITY_LABEL[ep.priority] ?? ep.priority}
 				</span>
 			</td>
@@ -690,7 +690,7 @@ function CreateEpicModal({
 					<div class="mb-[0.875rem]">
 						<label
 							htmlFor="create-epic-title"
-							class="block text-[0.78rem] font-semibold text-text-muted mb-[0.3rem] uppercase tracking-[0.04em]"
+							class="block text-ui font-semibold text-text-muted mb-[0.3rem] uppercase tracking-[0.04em]"
 						>
 							Title *
 						</label>
@@ -709,7 +709,7 @@ function CreateEpicModal({
 						{projects.length > 1 && (
 							<div>
 								{/* biome-ignore lint/a11y/noLabelWithoutControl: Select uses ariaLabel for accessibility */}
-								<label class="block text-[0.78rem] font-semibold text-text-muted mb-[0.3rem] uppercase tracking-[0.04em]">
+								<label class="block text-ui font-semibold text-text-muted mb-[0.3rem] uppercase tracking-[0.04em]">
 									Project
 								</label>
 								<Select
@@ -723,7 +723,7 @@ function CreateEpicModal({
 
 						<div>
 							{/* biome-ignore lint/a11y/noLabelWithoutControl: Select uses ariaLabel for accessibility */}
-							<label class="block text-[0.78rem] font-semibold text-text-muted mb-[0.3rem] uppercase tracking-[0.04em]">
+							<label class="block text-ui font-semibold text-text-muted mb-[0.3rem] uppercase tracking-[0.04em]">
 								Priority
 							</label>
 							<Select

@@ -10,13 +10,15 @@ import { ApiError, apiFetch } from "../utils/api-client";
 import { PROJECT_COLORS } from "../utils/project-color";
 import { resolveWorkspaceSlug } from "../utils/workspace";
 import { Button } from "./ui/Button";
+import { ConfirmDialog } from "./ui/ConfirmDialog";
+import { FormError } from "./ui/FormError";
+import { Input } from "./ui/Input";
 import { CheckIcon } from "./ui/icons";
 import { TagChip } from "./ui/TagChips";
 
 const HEADING_CLASS =
 	"text-xs font-semibold text-text-muted uppercase tracking-[0.05em] m-0 mb-2 outline-none";
-const INPUT_CLASS =
-	"flex-1 min-w-0 px-2 py-1 border border-border rounded text-sm bg-bg text-text-base font-[inherit]";
+const INPUT_CLASS = "flex-1 min-w-0";
 const ALERT_CLASS = "m-0 mt-1 text-xs text-danger-text";
 
 const issueCount = (n: number) => `${n} issue${n === 1 ? "" : "s"}`;
@@ -128,7 +130,7 @@ function ColorSwatches({
 						aria-pressed={selected}
 						disabled={disabled}
 						onClick={() => onPick(c.value)}
-						class="w-10 h-11 p-0 border-0 bg-transparent rounded-full cursor-pointer disabled:opacity-50 inline-flex items-center justify-center"
+						class="w-10 h-11 p-0 border-0 bg-transparent rounded-full cursor-pointer disabled:opacity-(--disabled-opacity) inline-flex items-center justify-center"
 					>
 						<span
 							aria-hidden="true"
@@ -261,8 +263,8 @@ function TagEditForm({
 				}
 			}}
 		>
-			<input
-				ref={inputRef}
+			<Input
+				inputRef={inputRef}
 				class={INPUT_CLASS}
 				value={name}
 				maxLength={TAG_NAME_MAX}
@@ -277,26 +279,20 @@ function TagEditForm({
 						{mergeMessage(tag, merge, trimTagName(name), color !== tag.color ? color : undefined)}
 					</p>
 					<div class="flex gap-2 flex-wrap">
-						<Button
-							type="button"
-							variant="danger"
-							size="sm"
-							disabled={busy}
-							onClick={() => submit(merge)}
-						>
+						<Button type="button" variant="danger" disabled={busy} onClick={() => submit(merge)}>
 							{busy ? "Merging…" : `Merge into “${merge.target.name}”`}
 						</Button>
-						<Button type="button" variant="outline" size="sm" disabled={busy} onClick={cancel}>
+						<Button type="button" variant="outline" disabled={busy} onClick={cancel}>
 							Back
 						</Button>
 					</div>
 				</div>
 			) : (
 				<div class="flex gap-2 flex-wrap">
-					<Button type="submit" variant="primary" size="sm" disabled={busy}>
+					<Button type="submit" variant="primary" disabled={busy}>
 						{busy ? "Saving…" : "Save"}
 					</Button>
-					<Button type="button" variant="outline" size="sm" disabled={busy} onClick={cancel}>
+					<Button type="button" variant="outline" disabled={busy} onClick={cancel}>
 						Cancel
 					</Button>
 				</div>
@@ -317,18 +313,8 @@ function TagDeleteConfirm({
 }: Readonly<{ tag: ProjectTag; actions: TagActions; onDone: Done }>) {
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
-	const ref = useRef<HTMLFieldSetElement>(null);
-	const focusedOnce = useRef(false);
 	useSwallowEscape(busy);
-
-	useEffect(() => {
-		if (busy) return;
-		if (focusedOnce.current && !focusIsFree(ref.current)) return;
-		focusedOnce.current = true;
-		focusFirstButton(ref.current);
-	}, [busy, error]);
-
-	async function confirm() {
+	async function remove() {
 		setBusy(true);
 		setError(null);
 		try {
@@ -342,16 +328,13 @@ function TagDeleteConfirm({
 	}
 
 	return (
-		<fieldset
-			ref={ref}
-			class="flex flex-col gap-2 w-full min-w-0 border-0 p-0 m-0"
-			aria-label={`Delete tag ${tag.name}`}
-			onKeyDown={(e) => {
-				if (e.key === "Escape") {
-					e.preventDefault();
-					if (!busy) onDone(null);
-				}
-			}}
+		<ConfirmDialog
+			open
+			title={`Delete tag ${tag.name}`}
+			confirmLabel={busy ? "Deleting…" : "Delete tag"}
+			busy={busy}
+			onConfirm={remove}
+			onCancel={() => onDone(null)}
 		>
 			<p class="m-0 text-sm text-text-base">
 				Delete “{tag.name}”?{" "}
@@ -359,26 +342,8 @@ function TagDeleteConfirm({
 					? `It will be removed from ${issueCount(tag.usageCount)}.`
 					: "No issues use it."}
 			</p>
-			<div class="flex gap-2 flex-wrap">
-				<Button
-					type="button"
-					variant="outline"
-					size="sm"
-					disabled={busy}
-					onClick={() => onDone(null)}
-				>
-					Cancel
-				</Button>
-				<Button type="button" variant="danger" size="sm" disabled={busy} onClick={confirm}>
-					{busy ? "Deleting…" : "Delete tag"}
-				</Button>
-			</div>
-			{error && (
-				<p role="alert" class={ALERT_CLASS}>
-					{error}
-				</p>
-			)}
-		</fieldset>
+			{error && <FormError class="mt-2">{error}</FormError>}
+		</ConfirmDialog>
 	);
 }
 
@@ -512,8 +477,8 @@ function AddTagForm({
 			}}
 		>
 			<div class="flex gap-2">
-				<input
-					ref={inputRef}
+				<Input
+					inputRef={inputRef}
 					class={INPUT_CLASS}
 					value={name}
 					maxLength={TAG_NAME_MAX}
@@ -522,7 +487,7 @@ function AddTagForm({
 					disabled={busy}
 					onInput={(e) => setName((e.target as HTMLInputElement).value)}
 				/>
-				<Button type="submit" variant="outline" size="sm" disabled={busy || !trimTagName(name)}>
+				<Button type="submit" variant="outline" disabled={busy || !trimTagName(name)}>
 					{busy ? "Adding…" : "Add tag"}
 				</Button>
 			</div>
@@ -594,7 +559,7 @@ export default function ProjectTagSettings({
 					<p role="alert" class="m-0 text-xs text-danger-text">
 						Couldn't check whether you can change tags.
 					</p>
-					<Button type="button" variant="outline" size="sm" onClick={retry}>
+					<Button type="button" variant="outline" onClick={retry}>
 						Retry
 					</Button>
 				</div>

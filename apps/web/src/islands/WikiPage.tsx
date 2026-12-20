@@ -1,5 +1,6 @@
 import { Fragment, type RefObject } from "preact";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
+import { formatDate, formatDateTime } from "../lib/date";
 import {
 	ensureProjectResolved,
 	resolvedProjectId,
@@ -26,11 +27,15 @@ import type { ProjectLookup as ProjectOption } from "./board-utils";
 import MarkdownEditor from "./LazyMarkdownEditor";
 import { PublicShareLink } from "./PublicShareLink";
 import { Button } from "./ui/Button";
+import { ButtonRow } from "./ui/ButtonRow";
 import { CopyButton } from "./ui/CopyButton";
 import { EmptyState } from "./ui/EmptyState";
+import { FormError } from "./ui/FormError";
+import { Input } from "./ui/Input";
 import { Bars3Icon, ChevronRightIcon, PlusIcon, XMarkIcon } from "./ui/icons";
 import { Popover } from "./ui/Popover";
 import Select, { type SelectOption } from "./ui/Select";
+import { useConfirm } from "./ui/useConfirm";
 
 /** Matches Base.astro's mobile `@media (max-width: 640px)` breakpoint. */
 const WIKI_MOBILE_QUERY = "(max-width: 640px)";
@@ -173,7 +178,7 @@ function WikiStatusPill({ status }: { status: string }) {
 	};
 	return (
 		<span
-			class="inline-flex items-center px-2 py-[0.1rem] rounded-full text-[0.72rem] font-semibold uppercase tracking-wide"
+			class="inline-flex items-center px-2 py-[0.1rem] rounded-full text-xs font-semibold uppercase tracking-wide"
 			style={{ background: style.bg, color: style.color }}
 		>
 			{status}
@@ -198,7 +203,7 @@ function WikiFreshnessBadge({ state }: { state: WikiFreshness["state"] }) {
 	if (!style) return null;
 	return (
 		<span
-			class="inline-flex items-center px-2 py-[0.1rem] rounded-full text-[0.72rem] font-semibold uppercase tracking-wide"
+			class="inline-flex items-center px-2 py-[0.1rem] rounded-full text-xs font-semibold uppercase tracking-wide"
 			style={{ background: style.bg, color: style.color }}
 		>
 			{style.label}
@@ -207,7 +212,7 @@ function WikiFreshnessBadge({ state }: { state: WikiFreshness["state"] }) {
 }
 
 const WIKI_TAG_CHIP_CLASS =
-	"inline-flex items-center px-2 py-[0.1rem] mr-1 mb-1 rounded-full text-[0.72rem] " +
+	"inline-flex items-center px-2 py-[0.1rem] mr-1 mb-1 rounded-full text-xs " +
 	"bg-bg border border-border text-text-base";
 
 function TagChips({ tags }: { tags: string[] | undefined | null }) {
@@ -236,7 +241,7 @@ function WikiMetadataBadges({ page }: { page: WikiPageData }) {
 			{page.type && (
 				<span
 					class={
-						"inline-flex items-center px-2 py-[0.1rem] rounded-full text-[0.72rem] font-semibold " +
+						"inline-flex items-center px-2 py-[0.1rem] rounded-full text-xs font-semibold " +
 						"uppercase tracking-wide bg-bg border border-border text-text-muted"
 					}
 				>
@@ -251,7 +256,7 @@ function WikiMetadataBadges({ page }: { page: WikiPageData }) {
 			{page.owners.length > 0 && <span>Owners: {page.owners.join(", ")}</span>}
 			{page.verified_at && (
 				<span>
-					Verified {new Date(page.verified_at * 1000).toLocaleDateString()}
+					Verified {formatDate(page.verified_at)}
 					{page.verified_by ? ` by ${page.verified_by}` : ""}
 				</span>
 			)}
@@ -314,7 +319,7 @@ function WikiMetadataCard({
 		<div
 			class={
 				"flex flex-wrap items-center gap-2 mb-4 p-3 border border-border rounded-lg " +
-				"bg-surface text-[0.8rem] text-text-muted"
+				"bg-surface text-ui text-text-muted"
 			}
 		>
 			<WikiMetadataBadges page={page} />
@@ -479,9 +484,8 @@ function getBreadcrumbs(pageId: string, map: Record<string, FlatEntry>): FlatEnt
 }
 
 const TREE_ITEM_BASE_CLASS = [
-	"block w-full text-left py-[0.375rem] px-2 rounded border-none cursor-pointer text-sm",
-	"bg-transparent text-text-base hover:bg-border focus-visible:outline-2",
-	"focus-visible:outline-accent focus-visible:outline-offset-2",
+	"block w-full text-left py-[0.375rem] px-2 rounded-sm border-none cursor-pointer text-sm",
+	"bg-transparent text-text-base hover:bg-border",
 ].join(" ");
 
 function TreeNodeItem({
@@ -542,9 +546,8 @@ function renderHighlightedExcerpt(excerpt: string) {
 }
 
 const SEARCH_RESULT_BUTTON_CLASS = [
-	"block w-full text-left py-[0.375rem] px-2 rounded border-none cursor-pointer text-sm",
-	"bg-transparent text-text-base hover:bg-border focus-visible:outline-2",
-	"focus-visible:outline-accent focus-visible:outline-offset-2",
+	"block w-full text-left py-[0.375rem] px-2 rounded-sm border-none cursor-pointer text-sm",
+	"bg-transparent text-text-base hover:bg-border",
 ].join(" ");
 
 function SearchResultMetaLine({ r }: { r: SearchResult }) {
@@ -572,7 +575,7 @@ function SearchResultButton({
 			<span class="font-medium">{r.title}</span>
 			<SearchResultMetaLine r={r} />
 			{r.excerpt && (
-				<span class="block text-[0.75rem] text-text-muted truncate">
+				<span class="block text-xs text-text-muted truncate">
 					{renderHighlightedExcerpt(r.excerpt)}
 				</span>
 			)}
@@ -589,8 +592,8 @@ function SearchResultsList({
 	results: SearchResult[];
 	onSelect: (slug: string) => void;
 }) {
-	if (loading) return <p class="text-[0.8rem] text-text-muted m-0">Searching…</p>;
-	if (results.length === 0) return <p class="text-[0.8rem] text-text-muted m-0">No results</p>;
+	if (loading) return <p class="text-ui text-text-muted m-0">Searching…</p>;
+	if (results.length === 0) return <p class="text-ui text-text-muted m-0">No results</p>;
 	return (
 		<ul class="list-none m-0 p-0">
 			{results.map((r) => (
@@ -614,9 +617,9 @@ function StalePagesList({
 	results: StalePageItem[];
 	onSelect: (slug: string) => void;
 }) {
-	if (loading) return <p class="text-[0.8rem] text-text-muted m-0">Loading…</p>;
+	if (loading) return <p class="text-ui text-text-muted m-0">Loading…</p>;
 	if (results.length === 0)
-		return <p class="text-[0.8rem] text-text-muted m-0">Nothing needs verification</p>;
+		return <p class="text-ui text-text-muted m-0">Nothing needs verification</p>;
 	return (
 		<ul class="list-none m-0 p-0">
 			{results.map((r) => (
@@ -648,9 +651,8 @@ function FilteredPagesList({
 	results: WikiListItem[];
 	onSelect: (slug: string) => void;
 }) {
-	if (loading) return <p class="text-[0.8rem] text-text-muted m-0">Loading…</p>;
-	if (results.length === 0)
-		return <p class="text-[0.8rem] text-text-muted m-0">No matching pages</p>;
+	if (loading) return <p class="text-ui text-text-muted m-0">Loading…</p>;
+	if (results.length === 0) return <p class="text-ui text-text-muted m-0">No matching pages</p>;
 	return (
 		<ul class="list-none m-0 p-0">
 			{results.map((r) => (
@@ -681,7 +683,7 @@ function PageTreeList({
 	slug: string;
 	onNavigate: (slug: string) => void;
 }) {
-	if (loading) return <p class="text-[0.8rem] text-text-muted m-0">Loading…</p>;
+	if (loading) return <p class="text-ui text-text-muted m-0">Loading…</p>;
 	return (
 		<ul class="list-none m-0 p-0">
 			{tree.map((node) => (
@@ -693,7 +695,7 @@ function PageTreeList({
 					onNavigate={onNavigate}
 				/>
 			))}
-			{tree.length === 0 && <li class="text-[0.8rem] text-text-muted">No pages yet</li>}
+			{tree.length === 0 && <li class="text-ui text-text-muted">No pages yet</li>}
 		</ul>
 	);
 }
@@ -742,7 +744,7 @@ function ScopeControl({
 
 	return (
 		<div class="mb-3">
-			<p class="m-0 mb-1 text-[0.7rem] text-text-muted">Scope</p>
+			<p class="m-0 mb-1 text-xs text-text-muted">Scope</p>
 			<Select
 				value={projectId}
 				options={options}
@@ -779,13 +781,13 @@ function WikiFilterBar({
 	const activeCount = [filterType, filterStatus, filterTags.trim()].filter(Boolean).length;
 	return (
 		<details class="wiki-filters mb-3 group" open={activeCount > 0}>
-			<summary class="cursor-pointer select-none text-[0.8rem] text-text-muted py-1 list-none flex items-center gap-1.5">
+			<summary class="cursor-pointer select-none text-ui text-text-muted py-1 list-none flex items-center gap-1.5">
 				<span aria-hidden="true" class="inline-flex transition-transform group-open:rotate-90">
 					<ChevronRightIcon className="h-4 w-4" aria-hidden="true" />
 				</span>
 				Filters
 				{activeCount > 0 && (
-					<span class="ml-1 px-1.5 rounded-full bg-accent text-on-accent text-[0.7rem] leading-[1.1rem]">
+					<span class="ml-1 px-1.5 rounded-full bg-accent text-on-accent text-xs leading-[1.1rem]">
 						{activeCount}
 					</span>
 				)}
@@ -803,12 +805,12 @@ function WikiFilterBar({
 					ariaLabel="Filter wiki pages by status"
 					onChange={onFilterStatusChange}
 				/>
-				<input
+				<Input
 					type="text"
 					value={filterTags}
 					onInput={(e) => onFilterTagsChange((e.target as HTMLInputElement).value)}
 					placeholder="Filter by tags (comma-separated)…"
-					class="w-full px-3 py-[0.375rem] border border-border rounded text-sm bg-bg text-text-base box-border"
+					class="w-full"
 					aria-label="Filter wiki pages by tags"
 				/>
 			</div>
@@ -896,16 +898,16 @@ function WikiSidebar({
 		>
 			<ScopeControl workspaceSlug={workspaceSlug} projectId={projectId} />
 			{!isPublicViewer && (
-				<Button variant="primary" onClick={onCreate} class="w-full mb-4 max-sm:min-h-[44px]">
+				<Button variant="primary" onClick={onCreate} class="w-full mb-4">
 					<PlusIcon className="h-4 w-4" aria-hidden="true" /> New page
 				</Button>
 			)}
-			<input
+			<Input
 				type="search"
 				value={searchQuery}
 				onInput={(e) => onSearchQueryChange((e.target as HTMLInputElement).value)}
 				placeholder="Search pages…"
-				class="w-full px-3 py-[0.375rem] mb-3 border border-border rounded text-sm bg-bg text-text-base box-border"
+				class="w-full mb-3"
 				aria-label="Search wiki pages"
 			/>
 			<WikiFilterBar
@@ -941,7 +943,7 @@ function WikiSidebar({
 				// biome-ignore lint/suspicious/noExplicitAny: Preact's JSX types don't declare onToggle on <details>
 				onToggle={((e: any) => onToggleStale(e.currentTarget.open)) as any}
 			>
-				<summary class="cursor-pointer text-[0.8rem] text-text-muted select-none py-1">
+				<summary class="cursor-pointer text-ui text-text-muted select-none py-1">
 					Needs verification
 				</summary>
 				<div class="pt-2">
@@ -1003,26 +1005,26 @@ function CreatePageForm({
 				<label htmlFor="create-title" class="block font-medium text-sm text-text-base mb-1">
 					Title <span class="text-danger-text">*</span>
 				</label>
-				<input
+				<Input
 					id="create-title"
 					type="text"
 					value={title}
 					onInput={(e) => onTitleChange((e.target as HTMLInputElement).value)}
 					placeholder="Page title"
-					class="w-full px-3 py-2 border border-border rounded text-sm bg-bg text-text-base box-border text-base"
+					class="w-full text-base"
 				/>
 			</div>
 			<div class="mb-4">
 				<label htmlFor="create-slug" class="block font-medium text-sm text-text-base mb-1">
 					Slug
 				</label>
-				<input
+				<Input
 					id="create-slug"
 					type="text"
 					value={slug}
 					onInput={(e) => onSlugChange((e.target as HTMLInputElement).value)}
 					placeholder="auto-derived-from-title"
-					class="w-full px-3 py-2 border border-border rounded text-sm bg-bg text-text-base box-border font-mono"
+					class="w-full font-mono"
 				/>
 			</div>
 			{templates.length > 0 && (
@@ -1062,7 +1064,7 @@ function CreatePageForm({
 }
 
 const BREADCRUMB_BUTTON_CLASS = [
-	"bg-transparent border-none cursor-pointer text-text-muted text-[0.8rem] p-0",
+	"bg-transparent border-none cursor-pointer text-text-muted text-ui p-0",
 	"underline decoration-transparent hover:text-accent hover:decoration-accent",
 ].join(" ");
 
@@ -1076,7 +1078,7 @@ function PageBreadcrumbs({
 	if (breadcrumbs.length <= 1) return null;
 	return (
 		<nav
-			class="wiki-breadcrumb text-[0.8rem] text-text-muted mb-3 flex flex-wrap gap-1 items-center"
+			class="wiki-breadcrumb text-ui text-text-muted mb-3 flex flex-wrap gap-1 items-center"
 			aria-label="Breadcrumb"
 		>
 			<button
@@ -1127,7 +1129,7 @@ function MovePageForm({
 	onCancel: () => void;
 }) {
 	return (
-		<div class="mb-4 p-3 border border-border rounded bg-surface">
+		<div class="mb-4 p-3 border border-border rounded-sm bg-surface">
 			<p class="m-0 mb-2 text-sm font-medium text-text-base">Move to a new parent page</p>
 			{error && (
 				<p role="alert" class="text-danger-text mb-2 text-sm">
@@ -1138,10 +1140,10 @@ function MovePageForm({
 				<div class="min-w-[220px]">
 					<Select value={value} options={options} ariaLabel="New parent page" onChange={onChange} />
 				</div>
-				<Button variant="primary" size="sm" onClick={onSubmit} disabled={saving}>
+				<Button variant="primary" onClick={onSubmit} disabled={saving}>
 					{saving ? "Moving…" : "Move"}
 				</Button>
-				<Button variant="outline" size="sm" onClick={onCancel} disabled={saving}>
+				<Button variant="outline" onClick={onCancel} disabled={saving}>
 					Cancel
 				</Button>
 			</div>
@@ -1223,13 +1225,13 @@ export function MoveToProjectForm({
 
 	if (projects !== null && !error && !canMoveOut) {
 		return (
-			<div class="mb-4 p-3 border border-border rounded bg-surface">
+			<div class="mb-4 p-3 border border-border rounded-sm bg-surface">
 				<p class="m-0 mb-1 text-sm font-medium text-text-base">Move to another project</p>
 				<p class="m-0 mb-2 text-sm text-text-muted">
 					Moving a page out of {source?.name ?? "this project"} removes it from that project, so it
 					needs project admin rights there, the same as deleting it. Ask a project admin to move it.
 				</p>
-				<Button variant="outline" size="sm" onClick={onCancel}>
+				<Button variant="outline" onClick={onCancel}>
 					Close
 				</Button>
 			</div>
@@ -1237,9 +1239,9 @@ export function MoveToProjectForm({
 	}
 
 	return (
-		<div class="mb-4 p-3 border border-border rounded bg-surface">
+		<div class="mb-4 p-3 border border-border rounded-sm bg-surface">
 			<p class="m-0 mb-1 text-sm font-medium text-text-base">Move to another project</p>
-			<p class="m-0 mb-2 text-[0.8rem] text-text-muted">
+			<p class="m-0 mb-2 text-ui text-text-muted">
 				Its child pages move with it. It leaves its parent page.
 			</p>
 			{error && (
@@ -1263,10 +1265,10 @@ export function MoveToProjectForm({
 						/>
 					</div>
 				)}
-				<Button variant="primary" size="sm" onClick={submit} disabled={saving || !targetId}>
+				<Button variant="primary" onClick={submit} disabled={saving || !targetId}>
 					{saving ? "Moving…" : "Move"}
 				</Button>
-				<Button variant="outline" size="sm" onClick={onCancel} disabled={saving}>
+				<Button variant="outline" onClick={onCancel} disabled={saving}>
 					Cancel
 				</Button>
 			</div>
@@ -1404,7 +1406,7 @@ function PageActionOverflowMenu({
 			<button
 				ref={triggerRef}
 				type="button"
-				class="btn btn-outline btn-sm"
+				class="btn btn-outline"
 				aria-haspopup="menu"
 				aria-expanded={open}
 				aria-controls={open ? menuId : undefined}
@@ -1532,20 +1534,20 @@ function PageHeader({
 	return (
 		<header class="wiki-page-header flex flex-wrap items-start justify-between gap-4 mb-1">
 			{editing ? (
-				<input
+				<Input
 					id="wiki-title"
 					type="text"
 					value={editTitle}
 					onInput={(e) => onEditTitleChange((e.target as HTMLInputElement).value)}
 					aria-label="Page title"
-					class="flex-1 px-3 py-2 border border-border rounded text-sm bg-bg text-text-base box-border text-2xl font-bold"
+					class="flex-1 text-2xl font-bold"
 				/>
 			) : (
-				<h1 class="m-0 text-[1.75rem] font-bold text-text-base">{title}</h1>
+				<h1 class="m-0 text-2xl font-bold text-text-base">{title}</h1>
 			)}
 
 			{!isPublicViewer && (
-				<div class="flex gap-2 shrink-0 max-sm:shrink flex-wrap items-start">
+				<ButtonRow class="flex gap-2 shrink-0 max-sm:shrink flex-wrap items-start">
 					{editing ? (
 						<>
 							<Button variant="primary" onClick={onSave} disabled={saving}>
@@ -1578,7 +1580,7 @@ function PageHeader({
 							/>
 						</>
 					)}
-				</div>
+				</ButtonRow>
 			)}
 		</header>
 	);
@@ -1598,25 +1600,25 @@ function DraftRestoreBanner({
 	onDiscard: () => void;
 }) {
 	const bannerClass = [
-		"mb-3 px-3 py-2 border border-border rounded bg-surface text-sm flex items-center",
+		"mb-3 px-3 py-2 border border-border rounded-sm bg-surface text-sm flex items-center",
 		"justify-between gap-3 flex-wrap",
 	].join(" ");
 	return (
 		<div class={bannerClass}>
 			<span>
-				Restore unsaved draft from {new Date(updatedAt * 1000).toLocaleString()}?
+				Restore unsaved draft from {formatDateTime(updatedAt)}?
 				{pageChangedSince && (
-					<span class="block text-text-muted text-[0.8rem]">
+					<span class="block text-text-muted text-ui">
 						The page has been saved since this draft was started — saving it will ask before
 						overwriting.
 					</span>
 				)}
 			</span>
 			<div class="flex gap-2 shrink-0">
-				<Button variant="primary" size="sm" onClick={onRestore}>
+				<Button variant="primary" onClick={onRestore}>
 					Restore
 				</Button>
-				<Button variant="outline" size="sm" onClick={onDiscard}>
+				<Button variant="outline" onClick={onDiscard}>
 					Discard
 				</Button>
 			</div>
@@ -1629,20 +1631,20 @@ function DraftRestoreBanner({
 // identical (services/wiki.ts#buildUnifiedDiff returns "" in that case).
 function RevisionDiffView({ diff }: { diff: string }) {
 	if (diff === "") {
-		return <p class="mt-2 mb-1 text-[0.75rem] text-text-muted italic">No changes.</p>;
+		return <p class="mt-2 mb-1 text-xs text-text-muted italic">No changes.</p>;
 	}
 	return (
 		<pre
 			class={
-				"mt-2 mb-1 p-2 bg-surface border border-border rounded-md text-[0.75rem] " +
+				"mt-2 mb-1 p-2 bg-surface border border-border rounded-md text-xs " +
 				"overflow-x-auto leading-snug whitespace-pre-wrap"
 			}
 		>
 			{diff.split("\n").map((line, i) => {
 				const cls = line.startsWith("+")
-					? "text-green-600"
+					? "text-success-text"
 					: line.startsWith("-")
-						? "text-red-600"
+						? "text-danger-text"
 						: "text-text-muted";
 				return (
 					<div key={`${i}-${line}`} class={cls}>
@@ -1704,14 +1706,14 @@ function RevisionRow({
 	}
 
 	return (
-		<li class="py-[0.375rem] border-b border-border text-[0.8rem] text-text-muted">
+		<li class="py-[0.375rem] border-b border-border text-ui text-text-muted">
 			<div class="flex items-center flex-wrap gap-2">
 				<span>
 					<strong class="text-text-base">{revision.author_name ?? "Unknown"}</strong>
 					{" — "}
-					{new Date(revision.created_at * 1000).toLocaleString()}
+					{formatDateTime(revision.created_at)}
 				</span>
-				<Button variant="outline" size="sm" onClick={toggleDiff} class="text-text-muted py-0 px-2">
+				<Button variant="outline" size="sm" onClick={toggleDiff} class="text-text-muted px-2">
 					{diffOpen ? "Hide diff" : "Diff vs current"}
 				</Button>
 				<Button
@@ -1720,7 +1722,7 @@ function RevisionRow({
 					onClick={() => onRestore(revision)}
 					disabled={restoring || editing}
 					title={editing ? RESTORE_DISABLED_WHILE_EDITING_REASON : undefined}
-					class="text-text-muted py-0 px-2"
+					class="text-text-muted px-2"
 				>
 					{restoring ? "Restoring…" : "Restore"}
 				</Button>
@@ -1728,9 +1730,9 @@ function RevisionRow({
 			{revision.summary && <p class="mt-1 mb-0 italic">{revision.summary}</p>}
 			{diffOpen &&
 				(diffLoading ? (
-					<p class="mt-2 mb-1 text-[0.75rem]">Loading diff…</p>
+					<p class="mt-2 mb-1 text-xs">Loading diff…</p>
 				) : diffError ? (
-					<p role="alert" class="mt-2 mb-1 text-[0.75rem] text-danger-text">
+					<p role="alert" class="mt-2 mb-1 text-xs text-danger-text">
 						{diffError}
 					</p>
 				) : (
@@ -1793,7 +1795,7 @@ function isReferenced(attachmentId: string, content: string): boolean {
 }
 
 const REFERENCED_BADGE_CLASS =
-	"inline-flex items-center px-2 py-[0.1rem] rounded-full text-[0.72rem] font-semibold " +
+	"inline-flex items-center px-2 py-[0.1rem] rounded-full text-xs font-semibold " +
 	"uppercase tracking-wide shrink-0";
 
 function AttachmentEntry({
@@ -1833,10 +1835,10 @@ function AttachmentEntry({
 			<span class="text-xs text-text-muted shrink-0">{formatBytes(attachment.size)}</span>
 			{!isPublicViewer && (
 				<Button
-					size="sm"
+					variant="ghost"
+					size="icon"
 					onClick={() => onDelete(attachment.id)}
 					aria-label={`Delete ${attachment.filename}`}
-					class="bg-transparent border-none text-text-muted px-[0.125rem] leading-none"
 				>
 					<XMarkIcon className="h-4 w-4" aria-hidden="true" />
 				</Button>
@@ -1861,14 +1863,14 @@ function AttachmentUploadForm({
 	onCancel: () => void;
 }) {
 	return (
-		<div class="flex flex-wrap gap-2 items-center">
+		<ButtonRow class="flex flex-wrap gap-2 items-center">
 			<label class="relative cursor-pointer">
 				<input
 					type="file"
 					class="sr-only"
 					onChange={(e) => onFileChange((e.target as HTMLInputElement).files?.[0] ?? null)}
 				/>
-				<Button as="span" variant="outline" size="sm">
+				<Button as="span" variant="outline">
 					{uploadFile ? uploadFile.name : "Choose file"}
 				</Button>
 			</label>
@@ -1879,11 +1881,11 @@ function AttachmentUploadForm({
 				Cancel
 			</Button>
 			{uploadError && (
-				<span role="alert" class="text-[0.8rem] text-danger-text self-center">
+				<span role="alert" class="text-ui text-danger-text self-center">
 					{uploadError}
 				</span>
 			)}
-		</div>
+		</ButtonRow>
 	);
 }
 
@@ -2073,7 +2075,7 @@ function PageArticleMeta(
 
 			{props.showToc && (
 				<details class="mb-4 max-[900px]:block min-[901px]:hidden">
-					<summary class="cursor-pointer text-[0.8rem] text-text-muted select-none py-1">
+					<summary class="cursor-pointer text-ui text-text-muted select-none py-1">
 						Contents ({props.toc.length})
 					</summary>
 					<div class="pt-2">
@@ -2132,7 +2134,7 @@ function PageArticleMeta(
 			)}
 
 			{props.latestRevision && (
-				<p class="text-[0.8rem] text-text-muted mt-1 mb-5">
+				<p class="text-ui text-text-muted mt-1 mb-5">
 					Last edited by{" "}
 					<strong class="text-text-base">{props.latestRevision.author_name ?? "Unknown"}</strong> ·{" "}
 					<time
@@ -2149,10 +2151,10 @@ function PageArticleMeta(
 					<p class="m-0">{props.saveError}</p>
 					{props.onOverwriteWithMine && (
 						<div class="mt-2 flex gap-2 flex-wrap items-center">
-							<Button variant="primary" size="sm" onClick={props.onOverwriteWithMine}>
+							<Button variant="primary" onClick={props.onOverwriteWithMine}>
 								Overwrite with mine
 							</Button>
-							<span class="text-text-muted text-[0.8rem]">
+							<span class="text-text-muted text-ui">
 								or copy your text from the editor before reloading.
 							</span>
 						</div>
@@ -2163,7 +2165,7 @@ function PageArticleMeta(
 			{props.editing && props.draftWarning && (
 				<p
 					role="status"
-					class="bg-warning-bg border border-warning-border rounded px-3 py-2 text-[0.85rem] mb-3"
+					class="bg-warning-bg border border-warning-border rounded-sm px-3 py-2 text-ui mb-3"
 				>
 					{props.draftWarning}
 				</p>
@@ -2257,7 +2259,7 @@ function PageArticle(props: PageArticleProps) {
 				<nav
 					class={[
 						"w-[190px] shrink-0 sticky top-6 self-start max-h-[calc(100vh-3rem)]",
-						"overflow-y-auto text-[0.8rem] max-[900px]:hidden",
+						"overflow-y-auto text-ui max-[900px]:hidden",
 					].join(" ")}
 					aria-label="Table of contents"
 				>
@@ -3477,13 +3479,17 @@ function useWikiEditing(
 // a normal edit (baseRevisionId + summary), so it gets ordinary optimistic-locking/
 // frontmatter/FTS/link-reindex treatment for free and creates a new revision rather than
 // rewriting history. No dedicated restore endpoint.
+type Ask = ReturnType<typeof useConfirm>["ask"];
+
 function useWikiRestore(
 	workspaceSlug: string | undefined,
 	page: WikiPageData | null,
 	latestRevisionId: string | null | undefined,
 	fetchPage: (s: string) => Promise<void>,
 	fetchRevisions: (s: string) => Promise<void>,
-	editing: boolean
+	editing: boolean,
+	ask: Ask,
+	setActionError: (message: string | null) => void
 ) {
 	const [restoringId, setRestoringId] = useState<string | null>(null);
 
@@ -3493,14 +3499,14 @@ function useWikiRestore(
 		// itself too — restoring mid-edit races the edit's own save against this PUT,
 		// and whichever lands second 409s against a revision it created itself.
 		if (editing) return;
-		const when = new Date(revision.created_at * 1000).toLocaleString();
-		if (
-			!window.confirm(
-				`Restore this page to the version from ${when}? This creates a new revision — no history is lost.`
-			)
-		) {
-			return;
-		}
+		const when = formatDateTime(revision.created_at);
+		const ok = await ask({
+			title: "Restore revision?",
+			confirmLabel: "Restore",
+			message: `Restore this page to the version from ${when}? This creates a new revision — no history is lost.`,
+		});
+		if (!ok) return;
+		setActionError(null);
 		setRestoringId(revision.id);
 		try {
 			const old = await apiFetch<{ content: string }>(
@@ -3520,11 +3526,11 @@ function useWikiRestore(
 			await fetchRevisions(page.slug);
 		} catch (e) {
 			if (String(e).endsWith("failed: 409")) {
-				alert(
+				setActionError(
 					"This page was changed by someone else since you loaded it. Reload the page before restoring."
 				);
 			} else {
-				alert(`Restore failed: ${String(e)}`);
+				setActionError(`Restore failed: ${String(e)}`);
 			}
 		} finally {
 			setRestoringId(null);
@@ -3759,6 +3765,8 @@ function createWikiActions(
 		// PROJ-807: shown after a successful delete, with an Undo action that calls the
 		// existing trash-undelete endpoint. null dismisses whatever toast is showing.
 		showUndoToast: (toast: UndoToast | null) => void;
+		ask: Ask;
+		setActionError: (message: string | null) => void;
 	}>
 ) {
 	const {
@@ -3774,6 +3782,8 @@ function createWikiActions(
 		setToc,
 		cancelMove,
 		showUndoToast,
+		ask,
+		setActionError,
 	} = args;
 
 	// PROJ-800: flush the pending draft explicitly before clearing page state. Leaving
@@ -3810,13 +3820,13 @@ function createWikiActions(
 		if (!page) return;
 		// PROJ-807: the backend soft-deletes into a 30-day trash (undeleteWikiPage) —
 		// this used to claim the opposite.
-		if (
-			!window.confirm(
-				`Delete "${page.title}"? The page (and any children) will move to trash for 30 days. You can undo this right after, or restore it from the trash later.`
-			)
-		) {
-			return;
-		}
+		const ok = await ask({
+			title: "Delete page?",
+			confirmLabel: "Delete",
+			message: `Delete "${page.title}"? The page (and any children) will move to trash for 30 days. You can undo this right after, or restore it from the trash later.`,
+		});
+		if (!ok) return;
+		setActionError(null);
 		const deletedPage = page;
 		try {
 			// cascade=true trashes the children together with the page under one
@@ -3840,7 +3850,7 @@ function createWikiActions(
 				},
 			});
 		} catch (e) {
-			alert(`Delete failed: ${String(e)}`);
+			setActionError(`Delete failed: ${String(e)}`);
 		}
 	}
 
@@ -4320,6 +4330,8 @@ function useWikiPageState(
 	projectIdProp: string | undefined,
 	slugProp: string | undefined
 ) {
+	const { ask, dialog: confirmDialog } = useConfirm();
+	const [actionError, setActionError] = useState<string | null>(null);
 	const gate = useAccessGate(workspaceSlug);
 	const { slug, setSlug } = useWikiUrlState(slugProp);
 	const pageData = useWikiPageData(workspaceSlug, slug);
@@ -4379,10 +4391,16 @@ function useWikiPageState(
 		pageData.revisionsLoaded ? (pageData.revisions[0]?.id ?? null) : undefined,
 		pageData.fetchPage,
 		pageData.fetchRevisions,
-		editState.editing
+		editState.editing,
+		ask,
+		setActionError
 	);
 
 	return {
+		ask,
+		confirmDialog,
+		actionError,
+		setActionError,
 		gate,
 		slug,
 		setSlug,
@@ -4453,6 +4471,8 @@ function assembleWikiPageProps(state: ReturnType<typeof useWikiPageState>, works
 		rawSubmitCreate: createForm.submitCreate,
 		cancelMove: move.cancelMove,
 		showUndoToast: setUndoToast,
+		ask: state.ask,
+		setActionError: state.setActionError,
 	});
 
 	usePopstateNavigation(showSlug);
@@ -4588,7 +4608,7 @@ function UndoToastBar({ toast, onDismiss }: { toast: UndoToast; onDismiss: () =>
 			role="status"
 			class={[
 				"fixed bottom-4 left-1/2 -translate-x-1/2 z-[200] flex items-center gap-3",
-				"bg-surface border border-border rounded shadow-lg px-4 py-3 text-sm text-text-base",
+				"bg-surface border border-border rounded-sm shadow-elevation-lg px-4 py-3 text-sm text-text-base",
 			].join(" ")}
 			onMouseEnter={() => setHovered(true)}
 			onMouseLeave={() => setHovered(false)}
@@ -4638,6 +4658,8 @@ export default function WikiPage({
 		createForm,
 		undoToast,
 		setUndoToast,
+		confirmDialog,
+		actionError,
 	} = state;
 	const { navigateTo, startCreate, createProps, articleProps } = assembleWikiPageProps(
 		state,
@@ -4673,6 +4695,8 @@ export default function WikiPage({
 					articleProps,
 				}}
 			/>
+			{confirmDialog}
+			{actionError && <FormError class="m-2">{actionError}</FormError>}
 			<UndoToastView toast={undoToast} onDismiss={dismissUndoToast} />
 		</>
 	);

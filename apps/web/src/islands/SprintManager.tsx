@@ -12,7 +12,10 @@ import { fetchAllIssues } from "../utils/paginate";
 import type { CustomFieldValue, ProjectLookup as Project } from "./board-utils";
 import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
+import { ConfirmDialog } from "./ui/ConfirmDialog";
 import { CopyButton } from "./ui/CopyButton";
+import { FormError } from "./ui/FormError";
+import { Input } from "./ui/Input";
 import { ArrowRightIcon, PlusIcon } from "./ui/icons";
 
 export interface Sprint {
@@ -178,7 +181,7 @@ function CompletionSummaryPanel({
 			</div>
 			{doneIssues.length > 0 && (
 				<div>
-					<p class="m-0 mb-2 text-[0.78rem] font-semibold text-text-muted uppercase tracking-[0.04em]">
+					<p class="m-0 mb-2 text-ui font-semibold text-text-muted uppercase tracking-[0.04em]">
 						Completed issues
 					</p>
 					<ul class="m-0 p-0 list-none flex flex-col gap-1">
@@ -222,7 +225,7 @@ function VelocityChart({ data, loading }: { data: SprintVelocity[]; loading: boo
 									key={sprint.id}
 									class="flex-1 flex flex-col items-center justify-end min-w-0 h-[148px]"
 								>
-									<div class="text-[0.7rem] font-semibold text-text-base mb-1">
+									<div class="text-xs font-semibold text-text-base mb-1">
 										{pointsCompleted}
 										{pointsTotal > 0 && pointsCompleted !== pointsTotal && (
 											<span class="font-normal text-text-muted">/{pointsTotal}</span>
@@ -239,7 +242,7 @@ function VelocityChart({ data, loading }: { data: SprintVelocity[]; loading: boo
 											/>
 										)}
 									</div>
-									<div class="mt-1 text-[0.65rem] text-text-muted truncate w-full text-center leading-tight px-1">
+									<div class="mt-1 text-xs text-text-muted truncate w-full text-center leading-tight px-1">
 										{sprint.name}
 									</div>
 								</div>
@@ -514,7 +517,7 @@ function SprintManagerContent({
 			{/* Title */}
 			<div class="flex items-center gap-3 mb-5">
 				<h1 class="m-0 text-2xl font-bold text-text-base">Sprints</h1>
-				<span class="font-mono text-xs px-2 py-[0.125rem] rounded bg-surface border border-border text-text-muted">
+				<span class="font-mono text-xs px-2 py-[0.125rem] rounded-sm bg-surface border border-border text-text-muted">
 					{project.key}
 				</span>
 			</div>
@@ -534,7 +537,7 @@ function SprintManagerContent({
 			<div class="flex justify-between items-center mb-4">
 				<p class="m-0 text-sm text-text-muted">{sprintCountLabel(sprints.length)}</p>
 				{!createForm.showCreate && (
-					<Button variant="primary" size="sm" onClick={createForm.open}>
+					<Button variant="primary" onClick={createForm.open}>
 						<PlusIcon className="h-4 w-4" aria-hidden="true" /> New sprint
 					</Button>
 				)}
@@ -559,16 +562,19 @@ function SprintManagerContent({
 				/>
 			)}
 
-			<SprintList
-				sprints={sprints}
-				projectKey={project.key}
-				completeId={complete.completeId}
-				completing={complete.completing}
-				completeError={complete.completeError}
-				onStartComplete={complete.start}
-				onConfirmComplete={complete.confirm}
-				onCancelComplete={complete.cancel}
-			/>
+			<SprintList sprints={sprints} projectKey={project.key} onStartComplete={complete.start} />
+
+			<ConfirmDialog
+				open={complete.completeId !== null}
+				title="Mark complete?"
+				confirmLabel={complete.completing ? "…" : "Yes, complete"}
+				busy={complete.completing}
+				onConfirm={() => complete.completeId && complete.confirm(complete.completeId)}
+				onCancel={complete.cancel}
+			>
+				Complete “{sprints.find((s) => s.id === complete.completeId)?.name}”?
+				{complete.completeError && <FormError class="mt-2">{complete.completeError}</FormError>}
+			</ConfirmDialog>
 
 			{/* Velocity chart */}
 			{showVelocity && (
@@ -637,7 +643,7 @@ function ActiveSprintNotice({ sprints }: { sprints: Sprint[] }) {
 
 const CREATE_FORM_ACTIVE_WARNING_CLASS =
 	"mb-[0.875rem] px-3 py-2 bg-danger-bg border border-danger-border " +
-	"rounded text-[0.8rem] text-danger-text";
+	"rounded-sm text-ui text-danger-text";
 
 interface CreateSprintFormProps {
 	activeCount: number;
@@ -672,14 +678,14 @@ function SprintDateFields({
 		<div class="flex flex-col sm:flex-row gap-4 mb-4">
 			<div class="flex-1">
 				<label
-					class="block text-[0.78rem] font-semibold text-text-muted mb-[0.3rem] uppercase tracking-[0.04em]"
+					class="block text-ui font-semibold text-text-muted mb-[0.3rem] uppercase tracking-[0.04em]"
 					for="spr-start"
 				>
 					Start date (optional)
 				</label>
-				<input
+				<Input
 					id="spr-start"
-					class="w-full px-3 py-[0.4rem] border border-border rounded text-sm bg-bg text-text-base"
+					class="w-full"
 					type="date"
 					value={createStart}
 					onInput={(e) => onStartChange((e.target as HTMLInputElement).value)}
@@ -687,14 +693,14 @@ function SprintDateFields({
 			</div>
 			<div class="flex-1">
 				<label
-					class="block text-[0.78rem] font-semibold text-text-muted mb-[0.3rem] uppercase tracking-[0.04em]"
+					class="block text-ui font-semibold text-text-muted mb-[0.3rem] uppercase tracking-[0.04em]"
 					for="spr-end"
 				>
 					End date (optional)
 				</label>
-				<input
+				<Input
 					id="spr-end"
-					class="w-full px-3 py-[0.4rem] border border-border rounded text-sm bg-bg text-text-base"
+					class="w-full"
 					type="date"
 					value={createEnd}
 					onInput={(e) => onEndChange((e.target as HTMLInputElement).value)}
@@ -733,14 +739,14 @@ function CreateSprintForm({
 			<form onSubmit={onSubmit}>
 				<div class="mb-4">
 					<label
-						class="block text-[0.78rem] font-semibold text-text-muted mb-[0.3rem] uppercase tracking-[0.04em]"
+						class="block text-ui font-semibold text-text-muted mb-[0.3rem] uppercase tracking-[0.04em]"
 						for="spr-name"
 					>
 						Name *
 					</label>
-					<input
+					<Input
 						id="spr-name"
-						class="w-full px-3 py-[0.4rem] border border-border rounded text-sm bg-bg text-text-base"
+						class="w-full"
 						type="text"
 						placeholder="e.g. Sprint 1"
 						value={createName}
@@ -752,14 +758,14 @@ function CreateSprintForm({
 
 				<div class="mb-4">
 					<label
-						class="block text-[0.78rem] font-semibold text-text-muted mb-[0.3rem] uppercase tracking-[0.04em]"
+						class="block text-ui font-semibold text-text-muted mb-[0.3rem] uppercase tracking-[0.04em]"
 						for="spr-goal"
 					>
 						Goal (optional)
 					</label>
-					<input
+					<Input
 						id="spr-goal"
-						class="w-full px-3 py-[0.4rem] border border-border rounded text-sm bg-bg text-text-base"
+						class="w-full"
 						type="text"
 						placeholder="What do you want to achieve this sprint?"
 						value={createGoal}
@@ -776,7 +782,7 @@ function CreateSprintForm({
 				/>
 
 				{createError && (
-					<p role="alert" class="text-danger-text text-[0.8rem] m-0 mb-3">
+					<p role="alert" class="text-danger-text text-ui m-0 mb-3">
 						{createError}
 					</p>
 				)}
@@ -785,19 +791,12 @@ function CreateSprintForm({
 					<Button
 						type="submit"
 						variant="primary"
-						size="sm"
 						class="max-sm:w-full"
 						disabled={creating || !createName.trim()}
 					>
 						{creating ? "Creating…" : "Create sprint"}
 					</Button>
-					<Button
-						variant="outline"
-						size="sm"
-						class="max-sm:w-full"
-						onClick={onCancel}
-						disabled={creating}
-					>
+					<Button variant="outline" class="max-sm:w-full" onClick={onCancel} disabled={creating}>
 						Cancel
 					</Button>
 				</div>
@@ -808,12 +807,7 @@ function CreateSprintForm({
 
 interface SprintCompleteControlsProps {
 	sprintId: string;
-	active: boolean;
-	completing: boolean;
-	completeError: string | null;
 	onStart: (id: string) => void;
-	onConfirm: (id: string) => void;
-	onCancel: () => void;
 }
 
 /** "Nov 3 → Nov 17, 2026"-style range; a sprint with no dates shows nothing rather
@@ -824,7 +818,7 @@ function SprintDates({
 }: Readonly<{ startDate: number | null; endDate: number | null }>) {
 	if (!startDate && !endDate) return null;
 	return (
-		<p class="text-[0.8rem] text-text-muted mb-2" data-testid="sprint-dates">
+		<p class="text-ui text-text-muted mb-2" data-testid="sprint-dates">
 			{startDate ? formatDate(startDate) : "No start date"}
 			<span aria-hidden="true"> → </span>
 			<span class="sr-only"> to </span>
@@ -833,57 +827,21 @@ function SprintDates({
 	);
 }
 
-function SprintCompleteControls({
-	sprintId,
-	active,
-	completing,
-	completeError,
-	onStart,
-	onConfirm,
-	onCancel,
-}: SprintCompleteControlsProps) {
-	if (!active) {
-		return (
-			<Button variant="outline" size="sm" onClick={() => onStart(sprintId)}>
-				Complete sprint
-			</Button>
-		);
-	}
+function SprintCompleteControls({ sprintId, onStart }: SprintCompleteControlsProps) {
 	return (
-		<span class="inline-flex gap-[0.375rem] items-center">
-			<span class="text-[0.8rem] text-text-muted">Mark complete?</span>
-			<Button variant="danger" size="sm" disabled={completing} onClick={() => onConfirm(sprintId)}>
-				{completing ? "…" : "Yes, complete"}
-			</Button>
-			<Button variant="outline" size="sm" disabled={completing} onClick={onCancel}>
-				Cancel
-			</Button>
-			{completeError && <span class="text-danger-text text-xs">{completeError}</span>}
-		</span>
+		<Button variant="outline" onClick={() => onStart(sprintId)}>
+			Complete sprint
+		</Button>
 	);
 }
 
 interface SprintRowProps {
 	sprint: Sprint;
 	projectKey: string;
-	completeId: string | null;
-	completing: boolean;
-	completeError: string | null;
 	onStartComplete: (id: string) => void;
-	onConfirmComplete: (id: string) => void;
-	onCancelComplete: () => void;
 }
 
-function SprintRow({
-	sprint,
-	projectKey,
-	completeId,
-	completing,
-	completeError,
-	onStartComplete,
-	onConfirmComplete,
-	onCancelComplete,
-}: SprintRowProps) {
+function SprintRow({ sprint, projectKey, onStartComplete }: SprintRowProps) {
 	return (
 		<div class="px-5 py-4 bg-surface border border-border rounded-lg mb-3 last:mb-0">
 			<div class="flex items-center gap-3 flex-wrap mb-[0.375rem]">
@@ -893,7 +851,7 @@ function SprintRow({
 			{sprint.goal && <p class="text-sm text-text-muted italic mb-2">{sprint.goal}</p>}
 			<SprintDates startDate={sprint.startDate} endDate={sprint.endDate} />
 			<div class="flex gap-2 items-center flex-wrap">
-				<Button as="a" href={sprintBoardUrl(projectKey, sprint.id)} variant="outline" size="sm">
+				<Button as="a" href={sprintBoardUrl(projectKey, sprint.id)} variant="outline">
 					View issues <ArrowRightIcon className="h-4 w-4" aria-hidden="true" />
 				</Button>
 				<CopyButton
@@ -903,15 +861,7 @@ function SprintRow({
 				/>
 
 				{sprint.status === "active" && (
-					<SprintCompleteControls
-						sprintId={sprint.id}
-						active={completeId === sprint.id}
-						completing={completing}
-						completeError={completeError}
-						onStart={onStartComplete}
-						onConfirm={onConfirmComplete}
-						onCancel={onCancelComplete}
-					/>
+					<SprintCompleteControls sprintId={sprint.id} onStart={onStartComplete} />
 				)}
 			</div>
 		</div>
@@ -921,24 +871,10 @@ function SprintRow({
 interface SprintListProps {
 	sprints: Sprint[];
 	projectKey: string;
-	completeId: string | null;
-	completing: boolean;
-	completeError: string | null;
 	onStartComplete: (id: string) => void;
-	onConfirmComplete: (id: string) => void;
-	onCancelComplete: () => void;
 }
 
-function SprintList({
-	sprints,
-	projectKey,
-	completeId,
-	completing,
-	completeError,
-	onStartComplete,
-	onConfirmComplete,
-	onCancelComplete,
-}: SprintListProps) {
+function SprintList({ sprints, projectKey, onStartComplete }: SprintListProps) {
 	if (sprints.length === 0) {
 		return (
 			<div class="p-8 text-center text-text-muted bg-surface rounded-lg border border-border">
@@ -954,12 +890,7 @@ function SprintList({
 					key={sprint.id}
 					sprint={sprint}
 					projectKey={projectKey}
-					completeId={completeId}
-					completing={completing}
-					completeError={completeError}
 					onStartComplete={onStartComplete}
-					onConfirmComplete={onConfirmComplete}
-					onCancelComplete={onCancelComplete}
 				/>
 			))}
 		</div>

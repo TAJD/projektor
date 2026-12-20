@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
+import { formatDateTime } from "../lib/date";
 import { apiFetch } from "../utils/api-client";
 import { Button } from "./ui/Button";
 import { EmptyState } from "./ui/EmptyState";
@@ -47,10 +48,10 @@ const STATUS_LABELS: Record<string, string> = {
 	actioned: "Actioned",
 };
 
-const TD = "px-3 py-2 border-b border-border align-top text-[0.875rem]";
+const TD = "px-3 py-2 border-b border-border align-top text-sm";
 const TH =
 	"text-left px-3 py-2 border-b-2 border-border font-semibold text-text-base whitespace-nowrap";
-const META = "text-[0.75rem] text-text-muted";
+const META = "text-xs text-text-muted";
 
 function ratingDisplay(rating: number | null, scale: string | null): string {
 	if (rating === null) return "—";
@@ -66,10 +67,7 @@ function ratingLabel(rating: number | null, scale: string | null): string {
 }
 
 function formatDate(ts: number): string {
-	return new Date(ts * 1000).toLocaleString(undefined, {
-		dateStyle: "medium",
-		timeStyle: "short",
-	});
+	return formatDateTime(ts, { dateStyle: "medium", timeStyle: "short" });
 }
 
 function parseContext(
@@ -89,7 +87,7 @@ function StatusPill({ status }: Readonly<{ status: string }>) {
 	const tone =
 		status === "new" ? "border-accent text-accent font-semibold" : "border-border text-text-muted";
 	return (
-		<span class={`inline-block text-[0.7rem] px-1.5 py-0.5 rounded border bg-bg ${tone}`}>
+		<span class={`inline-block text-xs px-1.5 py-0.5 rounded-sm border bg-bg ${tone}`}>
 			{STATUS_LABELS[status] ?? status}
 		</span>
 	);
@@ -128,14 +126,14 @@ function FeedbackContext({
 		<div class="mt-1">
 			<button
 				type="button"
-				class="text-[0.75rem] text-text-muted underline"
+				class="text-xs text-text-muted underline"
 				aria-expanded={expanded}
 				onClick={onToggle}
 			>
 				Context ({context.params.length})
 			</button>
 			{expanded && (
-				<div class="text-[0.75rem] text-text-muted mt-1 flex flex-col gap-0.5 break-all">
+				<div class="text-xs text-text-muted mt-1 flex flex-col gap-0.5 break-all">
 					<a href={context.url} target="_blank" rel="noopener noreferrer" class="underline">
 						{context.url}
 					</a>
@@ -169,7 +167,7 @@ function FeedbackRowActions({
 			{row.linkedIssueId ? (
 				<a
 					href={`/issues/view?id=${encodeURIComponent(row.linkedIssueId)}`}
-					class="text-[0.8rem] text-accent underline"
+					class="text-ui text-accent underline"
 				>
 					{row.linkedIssueRef ? `Issue ${row.linkedIssueRef}` : "View issue"}
 				</a>
@@ -222,12 +220,12 @@ function FeedbackMobileCards({
 						/>
 						<div class="flex-1 min-w-0">
 							<div class="flex justify-between items-center gap-2 mb-1">
-								<span class="text-[0.9rem]">
+								<span class="text-sm">
 									<Rating row={r} />
 								</span>
 								<StatusPill status={r.status} />
 							</div>
-							<div class="text-[0.875rem] text-text-base break-words">{r.body ?? "—"}</div>
+							<div class="text-sm text-text-base break-words">{r.body ?? "—"}</div>
 							<RowMeta row={r} showSource={showSource} />
 							<div class={`${META} mt-1`}>{formatDate(r.createdAt)}</div>
 							<FeedbackContext
@@ -257,7 +255,7 @@ function FeedbackTable({
 }: RowsProps & { onToggleSelectAll: () => void }) {
 	return (
 		<div class="overflow-x-auto max-sm:hidden">
-			<table class="w-full border-collapse text-[0.9rem]">
+			<table class="w-full border-collapse text-sm">
 				<thead>
 					<tr>
 						<th class={TH}>
@@ -477,7 +475,7 @@ export default function FeedbackList({
 		<section>
 			<div class="flex flex-wrap gap-4 items-end mb-4">
 				<div class="flex flex-col gap-1">
-					<span class="text-[0.8rem] font-semibold text-text-muted">Status</span>
+					<span class="text-ui font-semibold text-text-muted">Status</span>
 					<Select
 						ariaLabel="Status"
 						value={status}
@@ -490,7 +488,7 @@ export default function FeedbackList({
 				</div>
 				{showSourceFilter && (
 					<div class="flex flex-col gap-1">
-						<span class="text-[0.8rem] font-semibold text-text-muted">Source</span>
+						<span class="text-ui font-semibold text-text-muted">Source</span>
 						<Select
 							ariaLabel="Source"
 							value={sourceFilter}
@@ -513,22 +511,12 @@ export default function FeedbackList({
 				</p>
 			)}
 			{selected.size > 0 && (
-				<div class="flex flex-wrap gap-2 items-center mb-3 p-2 bg-surface border border-border rounded">
-					<span class="text-[0.85rem] text-text-muted">{selected.size} selected</span>
-					<Button
-						type="button"
-						variant="outline"
-						size="sm"
-						onClick={() => bulkMarkReviewed(selected)}
-					>
+				<div class="flex flex-wrap gap-2 items-center mb-3 p-2 bg-surface border border-border rounded-sm">
+					<span class="text-ui text-text-muted">{selected.size} selected</span>
+					<Button type="button" variant="outline" onClick={() => bulkMarkReviewed(selected)}>
 						Mark all reviewed
 					</Button>
-					<Button
-						type="button"
-						variant="outline"
-						size="sm"
-						onClick={() => bulkConvertToIssue(selected)}
-					>
+					<Button type="button" variant="outline" onClick={() => bulkConvertToIssue(selected)}>
 						Convert all to issue
 					</Button>
 				</div>

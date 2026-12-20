@@ -98,11 +98,11 @@ export default function ProjectFlowCharts({
 			</h2>
 			<div class="grid grid-cols-1 md:grid-cols-2 gap-4">
 				<div class="p-4 bg-surface border border-border rounded-lg overflow-x-auto">
-					<p class="m-0 mb-2 text-[0.72rem] font-medium text-text-muted">Throughput</p>
+					<p class="m-0 mb-2 text-xs font-medium text-text-muted">Throughput</p>
 					<ThroughputChart data={metrics.throughputOverTime ?? []} />
 				</div>
 				<div class="p-4 bg-surface border border-border rounded-lg overflow-x-auto">
-					<p class="m-0 mb-2 text-[0.72rem] font-medium text-text-muted">Cumulative flow</p>
+					<p class="m-0 mb-2 text-xs font-medium text-text-muted">Cumulative flow</p>
 					<CfdChart data={metrics.cfdOverTime ?? []} />
 				</div>
 			</div>

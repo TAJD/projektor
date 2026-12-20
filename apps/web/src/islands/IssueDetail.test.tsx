@@ -952,13 +952,14 @@ describe("IssueDetail — delete button and sprint assignment", () => {
 		return fetchMock;
 	}
 
-	it("shows a Delete button next to Share", async () => {
+	it("keeps Delete behind the ⋯ menu next to Share", async () => {
 		setupDetailFetch(PLAIN_ISSUE_DATA);
 		render(<IssueDetail issueId="plain-1" />);
 
 		await screen.findByText("Plain Task");
 		expect(screen.getByRole("button", { name: "Share" })).toBeTruthy();
-		expect(screen.getByRole("button", { name: "Delete" })).toBeTruthy();
+		expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
+		expect(screen.getByRole("button", { name: "More issue actions" })).toBeTruthy();
 	});
 
 	it("Share POSTs to /api/issues/<id>/share and shows the link", async () => {
@@ -991,7 +992,8 @@ describe("IssueDetail — delete button and sprint assignment", () => {
 
 			// The confirm is an in-app dialog, not window.confirm: it must be
 			// visible in the DOM before any DELETE fires.
-			fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+			fireEvent.click(screen.getByRole("button", { name: "More issue actions" }));
+			fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
 			const dialog = await screen.findByRole("dialog", { name: "Delete issue?" });
 			expect(
 				(fetchMock.mock.calls as [string, RequestInit][]).some(
@@ -1020,7 +1022,8 @@ describe("IssueDetail — delete button and sprint assignment", () => {
 		render(<IssueDetail issueId="plain-1" />);
 		await screen.findByText("Plain Task");
 
-		fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+		fireEvent.click(screen.getByRole("button", { name: "More issue actions" }));
+		fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
 		const dialog = await screen.findByRole("dialog", { name: "Delete issue?" });
 		fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
 
@@ -1062,7 +1065,8 @@ describe("IssueDetail — delete button and sprint assignment", () => {
 			render(<IssueDetail issueId="plain-1" />);
 			await screen.findByText("Plain Task");
 
-			fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+			fireEvent.click(screen.getByRole("button", { name: "More issue actions" }));
+			fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
 			const dialog = await screen.findByRole("dialog", { name: "Delete issue?" });
 			fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
 

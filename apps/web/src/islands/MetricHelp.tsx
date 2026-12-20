@@ -121,8 +121,8 @@ export function MetricHelp({ id }: { id: MetricId }) {
 					elementRef={popoverRef}
 					position={popoverPos}
 				>
-					<p class="m-0 mb-1 text-[0.8rem] text-text-base">{def.definition}</p>
-					<p class="m-0 text-[0.72rem] text-text-muted">{def.computation}</p>
+					<p class="m-0 mb-1 text-ui text-text-base">{def.definition}</p>
+					<p class="m-0 text-xs text-text-muted">{def.computation}</p>
 				</Popover>
 			)}
 		</span>
@@ -140,7 +140,7 @@ export function SectionHeading({ metricId, caption }: { metricId: MetricId; capt
 				{def.label}
 				<MetricHelp id={metricId} />
 			</h2>
-			{caption && <p class="m-0 mb-3 text-[0.72rem] text-text-muted">{caption}</p>}
+			{caption && <p class="m-0 mb-3 text-xs text-text-muted">{caption}</p>}
 		</>
 	);
 }

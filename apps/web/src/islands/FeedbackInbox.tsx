@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
+import { formatDate } from "../lib/date";
 import {
 	ensureProjectResolved,
 	resolvedProjectError,
@@ -28,10 +29,6 @@ interface Props {
 	projectId?: string;
 }
 
-function formatDate(ts: number): string {
-	return new Date(ts * 1000).toLocaleDateString();
-}
-
 function statusLabel(s: FeedbackSource): string {
 	if (s.revokedAt !== null) return "Revoked";
 	return s.isActive ? "Active" : "Paused";
@@ -43,7 +40,7 @@ function statusClass(s: FeedbackSource): string {
 }
 
 const CARD_CLASS =
-	"flex flex-col gap-2 p-4 bg-surface border border-border rounded-lg no-underline shadow-xs " +
+	"flex flex-col gap-2 p-4 bg-surface border border-border rounded-lg no-underline shadow-elevation-sm " +
 	"transition-all duration-150 hover:border-accent hover:-translate-y-px";
 const H2 = "m-0 text-base font-bold text-text-base";
 const GRID = "grid gap-4 grid-cols-[repeat(auto-fill,minmax(240px,1fr))]";
@@ -67,7 +64,7 @@ function SourceCard({
 		>
 			<div class="flex items-center justify-between gap-2">
 				<span class="font-bold text-text-base">{source.name}</span>
-				<span class="text-[0.7rem] font-medium px-1.5 py-0.5 rounded bg-bg border border-border text-text-muted">
+				<span class="text-xs font-medium px-1.5 py-0.5 rounded-sm bg-bg border border-border text-text-muted">
 					{statusLabel(source)}
 				</span>
 			</div>
@@ -117,7 +114,7 @@ function NoSources({
 			action={
 				<div class="flex flex-wrap gap-2 justify-center items-center">
 					{isAdmin && (
-						<Button variant="primary" size="sm" onClick={onCreate}>
+						<Button variant="primary" onClick={onCreate}>
 							New source
 						</Button>
 					)}
@@ -247,7 +244,7 @@ export default function FeedbackInbox({ workspaceSlug, projectId: projectIdProp 
 				<div>
 					<h2 class={`${H2} mb-3`}>Sources</h2>
 					{isAdmin === false && (
-						<p class="m-0 mb-3 text-[0.8rem] text-text-muted">
+						<p class="m-0 mb-3 text-ui text-text-muted">
 							Workspace owners and admins create and configure sources.
 						</p>
 					)}

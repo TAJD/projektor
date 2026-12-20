@@ -72,13 +72,13 @@ export default function FeedbackSummary({ workspaceSlug, projectId, sourceId }: 
 		<section class="flex flex-col gap-4">
 			<div class="bg-surface rounded-lg border border-border p-4">
 				<div class="flex items-baseline gap-2 mb-2">
-					<span class="text-[0.8rem] text-text-muted">{summary.totalCount} total</span>
+					<span class="text-ui text-text-muted">{summary.totalCount} total</span>
 				</div>
 				<ul class="flex flex-col gap-1">
 					{summary.versions.map((v) => (
 						<li
 							key={v.appVersion ?? "unknown"}
-							class="flex flex-wrap gap-x-3 text-[0.875rem] text-text-muted"
+							class="flex flex-wrap gap-x-3 text-sm text-text-muted"
 						>
 							<span class="font-medium text-text-base">{v.appVersion ?? "Unknown version"}</span>
 							<span>{versionMetric(v)}</span>

@@ -54,8 +54,8 @@ function BoardCard({
 		<div
 			key={issue.id}
 			class={[
-				"bg-surface border border-border rounded-md px-3 py-2.5 shadow-xs select-none",
-				"transition-all duration-150 hover:shadow-md hover:border-accent hover:-translate-y-px",
+				"bg-surface border border-border rounded-md px-3 py-2.5 shadow-elevation-sm select-none",
+				"transition-all duration-150 hover:shadow-elevation-md hover:border-accent hover:-translate-y-px",
 			].join(" ")}
 			style={{ opacity: dragIssueId === issue.id ? 0.4 : 1 }}
 		>
@@ -74,7 +74,7 @@ function BoardCard({
 				onDragEnd={() => setDragIssueId(null)}
 			>
 				<div
-					class="font-mono text-[0.72rem] text-text-muted mb-1"
+					class="font-mono text-xs text-text-muted mb-1"
 					style={projectRefStyle(projectColorForIssue(projects, issue.project_id ?? null))}
 				>
 					{issue.project_key ? `${issue.project_key}-${issue.number}` : `#${issue.number}`}
@@ -93,16 +93,14 @@ function BoardCard({
 						>
 							<span
 								class={[
-									"w-6 h-6 rounded-full bg-accent text-on-accent text-[0.68rem] font-bold flex items-center",
+									"w-6 h-6 rounded-full bg-accent text-on-accent text-xs font-bold flex items-center",
 									"justify-center shrink-0 uppercase",
 								].join(" ")}
 							>
 								{assigneeInitials(firstAssignee.name ?? firstAssignee.id)}
 							</span>
 							{assignees.length > 1 && (
-								<span class="text-[0.68rem] font-bold text-text-muted">
-									+{assignees.length - 1}
-								</span>
+								<span class="text-xs font-bold text-text-muted">+{assignees.length - 1}</span>
 							)}
 						</span>
 					)}
@@ -246,7 +244,7 @@ export default function BoardView({
 										{col.label}
 									</span>
 									{col.category === "done" && (
-										<span class="text-[0.7rem] text-text-muted" data-testid="board-done-note">
+										<span class="text-xs text-text-muted" data-testid="board-done-note">
 											Last 14 days
 											{onShowDone && (
 												<>
@@ -265,7 +263,7 @@ export default function BoardView({
 								</span>
 								<span
 									class={[
-										"text-[0.7rem] text-text-muted bg-bg rounded-full px-[0.45rem] py-[0.1rem]",
+										"text-xs text-text-muted bg-bg rounded-full px-[0.45rem] py-[0.1rem]",
 										"font-semibold border border-border",
 									].join(" ")}
 								>
@@ -284,7 +282,7 @@ export default function BoardView({
 								}}
 							>
 								{colIssues.length === 0 ? (
-									<p class="text-[0.8rem] text-text-muted text-center py-4 m-0">No issues</p>
+									<p class="text-ui text-text-muted text-center py-4 m-0">No issues</p>
 								) : (
 									colIssues.map((issue) => (
 										<BoardCard

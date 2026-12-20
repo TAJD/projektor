@@ -1,4 +1,6 @@
 import type { RefObject } from "preact";
+import { Button } from "../ui/Button";
+import { Input } from "../ui/Input";
 import { XMarkIcon } from "../ui/icons";
 
 export default function SearchBox({
@@ -14,28 +16,27 @@ export default function SearchBox({
 }) {
 	return (
 		<div class="flex items-center gap-1 max-sm:w-full">
-			<input
-				ref={searchInputRef}
+			<Input
+				inputRef={searchInputRef}
 				type="search"
 				value={searchQuery}
 				onInput={(e) => setSearchQuery((e.target as HTMLInputElement).value)}
 				placeholder="Search…"
 				aria-label="Search issues"
-				class={`py-1.5 px-3 border border-border rounded-md bg-bg text-text-base text-[0.85rem] focus:border-accent
-					outline-hidden max-sm:w-full transition-[width] duration-200 ${isSearchActive ? "w-72" : "w-56"}`}
+				class={`max-sm:w-full transition-[width] duration-200 ${isSearchActive ? "w-72" : "w-56"}`}
 			/>
 			{isSearchActive && (
-				<button
-					type="button"
+				<Button
+					variant="ghost"
+					size="icon"
 					aria-label="Clear search"
 					onClick={() => {
 						setSearchQuery("");
 						searchInputRef.current?.focus();
 					}}
-					class="bg-transparent border-none text-text-muted cursor-pointer text-base px-1 leading-none"
 				>
 					<XMarkIcon className="h-4 w-4" aria-hidden="true" />
-				</button>
+				</Button>
 			)}
 		</div>
 	);

@@ -88,7 +88,7 @@ export default function TagPicker({
 							key={name}
 							class={[
 								"inline-flex items-center max-w-full rounded-full border border-border bg-bg pl-2",
-								"text-[0.72rem] leading-tight text-text-base max-sm:pl-3 max-sm:text-sm",
+								"text-xs leading-tight text-text-base max-sm:pl-3 max-sm:text-sm",
 							].join(" ")}
 							style={projectBadgeStyle(colorOf(name))}
 						>
@@ -102,7 +102,7 @@ export default function TagPicker({
 								class={[
 									"inline-flex items-center justify-center h-6 w-6 shrink-0 rounded-full",
 									"border-none bg-transparent p-0 text-text-muted cursor-pointer hover:text-text-base",
-									"focus-visible:outline-2 focus-visible:outline-accent max-sm:h-11 max-sm:w-11",
+									"max-sm:h-11 max-sm:w-11",
 								].join(" ")}
 							>
 								<XMarkIcon className="h-3.5 w-3.5 max-sm:h-4 max-sm:w-4" aria-hidden="true" />

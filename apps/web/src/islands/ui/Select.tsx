@@ -311,7 +311,7 @@ function SelectMenu({
 								e.stopPropagation();
 								opt.action?.onClick();
 							}}
-							class="ml-auto bg-transparent border-none cursor-pointer text-text-muted px-[0.2rem] py-0 text-[0.85rem] leading-none shrink-0"
+							class="ml-auto bg-transparent border-none cursor-pointer text-text-muted px-[0.2rem] py-0 text-ui leading-none shrink-0"
 						>
 							{opt.action.icon ?? <XMarkIcon className="h-4 w-4" />}
 						</button>

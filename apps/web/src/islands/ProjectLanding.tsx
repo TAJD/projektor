@@ -1,5 +1,6 @@
 import type { RefObject } from "preact";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
+import { formatDate } from "../lib/date";
 import {
 	currentProject,
 	ensureProjectResolved,
@@ -17,6 +18,7 @@ import ProjectFlowCharts from "./ProjectFlowCharts";
 import type ProjectTagSettingsSection from "./ProjectTagSettings";
 import { Button } from "./ui/Button";
 import { useModalFocus } from "./ui/Dialog";
+import { Textarea } from "./ui/Input";
 import { CheckIcon } from "./ui/icons";
 
 interface Project {
@@ -64,11 +66,10 @@ const CATEGORY_COLORS: Record<string, string> = {
 };
 
 const KEY_BADGE_CLASS =
-	"font-mono text-xs font-medium px-2 py-[0.125rem] rounded bg-surface border border-border text-text-muted";
-const TEXTAREA_CLASS =
-	"w-full px-3 py-2 border border-border rounded text-sm bg-bg text-text-base font-[inherit] leading-[1.5] resize-y";
+	"font-mono text-xs font-medium px-2 py-[0.125rem] rounded-sm bg-surface border border-border text-text-muted";
+const TEXTAREA_CLASS = "w-full leading-[1.5] resize-y";
 const DESC_VIEW_CLASS =
-	"cursor-pointer -mx-2 px-2 py-[0.375rem] rounded border border-transparent " +
+	"cursor-pointer -mx-2 px-2 py-[0.375rem] rounded-sm border border-transparent " +
 	"transition-[border-color,background] duration-100 hover:border-border hover:bg-surface";
 const SECTION_HEADING_CLASS =
 	"text-xs font-semibold text-text-muted m-0 mb-3 uppercase tracking-[0.05em]";
@@ -230,7 +231,7 @@ function ProjectColorPicker({
 							aria-pressed={selected}
 							disabled={saving}
 							onClick={() => onPick(c.value)}
-							class="w-6 h-6 rounded-full border-2 cursor-pointer disabled:opacity-50 inline-flex items-center justify-center text-[11px] font-bold leading-none"
+							class="w-6 h-6 rounded-full border-2 cursor-pointer disabled:opacity-(--disabled-opacity) inline-flex items-center justify-center text-xs font-bold leading-none"
 							style={{
 								backgroundColor: c.value,
 								borderColor: selected ? "var(--text-base)" : "transparent",
@@ -252,7 +253,7 @@ function ProjectColorPicker({
 					disabled={saving}
 					aria-pressed={color == null}
 					onClick={() => onPick(null)}
-					class={`text-xs px-2 py-1 rounded border cursor-pointer disabled:opacity-50 ${
+					class={`text-xs px-2 py-1 rounded-sm border cursor-pointer disabled:opacity-(--disabled-opacity) ${
 						color == null
 							? // "None" had no visible selected state at all — a
 								// null colour read as "nothing selected". The
@@ -267,7 +268,7 @@ function ProjectColorPicker({
 				</button>
 			</div>
 			{saveError && (
-				<p role="alert" class="m-0 mt-1 text-xs text-red-600">
+				<p role="alert" class="m-0 mt-1 text-xs text-danger-text">
 					{saveError}
 				</p>
 			)}
@@ -423,8 +424,8 @@ function DescriptionEditForm({
 }) {
 	return (
 		<div>
-			<textarea
-				ref={textareaRef}
+			<Textarea
+				inputRef={textareaRef}
 				value={editDesc}
 				rows={3}
 				onInput={(e) => setEditDesc((e.target as HTMLTextAreaElement).value)}
@@ -433,15 +434,15 @@ function DescriptionEditForm({
 				aria-label="Project description"
 			/>
 			{saveError && (
-				<p role="alert" class="text-danger-text text-[0.8rem] my-1">
+				<p role="alert" class="text-danger-text text-ui my-1">
 					{saveError}
 				</p>
 			)}
 			<div class="flex gap-2 mt-2">
-				<Button type="button" variant="primary" size="sm" onClick={onSave} disabled={saving}>
+				<Button type="button" variant="primary" onClick={onSave} disabled={saving}>
 					{saving ? "Saving…" : "Save"}
 				</Button>
-				<Button type="button" variant="outline" size="sm" onClick={onCancel} disabled={saving}>
+				<Button type="button" variant="outline" onClick={onCancel} disabled={saving}>
 					Cancel
 				</Button>
 			</div>
@@ -458,9 +459,7 @@ function DescriptionView({
 }) {
 	if (!onStartEdit) {
 		return project.description ? (
-			<p class="m-0 text-text-base text-[0.9375rem] leading-[1.6] py-[0.375rem]">
-				{project.description}
-			</p>
+			<p class="m-0 text-text-base text-sm leading-[1.6] py-[0.375rem]">{project.description}</p>
 		) : (
 			<p class="m-0 text-text-muted text-sm italic py-[0.375rem]">No description.</p>
 		);
@@ -479,7 +478,7 @@ function DescriptionView({
 			aria-label="Edit project description"
 		>
 			{project.description ? (
-				<p class="m-0 text-text-base text-[0.9375rem] leading-[1.6]">{project.description}</p>
+				<p class="m-0 text-text-base text-sm leading-[1.6]">{project.description}</p>
 			) : (
 				<p class="m-0 text-text-muted text-sm italic">Add a description…</p>
 			)}
@@ -490,7 +489,7 @@ function DescriptionView({
 /** "Jan 15, 2026" — the same style the issue detail page uses (issue-detail-helpers'
  * formatDate), done inline so this island doesn't pull that module into its chunk. */
 function shortDate(unixSeconds: number): string {
-	return new Date(unixSeconds * 1000).toLocaleDateString("en-US", {
+	return formatDate(unixSeconds, "en-US", {
 		month: "short",
 		day: "numeric",
 		year: "numeric",
@@ -520,7 +519,7 @@ function RecentIssuesSection({ issues }: { issues: RecentIssue[] }) {
 								class="flex items-baseline gap-2 py-2 border-b border-border last:border-b-0"
 							>
 								<span class="font-mono text-xs text-text-muted shrink-0">{ref}</span>
-								<span class="text-[0.8rem] font-medium shrink-0 min-w-[4rem]" style={{ color }}>
+								<span class="text-ui font-medium shrink-0 min-w-[4rem]" style={{ color }}>
 									{statusDisplayName(issue.status_name, issue.status_key)}
 								</span>
 								<a href={`/issues/view?id=${issue.id}`} class={ISSUE_LINK_CLASS}>
@@ -702,21 +701,10 @@ export default function ProjectLanding({ workspaceSlug }: Props) {
 					{project.archivedAt != null && <span class={KEY_BADGE_CLASS}>Archived</span>}
 					{!isPublicViewer && (
 						<>
-							<Button
-								type="button"
-								variant="outline"
-								size="sm"
-								onClick={() => setShowSettings(true)}
-							>
+							<Button type="button" variant="outline" onClick={() => setShowSettings(true)}>
 								Settings
 							</Button>
-							<Button
-								type="button"
-								variant="outline"
-								size="sm"
-								onClick={toggleArchived}
-								disabled={archiving}
-							>
+							<Button type="button" variant="outline" onClick={toggleArchived} disabled={archiving}>
 								{project.archivedAt != null ? "Unarchive" : "Archive"}
 							</Button>
 						</>

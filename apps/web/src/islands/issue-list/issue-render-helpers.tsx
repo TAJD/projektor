@@ -25,7 +25,7 @@ export function spBadge(pts: string) {
 	return (
 		<span
 			class={[
-				"text-[0.68rem] text-text-muted bg-surface border border-border rounded-[3px] px-[0.3rem]",
+				"text-xs text-text-muted bg-surface border border-border rounded-sm px-[0.3rem]",
 				"font-semibold whitespace-nowrap leading-[1.6]",
 			].join(" ")}
 		>
@@ -37,7 +37,7 @@ export function spBadge(pts: string) {
 export function priorityBadge(issue: Issue) {
 	return (
 		<span
-			class="inline-flex items-center px-1.5 py-0.5 rounded text-[0.7rem] font-semibold capitalize whitespace-nowrap"
+			class="inline-flex items-center px-1.5 py-0.5 rounded-sm text-xs font-semibold capitalize whitespace-nowrap"
 			style={{
 				background: `var(--priority-${issue.priority}-bg, var(--priority-low-bg))`,
 				color: `var(--priority-${issue.priority}-text, var(--text-muted))`,
@@ -186,7 +186,7 @@ export function SortableHeader({
 				onClick={() => onSort(sortKey)}
 				class={[
 					"inline-flex items-center gap-0.5 cursor-pointer bg-transparent border-none p-0 font-semibold",
-					"text-text-base text-[0.9rem] hover:text-accent",
+					"text-text-base text-sm hover:text-accent",
 				].join(" ")}
 			>
 				{label}

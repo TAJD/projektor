@@ -159,6 +159,11 @@ afterEach(() => {
 	for (const el of document.head.querySelectorAll('meta[property^="og:"]')) el.remove();
 });
 
+async function answerConfirm(title: string, button: string) {
+	const dialog = await screen.findByRole("dialog", { name: title });
+	fireEvent.click(within(dialog).getByRole("button", { name: button }));
+}
+
 describe("WikiPage", () => {
 	it("shows 'Select a page' message when no slug in URL", async () => {
 		vi.stubGlobal(
@@ -1838,7 +1843,6 @@ describe("revision history: diff view + restore (PROJ-492)", () => {
 	});
 
 	it("restore re-submits the old revision's content through update_wiki_page and refreshes the page", async () => {
-		vi.spyOn(window, "confirm").mockReturnValue(true);
 		const fetchMock = mockFetchWithRevision({ oldRevisionContent: "the original content" });
 		vi.stubGlobal("fetch", fetchMock);
 		render(<WikiPage slug="my-page" />);
@@ -1846,6 +1850,7 @@ describe("revision history: diff view + restore (PROJ-492)", () => {
 
 		fireEvent.click(screen.getByRole("button", { name: /History/i }));
 		fireEvent.click(await screen.findByRole("button", { name: "Restore" }));
+		await answerConfirm("Restore revision?", "Restore");
 
 		await waitFor(() => {
 			const putCall = fetchMock.mock.calls.find(([, init]) => init?.method === "PUT");
@@ -1858,7 +1863,6 @@ describe("revision history: diff view + restore (PROJ-492)", () => {
 	});
 
 	it("does not restore when the confirm dialog is dismissed", async () => {
-		vi.spyOn(window, "confirm").mockReturnValue(false);
 		const fetchMock = mockFetchWithRevision({});
 		vi.stubGlobal("fetch", fetchMock);
 		render(<WikiPage slug="my-page" />);
@@ -1866,23 +1870,21 @@ describe("revision history: diff view + restore (PROJ-492)", () => {
 
 		fireEvent.click(screen.getByRole("button", { name: /History/i }));
 		fireEvent.click(await screen.findByRole("button", { name: "Restore" }));
+		await answerConfirm("Restore revision?", "Cancel");
 
 		expect(fetchMock.mock.calls.some(([, init]) => init?.method === "PUT")).toBe(false);
 	});
 
 	it("surfaces a distinct message when the page changed since history was loaded (409)", async () => {
-		vi.spyOn(window, "confirm").mockReturnValue(true);
-		const alertSpy = vi.spyOn(window, "alert").mockImplementation(() => {});
 		vi.stubGlobal("fetch", mockFetchWithRevision({ putResponse: { ok: false, status: 409 } }));
 		render(<WikiPage slug="my-page" />);
 		await screen.findByText("My Page");
 
 		fireEvent.click(screen.getByRole("button", { name: /History/i }));
 		fireEvent.click(await screen.findByRole("button", { name: "Restore" }));
+		await answerConfirm("Restore revision?", "Restore");
 
-		await waitFor(() => {
-			expect(alertSpy).toHaveBeenCalledWith(expect.stringContaining("changed by someone else"));
-		});
+		expect((await screen.findByRole("alert")).textContent).toContain("changed by someone else");
 	});
 });
 
@@ -1931,35 +1933,26 @@ describe("WikiPage — PROJ-808 Restore disabled while editing", () => {
 	it("disables Restore with an explanatory tooltip once the page enters edit mode", async () => {
 		const fetchMock = mockFetchWithRevisionForEditing();
 		vi.stubGlobal("fetch", fetchMock);
-		// Accept any confirm() — otherwise jsdom's default (false) would stop restore()
-		// before its PUT, and "no PUT went out" below would hold whether or not Restore is
-		// actually blocked while editing. Cleared because earlier tests leave the spy on.
-		const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
-		confirmSpy.mockClear();
-		try {
-			render(<WikiPage slug="my-page" />);
-			await screen.findByText("My Page");
+		render(<WikiPage slug="my-page" />);
+		await screen.findByText("My Page");
 
-			fireEvent.click(screen.getByRole("button", { name: /History/i }));
-			const restoreButton = await screen.findByRole("button", { name: "Restore" });
-			expect(restoreButton.hasAttribute("disabled")).toBe(false);
+		fireEvent.click(screen.getByRole("button", { name: /History/i }));
+		const restoreButton = await screen.findByRole("button", { name: "Restore" });
+		expect(restoreButton.hasAttribute("disabled")).toBe(false);
 
-			fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+		fireEvent.click(screen.getByRole("button", { name: "Edit" }));
 
-			expect(restoreButton.hasAttribute("disabled")).toBe(true);
-			expect(restoreButton.getAttribute("title")).toMatch(/before restoring/i);
+		expect(restoreButton.hasAttribute("disabled")).toBe(true);
+		expect(restoreButton.getAttribute("title")).toMatch(/before restoring/i);
 
-			fireEvent.click(restoreButton);
-			// Give a (wrongly) started restore time to fetch the old revision and PUT it.
-			await flushPendingWork();
-			expect(confirmSpy).not.toHaveBeenCalled();
-			expect(fetchMock.mock.calls.some(([u]) => String(u).endsWith("/revisions/rev-old"))).toBe(
-				false
-			);
-			expect(fetchMock.mock.calls.some(([, init]) => init?.method === "PUT")).toBe(false);
-		} finally {
-			confirmSpy.mockRestore();
-		}
+		fireEvent.click(restoreButton);
+		// Give a (wrongly) started restore time to fetch the old revision and PUT it.
+		await flushPendingWork();
+		expect(screen.queryByRole("dialog", { name: "Restore revision?" })).toBeNull();
+		expect(fetchMock.mock.calls.some(([u]) => String(u).endsWith("/revisions/rev-old"))).toBe(
+			false
+		);
+		expect(fetchMock.mock.calls.some(([, init]) => init?.method === "PUT")).toBe(false);
 	});
 
 	it("re-enables Restore once editing is cancelled", async () => {
@@ -3280,20 +3273,12 @@ describe("WikiPage — PROJ-807 delete confirmation wording + undo toast", () =>
 			.filter(([u, init]) => (init as RequestInit)?.method === method && match.test(String(u)))
 			.map(([u]) => String(u));
 
-	// Earlier tests in this file spy on window.confirm without restoring it (see the
-	// PROJ-796 restore-banner tests above) — vi.spyOn on an already-spied method reuses the
-	// same mock and its call history, so clear it before asserting call counts.
-	function mockConfirm(answer: boolean) {
-		const spy = vi.spyOn(window, "confirm").mockReturnValue(answer);
-		spy.mockClear();
-		return spy;
-	}
-
 	async function deleteMyPage() {
 		render(<WikiPage slug="my-page" />);
 		await screen.findByText("My Page");
 		fireEvent.click(screen.getByRole("button", { name: "More page actions" }));
 		fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
+		await answerConfirm("Delete page?", "Delete");
 		return screen.findByRole("status");
 	}
 
@@ -3304,25 +3289,24 @@ describe("WikiPage — PROJ-807 delete confirmation wording + undo toast", () =>
 
 	it("tells the user the page moves to trash for 30 days, not that deletion is permanent", async () => {
 		const fetchMock = mockFetchWikiWithDelete();
-		const confirmSpy = mockConfirm(false);
 		render(<WikiPage slug="my-page" />);
 		await screen.findByText("My Page");
 
 		fireEvent.click(screen.getByRole("button", { name: "More page actions" }));
 		fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
 
-		expect(confirmSpy).toHaveBeenCalledTimes(1);
-		const message = confirmSpy.mock.calls[0][0];
+		const dialog = await screen.findByRole("dialog", { name: "Delete page?" });
+		const message = dialog.textContent;
 		expect(message).toMatch(/trash/i);
 		expect(message).toMatch(/30 days/);
 		expect(message).not.toMatch(/cannot be undone/i);
-		// User declined the confirm() above — no DELETE should have been issued.
+		await answerConfirm("Delete page?", "Cancel");
+		// The dialog was cancelled — no DELETE should have been issued.
 		expect(callsTo(fetchMock, "DELETE", /./)).toEqual([]);
 	});
 
 	it("deletes with cascade=true, so the children really go to the trash with the page", async () => {
 		const fetchMock = mockFetchWikiWithDelete();
-		mockConfirm(true);
 		await deleteMyPage();
 
 		// Without cascade the API re-parents the children instead of trashing them — the
@@ -3334,7 +3318,6 @@ describe("WikiPage — PROJ-807 delete confirmation wording + undo toast", () =>
 
 	it("returns to the project's wiki index after a delete, so a reload stays in the project (PROJ-309)", async () => {
 		mockFetchWikiWithDelete();
-		mockConfirm(true);
 		await deleteMyPage();
 		expect(window.location.pathname).toBe("/wiki");
 		expect(new URLSearchParams(window.location.search).get("projectId")).toBe("p1");
@@ -3342,7 +3325,6 @@ describe("WikiPage — PROJ-807 delete confirmation wording + undo toast", () =>
 
 	it("Undo POSTs the deleted page's id to the undelete endpoint and returns to the page", async () => {
 		const fetchMock = mockFetchWikiWithDelete();
-		mockConfirm(true);
 		const toast = await deleteMyPage();
 		expect(within(toast).getByText(/moved to trash/i)).toBeTruthy();
 		expect(window.location.pathname).toBe("/wiki");
@@ -3360,7 +3342,6 @@ describe("WikiPage — PROJ-807 delete confirmation wording + undo toast", () =>
 		mockFetchWikiWithDelete({
 			undelete: Promise.resolve({ ok: false, status: 500, json: () => Promise.resolve({}) }),
 		});
-		mockConfirm(true);
 		const toast = await deleteMyPage();
 
 		fireEvent.click(within(toast).getByRole("button", { name: "Undo" }));
@@ -3372,7 +3353,6 @@ describe("WikiPage — PROJ-807 delete confirmation wording + undo toast", () =>
 
 	it("does not report 'Undo failed' when the undelete succeeded but the tree refresh after it fails", async () => {
 		mockFetchWikiWithDelete({ treeFailsAfterUndelete: true });
-		mockConfirm(true);
 		const toast = await deleteMyPage();
 
 		fireEvent.click(within(toast).getByRole("button", { name: "Undo" }));
@@ -3390,12 +3370,17 @@ describe("WikiPage — PROJ-807 delete confirmation wording + undo toast", () =>
 				resolveUndelete = r;
 			}),
 		});
-		mockConfirm(true);
 		render(<WikiPage slug="my-page" />);
 		await vi.advanceTimersByTimeAsync(0);
 		fireEvent.click(await screen.findByRole("button", { name: "More page actions" }));
 		await vi.advanceTimersByTimeAsync(0);
 		fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
+		await vi.advanceTimersByTimeAsync(0);
+		fireEvent.click(
+			within(screen.getByRole("dialog", { name: "Delete page?" })).getByRole("button", {
+				name: "Delete",
+			})
+		);
 		// Let the toast mount and its (after-paint) timer effect run.
 		await vi.advanceTimersByTimeAsync(200);
 		const toast = screen.getByRole("status");
@@ -3434,12 +3419,17 @@ describe("WikiPage — PROJ-807 delete confirmation wording + undo toast", () =>
 	it("dismisses itself after 8s when left alone", async () => {
 		vi.useFakeTimers();
 		mockFetchWikiWithDelete();
-		mockConfirm(true);
 		render(<WikiPage slug="my-page" />);
 		await vi.advanceTimersByTimeAsync(0);
 		fireEvent.click(await screen.findByRole("button", { name: "More page actions" }));
 		await vi.advanceTimersByTimeAsync(0);
 		fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
+		await vi.advanceTimersByTimeAsync(0);
+		fireEvent.click(
+			within(screen.getByRole("dialog", { name: "Delete page?" })).getByRole("button", {
+				name: "Delete",
+			})
+		);
 		// Let the toast mount and its (after-paint) timer effect run.
 		await vi.advanceTimersByTimeAsync(200);
 		expect(screen.getByRole("status")).toBeTruthy();

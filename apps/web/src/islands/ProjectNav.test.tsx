@@ -299,7 +299,7 @@ describe("ProjectNav", () => {
 		expect(issuesTab.className).toContain("max-sm:px-2.5");
 
 		const heading = screen.getByText("Projektor");
-		expect(heading.className).toContain("max-sm:text-[0.8125rem]");
+		expect(heading.className).toContain("max-sm:text-ui");
 	});
 
 	// PROJ-376: pretty project URLs (/projects/view/<slug>).

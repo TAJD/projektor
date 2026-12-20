@@ -39,6 +39,7 @@
 	--color-code-bg: var(--code-bg);
 
 	--color-danger-text: var(--danger-text);
+	--color-success-text: var(--success-text);
 	--color-danger-bg: var(--danger-bg);
 	--color-danger-border: var(--danger-border);
 	--color-warning-bg: var(--warning-bg);
@@ -88,6 +89,12 @@
 	--color-chart-seq-4: var(--chart-seq-4);
 
 	--shadow-elevation-sm: var(--elevation-sm);
+	--shadow-elevation-md: var(--elevation-md);
+	--shadow-elevation-lg: var(--elevation-lg);
+
+	/* The one step between xs (12px) and sm (14px). `rounded-sm/md/lg` need no entry: tokens.css
+	   is unlayered, so its --radius-* already override Tailwind's theme values. */
+	--text-ui: 0.8125rem;
 
 	--font-sans: var(--font-family-sans);
 	--font-mono: var(--font-family-mono);

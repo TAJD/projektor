@@ -26,9 +26,11 @@ export function unixToDateInput(ts: number | null | undefined): string {
 export function formatUnixDate(ts: number | null | undefined): string {
 	if (ts === null || ts === undefined) return "—";
 	// "Nov 3, 2026" — the style the rest of the app uses, not the locale's numeric form.
-	return new Date(ts * 1000).toLocaleDateString("en-US", {
+	return formatDate(ts, "en-US", {
 		month: "short",
 		day: "numeric",
 		year: "numeric",
 	});
 }
+
+import { formatDate } from "../lib/date";

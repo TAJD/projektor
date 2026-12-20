@@ -821,7 +821,7 @@ function IssueDetailView(
 					/>
 					{issue.type_name && (
 						<span
-							class="inline-flex items-center px-2 py-[0.125rem] rounded bg-surface border
+							class="inline-flex items-center px-2 py-[0.125rem] rounded-sm bg-surface border
 								border-border text-xs font-medium text-text-muted"
 						>
 							{issue.type_name}

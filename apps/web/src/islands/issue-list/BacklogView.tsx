@@ -149,7 +149,7 @@ function BacklogRow({
 			<td class="px-3 py-2 align-middle whitespace-nowrap">
 				<a
 					href={issueUrl(issue.project_key, issue.number, issue.title, issue.id)}
-					class="text-text-muted font-mono text-[0.8rem] no-underline hover:underline focus:underline"
+					class="text-text-muted font-mono text-ui no-underline hover:underline focus:underline"
 					style={projectRefStyle(projectColorForIssue(projects, issue.project_id ?? null))}
 				>
 					{formatIssueRef(issue.project_key, issue.number)}
@@ -209,7 +209,7 @@ function BacklogMobileCards({
 				<div key={issue.id} class="py-3 px-4 border border-border rounded-md bg-surface">
 					<a
 						href={issueUrl(issue.project_key, issue.number, issue.title, issue.id)}
-						class="inline-block font-mono text-[0.8rem] text-text-muted no-underline hover:underline focus:underline mb-1"
+						class="inline-block font-mono text-ui text-text-muted no-underline hover:underline focus:underline mb-1"
 						style={projectRefStyle(projectColorForIssue(projects, issue.project_id ?? null))}
 					>
 						{formatIssueRef(issue.project_key, issue.number)}
@@ -218,7 +218,7 @@ function BacklogMobileCards({
 						href={issueUrl(issue.project_key, issue.number, issue.title, issue.id)}
 						class="no-underline"
 					>
-						<div class="text-[0.9rem] text-text-base font-medium mb-2">{issue.title}</div>
+						<div class="text-sm text-text-base font-medium mb-2">{issue.title}</div>
 					</a>
 					<div class="flex gap-[0.375rem] flex-wrap items-center">
 						<PrioritySelect
@@ -276,7 +276,7 @@ function BacklogSectionBody({
 	return (
 		<>
 			<div class="overflow-x-auto max-sm:hidden">
-				<table class="w-full border-collapse text-[0.9rem]">
+				<table class="w-full border-collapse text-sm">
 					<BacklogTableHead sortBy={sortBy} sortDir={sortDir} onSort={onSort} />
 					<tbody onDragLeave={drag?.onDragLeave}>
 						{issues.map((issue) => (

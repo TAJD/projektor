@@ -3,6 +3,7 @@ import { apiFetch } from "../utils/api-client";
 import { formatUnixDate } from "../utils/date-input";
 import { Button } from "./ui/Button";
 import { CopyButton } from "./ui/CopyButton";
+import { Input } from "./ui/Input";
 
 interface ShareResponse {
 	token: string;
@@ -63,13 +64,7 @@ export function PublicShareLink({
 
 	return (
 		<div class="relative flex flex-wrap items-center gap-2">
-			<Button
-				onClick={createShareLink}
-				disabled={busy}
-				variant="outline"
-				size="sm"
-				title={buttonTitle}
-			>
+			<Button onClick={createShareLink} disabled={busy} variant="outline" title={buttonTitle}>
 				{busy ? "…" : buttonLabel}
 			</Button>
 			{revocable && until && (
@@ -77,7 +72,7 @@ export function PublicShareLink({
 					<span class="text-xs text-text-muted">
 						Public link active until {formatUnixDate(until)}
 					</span>
-					<Button onClick={revoke} disabled={busy} variant="outline" size="sm">
+					<Button onClick={revoke} disabled={busy} variant="outline">
 						Revoke
 					</Button>
 				</>
@@ -91,12 +86,12 @@ export function PublicShareLink({
 						Share link · {until && revocable ? `Expires ${formatUnixDate(until)}` : expiryNote}
 					</p>
 					<div class="flex items-center gap-1">
-						<input
+						<Input
 							type="text"
 							readOnly
 							value={shareUrl}
 							aria-label="Share link"
-							class="flex-1 min-w-0 text-xs bg-surface border border-border rounded px-2 py-1 font-mono truncate"
+							class="flex-1 min-w-0 font-mono truncate"
 						/>
 						<CopyButton text={shareUrl} label="Copy share link" />
 					</div>
