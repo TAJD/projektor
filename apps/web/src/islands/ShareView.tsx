@@ -4,6 +4,7 @@ import { applyShareBrand, type WorkspaceBrandDto } from "../utils/brand";
 import { renderMd, renderMermaidDiagrams } from "../utils/markdown";
 import { Badge } from "./ui/Badge";
 import { ArrowLeftIcon, ArrowRightIcon, ExclamationTriangleIcon, LinkIcon } from "./ui/icons";
+import { Loading } from "./ui/Loading";
 
 interface SharedWiki {
 	kind: "wiki";
@@ -197,12 +198,7 @@ export default function ShareView() {
 			});
 	}, []);
 
-	if (loading)
-		return (
-			<p aria-live="polite" class="p-8">
-				Loading…
-			</p>
-		);
+	if (loading) return <Loading class="p-8" />;
 
 	if (error) return <ErrorState error={error} />;
 

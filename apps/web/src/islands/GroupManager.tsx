@@ -6,6 +6,7 @@ import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
 import { EmptyState } from "./ui/EmptyState";
 import { Input } from "./ui/Input";
+import { Loading } from "./ui/Loading";
 import { Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRow } from "./ui/Table";
 
 type GrantRole = "viewer" | "member" | "admin";
@@ -347,9 +348,7 @@ function GroupMembersSection({
 		<>
 			<h3 class="text-ui font-semibold text-text-base mb-2">Members</h3>
 			<div class="mb-2">
-				{detail.members.length === 0 && (
-					<div class="text-ui text-text-muted mb-2">No members yet.</div>
-				)}
+				{detail.members.length === 0 && <EmptyState compact title="No members yet." />}
 				{detail.members.map((m) => (
 					<div key={m.userId} class="flex items-center gap-2 mb-1">
 						<Badge class={CHIP}>{m.name || m.email}</Badge>
@@ -682,7 +681,11 @@ function GroupDetailEditor(props: DetailProps) {
 	const [grantRole, setGrantRole] = useState<GrantRole>("member");
 
 	if (!detail) {
-		return <div class={CARD}>{err ? <span class="text-danger-text">{err}</span> : "Loading…"}</div>;
+		return (
+			<div class={CARD}>
+				{err ? <span class="text-danger-text">{err}</span> : <Loading class="" />}
+			</div>
+		);
 	}
 
 	const memberIds = new Set(detail.members.map((m) => m.userId));
@@ -954,7 +957,7 @@ interface GuardProps {
 
 function GroupManagerGuard({ slug, loading, forbidden, error, data, children }: GuardProps) {
 	if (!slug) return <div class={CARD}>No workspace configured.</div>;
-	if (loading) return <div class={CARD}>Loading…</div>;
+	if (loading) return <Loading class={CARD} />;
 	if (forbidden) return <div class={CARD}>Only workspace owners and admins can manage groups.</div>;
 	if (error) return <div class={CARD}>Error: {error}</div>;
 	if (!data) return null;

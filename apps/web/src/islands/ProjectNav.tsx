@@ -7,6 +7,7 @@ import {
 } from "../lib/project-context";
 import { projectBadgeStyle } from "../utils/project-color";
 import { Badge } from "./ui/Badge";
+import { FormError } from "./ui/FormError";
 import { ChevronDownIcon } from "./ui/icons";
 
 interface Props {
@@ -234,11 +235,7 @@ export default function ProjectNav({ workspaceSlug, pageLabel }: Props) {
 	if (hint && project && !matchesHint(project, hint)) return null;
 
 	if (!project) {
-		return error ? (
-			<p role="alert" class="text-danger-text px-3 py-2 text-sm">
-				{error}
-			</p>
-		) : null;
+		return error ? <FormError class="px-3 py-2">{error}</FormError> : null;
 	}
 
 	const overviewHref = project.slug

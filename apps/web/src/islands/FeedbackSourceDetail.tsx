@@ -8,6 +8,8 @@ import FeedbackList from "./FeedbackList";
 import FeedbackSourceSettings, { type FeedbackSource } from "./FeedbackSourceSettings";
 import FeedbackSummary from "./FeedbackSummary";
 import { Badge } from "./ui/Badge";
+import { FormError } from "./ui/FormError";
+import { Loading } from "./ui/Loading";
 import Select from "./ui/Select";
 
 interface Props {
@@ -251,13 +253,9 @@ export default function FeedbackSourceDetail({
 		focusTab(nextId);
 	}
 
-	if (loading) return <p aria-live="polite">Loading source…</p>;
+	if (loading) return <Loading text="Loading source…" />;
 	if (fetchError) {
-		return (
-			<p role="alert" class="text-danger-text">
-				{fetchError}
-			</p>
-		);
+		return <FormError>{fetchError}</FormError>;
 	}
 
 	const source = sources.find((s) => s.id === sourceId);

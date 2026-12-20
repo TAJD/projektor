@@ -6,6 +6,8 @@ export interface EmptyStateProps {
 	action?: ComponentChildren;
 	icon?: ComponentChildren;
 	class?: string;
+	/** For a list inside a card or section, where the full-page padding is too much. */
+	compact?: boolean;
 }
 
 export function EmptyState({
@@ -14,9 +16,11 @@ export function EmptyState({
 	action,
 	icon,
 	class: extraClass,
+	compact,
 }: EmptyStateProps) {
 	const classes = [
-		"flex flex-col items-center justify-center gap-2 py-12 px-4 text-center",
+		"flex flex-col items-center justify-center gap-2 text-center",
+		compact ? "py-2" : "py-12 px-4",
 		extraClass,
 	]
 		.filter(Boolean)

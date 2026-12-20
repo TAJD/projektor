@@ -1,6 +1,8 @@
 import { useEffect, useState } from "preact/hooks";
 import { formatDateTime } from "../lib/date";
 import { ApiError, apiFetch } from "../utils/api-client";
+import { FormError } from "./ui/FormError";
+import { Loading } from "./ui/Loading";
 import { Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRow } from "./ui/Table";
 
 interface LimitEntry {
@@ -149,13 +151,8 @@ export default function ResourceLimits({ workspaceSlug }: { workspaceSlug?: stri
 				can see it.
 			</p>
 		);
-	if (error)
-		return (
-			<p role="alert" class="text-danger-text">
-				Failed to load resource limits: {error}
-			</p>
-		);
-	if (!data) return <p aria-live="polite">Loading…</p>;
+	if (error) return <FormError>Failed to load resource limits: {error}</FormError>;
+	if (!data) return <Loading />;
 
 	return (
 		<div data-testid="resource-limits">

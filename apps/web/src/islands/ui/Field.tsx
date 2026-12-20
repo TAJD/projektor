@@ -1,4 +1,5 @@
 import type { ComponentChildren } from "preact";
+import { FormError } from "./FormError";
 
 export interface FieldProps {
 	label: string;
@@ -36,9 +37,7 @@ export function Field({
 			</Label>
 			{children}
 			{error ? (
-				<p role="alert" class="mt-1 text-xs text-danger-text">
-					{error}
-				</p>
+				<FormError class="mt-1">{error}</FormError>
 			) : (
 				help && <p class="mt-1 text-xs text-text-muted">{help}</p>
 			)}

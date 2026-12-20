@@ -1,6 +1,7 @@
 import { formatIssueRef } from "../../lib/issue-ref";
 import { issueUrl } from "../../utils/issue-url";
 import { Badge } from "../ui/Badge";
+import { FormError } from "../ui/FormError";
 import { Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRow } from "../ui/Table";
 import type { SearchResult } from "./useIssueSearch";
 
@@ -100,11 +101,7 @@ export default function SearchResultsSection({
 		);
 	}
 	if (searchError) {
-		return (
-			<p role="alert" class="text-danger-text">
-				Search failed. Try again.
-			</p>
-		);
+		return <FormError>Search failed. Try again.</FormError>;
 	}
 	if (searchResults === null) return null;
 	if (searchResults.length === 0) {

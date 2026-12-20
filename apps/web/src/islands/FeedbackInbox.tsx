@@ -15,7 +15,9 @@ import NewSourceModal from "./NewSourceModal";
 import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
 import { EmptyState } from "./ui/EmptyState";
+import { FormError } from "./ui/FormError";
 import { PlusIcon } from "./ui/icons";
+import { Loading } from "./ui/Loading";
 
 interface SourceSummary {
 	sourceId: string;
@@ -213,13 +215,9 @@ export default function FeedbackInbox({ workspaceSlug, projectId: projectIdProp 
 	}, [resolvedReady, projectId, fetchAll, setLoading]);
 
 	if (redirecting) return null;
-	if (loading) return <p aria-live="polite">Loading feedback…</p>;
+	if (loading) return <Loading text="Loading feedback…" />;
 	if (error) {
-		return (
-			<p role="alert" class="text-danger-text">
-				Failed to load feedback: {error}
-			</p>
-		);
+		return <FormError>Failed to load feedback: {error}</FormError>;
 	}
 
 	const summaryBySource = new Map(summaries.map((s) => [s.sourceId, s]));

@@ -24,8 +24,10 @@ import {
 	tickIndices,
 } from "./metrics/flow-charts";
 import { Field } from "./ui/Field";
+import { FormError } from "./ui/FormError";
 import { Input } from "./ui/Input";
 import { ChevronRightIcon } from "./ui/icons";
+import { Loading } from "./ui/Loading";
 import Select, { type SelectOption } from "./ui/Select";
 
 interface Distribution {
@@ -894,12 +896,8 @@ export default function MetricsDashboard({ workspaceSlug }: Props) {
 
 			<RangeControls range={range} setRange={setRange} />
 
-			{loading && <p aria-live="polite">Loading metrics…</p>}
-			{!loading && error && (
-				<p role="alert" class="text-danger-text">
-					{error}
-				</p>
-			)}
+			{loading && <Loading text="Loading metrics…" />}
+			{!loading && error && <FormError>{error}</FormError>}
 			{!loading && !error && metrics && (
 				<>
 					<FlowBand metrics={metrics} />

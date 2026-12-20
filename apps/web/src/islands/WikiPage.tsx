@@ -35,6 +35,7 @@ import { Field } from "./ui/Field";
 import { FormError } from "./ui/FormError";
 import { Input } from "./ui/Input";
 import { Bars3Icon, ChevronRightIcon, PlusIcon, XMarkIcon } from "./ui/icons";
+import { Loading } from "./ui/Loading";
 import { Popover } from "./ui/Popover";
 import Select, { type SelectOption } from "./ui/Select";
 import { useConfirm } from "./ui/useConfirm";
@@ -284,11 +285,7 @@ function WikiVerifyControls({
 					{verifying ? "Verifying…" : "Verify"}
 				</Button>
 			)}
-			{verifyError && (
-				<span role="alert" class="text-danger-text">
-					{verifyError}
-				</span>
-			)}
+			{verifyError && <FormError as="span">{verifyError}</FormError>}
 		</>
 	);
 }
@@ -617,7 +614,7 @@ function StalePagesList({
 	results: StalePageItem[];
 	onSelect: (slug: string) => void;
 }) {
-	if (loading) return <p class="text-ui text-text-muted m-0">Loading…</p>;
+	if (loading) return <Loading class="text-ui text-text-muted m-0" />;
 	if (results.length === 0)
 		return <p class="text-ui text-text-muted m-0">Nothing needs verification</p>;
 	return (
@@ -651,7 +648,7 @@ function FilteredPagesList({
 	results: WikiListItem[];
 	onSelect: (slug: string) => void;
 }) {
-	if (loading) return <p class="text-ui text-text-muted m-0">Loading…</p>;
+	if (loading) return <Loading class="text-ui text-text-muted m-0" />;
 	if (results.length === 0) return <p class="text-ui text-text-muted m-0">No matching pages</p>;
 	return (
 		<ul class="list-none m-0 p-0">
@@ -683,7 +680,7 @@ function PageTreeList({
 	slug: string;
 	onNavigate: (slug: string) => void;
 }) {
-	if (loading) return <p class="text-ui text-text-muted m-0">Loading…</p>;
+	if (loading) return <Loading class="text-ui text-text-muted m-0" />;
 	return (
 		<ul class="list-none m-0 p-0">
 			{tree.map((node) => (
@@ -695,7 +692,11 @@ function PageTreeList({
 					onNavigate={onNavigate}
 				/>
 			))}
-			{tree.length === 0 && <li class="text-ui text-text-muted">No pages yet</li>}
+			{tree.length === 0 && (
+				<li>
+					<EmptyState compact title="No pages yet" />
+				</li>
+			)}
 		</ul>
 	);
 }
@@ -994,11 +995,7 @@ function CreatePageForm({
 			<h2 class="mb-6 text-2xl font-bold text-text-base">
 				{parentTitle ? `New child page under "${parentTitle}"` : "New page"}
 			</h2>
-			{error && (
-				<p role="alert" class="text-danger-text mb-3">
-					{error}
-				</p>
-			)}
+			{error && <FormError class="mb-3">{error}</FormError>}
 			<Field label="Title" htmlFor="create-title" required class="mb-4">
 				<Input
 					id="create-title"
@@ -1123,11 +1120,7 @@ function MovePageForm({
 	return (
 		<div class="mb-4 p-3 border border-border rounded-sm bg-surface">
 			<p class="m-0 mb-2 text-sm font-medium text-text-base">Move to a new parent page</p>
-			{error && (
-				<p role="alert" class="text-danger-text mb-2 text-sm">
-					{error}
-				</p>
-			)}
+			{error && <FormError class="mb-2">{error}</FormError>}
 			<div class="flex flex-wrap gap-2 items-center">
 				<div class="min-w-[220px]">
 					<Select value={value} options={options} ariaLabel="New parent page" onChange={onChange} />
@@ -1236,11 +1229,7 @@ export function MoveToProjectForm({
 			<p class="m-0 mb-2 text-ui text-text-muted">
 				Its child pages move with it. It leaves its parent page.
 			</p>
-			{error && (
-				<p role="alert" class="text-danger-text mb-2 text-sm">
-					{error}
-				</p>
-			)}
+			{error && <FormError class="mb-2">{error}</FormError>}
 			{projects !== null && options.length === 0 && !error && (
 				<p class="m-0 mb-2 text-sm text-text-muted">
 					There's no other project you can add pages to.
@@ -1722,11 +1711,9 @@ function RevisionRow({
 			{revision.summary && <p class="mt-1 mb-0 italic">{revision.summary}</p>}
 			{diffOpen &&
 				(diffLoading ? (
-					<p class="mt-2 mb-1 text-xs">Loading diff…</p>
+					<Loading text="Loading diff…" class="mt-2 mb-1 text-xs" />
 				) : diffError ? (
-					<p role="alert" class="mt-2 mb-1 text-xs text-danger-text">
-						{diffError}
-					</p>
+					<FormError class="mt-2 mb-1">{diffError}</FormError>
 				) : (
 					<RevisionDiffView diff={diff ?? ""} />
 				))}
@@ -1871,9 +1858,9 @@ function AttachmentUploadForm({
 				Cancel
 			</Button>
 			{uploadError && (
-				<span role="alert" class="text-ui text-danger-text self-center">
+				<FormError as="span" class="self-center">
 					{uploadError}
-				</span>
+				</FormError>
 			)}
 		</ButtonRow>
 	);
@@ -2300,22 +2287,14 @@ function WikiMainContent(
 			/>
 		);
 	}
-	if (props.loading) return <p aria-live="polite">Loading…</p>;
+	if (props.loading) return <Loading />;
 	if (props.error) {
 		// PROJ-487: a slug that resolves to nothing (not even via a PROJ-483 redirect)
 		// gets a dedicated 404 message rather than the generic failure text.
 		if (props.error.includes("404")) {
-			return (
-				<p role="alert" class="text-text-muted">
-					No wiki page found at "{props.slug}".
-				</p>
-			);
+			return <FormError class="text-text-muted">No wiki page found at "{props.slug}".</FormError>;
 		}
-		return (
-			<p role="alert" class="text-danger-text">
-				Failed to load page: {props.error}
-			</p>
-		);
+		return <FormError>Failed to load page: {props.error}</FormError>;
 	}
 	if (!props.page) return null;
 	return <PageArticle {...props.articleProps} page={props.page} />;

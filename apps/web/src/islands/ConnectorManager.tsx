@@ -5,6 +5,7 @@ import { resolveWorkspaceSlug } from "../utils/workspace";
 import { Button } from "./ui/Button";
 import { ConfirmDialog } from "./ui/ConfirmDialog";
 import { FormError } from "./ui/FormError";
+import { Loading } from "./ui/Loading";
 import { Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRow } from "./ui/Table";
 
 // PROJ-659: connector grants — the OAuth authorizations a user hands to Claude and
@@ -163,7 +164,7 @@ export default function ConnectorManager({ workspaceSlug: propWorkspaceSlug }: P
 	};
 
 	if (!workspaceSlug) return null;
-	if (loading) return <p aria-live="polite">Loading connected applications…</p>;
+	if (loading) return <Loading text="Loading connected applications…" />;
 
 	if (forbidden) {
 		return (
@@ -175,11 +176,7 @@ export default function ConnectorManager({ workspaceSlug: propWorkspaceSlug }: P
 	}
 
 	if (error) {
-		return (
-			<p role="alert" class="text-danger-text">
-				Failed to load connected applications: {error}
-			</p>
-		);
+		return <FormError>Failed to load connected applications: {error}</FormError>;
 	}
 
 	if (grants.length === 0) {

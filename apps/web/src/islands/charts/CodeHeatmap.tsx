@@ -1,6 +1,9 @@
 import { useEffect, useState } from "preact/hooks";
 import { apiFetch } from "../../utils/api-client";
 import { SectionHeading } from "../MetricHelp";
+import { EmptyState } from "../ui/EmptyState";
+import { FormError } from "../ui/FormError";
+import { Loading } from "../ui/Loading";
 
 type HeatmapMode = "claims" | "contention";
 
@@ -213,7 +216,7 @@ function HeatmapRow({
 function CodeHeatmapEmptyState() {
 	return (
 		<div class="py-8 text-center">
-			<p class="m-0 text-sm text-text-base">No file claims in this window yet</p>
+			<EmptyState compact title="No file claims in this window yet" />
 			<p class="m-0 mt-1 text-ui text-text-muted">
 				This view is fed by <code class="text-ui">claim_files</code> — it fills in once agents claim
 				files while working issues on this project.
@@ -254,12 +257,8 @@ function CodeHeatmapPanel({
 }) {
 	return (
 		<>
-			{loading && <p aria-live="polite">Loading…</p>}
-			{!loading && error && (
-				<p role="alert" class="text-danger-text">
-					{error}
-				</p>
-			)}
+			{loading && <Loading />}
+			{!loading && error && <FormError>{error}</FormError>}
 			{!loading && !error && data && (
 				<>
 					<Breadcrumb prefix={prefix} onNavigate={onNavigate} />

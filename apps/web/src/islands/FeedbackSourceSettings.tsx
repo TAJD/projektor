@@ -5,6 +5,7 @@ import FeedbackSetupSnippet from "./FeedbackSetupSnippet";
 import { Button } from "./ui/Button";
 import { ConfirmDialog } from "./ui/ConfirmDialog";
 import { Field } from "./ui/Field";
+import { FormError } from "./ui/FormError";
 import { Input, Textarea } from "./ui/Input";
 
 export interface FeedbackSource {
@@ -252,11 +253,7 @@ export default function FeedbackSourceSettings({
 
 	return (
 		<section class="flex flex-col gap-6 max-w-[640px]">
-			{error && (
-				<p role="alert" class="m-0 text-danger-text">
-					{error}
-				</p>
-			)}
+			{error && <FormError class="m-0">{error}</FormError>}
 			{saved && (
 				<p role="status" class="m-0 text-sm text-text-muted">
 					Saved.

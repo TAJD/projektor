@@ -18,9 +18,12 @@ import ProjectFlowCharts from "./ProjectFlowCharts";
 import type ProjectTagSettingsSection from "./ProjectTagSettings";
 import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
-import { useModalFocus } from "./ui/Dialog";
+import { Dialog } from "./ui/Dialog";
+import { EmptyState } from "./ui/EmptyState";
+import { FormError } from "./ui/FormError";
 import { Textarea } from "./ui/Input";
 import { CheckIcon } from "./ui/icons";
+import { Loading } from "./ui/Loading";
 
 interface Project {
 	id: string;
@@ -267,11 +270,7 @@ function ProjectColorPicker({
 					None
 				</button>
 			</div>
-			{saveError && (
-				<p role="alert" class="m-0 mt-1 text-xs text-danger-text">
-					{saveError}
-				</p>
-			)}
+			{saveError && <FormError class="m-0 mt-1">{saveError}</FormError>}
 		</fieldset>
 	);
 }
@@ -296,11 +295,9 @@ function ProjectTagSettings(props: Readonly<{ projectId: string; workspaceSlug?:
 
 	if (Section) return <Section {...props} />;
 	return failed ? (
-		<p role="alert" class="m-0 mt-6 text-xs text-danger-text">
-			Couldn't load the tag settings.
-		</p>
+		<FormError class="m-0 mt-6">Couldn't load the tag settings.</FormError>
 	) : (
-		<p class="m-0 mt-6 text-sm text-text-muted">Loading tags…</p>
+		<Loading text="Loading tags…" class="m-0 mt-6 text-sm text-text-muted" />
 	);
 }
 
@@ -324,43 +321,31 @@ function ProjectSettingsModal({
 	saveColor: (color: string | null) => void;
 	onClose: () => void;
 }) {
-	const panelRef = useRef<HTMLDivElement>(null);
-	useModalFocus(true, onClose, panelRef);
 	return (
-		// biome-ignore lint/a11y/noStaticElementInteractions: backdrop click-to-close; Escape handles keyboard
-		// biome-ignore lint/a11y/useKeyWithClickEvents: see above
-		<div
-			class="fixed inset-0 z-[120] flex items-start justify-center pt-12 bg-black/40 max-sm:items-end max-sm:pt-0"
-			onClick={(e) => {
-				if (e.target === e.currentTarget) onClose();
-			}}
+		<Dialog
+			open
+			onClose={onClose}
+			ariaLabel={`Settings for ${project.name}`}
+			panelClass="bg-bg border border-border rounded-lg w-full max-w-[480px] max-h-[80dvh] mx-4 flex flex-col overflow-hidden max-sm:h-[100dvh] max-sm:max-h-[100dvh] max-sm:rounded-none max-sm:mx-0"
 		>
-			<div
-				class="bg-bg border border-border rounded-lg w-full max-w-[480px] max-h-[80dvh] mx-4 flex flex-col overflow-hidden max-sm:h-[100dvh] max-sm:max-h-[100dvh] max-sm:rounded-none max-sm:mx-0"
-				ref={panelRef}
-				role="dialog"
-				aria-modal="true"
-				aria-label={`Settings for ${project.name}`}
-			>
-				<h2 class="shrink-0 px-6 pt-6 pb-4 text-lg font-bold text-text-base">
-					{project.name} settings
-				</h2>
-				<div class="flex-1 min-h-0 overflow-y-auto overscroll-contain px-6 pb-6">
-					<ProjectColorPicker
-						color={project.color}
-						saving={colorSaving}
-						saveError={colorSaveError}
-						onPick={saveColor}
-					/>
-					<ProjectTagSettings projectId={project.id} workspaceSlug={workspaceSlug} />
-				</div>
-				<div class="shrink-0 sticky bottom-0 flex gap-2 border-t border-border bg-bg px-6 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
-					<Button type="button" variant="outline" onClick={onClose}>
-						Done
-					</Button>
-				</div>
+			<h2 class="shrink-0 px-6 pt-6 pb-4 text-lg font-bold text-text-base">
+				{project.name} settings
+			</h2>
+			<div class="flex-1 min-h-0 overflow-y-auto overscroll-contain px-6 pb-6">
+				<ProjectColorPicker
+					color={project.color}
+					saving={colorSaving}
+					saveError={colorSaveError}
+					onPick={saveColor}
+				/>
+				<ProjectTagSettings projectId={project.id} workspaceSlug={workspaceSlug} />
 			</div>
-		</div>
+			<div class="shrink-0 sticky bottom-0 flex gap-2 border-t border-border bg-bg px-6 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+				<Button type="button" variant="outline" onClick={onClose}>
+					Done
+				</Button>
+			</div>
+		</Dialog>
 	);
 }
 
@@ -433,11 +418,7 @@ function DescriptionEditForm({
 				maxLength={500}
 				aria-label="Project description"
 			/>
-			{saveError && (
-				<p role="alert" class="text-danger-text text-ui my-1">
-					{saveError}
-				</p>
-			)}
+			{saveError && <FormError class="my-1">{saveError}</FormError>}
 			<div class="flex gap-2 mt-2">
 				<Button type="button" variant="primary" onClick={onSave} disabled={saving}>
 					{saving ? "Saving…" : "Save"}
@@ -507,7 +488,7 @@ function RecentIssuesSection({ issues }: { issues: RecentIssue[] }) {
 				Recent Issues
 			</h2>
 			{issues.length === 0 ? (
-				<p class="text-text-muted text-sm py-2">No issues yet.</p>
+				<EmptyState compact title="No issues yet." />
 			) : (
 				<div>
 					{issues.map((issue) => {
@@ -542,7 +523,7 @@ function RecentWikiSection({ pages }: { pages: RecentWikiPage[] }) {
 				Recent Wiki Pages
 			</h2>
 			{pages.length === 0 ? (
-				<p class="text-text-muted text-sm py-2">No wiki pages yet.</p>
+				<EmptyState compact title="No wiki pages yet." />
 			) : (
 				<div>
 					{pages.map((page) => (
@@ -672,13 +653,8 @@ export default function ProjectLanding({ workspaceSlug }: Props) {
 	}, [projectId, fetchData]);
 
 	if (redirecting) return null;
-	if (loading) return <p aria-live="polite">Loading…</p>;
-	if (error)
-		return (
-			<p role="alert" class="text-danger-text">
-				{error}
-			</p>
-		);
+	if (loading) return <Loading />;
+	if (error) return <FormError>{error}</FormError>;
 	if (!project) return null;
 
 	return (

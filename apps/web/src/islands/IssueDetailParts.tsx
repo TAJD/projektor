@@ -32,6 +32,7 @@ import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
 import { ButtonRow } from "./ui/ButtonRow";
 import { ConfirmDialog } from "./ui/ConfirmDialog";
+import { EmptyState } from "./ui/EmptyState";
 import { FormError } from "./ui/FormError";
 import { Input } from "./ui/Input";
 import {
@@ -46,6 +47,7 @@ import {
 	PlusIcon,
 	XMarkIcon,
 } from "./ui/icons";
+import { Loading } from "./ui/Loading";
 import MultiSelect from "./ui/MultiSelect";
 import Select from "./ui/Select";
 import { type TagChipData, TagChips } from "./ui/TagChips";
@@ -307,11 +309,7 @@ export function TitleSection({
 	if (editingTitle) {
 		return (
 			<div>
-				{saveTitleError && (
-					<p role="alert" class="text-danger-text mb-2 text-sm">
-						{saveTitleError}
-					</p>
-				)}
+				{saveTitleError && <FormError class="mb-2">{saveTitleError}</FormError>}
 				<Input
 					type="text"
 					value={editTitle}
@@ -528,11 +526,7 @@ export function BodySection({
 				)}
 			</div>
 
-			{saveBodyError && (
-				<p role="alert" class="text-danger-text mb-2 text-sm">
-					{saveBodyError}
-				</p>
-			)}
+			{saveBodyError && <FormError class="mb-2">{saveBodyError}</FormError>}
 
 			{!editingBody && hasDraft && (
 				<p class="mb-3 text-sm text-text-muted">
@@ -593,7 +587,7 @@ export function ChildIssuesSection({
 				<div class="flex-1 h-px bg-border" />
 			</div>
 			{childIssues.length === 0 ? (
-				<p class="text-text-muted italic">No child issues yet.</p>
+				<EmptyState compact title="No child issues yet." />
 			) : (
 				<div class="flex flex-col gap-2">
 					{childIssues.map((child) => {
@@ -730,9 +724,9 @@ function LinkForm({
 				Cancel
 			</Button>
 			{linkFormError && (
-				<span role="alert" class="text-ui text-danger-text self-center">
+				<FormError as="span" class="self-center">
 					{linkFormError}
-				</span>
+				</FormError>
 			)}
 		</div>
 	);
@@ -823,7 +817,7 @@ export function RelationsSection({
 		<section class="mb-8">
 			<SectionDivider title={`Relations${links.length > 0 ? ` (${links.length})` : ""}`} />
 
-			{fetchingLinks && links.length === 0 && <p class="text-text-muted text-sm">Loading…</p>}
+			{fetchingLinks && links.length === 0 && <Loading class="text-text-muted text-sm" />}
 
 			{linksByType.length > 0 && (
 				<div class="mb-4">
@@ -993,9 +987,9 @@ function AttachmentUploadForm({
 				</Button>
 			</div>
 			{uploadError && (
-				<span role="alert" class="text-ui text-danger-text self-center">
+				<FormError as="span" class="self-center">
 					{uploadError}
-				</span>
+				</FormError>
 			)}
 		</ButtonRow>
 	);
@@ -1093,11 +1087,7 @@ function WikiPageLinkForm({
 					Cancel
 				</Button>
 			</div>
-			{linkError && (
-				<span role="alert" class="text-ui text-danger-text">
-					{linkError}
-				</span>
-			)}
+			{linkError && <FormError as="span">{linkError}</FormError>}
 		</div>
 	);
 }
@@ -1167,9 +1157,9 @@ function UrlLinkForm({
 				</Button>
 			</div>
 			{linkError && (
-				<span role="alert" class="text-ui text-danger-text self-center">
+				<FormError as="span" class="self-center">
 					{linkError}
-				</span>
+				</FormError>
 			)}
 		</div>
 	);
@@ -1348,11 +1338,7 @@ export function AttachmentsSection({
 				title={`Attachments${attachments.length > 0 ? ` (${attachments.length})` : ""}`}
 			/>
 
-			{deleteError && (
-				<p role="alert" class="mb-2 text-ui text-danger-text">
-					{deleteError}
-				</p>
-			)}
+			{deleteError && <FormError class="mb-2">{deleteError}</FormError>}
 			{attachments.length > 0 && (
 				<div class="mb-4 flex flex-col gap-2">
 					{attachments.map((a) => (
@@ -1491,11 +1477,7 @@ function CommentItem({
 			</div>
 			{isEditing ? (
 				<div>
-					{editError && (
-						<p role="alert" class="text-danger-text mb-2 text-sm">
-							{editError}
-						</p>
-					)}
+					{editError && <FormError class="mb-2">{editError}</FormError>}
 					{/* PROJ-1037: the markdown editor, so a pasted link becomes a card here too. */}
 					<div class="mb-2">
 						<MarkdownEditor
@@ -1683,7 +1665,7 @@ export function CommentsSection({
 			<SectionDivider title={`Comments${comments.length > 0 ? ` (${comments.length})` : ""}`} />
 
 			{comments.length === 0 ? (
-				<p class="text-text-muted mb-4">No comments yet.</p>
+				<EmptyState compact title="No comments yet." />
 			) : (
 				<div class="mb-6">
 					{comments.map((c) => (
@@ -1707,11 +1689,7 @@ export function CommentsSection({
 			)}
 
 			<form onSubmit={submitComment}>
-				{commentError && (
-					<p role="alert" class="text-danger-text mb-2 text-sm">
-						{commentError}
-					</p>
-				)}
+				{commentError && <FormError class="mb-2">{commentError}</FormError>}
 				{composing ? (
 					<>
 						{/* PROJ-1037: the markdown editor (16px text on phones, like the textarea it
@@ -1828,11 +1806,7 @@ function TypeField({
 				/>
 				{/* PROJ-602: without this, a rejected type change (e.g. demoting an epic
 					that still has children) reverts the dropdown with zero explanation. */}
-				{typeChangeError && (
-					<p role="alert" class="text-danger-text text-xs mt-1">
-						{typeChangeError}
-					</p>
-				)}
+				{typeChangeError && <FormError class="mt-1">{typeChangeError}</FormError>}
 			</>
 		);
 	}
@@ -1921,9 +1895,9 @@ function PointsField({
 					<span class="text-xs text-text-muted">pts</span>
 				</span>
 				{pointsError && (
-					<span id="points-error" role="alert" class="text-xs text-danger-text">
+					<FormError as="span" id="points-error">
 						{pointsError}
-					</span>
+					</FormError>
 				)}
 			</span>
 		);
@@ -2074,11 +2048,7 @@ export function SidebarPanel({
 					) : (
 						<span class="text-sm text-text-base">—</span>
 					)}
-					{tagsError && (
-						<p role="alert" class="mt-1 text-xs text-danger-text">
-							{tagsError}
-						</p>
-					)}
+					{tagsError && <FormError class="mt-1">{tagsError}</FormError>}
 				</SidebarField>
 
 				<SidebarField label="Sprint">

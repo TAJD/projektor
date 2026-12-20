@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useState } from "preact/hooks";
 import {
 	ensureProjectResolved,
 	projectsList,
@@ -25,11 +25,13 @@ import FiltersPopover from "./issue-list/FiltersPopover";
 import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
 import { Card } from "./ui/Card";
-import { useModalFocus } from "./ui/Dialog";
+import { Dialog } from "./ui/Dialog";
 import { EmptyState } from "./ui/EmptyState";
 import { Field } from "./ui/Field";
+import { FormError } from "./ui/FormError";
 import { Input } from "./ui/Input";
 import { ArrowDownIcon, ArrowUpIcon, PlusIcon } from "./ui/icons";
+import { Loading } from "./ui/Loading";
 import Select from "./ui/Select";
 import { Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRow } from "./ui/Table";
 
@@ -50,16 +52,6 @@ const PRIORITY_LABEL: Record<string, string> = {
 	low: "Low",
 	none: "None",
 };
-
-// CD-294: the panel had no max-height and no scroll region, so inside the
-// `fixed inset-0` backdrop (bottom-anchored on phones) anything taller than the
-// visual viewport overflowed off the top with no way to scroll to it — the Title
-// field first. `dvh`, not `vh`: iOS never shrinks `vh` for the keyboard or an
-// expanded URL bar, which is exactly when this panel runs out of room.
-const MODAL_CLASS =
-	"bg-bg border border-border rounded-lg p-6 w-full max-w-[480px] mx-4 " +
-	"max-h-[80dvh] overflow-y-auto overscroll-contain " +
-	"max-sm:rounded-t-lg max-sm:rounded-b-none max-sm:mx-0 max-sm:max-h-[90dvh]";
 
 function parseDateField(v: string | null): DateField {
 	return v === "completed" || v === "updated" ? v : "";
@@ -447,19 +439,9 @@ export default function EpicList({ workspaceSlug }: Props) {
 	const derivedStatuses = computeDerivedStatuses(epics);
 
 	if (redirecting) return null;
-	if (projectError)
-		return (
-			<p role="alert" class="text-danger-text">
-				{projectError}
-			</p>
-		);
-	if (!projectIdReady || loading) return <p aria-live="polite">Loading…</p>;
-	if (error)
-		return (
-			<p role="alert" class="text-danger-text">
-				{error}
-			</p>
-		);
+	if (projectError) return <FormError>{projectError}</FormError>;
+	if (!projectIdReady || loading) return <Loading />;
+	if (error) return <FormError>{error}</FormError>;
 
 	return (
 		<div>
@@ -653,96 +635,72 @@ function CreateEpicModal({
 	projects,
 	submitCreate,
 }: CreateEpicModalProps) {
-	// Focus into the form on open, Tab trapped, Escape closes, focus back to the trigger.
-	const panelRef = useRef<HTMLDivElement>(null);
 	const close = useCallback(() => setShowCreate(false), [setShowCreate]);
-	useModalFocus(showCreate, close, panelRef);
-	if (!showCreate) return null;
 	return (
-		// biome-ignore lint/a11y/noStaticElementInteractions: backdrop closes on click; Escape on the dialog covers keyboard
-		// biome-ignore lint/a11y/useKeyWithClickEvents: backdrop closes on click; Escape on the dialog covers keyboard
-		<div
-			// CD-294: above the topbar (z-index: 110), below popovers (200).
-			class="fixed inset-0 z-[120] flex items-start justify-center pt-12 bg-black/40 max-sm:items-end max-sm:pt-0"
-			onClick={(e) => {
-				if (e.target === e.currentTarget) setShowCreate(false);
-			}}
-		>
-			<div
-				ref={panelRef}
-				class={MODAL_CLASS}
-				role="dialog"
-				aria-modal="true"
-				aria-label="Create new epic"
-			>
-				<h2 class="mb-5 text-lg font-bold text-text-base">New epic</h2>
+		<Dialog open={showCreate} onClose={close} ariaLabel="Create new epic">
+			<h2 class="mb-5 text-lg font-bold text-text-base">New epic</h2>
 
-				{createError && (
-					<p role="alert" class="text-danger-text mb-3 text-sm">
-						{createError}
-					</p>
-				)}
+			{createError && <FormError class="mb-3">{createError}</FormError>}
 
-				<form onSubmit={submitCreate}>
-					<Field label="Title" htmlFor="create-epic-title" required class="mb-[0.875rem]">
-						<Input
-							id="create-epic-title"
-							type="text"
-							value={createTitle}
-							onInput={(e) => setCreateTitle((e.target as HTMLInputElement).value)}
-							placeholder="Epic title"
-							required
-							autoFocus
-						/>
-					</Field>
+			<form onSubmit={submitCreate}>
+				<Field label="Title" htmlFor="create-epic-title" required class="mb-[0.875rem]">
+					<Input
+						id="create-epic-title"
+						type="text"
+						value={createTitle}
+						onInput={(e) => setCreateTitle((e.target as HTMLInputElement).value)}
+						placeholder="Epic title"
+						required
+						autoFocus
+					/>
+				</Field>
 
-					<div class="flex gap-3 mb-5 flex-wrap items-end">
-						{projects.length > 1 && (
-							<Field label="Project">
-								{/* biome-ignore lint/a11y/noLabelWithoutControl: Select uses ariaLabel for accessibility */}
-
-								<Select
-									ariaLabel="Select project"
-									value={createProjectId}
-									onChange={setCreateProjectId}
-									options={projects.map((p) => ({ value: p.id, label: p.name }))}
-								/>
-							</Field>
-						)}
-
-						<Field label="Priority">
+				<div class="flex gap-3 mb-5 flex-wrap items-end">
+					{projects.length > 1 && (
+						<Field label="Project">
 							{/* biome-ignore lint/a11y/noLabelWithoutControl: Select uses ariaLabel for accessibility */}
 
 							<Select
-								ariaLabel="Select priority"
-								value={createPriority}
-								onChange={setCreatePriority}
-								capitalize
-								options={PRIORITY_OPTIONS}
-								buttonStyle={{
-									background: `var(--priority-${createPriority}-bg, var(--priority-low-bg))`,
-									color: `var(--priority-${createPriority}-text, var(--text-muted))`,
-									fontWeight: 500,
-									borderColor: "transparent",
-								}}
+								ariaLabel="Select project"
+								value={createProjectId}
+								onChange={setCreateProjectId}
+								options={projects.map((p) => ({ value: p.id, label: p.name }))}
 							/>
 						</Field>
-					</div>
+					)}
 
-					<div class="flex gap-2">
-						<Button
-							type="submit"
-							variant="primary"
-							disabled={submitting || !createTitle.trim() || !createProjectId}
-						>
-							{submitting ? "Creating…" : "Create Epic"}
-						</Button>
-						<Button variant="outline" onClick={() => setShowCreate(false)}>
-							Cancel
-						</Button>
-					</div>
-				</form>
-			</div>
-		</div>
+					<Field label="Priority">
+						{/* biome-ignore lint/a11y/noLabelWithoutControl: Select uses ariaLabel for accessibility */}
+
+						<Select
+							ariaLabel="Select priority"
+							value={createPriority}
+							onChange={setCreatePriority}
+							capitalize
+							options={PRIORITY_OPTIONS}
+							buttonStyle={{
+								background: `var(--priority-${createPriority}-bg, var(--priority-low-bg))`,
+								color: `var(--priority-${createPriority}-text, var(--text-muted))`,
+								fontWeight: 500,
+								borderColor: "transparent",
+							}}
+						/>
+					</Field>
+				</div>
+
+				<div class="flex gap-2">
+					<Button
+						type="submit"
+						variant="primary"
+						disabled={submitting || !createTitle.trim() || !createProjectId}
+					>
+						{submitting ? "Creating…" : "Create Epic"}
+					</Button>
+					<Button variant="outline" onClick={() => setShowCreate(false)}>
+						Cancel
+					</Button>
+				</div>
+			</form>
+		</Dialog>
 	);
 }

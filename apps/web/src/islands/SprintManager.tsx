@@ -14,10 +14,12 @@ import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
 import { ConfirmDialog } from "./ui/ConfirmDialog";
 import { CopyButton } from "./ui/CopyButton";
+import { EmptyState } from "./ui/EmptyState";
 import { Field } from "./ui/Field";
 import { FormError } from "./ui/FormError";
 import { Input } from "./ui/Input";
 import { ArrowRightIcon, PlusIcon } from "./ui/icons";
+import { Loading } from "./ui/Loading";
 
 export interface Sprint {
 	id: string;
@@ -212,9 +214,9 @@ function VelocityChart({ data, loading }: { data: SprintVelocity[]; loading: boo
 		<div class="mt-8 p-5 bg-surface border border-border rounded-lg">
 			<h2 class="m-0 mb-4 text-base font-semibold text-text-base">Velocity</h2>
 			{loading ? (
-				<p class="text-sm text-text-muted m-0">Loading velocity…</p>
+				<Loading text="Loading velocity…" class="text-sm text-text-muted m-0" />
 			) : data.length === 0 ? (
-				<p class="text-sm text-text-muted m-0">No completed sprints yet</p>
+				<EmptyState compact title="No completed sprints yet" />
 			) : (
 				<div>
 					<div class="flex items-end gap-2 h-[148px]">
@@ -593,13 +595,8 @@ export default function SprintManager({ workspaceSlug }: Props) {
 	const complete = useSprintComplete(sprints, workspaceSlug, refetch);
 
 	if (redirecting) return null;
-	if (error)
-		return (
-			<p role="alert" class="text-danger-text">
-				{error}
-			</p>
-		);
-	if (loading || !project) return <p aria-live="polite">Loading sprints…</p>;
+	if (error) return <FormError>{error}</FormError>;
+	if (loading || !project) return <Loading text="Loading sprints…" />;
 
 	return (
 		<SprintManagerContent
@@ -719,10 +716,13 @@ function CreateSprintForm({
 			<h3 class="m-0 mb-4 text-base font-semibold text-text-base">New sprint</h3>
 
 			{activeCount >= 1 && (
-				<div role="alert" class={CREATE_FORM_ACTIVE_WARNING_CLASS}>
+				<FormError
+					as="div"
+					class="mb-[0.875rem] px-3 py-2 bg-danger-bg border border-danger-border "
+				>
 					A sprint is already active. Only one sprint can be active at a time — the backend will
 					reject activating a second one.
-				</div>
+				</FormError>
 			)}
 
 			<form onSubmit={onSubmit}>
@@ -758,11 +758,7 @@ function CreateSprintForm({
 					onEndChange={onEndChange}
 				/>
 
-				{createError && (
-					<p role="alert" class="text-danger-text text-ui m-0 mb-3">
-						{createError}
-					</p>
-				)}
+				{createError && <FormError class="m-0 mb-3">{createError}</FormError>}
 
 				<div class="flex gap-2 max-sm:flex-col">
 					<Button
@@ -854,10 +850,10 @@ interface SprintListProps {
 function SprintList({ sprints, projectKey, onStartComplete }: SprintListProps) {
 	if (sprints.length === 0) {
 		return (
-			<div class="p-8 text-center text-text-muted bg-surface rounded-lg border border-border">
-				<p class="m-0 mb-2">No sprints yet.</p>
-				<p class="m-0 text-sm">Create a sprint to organise issues into time-boxed iterations.</p>
-			</div>
+			<EmptyState
+				title="No sprints yet."
+				description="Create a sprint to organise issues into time-boxed iterations."
+			/>
 		);
 	}
 	return (

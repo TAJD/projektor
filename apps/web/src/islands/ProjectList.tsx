@@ -9,8 +9,10 @@ import { Button } from "./ui/Button";
 import { Card } from "./ui/Card";
 import { EmptyState } from "./ui/EmptyState";
 import { Field } from "./ui/Field";
+import { FormError } from "./ui/FormError";
 import { Input } from "./ui/Input";
 import { PlusIcon } from "./ui/icons";
+import { Loading } from "./ui/Loading";
 import { Switch } from "./ui/Switch";
 
 interface Project {
@@ -110,11 +112,7 @@ function ProjectCreateForm({
 				</Field>
 			</div>
 
-			{formError && (
-				<p role="alert" class="m-0 text-xs text-danger-text">
-					{formError}
-				</p>
-			)}
+			{formError && <FormError class="m-0">{formError}</FormError>}
 
 			<div class="flex gap-2 justify-end">
 				<Button type="button" variant="outline" onClick={onCancel} disabled={submitting}>
@@ -319,13 +317,8 @@ export default function ProjectList({ workspaceSlug }: { workspaceSlug?: string 
 	);
 
 	if (gate.pending) return <AccessPending />;
-	if (loading) return <p aria-live="polite">Loading projects…</p>;
-	if (error)
-		return (
-			<p role="alert" class="text-danger-text">
-				Failed to load projects: {error}
-			</p>
-		);
+	if (loading) return <Loading text="Loading projects…" />;
+	if (error) return <FormError>Failed to load projects: {error}</FormError>;
 
 	return (
 		<>

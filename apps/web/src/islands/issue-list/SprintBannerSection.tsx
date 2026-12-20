@@ -9,6 +9,7 @@ import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
 import { CopyButton } from "../ui/CopyButton";
 import { Field } from "../ui/Field";
+import { FormError } from "../ui/FormError";
 import { Input } from "../ui/Input";
 import { XMarkIcon } from "../ui/icons";
 
@@ -194,11 +195,7 @@ function SprintEditForm({
 >) {
 	return (
 		<form onSubmit={saveSprintEdit}>
-			{sprintEditError && (
-				<p role="alert" class="text-danger-text text-sm mb-2">
-					{sprintEditError}
-				</p>
-			)}
+			{sprintEditError && <FormError class="mb-2">{sprintEditError}</FormError>}
 			<div class="flex flex-col gap-3">
 				<SprintEditFields
 					sprintEditName={sprintEditName}

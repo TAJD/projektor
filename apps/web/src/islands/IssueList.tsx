@@ -12,6 +12,8 @@ import { useIssueFilters } from "./issue-list/useIssueFilters";
 import { useIssueListData } from "./issue-list/useIssueListData";
 import { useIssueSearch } from "./issue-list/useIssueSearch";
 import { useSavedViews } from "./issue-list/useSavedViews";
+import { FormError } from "./ui/FormError";
+import { Loading } from "./ui/Loading";
 
 function readStoredView(): ViewMode {
 	try {
@@ -86,12 +88,12 @@ export default function IssueList({ workspaceSlug }: Props) {
 	if (scope === "ready") return <ProjectIssueList workspaceSlug={workspaceSlug} />;
 	if (scope === "sprint-not-found") {
 		return (
-			<p role="alert" class="text-danger-text">
+			<FormError>
 				Couldn't open this sprint's board. <a href="/">Choose a project</a>
-			</p>
+			</FormError>
 		);
 	}
-	return <p aria-live="polite">Loading issues…</p>;
+	return <Loading text="Loading issues…" />;
 }
 
 function ProjectIssueList({ workspaceSlug }: Props) {
@@ -140,7 +142,7 @@ function ProjectIssueList({ workspaceSlug }: Props) {
 
 	if (gate.pending) return <AccessPending />;
 	if (data.loading && !data.hasLoadedOnce.current && !data.error) {
-		return <p aria-live="polite">Loading issues…</p>;
+		return <Loading text="Loading issues…" />;
 	}
 
 	return (

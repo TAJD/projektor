@@ -10,6 +10,7 @@ import { Field } from "./ui/Field";
 import { FormError } from "./ui/FormError";
 import { Input } from "./ui/Input";
 import { ExclamationTriangleIcon, PlusIcon } from "./ui/icons";
+import { Loading } from "./ui/Loading";
 import { Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRow } from "./ui/Table";
 
 interface ApiToken {
@@ -374,11 +375,7 @@ function CreateTokenForm({
 				/>
 			</Field>
 
-			{createError && (
-				<p role="alert" class="text-danger-text text-ui m-0 mb-3">
-					{createError}
-				</p>
-			)}
+			{createError && <FormError class="m-0 mb-3">{createError}</FormError>}
 
 			<div class="flex gap-2">
 				<Button type="submit" variant="primary" disabled={creating || !createName.trim()}>
@@ -705,7 +702,7 @@ export default function TokenManager({ workspaceSlug: propWorkspaceSlug }: Props
 		return <p class="text-text-muted">No workspace configured.</p>;
 	}
 
-	if (loading) return <p aria-live="polite">Loading tokens…</p>;
+	if (loading) return <Loading text="Loading tokens…" />;
 
 	if (forbidden) {
 		return (
@@ -716,11 +713,7 @@ export default function TokenManager({ workspaceSlug: propWorkspaceSlug }: Props
 	}
 
 	if (error) {
-		return (
-			<p role="alert" class="text-danger-text">
-				Failed to load tokens: {error}
-			</p>
-		);
+		return <FormError>Failed to load tokens: {error}</FormError>;
 	}
 
 	return (

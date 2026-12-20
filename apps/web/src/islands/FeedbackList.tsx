@@ -4,6 +4,8 @@ import { apiFetch } from "../utils/api-client";
 import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
 import { EmptyState } from "./ui/EmptyState";
+import { FormError } from "./ui/FormError";
+import { Loading } from "./ui/Loading";
 import Select from "./ui/Select";
 import { Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRow } from "./ui/Table";
 
@@ -502,11 +504,7 @@ export default function FeedbackList({
 				)}
 			</div>
 
-			{error && (
-				<p role="alert" class="text-danger-text">
-					{error}
-				</p>
-			)}
+			{error && <FormError>{error}</FormError>}
 			{selected.size > 0 && (
 				<div class="flex flex-wrap gap-2 items-center mb-3 p-2 bg-surface border border-border rounded-sm">
 					<span class="text-ui text-text-muted">{selected.size} selected</span>
@@ -519,7 +517,7 @@ export default function FeedbackList({
 				</div>
 			)}
 			{loading ? (
-				<p aria-live="polite">Loading feedback…</p>
+				<Loading text="Loading feedback…" />
 			) : rows.length === 0 ? (
 				<EmptyFeedback status={status} />
 			) : (

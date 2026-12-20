@@ -5,6 +5,7 @@ import { projectColorForIssue, projectRefStyle } from "../../utils/project-color
 import { useMediaQuery } from "../../utils/use-media-query";
 import type { AssigneeRef, Issue, SortKey, TaskStatus } from "../board-utils";
 import type { Member } from "../issue-detail-helpers";
+import { Loading } from "../ui/Loading";
 import { Table, TableBody, TableCell, TableHead, TableRow } from "../ui/Table";
 import { TagChips } from "../ui/TagChips";
 import {
@@ -282,7 +283,7 @@ export default function ListSection({
 			    into view; only rendered while the server has another page. */}
 			{nextCursor != null && (
 				<div ref={sentinelRef} class="flex justify-center mt-4 py-2">
-					{loadingMore && <span class="text-sm text-text-muted">Loading more…</span>}
+					{loadingMore && <Loading text="Loading more…" class="text-sm text-text-muted" />}
 				</div>
 			)}
 		</>

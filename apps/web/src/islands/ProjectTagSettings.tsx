@@ -11,15 +11,16 @@ import { PROJECT_COLORS } from "../utils/project-color";
 import { resolveWorkspaceSlug } from "../utils/workspace";
 import { Button } from "./ui/Button";
 import { ConfirmDialog } from "./ui/ConfirmDialog";
+import { EmptyState } from "./ui/EmptyState";
 import { FormError } from "./ui/FormError";
 import { Input } from "./ui/Input";
 import { CheckIcon } from "./ui/icons";
+import { Loading } from "./ui/Loading";
 import { TagChip } from "./ui/TagChips";
 
 const HEADING_CLASS =
 	"text-xs font-semibold text-text-muted uppercase tracking-[0.05em] m-0 mb-2 outline-none";
 const INPUT_CLASS = "flex-1 min-w-0";
-const ALERT_CLASS = "m-0 mt-1 text-xs text-danger-text";
 
 const issueCount = (n: number) => `${n} issue${n === 1 ? "" : "s"}`;
 const colorName = (value: string) =>
@@ -297,11 +298,7 @@ function TagEditForm({
 					</Button>
 				</div>
 			)}
-			{error && (
-				<p role="alert" class={ALERT_CLASS}>
-					{error}
-				</p>
-			)}
+			{error && <FormError class="m-0 mt-1">{error}</FormError>}
 		</form>
 	);
 }
@@ -491,11 +488,7 @@ function AddTagForm({
 					{busy ? "Adding…" : "Add tag"}
 				</Button>
 			</div>
-			{error && (
-				<p role="alert" class={ALERT_CLASS}>
-					{error}
-				</p>
-			)}
+			{error && <FormError class="m-0 mt-1">{error}</FormError>}
 		</form>
 	);
 }
@@ -556,9 +549,7 @@ export default function ProjectTagSettings({
 			)}
 			{permission === "error" && (
 				<div class="flex items-center gap-2 mb-2 flex-wrap">
-					<p role="alert" class="m-0 text-xs text-danger-text">
-						Couldn't check whether you can change tags.
-					</p>
+					<FormError class="m-0">Couldn't check whether you can change tags.</FormError>
 					<Button type="button" variant="outline" onClick={retry}>
 						Retry
 					</Button>
@@ -567,13 +558,11 @@ export default function ProjectTagSettings({
 			<p role="status" class="m-0 text-xs text-text-muted">
 				{notice}
 			</p>
-			{error && (
-				<p role="alert" class={ALERT_CLASS}>
-					Couldn't load tags: {error}
-				</p>
+			{error && <FormError class="m-0 mt-1">Couldn't load tags: {error}</FormError>}
+			{!error && tags === null && (
+				<Loading text="Loading tags…" class="m-0 text-sm text-text-muted" />
 			)}
-			{!error && tags === null && <p class="m-0 text-sm text-text-muted">Loading tags…</p>}
-			{tags?.length === 0 && <p class="m-0 text-sm text-text-muted">No tags yet.</p>}
+			{tags?.length === 0 && <EmptyState compact title="No tags yet." />}
 			{tags && tags.length > 0 && (
 				<ul class="list-none m-0 p-0">
 					{tags.map((t) => (

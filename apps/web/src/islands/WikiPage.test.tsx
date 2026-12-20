@@ -3279,7 +3279,8 @@ describe("WikiPage — PROJ-807 delete confirmation wording + undo toast", () =>
 		fireEvent.click(screen.getByRole("button", { name: "More page actions" }));
 		fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
 		await answerConfirm("Delete page?", "Delete");
-		return screen.findByRole("status");
+		// The toast, not one of the page's Loading statuses.
+		return (await screen.findByText(/moved to trash/i)).closest("[role=status]") as HTMLElement;
 	}
 
 	afterEach(() => {

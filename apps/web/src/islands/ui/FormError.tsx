@@ -1,14 +1,18 @@
-import type { ComponentChildren } from "preact";
+import type { ComponentChildren, JSX } from "preact";
 
-/** The one error message style. `class` is for spacing and placement only. */
-export function FormError({
-	class: extraClass,
-	children,
-}: Readonly<{ class?: string; children: ComponentChildren }>) {
+export interface FormErrorProps extends Omit<JSX.HTMLAttributes<HTMLElement>, "class" | "as"> {
+	/** Spacing and placement only. */
+	class?: string;
+	as?: "p" | "span" | "div";
+	children: ComponentChildren;
+}
+
+/** The one error message style. */
+export function FormError({ class: extraClass, as: Tag = "p", children, ...rest }: FormErrorProps) {
 	const classes = ["text-ui text-danger-text", extraClass].filter(Boolean).join(" ");
 	return (
-		<p role="alert" class={classes}>
+		<Tag {...(rest as Record<string, unknown>)} role="alert" class={classes}>
 			{children}
-		</p>
+		</Tag>
 	);
 }

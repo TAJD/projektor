@@ -35,7 +35,9 @@ import type {
 } from "./issue-detail-helpers";
 import { PublicShareLink } from "./PublicShareLink";
 import { Badge } from "./ui/Badge";
+import { FormError } from "./ui/FormError";
 import { ArrowLeftIcon, ExclamationTriangleIcon } from "./ui/icons";
+import { Loading } from "./ui/Loading";
 
 interface Props {
 	issueId?: string;
@@ -791,10 +793,9 @@ function IssueDetailView(
 
 			{/* Blocked-by banner */}
 			{props.blockedByLinks.length > 0 && (
-				<div
-					role="alert"
-					class="mb-4 px-[0.875rem] py-2 bg-warning-bg border border-warning-border
-						rounded-md text-sm text-text-base flex items-center gap-2"
+				<FormError
+					as="div"
+					class="mb-4 px-[0.875rem] py-2 bg-warning-bg border border-warning-border rounded-md text-text-base flex items-center gap-2"
 				>
 					<span className="inline-flex">
 						<ExclamationTriangleIcon className="h-4 w-4" aria-hidden="true" />
@@ -803,7 +804,7 @@ function IssueDetailView(
 						Blocked by {props.blockedByLinks.length} issue
 						{props.blockedByLinks.length > 1 ? "s" : ""}
 					</span>
-				</div>
+				</FormError>
 			)}
 
 			{/* Issue header */}
@@ -989,12 +990,7 @@ export default function IssueDetail({
 	// Error first: a failed resolve leaves issueId empty, so this has to be checked
 	// before the branches below or it would show as a permanent "Loading…".
 	const loadError = error ?? resolveError;
-	if (loadError)
-		return (
-			<p role="alert" class="text-danger-text">
-				Failed to load issue: {loadError}
-			</p>
-		);
+	if (loadError) return <FormError>Failed to load issue: {loadError}</FormError>;
 	if (!issueId && !resolving)
 		return (
 			<p class="text-text-muted">
@@ -1005,7 +1001,7 @@ export default function IssueDetail({
 	// whole seven-request fan-out (statuses, members, files, links…). Every section
 	// below already degrades on empty data and upgrades when it arrives — e.g.
 	// StatusField renders a read-only label until `statuses` lands, then a <Select>.
-	if (loading && !issue) return <p aria-live="polite">Loading…</p>;
+	if (loading && !issue) return <Loading />;
 	if (!issue) return null;
 
 	const issueRef = formatIssueRef(issue.project_key, issue.number);

@@ -4,6 +4,7 @@ import FeedbackSetupSnippet from "./FeedbackSetupSnippet";
 import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
 import { Field } from "./ui/Field";
+import { FormError } from "./ui/FormError";
 import { Input, Textarea } from "./ui/Input";
 import Select from "./ui/Select";
 
@@ -62,11 +63,7 @@ function NewSourceForm({
 }) {
 	return (
 		<form onSubmit={onSubmit}>
-			{error && (
-				<p role="alert" class="text-danger-text mb-3 text-sm">
-					{error}
-				</p>
-			)}
+			{error && <FormError class="mb-3">{error}</FormError>}
 			{projects && projects.length > 1 && (
 				<Field label="Project" class="mb-[0.875rem]">
 					{/* biome-ignore lint/a11y/noLabelWithoutControl: Select uses ariaLabel for accessibility */}

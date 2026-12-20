@@ -9,6 +9,8 @@ import {
 	spBadge,
 	statusBadge,
 } from "./issue-list/issue-render-helpers";
+import { FormError } from "./ui/FormError";
+import { Loading } from "./ui/Loading";
 import { Switch } from "./ui/Switch";
 import { Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRow } from "./ui/Table";
 import { TagChips } from "./ui/TagChips";
@@ -166,13 +168,8 @@ export default function MyIssues({ workspaceSlug }: Props) {
 
 	// Only the first load replaces the page; toggling "Include done" refetches in place so
 	// the checkbox stays put.
-	if (loading && !hasLoaded) return <p aria-live="polite">Loading…</p>;
-	if (error)
-		return (
-			<p role="alert" class="text-danger-text">
-				Failed to load issues: {error}
-			</p>
-		);
+	if (loading && !hasLoaded) return <Loading />;
+	if (error) return <FormError>Failed to load issues: {error}</FormError>;
 
 	const visible = issues.filter((i) => isVisible(i, includeDone));
 	const { order: projectOrder, byProject } = groupIssuesByProject(visible);
