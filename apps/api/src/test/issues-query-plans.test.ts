@@ -279,6 +279,7 @@ describe("PROJ-1112: listIssues page resolves joined fields by batched lookup", 
 			updated_at: expect.any(Number),
 			completed_at: null,
 			needs_audit: expect.anything(),
+			rank: expect.any(Number),
 			customFields: [],
 		};
 		const expected = (issue: { id: string; number: number }, title: string, o = {}) => ({

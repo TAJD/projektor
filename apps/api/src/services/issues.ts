@@ -1,5 +1,5 @@
 import { drizzle, schema } from "@projektor/db";
-import { and, desc, eq, gte, inArray, isNull, lte, notInArray, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNull, lte, notInArray, or, sql } from "drizzle-orm";
 import type { z } from "zod";
 import { issuePath } from "../lib/urls";
 import { AddCommentSchema } from "../schemas/comments";
@@ -9,7 +9,11 @@ import {
 	CreateIssuesSchema,
 	GetIssueSchema,
 	GetIssuesBatchSchema,
+	type IssueListCursor,
+	issueListCursor,
 	ListIssuesSchema,
+	parseIssueListCursor,
+	RankIssueSchema,
 	SearchIssuesInputSchema,
 	UpdateIssueSchema,
 } from "../schemas/issues";
@@ -382,6 +386,19 @@ async function buildListIssuesConditions(
 	return conditions;
 }
 
+function cursorConditions(cursor: IssueListCursor): Condition[] {
+	if (cursor.kind === "rank")
+		return [
+			sql`${schema.issues.rank} >= ${cursor.rank}`,
+			sql`(${schema.issues.rank} > ${cursor.rank} OR ${schema.issues.id} > ${cursor.id})`,
+		];
+	if (cursor.id === undefined) return [sql`${schema.issues.createdAt} < ${cursor.createdAt}`];
+	return [
+		sql`${schema.issues.createdAt} <= ${cursor.createdAt}`,
+		sql`(${schema.issues.createdAt} < ${cursor.createdAt} OR ${schema.issues.id} < ${cursor.id})`,
+	];
+}
+
 export async function listIssues(
 	ctx: ServiceCtx,
 	raw: unknown,
@@ -405,16 +422,15 @@ export async function listIssues(
 	// Conditions exclude the pagination cursor, so they represent the full filtered set —
 	// used as-is for the total count, and extended with the cursor below for the page query.
 	const conditions = await buildListIssuesConditions(orm, ctx, filters);
-	const cursor = filters.cursor;
-	const pageConditions = !cursor
-		? conditions
-		: cursor.id === undefined
-			? [...conditions, sql`${schema.issues.createdAt} < ${cursor.createdAt}`]
-			: [
-					...conditions,
-					sql`${schema.issues.createdAt} <= ${cursor.createdAt}`,
-					sql`(${schema.issues.createdAt} < ${cursor.createdAt} OR ${schema.issues.id} < ${cursor.id})`,
-				];
+	const orderBy = filters.orderBy ?? "created";
+	const cursor =
+		filters.cursor === undefined ? null : parseIssueListCursor(filters.cursor, orderBy);
+	if (filters.cursor !== undefined && !cursor)
+		throw new ValidationError({
+			formErrors: [],
+			fieldErrors: { cursor: [`Cursor does not match orderBy "${orderBy}"`] },
+		});
+	const pageConditions = cursor ? [...conditions, ...cursorConditions(cursor)] : conditions;
 
 	// PROJ-857: the filtered total only changes the header count, which the first page
 	// already set — later pages skip the COUNT(*) and return total: null.
@@ -439,10 +455,15 @@ export async function listIssues(
 			updated_at: schema.issues.updatedAt,
 			completed_at: schema.issues.completedAt,
 			needs_audit: schema.issues.needsAudit,
+			rank: schema.issues.rank,
 		})
 		.from(schema.issues)
 		.where(and(...pageConditions))
-		.orderBy(desc(schema.issues.createdAt), desc(schema.issues.id))
+		.orderBy(
+			...(orderBy === "rank"
+				? [asc(schema.issues.rank), asc(schema.issues.id)]
+				: [desc(schema.issues.createdAt), desc(schema.issues.id)])
+		)
 		.limit(limit + 1);
 
 	let total: number | null = null;
@@ -461,8 +482,8 @@ export async function listIssues(
 
 	const hasMore = rows.length > limit;
 	const items = hasMore ? rows.slice(0, limit) : rows;
-	const lastItem = items[items.length - 1] as { created_at: number; id: string } | undefined;
-	const nextCursor = hasMore && lastItem ? `${lastItem.created_at}:${lastItem.id}` : null;
+	const lastItem = items[items.length - 1];
+	const nextCursor = hasMore && lastItem ? issueListCursor(lastItem, orderBy) : null;
 
 	const issueIds = (items as Array<{ id: string }>).map((i) => i.id);
 	const tagsRead = startedEarly(loadTagsByIssue(ctx, issueIds));
@@ -1193,10 +1214,12 @@ function buildInsertIssueStatement(
 			`INSERT INTO issues
 			   (id, workspace_id, project_id, number, title, body, status, status_id,
 			    status_category, priority, assignee_id, sprint_id, parent_id, type_id,
-			    created_by_id, author_kind, created_at, updated_at, dor_ready, dor_missing, ready_at)
+			    created_by_id, author_kind, created_at, updated_at, dor_ready, dor_missing, ready_at,
+			    rank)
 			 VALUES
 			   (?, ?, ?, (SELECT COALESCE(MAX(number), 0) + 1 FROM issues WHERE project_id = ?),
-			    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+			    (SELECT COALESCE(MIN(rank), 0) - ${RANK_STEP} FROM issues WHERE workspace_id = ?))
 			 RETURNING number`
 		)
 		.bind(
@@ -1221,7 +1244,8 @@ function buildInsertIssueStatement(
 			params.now,
 			params.now,
 			...dorColumns(params.resolvedBody),
-			params.readyAt
+			params.readyAt,
+			ctx.workspaceId
 		);
 }
 
@@ -2744,6 +2768,119 @@ async function createRemainderFollowUp(
 		type: "follows_from",
 	});
 	return { id: created.id, ref: `${row?.projectKey ?? ""}-${created.number}` };
+}
+
+export const RANK_STEP = 1024;
+export const RANK_MIN_GAP = 1 / 1024;
+
+type RankRow = { id: string; rank: number };
+
+async function readRankRow(ctx: ServiceCtx, id: string): Promise<RankRow | undefined> {
+	const orm = drizzle(ctx.db, { schema });
+	return orm
+		.select({ id: schema.issues.id, rank: schema.issues.rank })
+		.from(schema.issues)
+		.where(and(eq(schema.issues.id, id), eq(schema.issues.workspaceId, ctx.workspaceId)))
+		.get();
+}
+
+async function rankNeighbour(
+	ctx: ServiceCtx,
+	anchor: RankRow,
+	side: "above" | "below",
+	movingId: string
+): Promise<RankRow | undefined> {
+	const orm = drizzle(ctx.db, { schema });
+	const { rank, id } = schema.issues;
+	const beyond =
+		side === "above"
+			? sql`${rank} <= ${anchor.rank} AND (${rank} < ${anchor.rank} OR ${id} < ${anchor.id})`
+			: sql`${rank} >= ${anchor.rank} AND (${rank} > ${anchor.rank} OR ${id} > ${anchor.id})`;
+	return orm
+		.select({ id, rank })
+		.from(schema.issues)
+		.where(and(eq(schema.issues.workspaceId, ctx.workspaceId), sql`${id} <> ${movingId}`, beyond))
+		.orderBy(...(side === "above" ? [desc(rank), desc(id)] : [asc(rank), asc(id)]))
+		.limit(1)
+		.get();
+}
+
+async function placeRank(
+	ctx: ServiceCtx,
+	movingId: string,
+	anchorId: string,
+	side: "above" | "below"
+): Promise<number | null> {
+	const anchor = await readRankRow(ctx, anchorId);
+	if (!anchor) throw new NotFoundError("Issue not found");
+	const other = await rankNeighbour(ctx, anchor, side, movingId);
+	if (!other) return side === "above" ? anchor.rank - RANK_STEP : anchor.rank + RANK_STEP;
+	const lo = Math.min(anchor.rank, other.rank);
+	const hi = Math.max(anchor.rank, other.rank);
+	const mid = (lo + hi) / 2;
+	return hi - lo >= RANK_MIN_GAP && lo < mid && mid < hi ? mid : null;
+}
+
+async function renumberWorkspaceRanks(ctx: ServiceCtx): Promise<void> {
+	await ctx.db
+		.prepare(
+			`UPDATE issues SET rank = ranked.rn * ${RANK_STEP}
+			 FROM (
+			   SELECT id, ROW_NUMBER() OVER (ORDER BY rank, id) AS rn
+			   FROM issues WHERE workspace_id = ?
+			 ) AS ranked
+			 WHERE issues.id = ranked.id AND issues.workspace_id = ?`
+		)
+		.bind(ctx.workspaceId, ctx.workspaceId)
+		.run();
+}
+
+export async function rankIssue(ctx: ServiceCtx, rawId: string, raw: unknown) {
+	const parsed = RankIssueSchema.safeParse(raw);
+	if (!parsed.success) throw new ValidationError(parsed.error.flatten());
+	const id = await resolveVisibleIssueIdParam(ctx, rawId);
+	const side = parsed.data.beforeId !== undefined ? "above" : "below";
+	const anchorId = await resolveVisibleIssueIdParam(
+		ctx,
+		(parsed.data.beforeId ?? parsed.data.afterId) as string
+	);
+	if (anchorId === id)
+		throw new ValidationError({
+			formErrors: ["An issue cannot be ranked relative to itself"],
+			fieldErrors: {},
+		});
+
+	const orm = drizzle(ctx.db, { schema });
+	const existing = await orm
+		.select({ projectId: schema.issues.projectId })
+		.from(schema.issues)
+		.where(and(eq(schema.issues.id, id), eq(schema.issues.workspaceId, ctx.workspaceId)))
+		.get();
+	if (!existing) throw new NotFoundError("Issue not found");
+	if (!isWorkspaceAdmin(ctx.role)) {
+		const projRole = await effectiveProjectRole(ctx, existing.projectId);
+		if (projRole === null) throw new NotFoundError("Issue not found");
+		if (!canWriteProject(projRole)) throw new ForbiddenError("Insufficient permissions");
+	}
+
+	let rank = await placeRank(ctx, id, anchorId, side);
+	const renumbered = rank === null;
+	if (rank === null) {
+		await renumberWorkspaceRanks(ctx);
+		rank = await placeRank(ctx, id, anchorId, side);
+		if (rank === null) throw new ConflictError("Could not place the issue; retry the move");
+	}
+
+	await orm
+		.update(schema.issues)
+		.set({ rank })
+		.where(and(eq(schema.issues.id, id), eq(schema.issues.workspaceId, ctx.workspaceId)));
+	await broadcastWorkspaceEvent(ctx, {
+		type: "issue.updated",
+		projectId: existing.projectId,
+		data: { id, updates: { rank } },
+	});
+	return { id, rank, renumbered };
 }
 
 export async function deleteIssue(ctx: ServiceCtx, rawId: string) {

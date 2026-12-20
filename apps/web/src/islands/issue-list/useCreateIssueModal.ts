@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { foldTagName, useProjectTags } from "../../lib/project-tags";
 import { ApiOfflineError, apiFetch } from "../../utils/api-client";
 import { resolveWorkspaceSlug } from "../../utils/workspace";
-import type { Issue, TaskStatus } from "../board-utils";
+import { type Issue, RANK_STEP, type TaskStatus } from "../board-utils";
 import { buildCreateIssuePayload, buildOptimisticIssue } from "../IssueList-helpers";
 import type { Member, SprintOption } from "../issue-detail-helpers";
 import type { ProjectMeta } from "./types";
@@ -170,7 +170,10 @@ export function useCreateIssueModal({
 				taskTypes,
 				members,
 			});
-			setIssues((prev) => [newIssue, ...prev]);
+			setIssues((prev) => {
+				const top = prev.length ? Math.min(...prev.map((i) => i.rank ?? 0)) : RANK_STEP;
+				return [{ ...newIssue, rank: top - RANK_STEP }, ...prev];
+			});
 			setShowCreateModal(false);
 		} catch (err) {
 			setCreateError(

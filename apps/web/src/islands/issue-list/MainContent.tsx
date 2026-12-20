@@ -2,6 +2,7 @@ import type { AssigneeRef, BacklogSprint, Issue, SortKey, TaskStatus } from "../
 import type { Member } from "../issue-detail-helpers";
 import BacklogView from "./BacklogView";
 import BoardView from "./BoardView";
+import type { Reorder } from "./issue-render-helpers";
 import ListSection from "./ListSection";
 import SearchResultsSection from "./SearchResultsSection";
 import type { ProjectMeta } from "./types";
@@ -36,6 +37,7 @@ interface MainContentProps {
 	/** Switch to the Backlog view (the board links to it for issues it doesn't show). */
 	onShowBacklog?: () => void;
 	onShowDone?: () => void;
+	reorder?: Reorder | null;
 }
 
 export default function MainContent({
@@ -64,6 +66,7 @@ export default function MainContent({
 	loadMore,
 	onShowBacklog,
 	onShowDone,
+	reorder = null,
 }: MainContentProps) {
 	if (isSearchActive) {
 		return (
@@ -86,6 +89,7 @@ export default function MainContent({
 				changeAssignees={changeAssignees}
 				onShowBacklog={onShowBacklog}
 				onShowDone={onShowDone}
+				reorder={reorder}
 			/>
 		);
 	}
@@ -106,6 +110,7 @@ export default function MainContent({
 				sortBy={sortBy}
 				sortDir={sortDir}
 				onSort={onSort}
+				reorder={reorder}
 			/>
 		);
 	}
@@ -126,6 +131,7 @@ export default function MainContent({
 			nextCursor={nextCursor}
 			loadingMore={loadingMore}
 			loadMore={loadMore}
+			reorder={reorder}
 		/>
 	);
 }

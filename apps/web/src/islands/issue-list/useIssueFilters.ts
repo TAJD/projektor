@@ -43,8 +43,8 @@ export function useIssueFilters() {
 	const [filterSprintId, setFilterSprintId] = useState(initial.sprintId);
 	const [filterTags, setFilterTags] = useState<string[]>(initial.tags);
 	const [filterTagsMode, setFilterTagsMode] = useState<TagsMode>(initial.tagsMode);
-	const [sortBy, setSortBy] = useState<SortKey>("created_at");
-	const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
+	const [sortBy, setSortBy] = useState<SortKey>("rank");
+	const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
 
 	useFilterUrlSync({
 		filterStatuses,
