@@ -177,7 +177,7 @@ export default function NewSourceModal({
 			}}
 			ariaLabel="New feedback source"
 		>
-			<h2 class="mb-5 text-lg font-bold text-text-base">New feedback source</h2>
+			<h2 class="section-title mb-5">New feedback source</h2>
 
 			{newToken ? (
 				<div class="flex flex-col gap-3">

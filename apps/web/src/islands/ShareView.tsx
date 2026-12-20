@@ -66,7 +66,9 @@ function ErrorState({ error }: { error: string }) {
 					<ExclamationTriangleIcon className="mx-auto block h-12 w-12" aria-hidden="true" />
 				)}
 			</p>
-			<h2 class="mb-2">{isExpired ? "Link not found or expired" : "Something went wrong"}</h2>
+			<h2 class="section-title mb-2">
+				{isExpired ? "Link not found or expired" : "Something went wrong"}
+			</h2>
 			<p class="text-text-muted">
 				{isExpired
 					? "This share link may have expired (links are valid for 3 days) or the URL is incorrect."
@@ -100,7 +102,7 @@ function IssueHeader({ issue }: { issue: SharedIssue }) {
 					</span>
 				)}
 			</div>
-			<h1 class="m-0 text-2xl font-bold leading-[1.3]">{issue.title}</h1>
+			<h1 class="page-title">{issue.title}</h1>
 			<div class="mt-2 text-ui text-text-muted flex gap-4 flex-wrap">
 				{issue.assignee_name && <span>Assignee: {issue.assignee_name}</span>}
 				<span>Created {formatDate(issue.created_at)}</span>
@@ -145,7 +147,7 @@ function WikiShare({ page }: { page: SharedWiki }) {
 			<ShareBanner expiresAt={page.expires_at} />
 			<header class="mb-6">
 				{page.projectName && <p class="m-0 mb-2 text-xs text-text-muted">{page.projectName}</p>}
-				<h1 class="m-0 text-2xl font-bold leading-[1.3] break-words">{page.title}</h1>
+				<h1 class="page-title break-words">{page.title}</h1>
 				<p class="mt-2 mb-0 text-ui text-text-muted">Updated {formatDate(page.updatedAt)}</p>
 			</header>
 			<ShareBody body={page.body} emptyText="This page is empty." />

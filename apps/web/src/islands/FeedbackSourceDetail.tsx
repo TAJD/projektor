@@ -50,7 +50,7 @@ function FeedbackSourceHeader({
 	return (
 		<div class="flex flex-wrap items-center justify-between gap-3 mb-4">
 			<div class="flex items-center gap-2">
-				<h1 class="text-xl font-bold text-text-base m-0">{source.name}</h1>
+				<h1 class="page-title">{source.name}</h1>
 				<Badge class="font-medium bg-surface border border-border text-text-muted">
 					{statusLabel(source)}
 				</Badge>

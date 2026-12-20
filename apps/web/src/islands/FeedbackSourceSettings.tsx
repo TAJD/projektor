@@ -39,7 +39,7 @@ type Confirming = "rotate" | "revoke" | null;
 
 const LABEL = "text-ui font-semibold text-text-muted";
 const SECTION = "flex flex-col gap-2";
-const H2 = "m-0 text-sm font-bold text-text-base";
+const H2 = "section-title m-0";
 
 export function parseOrigins(raw: string): string[] {
 	return raw

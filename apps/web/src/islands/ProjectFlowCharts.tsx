@@ -12,8 +12,7 @@ interface FlowMetrics {
 	cfdOverTime: CfdPoint[];
 }
 
-const SECTION_HEADING_CLASS =
-	"text-xs font-semibold text-text-muted m-0 mb-3 uppercase tracking-[0.05em]";
+const SECTION_HEADING_CLASS = "section-title m-0 mb-3";
 
 function mondayOfWeek(d: Date): Date {
 	const monday = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));

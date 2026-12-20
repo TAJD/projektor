@@ -61,7 +61,7 @@ const INFO =
 	"flex items-center gap-2 border border-border rounded-lg bg-bg px-4 py-3 mb-4 text-ui text-text-base";
 const ROLE_TAG = "badge-pill font-semibold bg-accent text-on-accent uppercase tracking-wide";
 const CHIP = "mr-1 mb-1 badge-pill bg-bg border border-border text-text-base";
-const H2 = "text-lg font-bold text-text-base m-0 mb-3";
+const H2 = "section-title m-0 mb-3";
 const TAB_LIST = "flex gap-1 border-b border-border mb-4";
 const tabBtnClass = (active: boolean) =>
 	"px-4 py-2 text-ui font-semibold border-b-2 -mb-px bg-transparent cursor-pointer " +
@@ -346,7 +346,7 @@ function GroupMembersSection({
 }) {
 	return (
 		<>
-			<h3 class="text-ui font-semibold text-text-base mb-2">Members</h3>
+			<h3 class="subsection-title mb-2">Members</h3>
 			<div class="mb-2">
 				{detail.members.length === 0 && <EmptyState compact title="No members yet." />}
 				{detail.members.map((m) => (
@@ -536,7 +536,7 @@ function GroupGrantsSection({
 }) {
 	return (
 		<>
-			<h3 class="text-ui font-semibold text-text-base mb-2">Project grants</h3>
+			<h3 class="subsection-title mb-2">Project grants</h3>
 			<div class="mb-2">
 				{detail.grants.length === 0 && (
 					<div class="text-ui text-text-muted mb-2">No grants — this group opens no projects.</div>

@@ -18,6 +18,7 @@ import { EmptyState } from "./ui/EmptyState";
 import { FormError } from "./ui/FormError";
 import { PlusIcon } from "./ui/icons";
 import { Loading } from "./ui/Loading";
+import { PageHeader } from "./ui/PageHeader";
 
 interface SourceSummary {
 	sourceId: string;
@@ -45,7 +46,7 @@ function statusClass(s: FeedbackSource): string {
 const CARD_CLASS =
 	"flex flex-col gap-2 p-4 bg-surface border border-border rounded-lg no-underline shadow-elevation-sm " +
 	"transition-all duration-150 hover:border-accent hover:-translate-y-px";
-const H2 = "m-0 text-base font-bold text-text-base";
+const H2 = "section-title m-0";
 const GRID = "grid gap-4 grid-cols-[repeat(auto-fill,minmax(240px,1fr))]";
 
 function SourceCard({
@@ -226,7 +227,7 @@ export default function FeedbackInbox({ workspaceSlug, projectId: projectIdProp 
 	return (
 		<section class="flex flex-col gap-8">
 			<div>
-				<h1 class="text-xl font-bold text-text-base mb-4">Feedback</h1>
+				<PageHeader title="Feedback" />
 				{hasSources ? (
 					<FeedbackList
 						workspaceSlug={workspaceSlug}

@@ -53,9 +53,7 @@ function groupIssuesByProject(visible: readonly Issue[]): {
 function ProjectIssuesSection({ name, issues }: { name: string; issues: Issue[] }) {
 	return (
 		<section>
-			<h2 class="text-sm font-semibold text-text-muted uppercase tracking-[0.05em] mb-2 pb-1 border-b border-border">
-				{name}
-			</h2>
+			<h2 class="section-title mb-2 pb-1 border-b border-border">{name}</h2>
 
 			{/* Desktop table */}
 			<div class="overflow-x-auto max-sm:hidden">

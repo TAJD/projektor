@@ -28,6 +28,7 @@ import { FormError } from "./ui/FormError";
 import { Input } from "./ui/Input";
 import { ChevronRightIcon } from "./ui/icons";
 import { Loading } from "./ui/Loading";
+import { PageHeader } from "./ui/PageHeader";
 import Select, { type SelectOption } from "./ui/Select";
 
 interface Distribution {
@@ -307,7 +308,7 @@ function DistributionTiles({
 	return (
 		<div class="mb-8">
 			{showHeading && (
-				<h2 class="m-0 mb-1 text-base font-semibold text-text-base inline-flex items-center gap-1.5">
+				<h2 class="section-title m-0 mb-1 inline-flex items-center gap-1.5">
 					{title ?? def.label}
 					<MetricHelp id={metricId} />
 				</h2>
@@ -718,7 +719,7 @@ function SectionBand({
 							>
 								<ChevronRightIcon className="h-4 w-4" aria-hidden="true" />
 							</span>
-							<h2 class="m-0 inline text-lg font-bold text-text-base">{title}</h2>
+							<h2 class="section-title m-0 inline">{title}</h2>
 						</span>
 						{summary && <p class="m-0 mt-1 ml-5 text-sm text-text-muted">{summary}</p>}
 					</summary>
@@ -729,11 +730,7 @@ function SectionBand({
 	}
 	return (
 		<section class="mb-10">
-			{title && (
-				<h2 class="m-0 mb-4 pb-2 text-lg font-bold text-text-base border-b border-border">
-					{title}
-				</h2>
-			)}
+			{title && <h2 class="section-title m-0 mb-4 pb-2 border-b border-border">{title}</h2>}
 			<div class="flex flex-col">{children}</div>
 		</section>
 	);
@@ -892,7 +889,7 @@ export default function MetricsDashboard({ workspaceSlug }: Props) {
 
 	return (
 		<div>
-			<h1 class="m-0 mb-5 text-2xl font-bold text-text-base">Metrics</h1>
+			<PageHeader title="Metrics" />
 
 			<RangeControls range={range} setRange={setRange} />
 

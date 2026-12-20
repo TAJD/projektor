@@ -162,7 +162,7 @@ export default function ResourceLimits({ workspaceSlug }: { workspaceSlug?: stri
 					data-testid={`resource-${resource.id}`}
 					class="mb-6 border border-border rounded-lg bg-surface p-4"
 				>
-					<h2 class="m-0 mb-1 text-base font-bold text-text-base">
+					<h2 class="section-title m-0 mb-1">
 						{resource.name}
 						{resource.binding && (
 							<code class="ml-2 text-xs font-normal text-text-muted">{resource.binding}</code>

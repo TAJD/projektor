@@ -333,7 +333,7 @@ function BacklogSection({
 	return (
 		<section class="mb-6" aria-label={title}>
 			<div class="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border pb-1 mb-2">
-				<h2 class="m-0 text-base font-semibold">
+				<h2 class="section-title m-0">
 					<button
 						type="button"
 						class="inline-flex items-center gap-2 min-h-[2rem] max-sm:min-h-[44px] bg-transparent border-0 p-0 text-inherit font-inherit cursor-pointer"

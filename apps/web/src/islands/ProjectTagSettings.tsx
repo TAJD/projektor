@@ -18,8 +18,7 @@ import { CheckIcon } from "./ui/icons";
 import { Loading } from "./ui/Loading";
 import { TagChip } from "./ui/TagChips";
 
-const HEADING_CLASS =
-	"text-xs font-semibold text-text-muted uppercase tracking-[0.05em] m-0 mb-2 outline-none";
+const HEADING_CLASS = "subsection-title m-0 mb-2 outline-none";
 const INPUT_CLASS = "flex-1 min-w-0";
 
 const issueCount = (n: number) => `${n} issue${n === 1 ? "" : "s"}`;

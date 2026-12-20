@@ -136,7 +136,7 @@ export function SectionHeading({ metricId, caption }: { metricId: MetricId; capt
 	const def = METRIC_DEFINITIONS[metricId];
 	return (
 		<>
-			<h2 class="m-0 mb-1 text-base font-semibold text-text-base inline-flex items-center gap-1.5">
+			<h2 class="section-title m-0 mb-1 inline-flex items-center gap-1.5">
 				{def.label}
 				<MetricHelp id={metricId} />
 			</h2>

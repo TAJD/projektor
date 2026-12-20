@@ -74,8 +74,7 @@ const TEXTAREA_CLASS = "w-full leading-[1.5] resize-y";
 const DESC_VIEW_CLASS =
 	"cursor-pointer -mx-2 px-2 py-[0.375rem] rounded-sm border border-transparent " +
 	"transition-[border-color,background] duration-100 hover:border-border hover:bg-surface";
-const SECTION_HEADING_CLASS =
-	"text-xs font-semibold text-text-muted m-0 mb-3 uppercase tracking-[0.05em]";
+const SECTION_HEADING_CLASS = "section-title m-0 mb-3";
 const ISSUE_LINK_CLASS =
 	"text-text-base no-underline text-sm flex-1 min-w-0 overflow-hidden text-ellipsis " +
 	"whitespace-nowrap hover:underline focus:underline";
@@ -328,9 +327,7 @@ function ProjectSettingsModal({
 			ariaLabel={`Settings for ${project.name}`}
 			panelClass="bg-bg border border-border rounded-lg w-full max-w-[480px] max-h-[80dvh] mx-4 flex flex-col overflow-hidden max-sm:h-[100dvh] max-sm:max-h-[100dvh] max-sm:rounded-none max-sm:mx-0"
 		>
-			<h2 class="shrink-0 px-6 pt-6 pb-4 text-lg font-bold text-text-base">
-				{project.name} settings
-			</h2>
+			<h2 class="section-title shrink-0 px-6 pt-6 pb-4">{project.name} settings</h2>
 			<div class="flex-1 min-h-0 overflow-y-auto overscroll-contain px-6 pb-6">
 				<ProjectColorPicker
 					color={project.color}
@@ -661,14 +658,6 @@ export default function ProjectLanding({ workspaceSlug }: Props) {
 		<div>
 			{/* Header */}
 			<header class="mb-6">
-				<nav class="text-sm text-text-muted mb-2">
-					<a href="/" class="text-text-muted no-underline">
-						Projects
-					</a>
-					<span class="mx-[0.375rem]">/</span>
-					{project.name}
-				</nav>
-
 				<div class="flex items-center gap-3 mb-2">
 					<h1 class="m-0 text-2xl font-bold text-text-base">{project.name}</h1>
 					<Badge class={KEY_BADGE_CLASS} style={projectBadgeStyle(project.color)}>

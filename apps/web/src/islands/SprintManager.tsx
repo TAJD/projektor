@@ -152,7 +152,7 @@ function CompletionSummaryPanel({
 	return (
 		<div class="mb-6 px-5 py-4 bg-success-bg border border-success-border rounded-lg">
 			<div class="flex justify-between items-start mb-3">
-				<h3 class="m-0 text-base font-semibold text-text-base">Sprint complete: {sprint.name}</h3>
+				<h3 class="subsection-title m-0">Sprint complete: {sprint.name}</h3>
 				<button
 					type="button"
 					class="text-sm text-text-muted hover:text-text-base"
@@ -212,7 +212,7 @@ function VelocityChart({ data, loading }: { data: SprintVelocity[]; loading: boo
 
 	return (
 		<div class="mt-8 p-5 bg-surface border border-border rounded-lg">
-			<h2 class="m-0 mb-4 text-base font-semibold text-text-base">Velocity</h2>
+			<h2 class="section-title m-0 mb-4">Velocity</h2>
 			{loading ? (
 				<Loading text="Loading velocity…" class="text-sm text-text-muted m-0" />
 			) : data.length === 0 ? (
@@ -515,8 +515,6 @@ function SprintManagerContent({
 
 	return (
 		<div>
-			<SprintBreadcrumb project={project} />
-
 			{/* Title */}
 			<div class="flex items-center gap-3 mb-5">
 				<h1 class="m-0 text-2xl font-bold text-text-base">Sprints</h1>
@@ -609,23 +607,6 @@ export default function SprintManager({ workspaceSlug }: Props) {
 	);
 }
 
-function SprintBreadcrumb({ project }: { project: Project | null }) {
-	if (!project) return null;
-	return (
-		<nav class="text-sm text-text-muted mb-2">
-			<a href="/" class="text-text-muted no-underline">
-				Projects
-			</a>
-			<span class="mx-[0.375rem]">/</span>
-			<a href="/projects/view" class="text-text-muted no-underline">
-				{project.name}
-			</a>
-			<span class="mx-[0.375rem]">/</span>
-			Sprints
-		</nav>
-	);
-}
-
 const ACTIVE_SPRINT_NOTICE_CLASS =
 	"mb-4 px-[0.875rem] py-[0.625rem] bg-sprint-notice-bg " +
 	"border border-sprint-notice-border rounded-md text-sm text-status-in-progress";
@@ -713,7 +694,7 @@ function CreateSprintForm({
 }: CreateSprintFormProps) {
 	return (
 		<div class="mb-6 px-5 py-4 bg-surface border border-border rounded-lg">
-			<h3 class="m-0 mb-4 text-base font-semibold text-text-base">New sprint</h3>
+			<h3 class="subsection-title m-0 mb-4">New sprint</h3>
 
 			{activeCount >= 1 && (
 				<FormError

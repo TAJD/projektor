@@ -218,7 +218,7 @@ export default function CreateIssueModal(props: CreateIssueModalProps) {
 				"max-sm:h-[100dvh] max-sm:max-h-[100dvh] max-sm:rounded-none max-sm:mx-0",
 			].join(" ")}
 		>
-			<h2 class="shrink-0 px-6 pt-6 pb-4 text-lg font-bold text-text-base">New issue</h2>
+			<h2 class="section-title shrink-0 px-6 pt-6 pb-4">New issue</h2>
 
 			<form onSubmit={submitCreate} class="flex flex-col flex-1 min-h-0">
 				<div class="flex-1 min-h-0 overflow-y-auto overscroll-contain px-6">

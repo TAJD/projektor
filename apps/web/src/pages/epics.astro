@@ -1,4 +1,5 @@
 ---
+import { PageHeader } from '../islands/ui/PageHeader';
 import Base from '../layouts/Base.astro';
 import ProjectNav from '../islands/ProjectNav';
 import EpicList from '../islands/EpicList';
@@ -8,9 +9,7 @@ const workspaceSlug = import.meta.env.PUBLIC_WORKSPACE_SLUG as string | undefine
 <Base title="Epics — Projektor">
   <ProjectNav client:load workspaceSlug={workspaceSlug} pageLabel="Epics" />
   <div class="page-container">
-    <header style="margin-bottom: 1.5rem;">
-      <h1 style="margin: 0; font-size: 1.5rem; font-weight: 700; color: var(--text);">Epics</h1>
-    </header>
+    <PageHeader title="Epics" />
     <EpicList client:load workspaceSlug={workspaceSlug} />
   </div>
 </Base>

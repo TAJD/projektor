@@ -36,6 +36,7 @@ import { FormError } from "./ui/FormError";
 import { Input } from "./ui/Input";
 import { Bars3Icon, ChevronRightIcon, PlusIcon, XMarkIcon } from "./ui/icons";
 import { Loading } from "./ui/Loading";
+import { PageHeader } from "./ui/PageHeader";
 import { Popover } from "./ui/Popover";
 import Select, { type SelectOption } from "./ui/Select";
 import { useConfirm } from "./ui/useConfirm";
@@ -992,7 +993,7 @@ function CreatePageForm({
 
 	return (
 		<div>
-			<h2 class="mb-6 text-2xl font-bold text-text-base">
+			<h2 class="section-title mb-6">
 				{parentTitle ? `New child page under "${parentTitle}"` : "New page"}
 			</h2>
 			{error && <FormError class="mb-3">{error}</FormError>}
@@ -1477,7 +1478,7 @@ function WikiShareControl({ slug, workspaceSlug }: { slug: string; workspaceSlug
 	);
 }
 
-function PageHeader({
+function ArticleHeader({
 	editing,
 	pageId,
 	title,
@@ -1524,7 +1525,7 @@ function PageHeader({
 					class="flex-1 text-2xl font-bold"
 				/>
 			) : (
-				<h1 class="m-0 text-2xl font-bold text-text-base">{title}</h1>
+				<h1 class="page-title">{title}</h1>
 			)}
 
 			{!isPublicViewer && (
@@ -1896,7 +1897,7 @@ function AttachmentsPanel({
 	const isPublicViewer = usePublicViewer(workspaceSlug);
 	return (
 		<div class="mt-8">
-			<h3 class="text-xs uppercase tracking-[0.05em] text-text-muted font-semibold mb-3 pb-2 border-b border-border">
+			<h3 class="subsection-title mb-3 pb-2 border-b border-border">
 				{`Attachments${attachments.length > 0 ? ` (${attachments.length})` : ""}`}
 			</h3>
 
@@ -2061,7 +2062,7 @@ function PageArticleMeta(
 				</details>
 			)}
 
-			<PageHeader
+			<ArticleHeader
 				editing={props.editing}
 				pageId={props.page.id}
 				slug={props.page.slug}
@@ -2240,7 +2241,7 @@ function PageArticle(props: PageArticleProps) {
 					].join(" ")}
 					aria-label="Table of contents"
 				>
-					<h3 class="m-0 mb-2 text-xs uppercase tracking-[0.05em] text-text-muted font-semibold">
+					<h3 class="subsection-title m-0 mb-2">
 						Contents
 					</h3>
 					<TocList toc={props.toc} activeHeadingId={props.activeHeadingId} />
@@ -2281,10 +2282,13 @@ function WikiMainContent(
 	if (props.creating) return <CreatePageForm {...props.createProps} />;
 	if (!props.slug) {
 		return (
-			<EmptyState
-				title="No page open"
-				description="Pick a page from the list, search for one, or start a new page with “New page”."
-			/>
+			<>
+				<PageHeader title="Wiki" />
+				<EmptyState
+					title="No page open"
+					description="Pick a page from the list, search for one, or start a new page with “New page”."
+				/>
+			</>
 		);
 	}
 	if (props.loading) return <Loading />;

@@ -788,7 +788,7 @@ function IssueDetailView(
 ) {
 	const { issue, issueId, workspaceSlug } = props;
 	return (
-		<article class="max-w-[900px] mx-auto">
+		<article class="max-w-[900px]">
 			<IssueBreadcrumb issue={issue} backHref={props.backHref} />
 
 			{/* Blocked-by banner */}

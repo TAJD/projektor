@@ -318,7 +318,7 @@ function CreateTokenForm({
 }: CreateTokenFormProps) {
 	return (
 		<form onSubmit={onSubmit}>
-			<h3 class="m-0 mb-4 text-base font-semibold text-text-base">New API token</h3>
+			<h3 class="subsection-title m-0 mb-4">New API token</h3>
 
 			<Field label="Name" htmlFor="tok-name" required class="flex flex-col gap-1 mb-[0.875rem]">
 				<Input

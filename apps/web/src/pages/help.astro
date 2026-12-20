@@ -1,4 +1,5 @@
 ---
+import { PageHeader } from '../islands/ui/PageHeader';
 // PROJ-395: a low-priority, opt-in reference page (not a mandatory onboarding gate —
 // contextual help at the point of confusion, e.g. GlossaryHelp toggletips, does more of
 // the work; see the industry research cited in the PR). Purely static content, so no
@@ -46,18 +47,10 @@ const sections = [
 ---
 <Base title="Help — Projektor">
   <div class="page-container" style="max-width: 42rem;">
-    <header style="margin-bottom: 1.5rem;">
-      <h1 style="margin: 0 0 0.5rem; font-size: 1.5rem; font-weight: 700; color: var(--text);">
-        Getting started
-      </h1>
-      <p style="margin: 0; color: var(--text-muted); font-size: 0.9375rem;">
-        A quick reference for the terms used around Projektor — useful if you're new to
-        this kind of team-planning tool.
-      </p>
-    </header>
+    <PageHeader title="Help" description="A quick reference for the terms used around Projektor — useful if you're new to this kind of team-planning tool." />
 
     <section style="margin-bottom: 2rem;">
-      <h2 style="font-size: 1.0625rem; margin: 0 0 0.75rem;">Key concepts</h2>
+      <h2 class="section-title" style="margin: 0 0 0.75rem;">Key concepts</h2>
       <dl style="margin: 0; display: grid; gap: 1rem;">
         {sections.map((s) => (
           <div>
@@ -71,7 +64,7 @@ const sections = [
     </section>
 
     <section>
-      <h2 style="font-size: 1.0625rem; margin: 0 0 0.75rem;">Typical workflow</h2>
+      <h2 class="section-title" style="margin: 0 0 0.75rem;">Typical workflow</h2>
       <ol style="margin: 0; padding-left: 1.25rem; color: var(--text); font-size: 0.9375rem; line-height: 1.7;">
         <li>Someone creates an issue describing work to do.</li>
         <li>Issues are triaged and moved out of the Backlog once they're ready to start.</li>

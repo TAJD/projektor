@@ -337,7 +337,7 @@ export function TitleSection({
 	return (
 		<div class="group flex items-start gap-2">
 			<h1
-				class="m-0 text-2xl font-bold text-text-base leading-tight cursor-pointer"
+				class="page-title leading-tight cursor-pointer"
 				onClick={startEditTitle}
 				onKeyDown={(e) => {
 					if (e.key === "Enter") startEditTitle();

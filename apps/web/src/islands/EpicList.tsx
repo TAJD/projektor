@@ -638,7 +638,7 @@ function CreateEpicModal({
 	const close = useCallback(() => setShowCreate(false), [setShowCreate]);
 	return (
 		<Dialog open={showCreate} onClose={close} ariaLabel="Create new epic">
-			<h2 class="mb-5 text-lg font-bold text-text-base">New epic</h2>
+			<h2 class="section-title mb-5">New epic</h2>
 
 			{createError && <FormError class="mb-3">{createError}</FormError>}
 
