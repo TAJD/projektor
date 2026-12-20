@@ -1,6 +1,7 @@
 import { useEffect, useState } from "preact/hooks";
 import { formatDateTime } from "../lib/date";
 import { ApiError, apiFetch } from "../utils/api-client";
+import { Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRow } from "./ui/Table";
 
 interface LimitEntry {
 	label: string;
@@ -71,22 +72,22 @@ function ResourceUsage({ resource }: { resource: ResourceLimitsResource }) {
 					<summary class="text-sm text-text-muted cursor-pointer">
 						Rows per table ({usage.tables.length})
 					</summary>
-					<table class="mt-2 w-full text-sm border-collapse">
-						<thead>
-							<tr class="text-left text-text-muted">
-								<th class="font-normal pr-4 py-1">Table</th>
-								<th class="font-normal py-1">Rows</th>
-							</tr>
-						</thead>
-						<tbody>
+					<Table class="mt-2">
+						<TableHead>
+							<TableRow class="text-left text-text-muted">
+								<TableHeaderCell class="font-normal pr-4 py-1">Table</TableHeaderCell>
+								<TableHeaderCell class="font-normal py-1">Rows</TableHeaderCell>
+							</TableRow>
+						</TableHead>
+						<TableBody>
 							{usage.tables.map((t) => (
-								<tr key={t.name} class="border-t border-border">
-									<td class="pr-4 py-1 font-mono text-xs">{t.name}</td>
-									<td class="py-1">{t.rows.toLocaleString()}</td>
-								</tr>
+								<TableRow key={t.name} class="border-t border-border">
+									<TableCell class="pr-4 py-1 font-mono text-xs">{t.name}</TableCell>
+									<TableCell class="py-1">{t.rows.toLocaleString()}</TableCell>
+								</TableRow>
 							))}
-						</tbody>
-					</table>
+						</TableBody>
+					</Table>
 				</details>
 			</div>
 		);

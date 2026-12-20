@@ -15,6 +15,7 @@ import {
 	type TaskStatus,
 } from "../board-utils";
 import type { Member } from "../issue-detail-helpers";
+import { Badge } from "../ui/Badge";
 import { TagChips } from "../ui/TagChips";
 import {
 	AssigneeSelect,
@@ -261,14 +262,14 @@ export default function BoardView({
 										</span>
 									)}
 								</span>
-								<span
+								<Badge
 									class={[
 										"text-xs text-text-muted bg-bg rounded-full px-[0.45rem] py-[0.1rem]",
 										"font-semibold border border-border",
 									].join(" ")}
 								>
 									{colIssues.length}
-								</span>
+								</Badge>
 							</div>
 
 							<div

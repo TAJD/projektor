@@ -58,7 +58,6 @@ function SaveViewControl({ saved }: { saved: Saved }) {
 					}
 				}}
 				placeholder="View name…"
-				// biome-ignore lint/a11y/noAutofocus: intentional — triggered by user action
 				autoFocus
 				class="w-32"
 			/>

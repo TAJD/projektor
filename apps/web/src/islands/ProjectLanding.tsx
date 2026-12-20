@@ -16,6 +16,7 @@ import { PROJECT_COLORS, projectBadgeStyle } from "../utils/project-color";
 import { usePublicViewer } from "../utils/public-viewer";
 import ProjectFlowCharts from "./ProjectFlowCharts";
 import type ProjectTagSettingsSection from "./ProjectTagSettings";
+import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
 import { useModalFocus } from "./ui/Dialog";
 import { Textarea } from "./ui/Input";
@@ -65,8 +66,7 @@ const CATEGORY_COLORS: Record<string, string> = {
 	cancelled: "var(--status-cancelled)",
 };
 
-const KEY_BADGE_CLASS =
-	"font-mono text-xs font-medium px-2 py-[0.125rem] rounded-sm bg-surface border border-border text-text-muted";
+const KEY_BADGE_CLASS = "font-mono font-medium bg-surface border border-border text-text-muted";
 const TEXTAREA_CLASS = "w-full leading-[1.5] resize-y";
 const DESC_VIEW_CLASS =
 	"cursor-pointer -mx-2 px-2 py-[0.375rem] rounded-sm border border-transparent " +
@@ -695,10 +695,10 @@ export default function ProjectLanding({ workspaceSlug }: Props) {
 
 				<div class="flex items-center gap-3 mb-2">
 					<h1 class="m-0 text-2xl font-bold text-text-base">{project.name}</h1>
-					<span class={KEY_BADGE_CLASS} style={projectBadgeStyle(project.color)}>
+					<Badge class={KEY_BADGE_CLASS} style={projectBadgeStyle(project.color)}>
 						{project.key}
-					</span>
-					{project.archivedAt != null && <span class={KEY_BADGE_CLASS}>Archived</span>}
+					</Badge>
+					{project.archivedAt != null && <Badge class={KEY_BADGE_CLASS}>Archived</Badge>}
 					{!isPublicViewer && (
 						<>
 							<Button type="button" variant="outline" onClick={() => setShowSettings(true)}>

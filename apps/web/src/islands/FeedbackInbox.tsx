@@ -12,6 +12,7 @@ import FeedbackList from "./FeedbackList";
 import { FEEDBACK_GUIDE_URL } from "./FeedbackSetupSnippet";
 import type { FeedbackSource, FeedbackVersionSummary } from "./FeedbackSourceSettings";
 import NewSourceModal from "./NewSourceModal";
+import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
 import { EmptyState } from "./ui/EmptyState";
 import { PlusIcon } from "./ui/icons";
@@ -64,9 +65,9 @@ function SourceCard({
 		>
 			<div class="flex items-center justify-between gap-2">
 				<span class="font-bold text-text-base">{source.name}</span>
-				<span class="text-xs font-medium px-1.5 py-0.5 rounded-sm bg-bg border border-border text-text-muted">
+				<Badge class="font-medium bg-bg border border-border text-text-muted">
 					{statusLabel(source)}
-				</span>
+				</Badge>
 			</div>
 			<span class="text-xs text-text-muted">
 				{total === 0 ? (

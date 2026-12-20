@@ -26,10 +26,12 @@ import AccessPending from "./AccessPending";
 import type { ProjectLookup as ProjectOption } from "./board-utils";
 import MarkdownEditor from "./LazyMarkdownEditor";
 import { PublicShareLink } from "./PublicShareLink";
+import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
 import { ButtonRow } from "./ui/ButtonRow";
 import { CopyButton } from "./ui/CopyButton";
 import { EmptyState } from "./ui/EmptyState";
+import { Field } from "./ui/Field";
 import { FormError } from "./ui/FormError";
 import { Input } from "./ui/Input";
 import { Bars3Icon, ChevronRightIcon, PlusIcon, XMarkIcon } from "./ui/icons";
@@ -177,12 +179,12 @@ function WikiStatusPill({ status }: { status: string }) {
 		color: "var(--priority-low-text)",
 	};
 	return (
-		<span
-			class="inline-flex items-center px-2 py-[0.1rem] rounded-full text-xs font-semibold uppercase tracking-wide"
+		<Badge
+			class="badge-pill font-semibold uppercase tracking-wide"
 			style={{ background: style.bg, color: style.color }}
 		>
 			{status}
-		</span>
+		</Badge>
 	);
 }
 
@@ -202,27 +204,25 @@ function WikiFreshnessBadge({ state }: { state: WikiFreshness["state"] }) {
 	const style = WIKI_FRESHNESS_BADGE_STYLE[state];
 	if (!style) return null;
 	return (
-		<span
-			class="inline-flex items-center px-2 py-[0.1rem] rounded-full text-xs font-semibold uppercase tracking-wide"
+		<Badge
+			class="badge-pill font-semibold uppercase tracking-wide"
 			style={{ background: style.bg, color: style.color }}
 		>
 			{style.label}
-		</span>
+		</Badge>
 	);
 }
 
-const WIKI_TAG_CHIP_CLASS =
-	"inline-flex items-center px-2 py-[0.1rem] mr-1 mb-1 rounded-full text-xs " +
-	"bg-bg border border-border text-text-base";
+const WIKI_TAG_CHIP_CLASS = "mr-1 mb-1 badge-pill bg-bg border border-border text-text-base";
 
 function TagChips({ tags }: { tags: string[] | undefined | null }) {
 	if (!Array.isArray(tags) || tags.length === 0) return null;
 	return (
 		<span class="inline-flex flex-wrap align-middle">
 			{tags.map((t) => (
-				<span key={t} class={WIKI_TAG_CHIP_CLASS}>
+				<Badge key={t} class={WIKI_TAG_CHIP_CLASS}>
 					{t}
-				</span>
+				</Badge>
 			))}
 		</span>
 	);
@@ -787,9 +787,7 @@ function WikiFilterBar({
 				</span>
 				Filters
 				{activeCount > 0 && (
-					<span class="ml-1 px-1.5 rounded-full bg-accent text-on-accent text-xs leading-[1.1rem]">
-						{activeCount}
-					</span>
+					<Badge class="ml-1 badge-pill bg-accent text-on-accent">{activeCount}</Badge>
 				)}
 			</summary>
 			<div class="mt-1.5 flex flex-col gap-1.5">
@@ -1001,10 +999,7 @@ function CreatePageForm({
 					{error}
 				</p>
 			)}
-			<div class="mb-4">
-				<label htmlFor="create-title" class="block font-medium text-sm text-text-base mb-1">
-					Title <span class="text-danger-text">*</span>
-				</label>
+			<Field label="Title" htmlFor="create-title" required class="mb-4">
 				<Input
 					id="create-title"
 					type="text"
@@ -1013,11 +1008,8 @@ function CreatePageForm({
 					placeholder="Page title"
 					class="w-full text-base"
 				/>
-			</div>
-			<div class="mb-4">
-				<label htmlFor="create-slug" class="block font-medium text-sm text-text-base mb-1">
-					Slug
-				</label>
+			</Field>
+			<Field label="Slug" htmlFor="create-slug" class="mb-4">
 				<Input
 					id="create-slug"
 					type="text"
@@ -1026,7 +1018,7 @@ function CreatePageForm({
 					placeholder="auto-derived-from-title"
 					class="w-full font-mono"
 				/>
-			</div>
+			</Field>
 			{templates.length > 0 && (
 				<div class="mb-4">
 					<p class="m-0 mb-1 font-medium text-sm text-text-base">Template</p>
@@ -1045,9 +1037,9 @@ function CreatePageForm({
 					</p>
 				) : (
 					<>
-						{/* biome-ignore lint/a11y/noLabelWithoutControl: caption for MarkdownEditor, which has no associable control */}
-						<label class="block font-medium text-sm text-text-base mb-1">Content (Markdown)</label>
-						<MarkdownEditor value={content} onChange={onContentChange} minHeight="280px" />
+						<Field label="Content (Markdown)">
+							<MarkdownEditor value={content} onChange={onContentChange} minHeight="280px" />
+						</Field>
 					</>
 				)}
 			</div>
@@ -1794,9 +1786,7 @@ function isReferenced(attachmentId: string, content: string): boolean {
 	return content.includes(attachmentId);
 }
 
-const REFERENCED_BADGE_CLASS =
-	"inline-flex items-center px-2 py-[0.1rem] rounded-full text-xs font-semibold " +
-	"uppercase tracking-wide shrink-0";
+const REFERENCED_BADGE_CLASS = "badge-pill font-semibold uppercase tracking-wide shrink-0";
 
 function AttachmentEntry({
 	attachment,
@@ -1822,7 +1812,7 @@ function AttachmentEntry({
 			>
 				{attachment.filename}
 			</a>
-			<span
+			<Badge
 				class={REFERENCED_BADGE_CLASS}
 				style={
 					referenced
@@ -1831,7 +1821,7 @@ function AttachmentEntry({
 				}
 			>
 				{referenced ? "In page" : "Unreferenced"}
-			</span>
+			</Badge>
 			<span class="text-xs text-text-muted shrink-0">{formatBytes(attachment.size)}</span>
 			{!isPublicViewer && (
 				<Button

@@ -23,6 +23,7 @@ import {
 	ThroughputChart,
 	tickIndices,
 } from "./metrics/flow-charts";
+import { Field } from "./ui/Field";
 import { Input } from "./ui/Input";
 import { ChevronRightIcon } from "./ui/icons";
 import Select, { type SelectOption } from "./ui/Select";
@@ -214,9 +215,9 @@ function RangeControls({
 }) {
 	return (
 		<div class="flex flex-wrap items-end gap-4 mb-6">
-			<label class="text-xs text-text-muted">
-				From
+			<Field label="From" htmlFor="metrics-from" class="mb-0">
 				<Input
+					id="metrics-from"
 					type="date"
 					aria-label="From date"
 					value={range.since}
@@ -227,10 +228,10 @@ function RangeControls({
 					}}
 					class="block mt-[0.2rem]"
 				/>
-			</label>
-			<label class="text-xs text-text-muted">
-				To
+			</Field>
+			<Field label="To" htmlFor="metrics-to" class="mb-0">
 				<Input
+					id="metrics-to"
 					type="date"
 					aria-label="To date"
 					value={range.until}
@@ -241,7 +242,7 @@ function RangeControls({
 					}}
 					class="block mt-[0.2rem]"
 				/>
-			</label>
+			</Field>
 			<div class="text-xs text-text-muted">
 				Granularity
 				<div class="mt-[0.2rem]">

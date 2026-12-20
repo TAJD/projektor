@@ -22,13 +22,16 @@ import {
 import { applyDateRangeParams } from "./IssueList-helpers";
 import type { DateField } from "./issue-list/FiltersPopover";
 import FiltersPopover from "./issue-list/FiltersPopover";
+import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
 import { Card } from "./ui/Card";
 import { useModalFocus } from "./ui/Dialog";
 import { EmptyState } from "./ui/EmptyState";
+import { Field } from "./ui/Field";
 import { Input } from "./ui/Input";
 import { ArrowDownIcon, ArrowUpIcon, PlusIcon } from "./ui/icons";
 import Select from "./ui/Select";
+import { Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRow } from "./ui/Table";
 
 interface Props {
 	workspaceSlug?: string;
@@ -48,10 +51,6 @@ const PRIORITY_LABEL: Record<string, string> = {
 	none: "None",
 };
 
-const TH_CLASS =
-	"text-left px-3 py-2 text-xs font-semibold text-text-muted uppercase tracking-[0.05em] border-b-2 border-border";
-const CELL_CLASS =
-	"px-3 py-[0.625rem] border-b border-border align-middle group-hover:bg-surface [tr:last-child_&]:border-b-0";
 // CD-294: the panel had no max-height and no scroll region, so inside the
 // `fixed inset-0` backdrop (bottom-anchored on phones) anything taller than the
 // visual viewport overflowed off the top with no way to scroll to it — the Title
@@ -532,26 +531,26 @@ function EpicsTable({ epics, filteredEpics, sortBy, sortDir, toggleSort }: Epics
 	return (
 		<>
 			<div class="overflow-x-auto max-sm:hidden">
-				<table class="w-full border-collapse text-sm" aria-label="Epics">
-					<thead>
-						<tr>
-							<th class={TH_CLASS}>Title</th>
-							<th class={TH_CLASS}>Status</th>
-							<th
-								class={`${TH_CLASS} cursor-pointer select-none hover:text-text-base`}
+				<Table aria-label="Epics">
+					<TableHead>
+						<TableRow>
+							<TableHeaderCell>Title</TableHeaderCell>
+							<TableHeaderCell>Status</TableHeaderCell>
+							<TableHeaderCell
+								class="cursor-pointer select-none hover:text-text-base"
 								onClick={() => toggleSort("priority")}
 							>
 								Priority{sortIndicator("priority", sortBy, sortDir)}
-							</th>
-							<th class={TH_CLASS}>Children</th>
-						</tr>
-					</thead>
-					<tbody>
+							</TableHeaderCell>
+							<TableHeaderCell>Children</TableHeaderCell>
+						</TableRow>
+					</TableHead>
+					<TableBody>
 						{sorted.map((ep) => (
 							<EpicRow key={ep.id} ep={ep} rollup={ep.rollup} />
 						))}
-					</tbody>
-				</table>
+					</TableBody>
+				</Table>
 			</div>
 			<div class="hidden max-sm:flex max-sm:flex-col max-sm:gap-3">
 				{sorted.map((ep) => (
@@ -595,26 +594,24 @@ interface EpicRowProps {
 function EpicRow({ ep, rollup }: EpicRowProps) {
 	const statusColor = CATEGORY_COLORS[ep.status_category ?? ""] ?? "var(--text-muted)";
 	return (
-		<tr class="group">
-			<td class={CELL_CLASS}>
+		<TableRow class="group">
+			<TableCell class="py-[0.625rem] group-hover:bg-surface">
 				<a
 					href={issueUrl(ep.project_key, ep.number, ep.title, ep.id)}
 					class="text-text-base no-underline font-medium hover:underline"
 				>
 					{ep.title}
 				</a>
-			</td>
-			<td class={CELL_CLASS}>
+			</TableCell>
+			<TableCell class="py-[0.625rem] group-hover:bg-surface">
 				<span class="font-medium text-ui" style={{ color: statusColor }}>
 					{statusDisplayName(ep.status_name, ep.status_key)}
 				</span>
-			</td>
-			<td class={CELL_CLASS}>
-				<span class="inline-flex items-center px-[0.45rem] py-[0.1rem] rounded-sm text-xs font-medium">
-					{PRIORITY_LABEL[ep.priority] ?? ep.priority}
-				</span>
-			</td>
-			<td class={CELL_CLASS}>
+			</TableCell>
+			<TableCell class="py-[0.625rem] group-hover:bg-surface">
+				<Badge class="font-medium">{PRIORITY_LABEL[ep.priority] ?? ep.priority}</Badge>
+			</TableCell>
+			<TableCell class="py-[0.625rem] group-hover:bg-surface">
 				{!rollup || rollup.total === 0 ? (
 					<span class="font-mono text-xs text-text-muted">—</span>
 				) : (
@@ -622,8 +619,8 @@ function EpicRow({ ep, rollup }: EpicRowProps) {
 						{rollup.done} done · {rollup.remaining} remaining
 					</span>
 				)}
-			</td>
-		</tr>
+			</TableCell>
+		</TableRow>
 	);
 }
 
@@ -687,13 +684,7 @@ function CreateEpicModal({
 				)}
 
 				<form onSubmit={submitCreate}>
-					<div class="mb-[0.875rem]">
-						<label
-							htmlFor="create-epic-title"
-							class="block text-ui font-semibold text-text-muted mb-[0.3rem] uppercase tracking-[0.04em]"
-						>
-							Title *
-						</label>
+					<Field label="Title" htmlFor="create-epic-title" required class="mb-[0.875rem]">
 						<Input
 							id="create-epic-title"
 							type="text"
@@ -703,29 +694,25 @@ function CreateEpicModal({
 							required
 							autoFocus
 						/>
-					</div>
+					</Field>
 
 					<div class="flex gap-3 mb-5 flex-wrap items-end">
 						{projects.length > 1 && (
-							<div>
+							<Field label="Project">
 								{/* biome-ignore lint/a11y/noLabelWithoutControl: Select uses ariaLabel for accessibility */}
-								<label class="block text-ui font-semibold text-text-muted mb-[0.3rem] uppercase tracking-[0.04em]">
-									Project
-								</label>
+
 								<Select
 									ariaLabel="Select project"
 									value={createProjectId}
 									onChange={setCreateProjectId}
 									options={projects.map((p) => ({ value: p.id, label: p.name }))}
 								/>
-							</div>
+							</Field>
 						)}
 
-						<div>
+						<Field label="Priority">
 							{/* biome-ignore lint/a11y/noLabelWithoutControl: Select uses ariaLabel for accessibility */}
-							<label class="block text-ui font-semibold text-text-muted mb-[0.3rem] uppercase tracking-[0.04em]">
-								Priority
-							</label>
+
 							<Select
 								ariaLabel="Select priority"
 								value={createPriority}
@@ -739,7 +726,7 @@ function CreateEpicModal({
 									borderColor: "transparent",
 								}}
 							/>
-						</div>
+						</Field>
 					</div>
 
 					<div class="flex gap-2">

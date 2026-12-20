@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { formatDateTime } from "../lib/date";
 import { apiFetch } from "../utils/api-client";
+import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
 import { EmptyState } from "./ui/EmptyState";
 import Select from "./ui/Select";
+import { Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRow } from "./ui/Table";
 
 interface Feedback {
 	id: string;
@@ -48,9 +50,6 @@ const STATUS_LABELS: Record<string, string> = {
 	actioned: "Actioned",
 };
 
-const TD = "px-3 py-2 border-b border-border align-top text-sm";
-const TH =
-	"text-left px-3 py-2 border-b-2 border-border font-semibold text-text-base whitespace-nowrap";
 const META = "text-xs text-text-muted";
 
 function ratingDisplay(rating: number | null, scale: string | null): string {
@@ -86,11 +85,7 @@ function parseContext(
 function StatusPill({ status }: Readonly<{ status: string }>) {
 	const tone =
 		status === "new" ? "border-accent text-accent font-semibold" : "border-border text-text-muted";
-	return (
-		<span class={`inline-block text-xs px-1.5 py-0.5 rounded-sm border bg-bg ${tone}`}>
-			{STATUS_LABELS[status] ?? status}
-		</span>
-	);
+	return <Badge class={`border bg-bg ${tone}`}>{STATUS_LABELS[status] ?? status}</Badge>;
 }
 
 function Rating({ row }: Readonly<{ row: Feedback }>) {
@@ -255,41 +250,41 @@ function FeedbackTable({
 }: RowsProps & { onToggleSelectAll: () => void }) {
 	return (
 		<div class="overflow-x-auto max-sm:hidden">
-			<table class="w-full border-collapse text-sm">
-				<thead>
-					<tr>
-						<th class={TH}>
+			<Table>
+				<TableHead>
+					<TableRow>
+						<TableHeaderCell>
 							<input
 								type="checkbox"
 								aria-label="select all"
 								checked={rows.length > 0 && selected.size === rows.length}
 								onChange={onToggleSelectAll}
 							/>
-						</th>
-						<th class={TH}>Rating</th>
-						<th class={TH}>Feedback</th>
-						<th class={TH}>Status</th>
-						<th class={TH}>Received</th>
-						<th class={TH}>
+						</TableHeaderCell>
+						<TableHeaderCell>Rating</TableHeaderCell>
+						<TableHeaderCell>Feedback</TableHeaderCell>
+						<TableHeaderCell>Status</TableHeaderCell>
+						<TableHeaderCell>Received</TableHeaderCell>
+						<TableHeaderCell>
 							<span class="sr-only">Actions</span>
-						</th>
-					</tr>
-				</thead>
-				<tbody>
+						</TableHeaderCell>
+					</TableRow>
+				</TableHead>
+				<TableBody>
 					{rows.map((r) => (
-						<tr key={r.id}>
-							<td class={TD}>
+						<TableRow key={r.id}>
+							<TableCell class="align-top! text-sm">
 								<input
 									type="checkbox"
 									aria-label={rowLabel(r)}
 									checked={selected.has(r.id)}
 									onChange={() => onToggleRow(r.id)}
 								/>
-							</td>
-							<td class={`${TD} whitespace-nowrap`}>
+							</TableCell>
+							<TableCell class="align-top! text-sm whitespace-nowrap">
 								<Rating row={r} />
-							</td>
-							<td class={`${TD} text-text-base`}>
+							</TableCell>
+							<TableCell class="align-top! text-sm text-text-base">
 								<div class="break-words">{r.body ?? "—"}</div>
 								<RowMeta row={r} showSource={showSource} />
 								<FeedbackContext
@@ -297,18 +292,20 @@ function FeedbackTable({
 									expanded={expanded.has(r.id)}
 									onToggle={() => onToggleExpanded(r.id)}
 								/>
-							</td>
-							<td class={TD}>
+							</TableCell>
+							<TableCell class="align-top! text-sm">
 								<StatusPill status={r.status} />
-							</td>
-							<td class={`${TD} text-text-muted whitespace-nowrap`}>{formatDate(r.createdAt)}</td>
-							<td class={TD}>
+							</TableCell>
+							<TableCell class="align-top! text-sm text-text-muted whitespace-nowrap">
+								{formatDate(r.createdAt)}
+							</TableCell>
+							<TableCell class="align-top! text-sm">
 								<FeedbackRowActions row={r} onMarkReviewed={onMarkReviewed} onConvert={onConvert} />
-							</td>
-						</tr>
+							</TableCell>
+						</TableRow>
 					))}
-				</tbody>
-			</table>
+				</TableBody>
+			</Table>
 		</div>
 	);
 }

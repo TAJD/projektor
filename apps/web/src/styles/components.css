@@ -141,6 +141,9 @@
 	font-weight: 500;
 	white-space: nowrap;
 }
+.badge-pill {
+	border-radius: var(--radius-full);
+}
 
 /* ── Custom Select (islands) ───────────────────────────────────── */
 .select {

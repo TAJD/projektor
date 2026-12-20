@@ -4,6 +4,7 @@ import { apiFetch } from "../utils/api-client";
 import { projectBadgeStyle } from "../utils/project-color";
 import { usePublicViewer } from "../utils/public-viewer";
 import AccessPending from "./AccessPending";
+import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
 import { Card } from "./ui/Card";
 import { EmptyState } from "./ui/EmptyState";
@@ -38,8 +39,7 @@ function deriveKey(name: string): string {
 }
 
 const KEY_BADGE_CLASS =
-	"font-mono text-xs font-medium px-1.5 py-0.5 rounded-sm bg-surface border border-border" +
-	" text-text-muted leading-6";
+	"font-mono font-medium bg-surface border border-border text-text-muted leading-6";
 
 interface ProjectCreateFormProps {
 	nameRef: { current: HTMLInputElement | null };
@@ -266,10 +266,10 @@ function ProjectCard({ project }: { project: Project }) {
 		>
 			<div class="flex items-center gap-2">
 				<span class="font-bold text-text-base text-base">{project.name}</span>
-				<span class={KEY_BADGE_CLASS} style={projectBadgeStyle(project.color)}>
+				<Badge class={KEY_BADGE_CLASS} style={projectBadgeStyle(project.color)}>
 					{project.key}
-				</span>
-				{archived && <span class={KEY_BADGE_CLASS}>Archived</span>}
+				</Badge>
+				{archived && <Badge class={KEY_BADGE_CLASS}>Archived</Badge>}
 			</div>
 			<span class="text-xs text-text-muted">{countLabel}</span>
 			{project.description && (

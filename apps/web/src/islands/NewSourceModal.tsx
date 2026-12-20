@@ -3,6 +3,7 @@ import { apiFetch } from "../utils/api-client";
 import FeedbackSetupSnippet from "./FeedbackSetupSnippet";
 import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
+import { Field } from "./ui/Field";
 import { Input, Textarea } from "./ui/Input";
 import Select from "./ui/Select";
 
@@ -67,26 +68,18 @@ function NewSourceForm({
 				</p>
 			)}
 			{projects && projects.length > 1 && (
-				<div class="mb-[0.875rem]">
+				<Field label="Project" class="mb-[0.875rem]">
 					{/* biome-ignore lint/a11y/noLabelWithoutControl: Select uses ariaLabel for accessibility */}
-					<label class="block text-ui font-semibold text-text-muted mb-[0.3rem] uppercase tracking-[0.04em]">
-						Project
-					</label>
+
 					<Select
 						ariaLabel="Select project"
 						value={selectedProjectId}
 						onChange={onProjectChange}
 						options={projects.map((p) => ({ value: p.id, label: p.name }))}
 					/>
-				</div>
+				</Field>
 			)}
-			<div class="mb-[0.875rem]">
-				<label
-					class="block text-ui font-semibold text-text-muted mb-[0.3rem] uppercase tracking-[0.04em]"
-					for="fs-name"
-				>
-					Name *
-				</label>
+			<Field label="Name" htmlFor="fs-name" required class="mb-[0.875rem]">
 				<Input
 					id="fs-name"
 					value={name}
@@ -94,28 +87,20 @@ function NewSourceForm({
 					required
 					maxLength={100}
 				/>
-			</div>
-			<div class="mb-[0.875rem]">
-				<label
-					class="block text-ui font-semibold text-text-muted mb-[0.3rem] uppercase tracking-[0.04em]"
-					for="fs-desc"
-				>
-					Description
-				</label>
+			</Field>
+			<Field label="Description" htmlFor="fs-desc" class="mb-[0.875rem]">
 				<Input
 					id="fs-desc"
 					value={description}
 					onInput={(e) => setDescription((e.target as HTMLInputElement).value)}
 					maxLength={500}
 				/>
-			</div>
-			<div class="mb-[0.875rem]">
-				<label
-					class="block text-ui font-semibold text-text-muted mb-[0.3rem] uppercase tracking-[0.04em]"
-					for="fs-origins"
-				>
-					Allowed origins (one per line, optional)
-				</label>
+			</Field>
+			<Field
+				label="Allowed origins (one per line, optional)"
+				htmlFor="fs-origins"
+				class="mb-[0.875rem]"
+			>
 				<Textarea
 					id="fs-origins"
 					rows={2}
@@ -128,7 +113,7 @@ function NewSourceForm({
 					Sites whose browser code may post to this source (scheme and host, no path). Leave empty
 					for server-side calls or to accept any origin.
 				</p>
-			</div>
+			</Field>
 			<div class="flex gap-2">
 				<Button type="submit" variant="primary" disabled={creating || !name.trim()}>
 					{creating ? "Creating…" : "Create source"}

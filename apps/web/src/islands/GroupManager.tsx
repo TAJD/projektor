@@ -58,12 +58,8 @@ const SELECT = "select-native";
 const CARD = "border border-border rounded-lg bg-surface p-4 mb-4";
 const INFO =
 	"flex items-center gap-2 border border-border rounded-lg bg-bg px-4 py-3 mb-4 text-ui text-text-base";
-const ROLE_TAG =
-	"inline-flex items-center px-2 py-[0.1rem] rounded-full text-xs font-semibold " +
-	"bg-accent text-on-accent uppercase tracking-wide";
-const CHIP =
-	"inline-flex items-center px-2 py-[0.1rem] mr-1 mb-1 rounded-full text-xs " +
-	"bg-bg border border-border text-text-base";
+const ROLE_TAG = "badge-pill font-semibold bg-accent text-on-accent uppercase tracking-wide";
+const CHIP = "mr-1 mb-1 badge-pill bg-bg border border-border text-text-base";
 const H2 = "text-lg font-bold text-text-base m-0 mb-3";
 const TAB_LIST = "flex gap-1 border-b border-border mb-4";
 const tabBtnClass = (active: boolean) =>
@@ -220,7 +216,7 @@ function useTabRefs() {
 function RoleBanner(props: Readonly<{ role: string; isAdmin: boolean }>) {
 	return (
 		<div class={INFO}>
-			<span class={ROLE_TAG}>{props.role}</span>
+			<Badge class={ROLE_TAG}>{props.role}</Badge>
 			<span>
 				{props.isAdmin
 					? "You manage which groups can access which projects."
@@ -248,9 +244,9 @@ function MemberGroupsCell(
 	return (
 		<>
 			{props.groups.map((g) => (
-				<span key={g.id} class={CHIP}>
+				<Badge key={g.id} class={CHIP}>
 					{g.name}
-				</span>
+				</Badge>
 			))}
 		</>
 	);
@@ -356,9 +352,7 @@ function GroupMembersSection({
 				)}
 				{detail.members.map((m) => (
 					<div key={m.userId} class="flex items-center gap-2 mb-1">
-						<span class={CHIP} style="margin:0;">
-							{m.name || m.email}
-						</span>
+						<Badge class={CHIP}>{m.name || m.email}</Badge>
 						<Button
 							variant="danger"
 							disabled={busy}

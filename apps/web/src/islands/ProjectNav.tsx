@@ -6,6 +6,7 @@ import {
 	resolvedProjectError,
 } from "../lib/project-context";
 import { projectBadgeStyle } from "../utils/project-color";
+import { Badge } from "./ui/Badge";
 import { ChevronDownIcon } from "./ui/icons";
 
 interface Props {
@@ -23,9 +24,7 @@ const TABS: Array<{ label: string; path: string }> = [
 	{ label: "Feedback", path: "/feedback" },
 ];
 
-const KEY_BADGE_CLASS =
-	"font-mono text-xs font-medium px-[0.4rem] py-[0.1rem] rounded-sm bg-surface border border-border" +
-	" text-text-muted";
+const KEY_BADGE_CLASS = "font-mono font-medium bg-surface border border-border text-text-muted";
 
 const TAB_BASE_CLASS =
 	"inline-flex items-center shrink-0 whitespace-nowrap px-3 py-2 rounded-t-md text-sm font-medium no-underline" +
@@ -268,9 +267,9 @@ export default function ProjectNav({ workspaceSlug, pageLabel }: Props) {
 				<a href={overviewHref} class="no-underline">
 					<h2 class="m-0 text-sm max-sm:text-ui font-semibold text-text-base">{project.name}</h2>
 				</a>
-				<span class={KEY_BADGE_CLASS} style={projectBadgeStyle(project.color)}>
+				<Badge class={KEY_BADGE_CLASS} style={projectBadgeStyle(project.color)}>
 					{project.key}
-				</span>
+				</Badge>
 			</div>
 			<nav
 				ref={containerRef}

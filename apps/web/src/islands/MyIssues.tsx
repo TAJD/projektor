@@ -10,6 +10,7 @@ import {
 	statusBadge,
 } from "./issue-list/issue-render-helpers";
 import { Switch } from "./ui/Switch";
+import { Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRow } from "./ui/Table";
 import { TagChips } from "./ui/TagChips";
 
 interface Props {
@@ -56,37 +57,29 @@ function ProjectIssuesSection({ name, issues }: { name: string; issues: Issue[] 
 
 			{/* Desktop table */}
 			<div class="overflow-x-auto max-sm:hidden">
-				<table class="w-full border-collapse text-sm">
-					<thead>
-						<tr class="bg-surface">
-							<th class="text-left px-3 py-2 border-b-2 border-border font-semibold whitespace-nowrap text-text-base">
-								#
-							</th>
-							<th class="text-left px-3 py-2 border-b-2 border-border font-semibold w-full text-text-base">
-								Title
-							</th>
-							<th class="text-left px-3 py-2 border-b-2 border-border font-semibold whitespace-nowrap text-text-base">
-								Priority
-							</th>
-							<th class="text-left px-3 py-2 border-b-2 border-border font-semibold whitespace-nowrap text-text-base">
-								Status
-							</th>
-						</tr>
-					</thead>
-					<tbody>
+				<Table>
+					<TableHead>
+						<TableRow class="bg-surface">
+							<TableHeaderCell>#</TableHeaderCell>
+							<TableHeaderCell class="w-full">Title</TableHeaderCell>
+							<TableHeaderCell>Priority</TableHeaderCell>
+							<TableHeaderCell>Status</TableHeaderCell>
+						</TableRow>
+					</TableHead>
+					<TableBody>
 						{issues.map((issue) => {
 							const pts = getStoryPoints(issue);
 							return (
-								<tr key={issue.id} class="border-b border-border">
-									<td class="px-3 py-2 align-middle whitespace-nowrap">
+								<TableRow key={issue.id} class="border-b border-border">
+									<TableCell class="whitespace-nowrap">
 										<a
 											href={issueUrl(issue.project_key, issue.number, issue.title, issue.id)}
 											class="text-text-muted font-mono text-ui no-underline hover:underline focus:underline"
 										>
 											{formatIssueRef(issue.project_key, issue.number)}
 										</a>
-									</td>
-									<td class="px-3 py-2 align-middle text-text-base">
+									</TableCell>
+									<TableCell class="text-text-base">
 										<a
 											href={issueUrl(issue.project_key, issue.number, issue.title, issue.id)}
 											class="text-text-base no-underline hover:underline focus:underline"
@@ -94,19 +87,19 @@ function ProjectIssuesSection({ name, issues }: { name: string; issues: Issue[] 
 											{issue.title}
 										</a>
 										<TagChips tags={issue.tags} class="mt-1" />
-									</td>
-									<td class="px-3 py-2 align-middle whitespace-nowrap">
+									</TableCell>
+									<TableCell class="whitespace-nowrap">
 										<div class="flex items-center gap-[0.375rem]">
 											{priorityBadge(issue)}
 											{pts && spBadge(pts)}
 										</div>
-									</td>
-									<td class="px-3 py-2 align-middle whitespace-nowrap">{statusBadge(issue)}</td>
-								</tr>
+									</TableCell>
+									<TableCell class="whitespace-nowrap">{statusBadge(issue)}</TableCell>
+								</TableRow>
 							);
 						})}
-					</tbody>
-				</table>
+					</TableBody>
+				</Table>
 			</div>
 
 			{/* Mobile cards */}

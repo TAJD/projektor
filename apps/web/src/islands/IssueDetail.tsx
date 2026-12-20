@@ -34,6 +34,7 @@ import type {
 	TaskType,
 } from "./issue-detail-helpers";
 import { PublicShareLink } from "./PublicShareLink";
+import { Badge } from "./ui/Badge";
 import { ArrowLeftIcon, ExclamationTriangleIcon } from "./ui/icons";
 
 interface Props {
@@ -820,12 +821,12 @@ function IssueDetailView(
 						projectKey={issue.project_key}
 					/>
 					{issue.type_name && (
-						<span
-							class="inline-flex items-center px-2 py-[0.125rem] rounded-sm bg-surface border
-								border-border text-xs font-medium text-text-muted"
+						<Badge
+							class="bg-surface border
+								border-border font-medium text-text-muted"
 						>
 							{issue.type_name}
-						</span>
+						</Badge>
 					)}
 					<ParentBadge parentEpic={props.parentEpic} />
 				</div>

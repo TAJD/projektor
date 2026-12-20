@@ -7,18 +7,12 @@ import type { Member, SprintOption } from "../issue-detail-helpers";
 import MarkdownEditor from "../LazyMarkdownEditor";
 import { Button } from "../ui/Button";
 import { useModalFocus } from "../ui/Dialog";
+import { Field } from "../ui/Field";
 import { Input } from "../ui/Input";
 import MultiSelect from "../ui/MultiSelect";
 import Select from "../ui/Select";
 import TagPicker from "../ui/TagPicker";
 import type { ProjectMeta } from "./types";
-
-// PROJ-566: a caption *sibling*, never a wrapper. A <label> with no `for` binds to
-// its first labelable descendant — for a Select that's the trigger <button>, so the
-// menu's own <li> options (not interactive content) forwarded their clicks to it too.
-// Matches EpicList.tsx's create-epic form; the Select names itself via `ariaLabel`.
-const FIELD_CAPTION_CLASS =
-	"block text-ui font-semibold text-text-muted mb-[0.3rem] uppercase tracking-[0.04em]";
 
 interface CreateIssueModalProps {
 	createTitle: string;
@@ -92,21 +86,19 @@ function CreateIssueModalFields({
 	return (
 		<div class="flex gap-3 mb-5 flex-wrap items-end">
 			{projects.length > 1 && (
-				<div>
-					{/* biome-ignore lint/a11y/noLabelWithoutControl: Select uses ariaLabel for accessibility */}
-					<label class={FIELD_CAPTION_CLASS}>Project</label>
+				<Field label="Project" class="mb-0">
 					<Select
 						ariaLabel="Select project"
 						value={createProjectId}
 						onChange={setCreateProjectId}
 						options={projects.map((p) => ({ value: p.id, label: p.name }))}
 					/>
-				</div>
+				</Field>
 			)}
 
-			<div>
+			<Field label="Priority">
 				{/* biome-ignore lint/a11y/noLabelWithoutControl: Select uses ariaLabel for accessibility */}
-				<label class={FIELD_CAPTION_CLASS}>Priority</label>
+
 				<Select
 					ariaLabel="Select priority"
 					value={createPriority}
@@ -120,12 +112,12 @@ function CreateIssueModalFields({
 						borderColor: "transparent",
 					}}
 				/>
-			</div>
+			</Field>
 
 			{taskTypes.length > 0 && (
-				<div>
+				<Field label="Type">
 					{/* biome-ignore lint/a11y/noLabelWithoutControl: Select uses ariaLabel for accessibility */}
-					<label class={FIELD_CAPTION_CLASS}>Type</label>
+
 					<Select
 						ariaLabel="Select type"
 						value={createTypeId}
@@ -135,13 +127,13 @@ function CreateIssueModalFields({
 							...taskTypes.map((t) => ({ value: t.id, label: t.name })),
 						]}
 					/>
-				</div>
+				</Field>
 			)}
 
 			{statuses.length > 0 && (
-				<div>
+				<Field label="Status">
 					{/* biome-ignore lint/a11y/noLabelWithoutControl: Select uses ariaLabel for accessibility */}
-					<label class={FIELD_CAPTION_CLASS}>Status</label>
+
 					<Select
 						ariaLabel="Select status"
 						value={createStatusId}
@@ -151,26 +143,26 @@ function CreateIssueModalFields({
 							...statuses.map((s) => ({ value: s.id, label: s.name })),
 						]}
 					/>
-				</div>
+				</Field>
 			)}
 
 			{members.length > 0 && (
-				<div>
+				<Field label="Assignees">
 					{/* biome-ignore lint/a11y/noLabelWithoutControl: MultiSelect uses ariaLabel for accessibility */}
-					<label class={FIELD_CAPTION_CLASS}>Assignees</label>
+
 					<MultiSelect
 						ariaLabel="Select assignees"
 						values={createAssigneeIds}
 						onChange={setCreateAssigneeIds}
 						options={members.map((m) => ({ value: m.id, label: m.name ?? m.email }))}
 					/>
-				</div>
+				</Field>
 			)}
 
 			{sprints.length > 0 && (
-				<div>
+				<Field label="Sprint">
 					{/* biome-ignore lint/a11y/noLabelWithoutControl: Select uses ariaLabel for accessibility */}
-					<label class={FIELD_CAPTION_CLASS}>Sprint</label>
+
 					<Select
 						ariaLabel="Select sprint"
 						value={createSprintId}
@@ -180,20 +172,20 @@ function CreateIssueModalFields({
 							...sprints.map((s) => ({ value: s.id, label: s.name })),
 						]}
 					/>
-				</div>
+				</Field>
 			)}
 
 			{createProjectId && (
-				<div class="basis-full min-w-0">
+				<Field label="Tags" class="basis-full min-w-0">
 					{/* biome-ignore lint/a11y/noLabelWithoutControl: TagPicker uses ariaLabel for accessibility */}
-					<label class={FIELD_CAPTION_CLASS}>Tags</label>
+
 					<TagPicker
 						ariaLabel="Tags"
 						values={createTags}
 						knownTags={projectTags ?? []}
 						onChange={setCreateTags}
 					/>
-				</div>
+				</Field>
 			)}
 		</div>
 	);
@@ -255,9 +247,9 @@ export default function CreateIssueModal(props: CreateIssueModalProps) {
 						)}
 
 						<div class="mb-[0.875rem]">
-							<label class="block text-ui font-semibold text-text-muted uppercase tracking-[0.04em]">
-								Title *
+							<Field label="Title" htmlFor="create-issue-title" required class="mb-0">
 								<Input
+									id="create-issue-title"
 									type="text"
 									value={createTitle}
 									onInput={(e) => setCreateTitle((e.target as HTMLInputElement).value)}
@@ -267,11 +259,10 @@ export default function CreateIssueModal(props: CreateIssueModalProps) {
 									// the keyboard the instant the modal mounts, shrinking the visual
 									// viewport before the user has seen the form. Gating it to
 									// non-touch/desktop is a UX behaviour change and needs a human call.
-									// biome-ignore lint/a11y/noAutofocus: intentional — modal opens on user action
 									autoFocus
 									class="w-full font-normal normal-case tracking-normal mt-[0.3rem]"
 								/>
-							</label>
+							</Field>
 						</div>
 
 						<div class="mb-[0.875rem]">

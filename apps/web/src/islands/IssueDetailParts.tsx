@@ -28,6 +28,7 @@ import {
 	relativeTime,
 } from "./issue-detail-helpers";
 import MarkdownEditor from "./LazyMarkdownEditor";
+import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
 import { ButtonRow } from "./ui/ButtonRow";
 import { ConfirmDialog } from "./ui/ConfirmDialog";
@@ -320,7 +321,6 @@ export function TitleSection({
 						if (e.key === "Escape") cancelEditTitle();
 					}}
 					disabled={savingTitle}
-					// biome-ignore lint/a11y/noAutofocus: intentional focus when the inline editor opens
 					autoFocus
 					class="w-full text-2xl font-bold mb-2"
 				/>
@@ -613,23 +613,23 @@ export function ChildIssuesSection({
 									{child.title}
 								</a>
 								{child.status_category && (
-									<span
-										class="px-2 py-[0.125rem] rounded-sm text-xs font-medium border border-border shrink-0"
+									<Badge
+										class="font-medium border border-border shrink-0"
 										style={{ color: categoryColor(child.status_category) }}
 									>
 										{child.status_name ?? child.status_category.replace("_", " ")}
-									</span>
+									</Badge>
 								)}
 								{child.priority && child.priority !== "none" && (
-									<span
-										class="px-2 py-[0.125rem] rounded-sm text-xs font-medium shrink-0 capitalize"
+									<Badge
+										class="font-medium shrink-0 capitalize"
 										style={{
 											background: `var(--priority-${child.priority}-bg)`,
 											color: `var(--priority-${child.priority}-text)`,
 										}}
 									>
 										{child.priority}
-									</span>
+									</Badge>
 								)}
 							</div>
 						);
@@ -659,12 +659,12 @@ function LinkItem({ link, onRemove }: { link: IssueLink; onRemove: () => void })
 				<span class="font-mono text-text-muted">{ref}</span>
 				<span class="text-text-base">{link.linkedIssueTitle}</span>
 				{link.linkedIssueStatusCategory && (
-					<span
-						class="px-[0.375rem] py-[0.0625rem] rounded-sm text-xs bg-priority-low-bg font-medium"
+					<Badge
+						class="bg-priority-low-bg font-medium"
 						style={{ color: categoryColor(link.linkedIssueStatusCategory) }}
 					>
 						{link.linkedIssueStatusCategory.replace("_", " ")}
-					</span>
+					</Badge>
 				)}
 			</a>
 			<Button
@@ -720,7 +720,6 @@ function LinkForm({
 					if (e.key === "Escape") onCancel();
 				}}
 				placeholder="PROJ-12"
-				// biome-ignore lint/a11y/noAutofocus: intentional focus when the inline editor opens
 				autoFocus
 				class="w-28 max-sm:w-full"
 			/>
@@ -1067,7 +1066,6 @@ function WikiPageLinkForm({
 					if (e.key === "Escape") onCancel();
 				}}
 				placeholder="Search wiki pages…"
-				// biome-ignore lint/a11y/noAutofocus: intentional focus when the inline picker opens
 				autoFocus
 				disabled={linking}
 				class="min-h-[44px]"
@@ -1139,7 +1137,6 @@ function UrlLinkForm({
 					if (e.key === "Escape") onCancel();
 				}}
 				placeholder="https://example.com/…"
-				// biome-ignore lint/a11y/noAutofocus: intentional focus when the inline editor opens
 				autoFocus
 				disabled={linking}
 				class="flex-1 min-w-[10rem] max-sm:w-full"
@@ -1918,7 +1915,6 @@ function PointsField({
 						}}
 						onBlur={savePoints}
 						disabled={savingPoints}
-						// biome-ignore lint/a11y/noAutofocus: intentional focus when the inline editor opens
 						autoFocus
 						class="w-16 text-center"
 					/>

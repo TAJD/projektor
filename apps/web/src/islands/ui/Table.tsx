@@ -1,13 +1,17 @@
 import type { ComponentChildren, JSX } from "preact";
 
-export interface TableProps {
+export interface TableProps extends Omit<JSX.TableHTMLAttributes<HTMLTableElement>, "class"> {
 	class?: string;
 	children: ComponentChildren;
 }
 
-export function Table({ class: extraClass, children }: TableProps) {
+export function Table({ class: extraClass, children, ...rest }: TableProps) {
 	const classes = ["w-full border-collapse text-sm", extraClass].filter(Boolean).join(" ");
-	return <table class={classes}>{children}</table>;
+	return (
+		<table class={classes} {...rest}>
+			{children}
+		</table>
+	);
 }
 
 export interface TableHeadProps {
@@ -18,12 +22,12 @@ export function TableHead({ children }: TableHeadProps) {
 	return <thead>{children}</thead>;
 }
 
-export interface TableBodyProps {
+export interface TableBodyProps extends JSX.HTMLAttributes<HTMLTableSectionElement> {
 	children: ComponentChildren;
 }
 
-export function TableBody({ children }: TableBodyProps) {
-	return <tbody>{children}</tbody>;
+export function TableBody({ children, ...rest }: TableBodyProps) {
+	return <tbody {...rest}>{children}</tbody>;
 }
 
 export interface TableRowProps extends JSX.HTMLAttributes<HTMLTableRowElement> {

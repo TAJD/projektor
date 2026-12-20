@@ -14,6 +14,7 @@ import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
 import { ConfirmDialog } from "./ui/ConfirmDialog";
 import { CopyButton } from "./ui/CopyButton";
+import { Field } from "./ui/Field";
 import { FormError } from "./ui/FormError";
 import { Input } from "./ui/Input";
 import { ArrowRightIcon, PlusIcon } from "./ui/icons";
@@ -517,9 +518,9 @@ function SprintManagerContent({
 			{/* Title */}
 			<div class="flex items-center gap-3 mb-5">
 				<h1 class="m-0 text-2xl font-bold text-text-base">Sprints</h1>
-				<span class="font-mono text-xs px-2 py-[0.125rem] rounded-sm bg-surface border border-border text-text-muted">
+				<Badge class="font-mono bg-surface border border-border text-text-muted">
 					{project.key}
-				</span>
+				</Badge>
 			</div>
 
 			{/* Completion summary */}
@@ -676,13 +677,7 @@ function SprintDateFields({
 }: SprintDateFieldsProps) {
 	return (
 		<div class="flex flex-col sm:flex-row gap-4 mb-4">
-			<div class="flex-1">
-				<label
-					class="block text-ui font-semibold text-text-muted mb-[0.3rem] uppercase tracking-[0.04em]"
-					for="spr-start"
-				>
-					Start date (optional)
-				</label>
+			<Field label="Start date (optional)" htmlFor="spr-start" class="flex-1">
 				<Input
 					id="spr-start"
 					class="w-full"
@@ -690,14 +685,8 @@ function SprintDateFields({
 					value={createStart}
 					onInput={(e) => onStartChange((e.target as HTMLInputElement).value)}
 				/>
-			</div>
-			<div class="flex-1">
-				<label
-					class="block text-ui font-semibold text-text-muted mb-[0.3rem] uppercase tracking-[0.04em]"
-					for="spr-end"
-				>
-					End date (optional)
-				</label>
+			</Field>
+			<Field label="End date (optional)" htmlFor="spr-end" class="flex-1">
 				<Input
 					id="spr-end"
 					class="w-full"
@@ -705,7 +694,7 @@ function SprintDateFields({
 					value={createEnd}
 					onInput={(e) => onEndChange((e.target as HTMLInputElement).value)}
 				/>
-			</div>
+			</Field>
 		</div>
 	);
 }
@@ -737,13 +726,7 @@ function CreateSprintForm({
 			)}
 
 			<form onSubmit={onSubmit}>
-				<div class="mb-4">
-					<label
-						class="block text-ui font-semibold text-text-muted mb-[0.3rem] uppercase tracking-[0.04em]"
-						for="spr-name"
-					>
-						Name *
-					</label>
+				<Field label="Name" htmlFor="spr-name" required class="mb-4">
 					<Input
 						id="spr-name"
 						class="w-full"
@@ -754,15 +737,9 @@ function CreateSprintForm({
 						required
 						maxLength={100}
 					/>
-				</div>
+				</Field>
 
-				<div class="mb-4">
-					<label
-						class="block text-ui font-semibold text-text-muted mb-[0.3rem] uppercase tracking-[0.04em]"
-						for="spr-goal"
-					>
-						Goal (optional)
-					</label>
+				<Field label="Goal (optional)" htmlFor="spr-goal" class="mb-4">
 					<Input
 						id="spr-goal"
 						class="w-full"
@@ -772,7 +749,7 @@ function CreateSprintForm({
 						onInput={(e) => onGoalChange((e.target as HTMLInputElement).value)}
 						maxLength={280}
 					/>
-				</div>
+				</Field>
 
 				<SprintDateFields
 					createStart={createStart}

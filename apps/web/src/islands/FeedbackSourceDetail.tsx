@@ -7,6 +7,7 @@ import { useIsWorkspaceAdmin } from "../utils/workspace-role";
 import FeedbackList from "./FeedbackList";
 import FeedbackSourceSettings, { type FeedbackSource } from "./FeedbackSourceSettings";
 import FeedbackSummary from "./FeedbackSummary";
+import { Badge } from "./ui/Badge";
 import Select from "./ui/Select";
 
 interface Props {
@@ -48,9 +49,9 @@ function FeedbackSourceHeader({
 		<div class="flex flex-wrap items-center justify-between gap-3 mb-4">
 			<div class="flex items-center gap-2">
 				<h1 class="text-xl font-bold text-text-base m-0">{source.name}</h1>
-				<span class="text-xs font-medium px-1.5 py-0.5 rounded-sm bg-surface border border-border text-text-muted">
+				<Badge class="font-medium bg-surface border border-border text-text-muted">
 					{statusLabel(source)}
-				</span>
+				</Badge>
 			</div>
 			{sources.length > 1 && (
 				<Select

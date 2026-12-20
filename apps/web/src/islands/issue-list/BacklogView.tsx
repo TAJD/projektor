@@ -13,7 +13,9 @@ import {
 	type TaskStatus,
 } from "../board-utils";
 import type { Member } from "../issue-detail-helpers";
+import { Badge } from "../ui/Badge";
 import { CopyButton } from "../ui/CopyButton";
+import { Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRow } from "../ui/Table";
 import {
 	AssigneeSelect,
 	getStoryPoints,
@@ -45,9 +47,9 @@ function BacklogTableHead({
 	onSort: (key: SortKey) => void;
 }) {
 	return (
-		<thead>
-			<tr class="bg-surface">
-				<th class="w-8 px-2 py-2 border-b-2 border-border" />
+		<TableHead>
+			<TableRow class="bg-surface">
+				<TableHeaderCell class="w-8 px-2" />
 				<SortableHeader
 					label="#"
 					sortKey="number"
@@ -84,8 +86,8 @@ function BacklogTableHead({
 					sortDir={sortDir}
 					onSort={onSort}
 				/>
-			</tr>
-		</thead>
+			</TableRow>
+		</TableHead>
 	);
 }
 
@@ -124,7 +126,7 @@ function BacklogRow({
 }: RowProps) {
 	const pts = getStoryPoints(issue);
 	return (
-		<tr
+		<TableRow
 			key={issue.id}
 			class="border-b border-border group"
 			draggable={!!drag}
@@ -137,7 +139,7 @@ function BacklogRow({
 				boxShadow: isOver ? "inset 0 2px 0 0 var(--accent)" : undefined,
 			}}
 		>
-			<td class="px-2 py-2 align-middle w-8">
+			<TableCell class="px-2 w-8">
 				<span
 					class="text-text-muted opacity-0 group-hover:opacity-100 transition-opacity select-none text-base leading-none"
 					style={{ cursor: isDragging ? "grabbing" : "grab" }}
@@ -145,8 +147,8 @@ function BacklogRow({
 				>
 					⠿
 				</span>
-			</td>
-			<td class="px-3 py-2 align-middle whitespace-nowrap">
+			</TableCell>
+			<TableCell class="whitespace-nowrap">
 				<a
 					href={issueUrl(issue.project_key, issue.number, issue.title, issue.id)}
 					class="text-text-muted font-mono text-ui no-underline hover:underline focus:underline"
@@ -154,16 +156,16 @@ function BacklogRow({
 				>
 					{formatIssueRef(issue.project_key, issue.number)}
 				</a>
-			</td>
-			<td class="px-3 py-2 align-middle text-text-base">
+			</TableCell>
+			<TableCell class="text-text-base">
 				<a
 					href={issueUrl(issue.project_key, issue.number, issue.title, issue.id)}
 					class="text-text-base no-underline hover:underline focus:underline"
 				>
 					{issue.title}
 				</a>
-			</td>
-			<td class="px-3 py-2 align-middle whitespace-nowrap">
+			</TableCell>
+			<TableCell class="whitespace-nowrap">
 				<div class="flex items-center gap-[0.375rem]">
 					<PrioritySelect
 						issue={issue}
@@ -172,23 +174,23 @@ function BacklogRow({
 					/>
 					{pts && spBadge(pts)}
 				</div>
-			</td>
-			<td class="px-3 py-2 align-middle whitespace-nowrap text-text-base">
+			</TableCell>
+			<TableCell class="whitespace-nowrap text-text-base">
 				<AssigneeSelect
 					issue={issue}
 					members={members}
 					onChange={(a) => changeAssignees(issue.id, a)}
 				/>
-			</td>
-			<td class="px-3 py-2 align-middle whitespace-nowrap">
+			</TableCell>
+			<TableCell class="whitespace-nowrap">
 				<StatusSelect
 					issue={issue}
 					statuses={statuses}
 					busy={updatingId === issue.id}
 					onChange={(v) => changeStatus(issue.id, v)}
 				/>
-			</td>
-		</tr>
+			</TableCell>
+		</TableRow>
 	);
 }
 
@@ -276,9 +278,9 @@ function BacklogSectionBody({
 	return (
 		<>
 			<div class="overflow-x-auto max-sm:hidden">
-				<table class="w-full border-collapse text-sm">
+				<Table>
 					<BacklogTableHead sortBy={sortBy} sortDir={sortDir} onSort={onSort} />
-					<tbody onDragLeave={drag?.onDragLeave}>
+					<TableBody onDragLeave={drag?.onDragLeave}>
 						{issues.map((issue) => (
 							<BacklogRow
 								key={issue.id}
@@ -289,8 +291,8 @@ function BacklogSectionBody({
 								isOver={drag?.overId === issue.id && drag?.dragId !== issue.id}
 							/>
 						))}
-					</tbody>
-				</table>
+					</TableBody>
+				</Table>
 			</div>
 
 			<BacklogMobileCards issues={issues} {...edit} />
@@ -343,11 +345,7 @@ function BacklogSection({
 						{title}
 					</button>
 				</h2>
-				{badge && (
-					<span class="text-xs px-2 py-[0.125rem] rounded-full border border-border text-text-muted">
-						{badge}
-					</span>
-				)}
+				{badge && <Badge class="badge-pill border border-border text-text-muted">{badge}</Badge>}
 				{dates && <span class="text-sm text-text-muted">{dates}</span>}
 				<span class="text-sm text-text-muted">
 					{issues.length} {issues.length === 1 ? "issue" : "issues"}

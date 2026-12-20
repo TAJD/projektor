@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderMd, stripFrontmatter, stripLeadingTitle } from "./markdown";
 
 // PROJ-488 (R6): frontmatter is metadata, not prose — the rendered view drops it.
@@ -126,6 +126,20 @@ describe("renderMd — mermaid code blocks", () => {
 });
 
 describe("renderMermaidDiagrams", () => {
+	// Every import that draws registers a theme observer on documentElement; one left
+	// connected redraws into a later test's mock, so all of them are tracked.
+	beforeEach(() => {
+		vi.stubGlobal(
+			"MutationObserver",
+			class extends MutationObserver {
+				constructor(callback: MutationCallback) {
+					super(callback);
+					observers.push(this);
+				}
+			}
+		);
+	});
+
 	it("hydrates pre.mermaid nodes via mermaid.run", async () => {
 		const run = vi.fn().mockResolvedValue(undefined);
 		const initialize = vi.fn();
@@ -151,15 +165,6 @@ describe("renderMermaidDiagrams", () => {
 	const observers: MutationObserver[] = [];
 
 	async function withMermaid(run: ReturnType<typeof vi.fn>, initialize = vi.fn()) {
-		vi.stubGlobal(
-			"MutationObserver",
-			class extends MutationObserver {
-				constructor(callback: MutationCallback) {
-					super(callback);
-					observers.push(this);
-				}
-			}
-		);
 		vi.doMock("mermaid", () => ({ default: { initialize, run } }));
 		vi.resetModules();
 		const mod = await import("./markdown");

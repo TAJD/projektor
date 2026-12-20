@@ -2,6 +2,7 @@ import type { Dispatch, StateUpdater } from "preact/hooks";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { type ProjectTag, useProjectTags } from "../../lib/project-tags";
 import { categoryColor, type TaskStatus } from "../board-utils";
+import { Field } from "../ui/Field";
 import { Input } from "../ui/Input";
 import { XMarkIcon } from "../ui/icons";
 import { ActiveTagFilters, TagFilterSection, type TagFilterState } from "./TagFilter";
@@ -155,26 +156,26 @@ function DateRangeFilter({
 			</select>
 			{filterDateField && (
 				<div class="flex gap-2 mt-2">
-					<label class="flex-1 text-xs text-text-muted">
-						From
+					<Field label="From" htmlFor="filter-from" class="flex-1 mb-0">
 						<Input
+							id="filter-from"
 							type="date"
 							aria-label="From date"
 							value={filterDateFrom}
 							onInput={(e) => setFilterDateFrom((e.target as HTMLInputElement).value)}
 							class="w-full mt-[0.2rem]"
 						/>
-					</label>
-					<label class="flex-1 text-xs text-text-muted">
-						To
+					</Field>
+					<Field label="To" htmlFor="filter-to" class="flex-1 mb-0">
 						<Input
+							id="filter-to"
 							type="date"
 							aria-label="To date"
 							value={filterDateTo}
 							onInput={(e) => setFilterDateTo((e.target as HTMLInputElement).value)}
 							class="w-full mt-[0.2rem]"
 						/>
-					</label>
+					</Field>
 				</div>
 			)}
 		</>

@@ -6,6 +6,7 @@ import { resolveWorkspaceSlug } from "../utils/workspace";
 import { Button } from "./ui/Button";
 import { ConfirmDialog } from "./ui/ConfirmDialog";
 import { EmptyState } from "./ui/EmptyState";
+import { Field } from "./ui/Field";
 import { FormError } from "./ui/FormError";
 import { Input } from "./ui/Input";
 import { ExclamationTriangleIcon, PlusIcon } from "./ui/icons";
@@ -318,10 +319,7 @@ function CreateTokenForm({
 		<form onSubmit={onSubmit}>
 			<h3 class="m-0 mb-4 text-base font-semibold text-text-base">New API token</h3>
 
-			<div class="flex flex-col gap-1 mb-[0.875rem]">
-				<label class="text-ui font-semibold text-text-muted" for="tok-name">
-					Name *
-				</label>
+			<Field label="Name" htmlFor="tok-name" required class="flex flex-col gap-1 mb-[0.875rem]">
 				<Input
 					inputRef={nameInputRef}
 					id="tok-name"
@@ -332,7 +330,7 @@ function CreateTokenForm({
 					required
 					maxLength={100}
 				/>
-			</div>
+			</Field>
 
 			<div class="flex flex-col gap-1 mb-[0.875rem]">
 				<span class="text-ui font-semibold text-text-muted">Scope</span>
@@ -358,10 +356,11 @@ function CreateTokenForm({
 				</div>
 			</div>
 
-			<div class="flex flex-col gap-1 mb-[0.875rem]">
-				<label class="text-ui font-semibold text-text-muted" for="tok-expiry">
-					Expires in (days, optional)
-				</label>
+			<Field
+				label="Expires in (days, optional)"
+				htmlFor="tok-expiry"
+				class="flex flex-col gap-1 mb-[0.875rem]"
+			>
 				<Input
 					id="tok-expiry"
 					class="sm:max-w-[240px]"
@@ -373,7 +372,7 @@ function CreateTokenForm({
 					value={createExpiry}
 					onInput={(e) => setCreateExpiry((e.target as HTMLInputElement).value)}
 				/>
-			</div>
+			</Field>
 
 			{createError && (
 				<p role="alert" class="text-danger-text text-ui m-0 mb-3">
