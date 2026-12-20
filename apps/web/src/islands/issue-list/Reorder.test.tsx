@@ -179,7 +179,7 @@ describe("list view reorder", () => {
 });
 
 describe("backlog view reorder", () => {
-	const SPRINT = { id: "s1", name: "Sprint 1", status: "active" };
+	const SPRINT = { id: "s1", number: 1, name: "Sprint 1", status: "active" };
 	const backlogIssue = (n: number, rank: number) =>
 		issue(n, rank, { status_id: "st-backlog", status_key: "backlog", status_name: "Backlog" });
 

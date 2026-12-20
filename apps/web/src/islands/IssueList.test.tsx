@@ -1149,3 +1149,70 @@ describe("a rejected tag filter keeps the toolbar (PROJ-1167 review)", () => {
 		expect(screen.queryByText(/Failed to load issues/)).toBeNull();
 	});
 });
+
+describe("sprint board pretty URL (PROJ-1187)", () => {
+	const PRETTY = "/projects/PROJ/sprints/3/sprint-1";
+
+	function setupPrettyFetch(found = true) {
+		const mockFetch = vi.fn().mockImplementation((url: string) => {
+			const s = String(url);
+			const ok = (data: unknown) =>
+				Promise.resolve({ ok: true, json: () => Promise.resolve(data) });
+			if (s.includes("task-statuses")) return ok(STATUSES);
+			if (s === `/api/sprints/${encodeURIComponent("PROJ/sprint/3")}`) {
+				return found
+					? ok({ ...SPRINT_DETAIL, number: 3 })
+					: Promise.resolve({ ok: false, status: 404, json: () => Promise.resolve({}) });
+			}
+			if (s.match(/\/api\/sprints\/[^?]+$/)) return ok({ ...SPRINT_DETAIL, number: 3 });
+			if (s.includes("/api/projects")) return ok(PROJECTS);
+			return ok({ items: SPRINT_ISSUES });
+		});
+		vi.stubGlobal("fetch", mockFetch);
+		return mockFetch;
+	}
+
+	beforeEach(() => {
+		history.replaceState(null, "", PRETTY);
+	});
+
+	it("resolves the sprint from the path, filters to it and titles the tab with its name", async () => {
+		const mockFetch = setupPrettyFetch();
+		render(<IssueList />);
+		await waitForLoaded();
+		await waitFor(() => expect(screen.getByText("1/2 done")).toBeDefined());
+
+		const issuesCall = mockFetch.mock.calls
+			.map(([u]) => String(u))
+			.find((u) => u.startsWith("/api/issues"));
+		expect(issuesCall).toContain("sprintId=spr-1");
+		expect(issuesCall).toContain("project=proj-1");
+		expect(document.title).toBe("Sprint 1 — PROJ");
+		// The address bar stays on the shareable path; project and sprint aren't repeated.
+		expect(window.location.pathname).toBe(PRETTY);
+		expect(new URLSearchParams(window.location.search).get("sprintId")).toBeNull();
+	});
+
+	it("moves to /issues?project=KEY when the sprint filter is cleared", async () => {
+		setupPrettyFetch();
+		render(<IssueList />);
+		await waitForLoaded();
+		await waitFor(() => screen.getByText("Sprint 1"));
+		fireEvent.click(screen.getByRole("button", { name: /clear sprint/i }));
+
+		await waitFor(() => {
+			expect(window.location.pathname).toBe("/issues");
+			const params = new URLSearchParams(window.location.search);
+			expect(params.get("project")).toBe("PROJ");
+			expect(params.get("sprintId")).toBeNull();
+		});
+	});
+
+	it("says so when the path's sprint can't be found", async () => {
+		setupPrettyFetch(false);
+		render(<IssueList />);
+		expect((await screen.findByRole("alert")).textContent).toContain(
+			"Couldn't open this sprint's board."
+		);
+	});
+});

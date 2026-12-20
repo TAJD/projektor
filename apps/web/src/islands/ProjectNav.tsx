@@ -41,10 +41,15 @@ function tabClass(active: boolean): string {
 	}`;
 }
 
+// PROJ-1187: a sprint board's pretty path. Inlined like the issue-path regex below: importing
+// utils/issue-url here would split it into a chunk every page loads up front.
+const SPRINT_PATH = /^\/projects\/([A-Za-z][A-Za-z0-9]*)\/sprints\/\d{1,9}(?:\/|$)/;
+
 function isTabActive(path: string, activePath: string): boolean {
 	if (path === "/projects/view") {
 		return activePath === "/projects/view" || activePath.startsWith("/projects/view/");
 	}
+	if (path === "/issues" && SPRINT_PATH.test(activePath)) return true;
 	// A deployed instance serves each page at its trailing-slash URL ("/issues/"), while
 	// the dev server uses "/issues". Compare without the slash so the tab is marked
 	// active on both.
@@ -114,6 +119,10 @@ export default function ProjectNav({ workspaceSlug, pageLabel }: Props) {
 			? null
 			: (activePath.match(/^\/projects\/([^/]+)\/issues\/\d+(?:\/|$)/)?.[1] ?? null);
 	const isIssueDetail = !!issuePathKey || pathname === "/issues/view";
+	// PROJ-1187: a sprint board's pretty path (/projects/KEY/sprints/N/…) names its project
+	// too. IssueList sets the tab title to the sprint's name there, so pageLabel doesn't.
+	const sprintPathKey =
+		search === null ? null : (activePath.match(SPRINT_PATH)?.[1]?.toUpperCase() ?? null);
 
 	const hint =
 		search === null
@@ -130,6 +139,7 @@ export default function ProjectNav({ workspaceSlug, pageLabel }: Props) {
 					return (
 						slugMatch?.[1] ||
 						issuePathKey ||
+						sprintPathKey ||
 						params.get("projectId") ||
 						params.get("project") ||
 						(!isIssueDetail ? params.get("id") : null)
@@ -151,15 +161,20 @@ export default function ProjectNav({ workspaceSlug, pageLabel }: Props) {
 			return;
 		}
 		let cancelled = false;
-		ensureProjectResolved(workspaceSlug, hint || null, matchesHint, !isIssueDetail).then(() => {
-			if (!cancelled && pageLabel && currentProject.value) {
+		ensureProjectResolved(
+			workspaceSlug,
+			hint || null,
+			matchesHint,
+			!isIssueDetail && !sprintPathKey
+		).then(() => {
+			if (!cancelled && pageLabel && !sprintPathKey && currentProject.value) {
 				document.title = `${pageLabel} — ${currentProject.value.name}`;
 			}
 		});
 		return () => {
 			cancelled = true;
 		};
-	}, [workspaceSlug, hint, pageLabel, issuesWithoutProject, isIssueDetail, search]);
+	}, [workspaceSlug, hint, pageLabel, issuesWithoutProject, isIssueDetail, search, sprintPathKey]);
 
 	const project = currentProject.value;
 	const error = resolvedProjectError(hint || null);

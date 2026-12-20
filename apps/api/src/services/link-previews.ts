@@ -1,9 +1,11 @@
 import { drizzle, schema } from "@projektor/db";
-import { eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { GetLinkPreviewSchema } from "../schemas/link-previews";
 import { get as cacheGet, set as cacheSet } from "./cache";
 import { NotFoundError, ValidationError } from "./errors";
+import { workspaceScopeNoIndex } from "./issue-ref";
 import { getIssue } from "./issues";
+import { getSprint } from "./sprints";
 import type { ServiceCtx } from "./types";
 import { getWikiPage } from "./wiki";
 
@@ -12,15 +14,16 @@ import { getWikiPage } from "./wiki";
  * browser (and an agent) never has to branch on it to read a title.
  *
  * - `external`: an http(s) page, from its OpenGraph / twitter / <title> / meta tags.
- * - `issue` / `wiki`: an app-relative path to an issue or wiki page in this workspace,
- *   from our own data. A hidden or missing target is a 404, exactly like reading it.
+ * - `issue` / `wiki` / `sprint`: an app-relative path to an issue, wiki page or sprint
+ *   board in this workspace, from our own data. A hidden or missing target is a 404,
+ *   exactly like reading it.
  *
  * `title: null` means "nothing worth a card" (fetch failed, not HTML, no title); the
  * browser falls back to a plain link. Fields that don't apply to a kind are null.
  */
 export interface LinkPreview {
 	url: string;
-	kind: "external" | "issue" | "wiki";
+	kind: "external" | "issue" | "wiki" | "sprint";
 	title: string | null;
 	description: string | null;
 	image: string | null;
@@ -35,6 +38,10 @@ export interface LinkPreview {
 	updatedAt: number | null;
 	/** Wiki only: the heading a `#fragment` link points at, when it matches one. */
 	section: string | null;
+	/** Sprint only (PROJ-1187): start and end, unix seconds, and how many issues it holds. */
+	startDate: number | null;
+	endDate: number | null;
+	issueCount: number | null;
 }
 
 export interface LinkPreviewDeps {
@@ -42,8 +49,8 @@ export interface LinkPreviewDeps {
 	fetch?: typeof fetch;
 }
 
-// v2: PROJ-1037 added fields, so v1 entries (missing them) are never read back.
-const CACHE_PREFIX = "link-preview:v2:";
+// v3: PROJ-1187 added fields, so older entries (missing them) are never read back.
+const CACHE_PREFIX = "link-preview:v3:";
 const IMAGE_CACHE_PREFIX = "link-preview-image:v1:";
 const CACHE_TTL_SECONDS = 24 * 60 * 60;
 const FAILURE_CACHE_TTL_SECONDS = 60 * 60;
@@ -59,6 +66,7 @@ const USER_AGENT = "ProjektorLinkPreview/1.0 (+https://github.com/TAJD/projektor
 
 const ISSUE_PATH = /^\/projects\/([A-Za-z][A-Za-z0-9]*)\/issues\/(\d{1,9})(?:\/[^/]*)?\/?$/;
 const WIKI_PATH = /^\/wiki\/([^/]+)\/?$/;
+const SPRINT_PATH = /^\/projects\/([A-Za-z][A-Za-z0-9]*)\/sprints\/(\d{1,9})(?:\/[^/]*)?\/?$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function getLinkPreview(
@@ -88,7 +96,7 @@ export async function getLinkPreview(
 }
 
 // ---------------------------------------------------------------------------
-// Internal links (issues, wiki pages). Never cached: the answer depends on who asks.
+// Internal links (issues, wiki pages, sprints). Never cached: the answer depends on who asks.
 // ---------------------------------------------------------------------------
 
 async function internalPreview(ctx: ServiceCtx, path: string): Promise<LinkPreview> {
@@ -102,6 +110,15 @@ async function internalPreview(ctx: ServiceCtx, path: string): Promise<LinkPrevi
 	if (pathname === "/issues/view" || pathname === "/issues/view/") {
 		const id = parsed.searchParams.get("id") ?? "";
 		if (UUID.test(id)) return issuePreview(ctx, path, { id });
+	}
+	const sprintMatch = pathname.match(SPRINT_PATH);
+	if (sprintMatch) {
+		return sprintPreview(ctx, path, `${sprintMatch[1].toUpperCase()}/sprint/${sprintMatch[2]}`);
+	}
+	// The pre-PROJ-1187 sprint board link: /issues?project=KEY&sprintId=<uuid>.
+	if (pathname === "/issues" || pathname === "/issues/") {
+		const sprintId = parsed.searchParams.get("sprintId") ?? "";
+		if (UUID.test(sprintId)) return sprintPreview(ctx, path, sprintId);
 	}
 	const wikiMatch = pathname.match(WIKI_PATH);
 	if (wikiMatch) {
@@ -135,6 +152,45 @@ async function issuePreview(
 		priority: priority && priority !== "none" ? priority : null,
 		assignee: await userName(ctx, issue.assignee_id as string | null),
 		updatedAt: (issue.updated_at as number | null) ?? null,
+	};
+}
+
+async function sprintPreview(ctx: ServiceCtx, url: string, idOrRef: string): Promise<LinkPreview> {
+	const sprint = await getSprint(ctx, idOrRef);
+	const orm = drizzle(ctx.db, { schema });
+	const [project, count] = await Promise.all([
+		orm
+			.select({ key: schema.projects.key })
+			.from(schema.projects)
+			.where(
+				and(
+					eq(schema.projects.id, sprint.projectId),
+					eq(schema.projects.workspaceId, ctx.workspaceId)
+				)
+			)
+			.get(),
+		orm
+			.select({ n: sql<number>`COUNT(*)` })
+			.from(schema.issues)
+			.where(
+				and(
+					eq(schema.issues.sprintId, sprint.id),
+					workspaceScopeNoIndex(schema.issues.workspaceId, ctx.workspaceId)
+				)
+			)
+			.get(),
+	]);
+	return {
+		...emptyPreview(url),
+		kind: "sprint",
+		title: sprint.name,
+		description: sprint.goal ? excerpt(sprint.goal) : null,
+		ref: project ? `${project.key}/sprint/${sprint.number}` : null,
+		status: sprint.status,
+		updatedAt: sprint.updatedAt,
+		startDate: sprint.startDate,
+		endDate: sprint.endDate,
+		issueCount: count?.n ?? 0,
 	};
 }
 
@@ -290,6 +346,9 @@ function emptyPreview(url: string): LinkPreview {
 		assignee: null,
 		updatedAt: null,
 		section: null,
+		startDate: null,
+		endDate: null,
+		issueCount: null,
 	};
 }
 

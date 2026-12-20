@@ -4,6 +4,7 @@ import SprintBannerSection, { type SprintDetail } from "./SprintBannerSection";
 
 const SPRINT: SprintDetail = {
 	id: "s1",
+	number: 1,
 	name: "Sprint 1",
 	status: "active",
 	startDate: null,
@@ -30,7 +31,7 @@ describe("SprintBannerSection", () => {
 		fireEvent.click(screen.getByRole("button", { name: "Copy link to sprint Sprint 1" }));
 		expect(await screen.findByText("Copied")).toBeTruthy();
 		expect(writeText).toHaveBeenCalledWith(
-			`${window.location.origin}/issues?project=WEB&sprintId=s1`
+			`${window.location.origin}/projects/WEB/sprints/1/sprint-1`
 		);
 	});
 });

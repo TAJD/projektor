@@ -1,11 +1,12 @@
 import { drizzle, schema } from "@projektor/db";
-import { and, asc, eq, inArray, ne } from "drizzle-orm";
+import { and, asc, eq, getTableColumns, inArray, ne } from "drizzle-orm";
 import type { z } from "zod";
 import { IdSchema } from "../schemas/common";
 import {
 	CreateSprintSchema,
 	ListSprintsSchema,
 	MoveIssuesToSprintSchema,
+	SPRINT_REF_PATTERN,
 	UpdateSprintSchema,
 } from "../schemas/sprints";
 import {
@@ -71,13 +72,30 @@ export async function listSprints(ctx: ServiceCtx, raw: unknown) {
 	return { items };
 }
 
-export async function getSprint(ctx: ServiceCtx, id: string) {
+export async function getSprint(ctx: ServiceCtx, idOrRef: string) {
 	const orm = drizzle(ctx.db, { schema });
-	const sprint = await orm
-		.select()
-		.from(schema.sprints)
-		.where(and(eq(schema.sprints.id, id), eq(schema.sprints.workspaceId, ctx.workspaceId)))
-		.get();
+	// PROJ-1187: a ref like "PROJ/sprint/12" is the project key plus the sprint's
+	// per-project number. A hidden project's sprint 404s exactly like an unknown one.
+	const ref = idOrRef.match(SPRINT_REF_PATTERN);
+	const sprint = ref
+		? await orm
+				.select(getTableColumns(schema.sprints))
+				.from(schema.sprints)
+				.innerJoin(schema.projects, eq(schema.sprints.projectId, schema.projects.id))
+				.where(
+					and(
+						eq(schema.projects.workspaceId, ctx.workspaceId),
+						eq(schema.projects.key, ref[1]),
+						eq(schema.sprints.workspaceId, ctx.workspaceId),
+						eq(schema.sprints.number, parseInt(ref[2], 10))
+					)
+				)
+				.get()
+		: await orm
+				.select()
+				.from(schema.sprints)
+				.where(and(eq(schema.sprints.id, idOrRef), eq(schema.sprints.workspaceId, ctx.workspaceId)))
+				.get();
 
 	if (!sprint) throw new NotFoundError("Sprint not found");
 	await assertSprintProjectVisible(ctx, sprint.projectId);
@@ -101,20 +119,35 @@ export async function createSprint(ctx: ServiceCtx, raw: unknown) {
 	const id = crypto.randomUUID();
 	const now = Math.floor(Date.now() / 1000);
 
-	await orm.insert(schema.sprints).values({
-		id,
-		workspaceId: ctx.workspaceId,
-		projectId,
-		name,
-		goal: goal ?? null,
-		status: "planned",
-		startDate: startDate ?? null,
-		endDate: endDate ?? null,
-		createdAt: now,
-		updatedAt: now,
-	});
+	// PROJ-1187: the number is allocated inside the INSERT, one statement, exactly like
+	// issue numbers (services/issues.ts); the unique (workspace_id, project_id, number)
+	// index is the backstop. A separate read then write would race.
+	// RETURNING always yields the inserted row.
+	const row = (await ctx.db
+		.prepare(
+			`INSERT INTO sprints
+			   (id, workspace_id, project_id, number, name, goal, status, start_date, end_date, created_at, updated_at)
+			 VALUES
+			   (?, ?, ?, (SELECT COALESCE(MAX(number), 0) + 1 FROM sprints WHERE workspace_id = ? AND project_id = ?),
+			    ?, ?, 'planned', ?, ?, ?, ?)
+			 RETURNING number`
+		)
+		.bind(
+			id,
+			ctx.workspaceId,
+			projectId,
+			ctx.workspaceId,
+			projectId,
+			name,
+			goal ?? null,
+			startDate ?? null,
+			endDate ?? null,
+			now,
+			now
+		)
+		.first<{ number: number }>()) as { number: number };
 
-	return { id };
+	return { id, number: row.number };
 }
 
 type SprintUpdateData = z.infer<typeof UpdateSprintSchema>;

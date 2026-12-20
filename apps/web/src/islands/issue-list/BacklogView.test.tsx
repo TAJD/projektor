@@ -94,12 +94,13 @@ describe("BacklogView — editing from the row and the phone card", () => {
 describe("BacklogView — sprint sections", () => {
 	const ACTIVE: BacklogSprint = {
 		id: "sp1",
+		number: 1,
 		name: "Sprint One",
 		status: "active",
 		startDate: null,
 		endDate: null,
 	};
-	const DONE: BacklogSprint = { id: "sp2", name: "Old Sprint", status: "completed" };
+	const DONE: BacklogSprint = { id: "sp2", number: 2, name: "Old Sprint", status: "completed" };
 	const IN_SPRINT: Issue = {
 		...ISSUE,
 		id: "i2",
@@ -119,10 +120,10 @@ describe("BacklogView — sprint sections", () => {
 		expect(screen.getByTestId("backlog-pick-project")).toBeTruthy();
 	});
 
-	it("links a sprint's board with its project key (PROJ-1155)", () => {
+	it("links a sprint's board by project key, sprint number and name (PROJ-1187)", () => {
 		renderBacklog([ISSUE], [ACTIVE]);
 		expect(screen.getByRole("link", { name: "Open board" }).getAttribute("href")).toBe(
-			"/issues?project=PROJ&sprintId=sp1"
+			"/projects/PROJ/sprints/1/sprint-one"
 		);
 	});
 

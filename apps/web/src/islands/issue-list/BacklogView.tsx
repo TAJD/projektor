@@ -412,13 +412,13 @@ export default function BacklogView({
 					actions={
 						<>
 							<a
-								href={sprintBoardUrl(projectKey, sprint.id)}
+								href={sprintBoardUrl(projectKey, sprint)}
 								class="inline-flex items-center text-sm text-accent underline min-h-[2rem] max-sm:min-h-[44px]"
 							>
 								Open board
 							</a>
 							<CopyButton
-								text={window.location.origin + sprintBoardUrl(projectKey, sprint.id)}
+								text={window.location.origin + sprintBoardUrl(projectKey, sprint)}
 								label={`Copy link to sprint ${sprint.name}`}
 								idleText="Copy link"
 							/>

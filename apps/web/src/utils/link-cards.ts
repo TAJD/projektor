@@ -1,10 +1,11 @@
 import { relativeTime } from "../islands/issue-detail-helpers";
 import { apiFetch } from "./api-client";
+import { formatUnixDate } from "./date-input";
 
 /** Mirrors the API's LinkPreview (services/link-previews.ts). */
 export interface LinkPreview {
 	url: string;
-	kind: "external" | "issue" | "wiki";
+	kind: "external" | "issue" | "wiki" | "sprint";
 	title: string | null;
 	description: string | null;
 	image: string | null;
@@ -16,6 +17,9 @@ export interface LinkPreview {
 	assignee: string | null;
 	updatedAt: number | null;
 	section: string | null;
+	startDate: number | null;
+	endDate: number | null;
+	issueCount: number | null;
 }
 
 // One request per URL per page load, shared by every card, the editor preview and the
@@ -164,6 +168,17 @@ function metaLine(preview: LinkPreview): HTMLElement[] {
 	add("link-card__detail", preview.assignee, "Assignee");
 	if (preview.kind === "wiki" && preview.updatedAt) {
 		add("link-card__detail", `Updated ${relativeTime(preview.updatedAt)}`);
+	}
+	if (preview.kind === "sprint") {
+		if (preview.startDate || preview.endDate) {
+			add(
+				"link-card__detail",
+				`${formatUnixDate(preview.startDate)} – ${formatUnixDate(preview.endDate)}`
+			);
+		}
+		if (preview.issueCount !== null) {
+			add("link-card__detail", `${preview.issueCount} issue${preview.issueCount === 1 ? "" : "s"}`);
+		}
 	}
 	return parts;
 }

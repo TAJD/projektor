@@ -21,6 +21,7 @@ const PROJECT = { id: "p1", name: "Projektor", key: "PROJ" };
 
 const SPRINT: Sprint = {
 	id: "s1",
+	number: 1,
 	name: "Sprint 1",
 	goal: "Ship it",
 	status: "planned",
@@ -116,10 +117,10 @@ describe("SprintManager", () => {
 		fireEvent.click(await screen.findByRole("button", { name: "Copy link to sprint Sprint 1" }));
 		expect(await screen.findByText("Copied")).toBeTruthy();
 		expect(writeText).toHaveBeenCalledWith(
-			`${window.location.origin}/issues?project=PROJ&sprintId=s1`
+			`${window.location.origin}/projects/PROJ/sprints/1/sprint-1`
 		);
 		expect(screen.getByRole("link", { name: /View issues/ }).getAttribute("href")).toBe(
-			"/issues?project=PROJ&sprintId=s1"
+			"/projects/PROJ/sprints/1/sprint-1"
 		);
 	});
 

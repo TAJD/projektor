@@ -195,6 +195,7 @@ export function getBacklogIssues(issues: readonly Issue[]): Issue[] {
 
 export interface BacklogSprint {
 	id: string;
+	number: number;
 	name: string;
 	status: string;
 	startDate?: number | null;
