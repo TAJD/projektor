@@ -115,7 +115,10 @@ function ShareBanner({ expiresAt }: { expiresAt: number }) {
 	return (
 		<div class="bg-surface border border-border rounded-md py-[0.625rem] px-4 mb-6 flex items-center justify-between flex-wrap gap-2 text-ui text-text-muted">
 			<span>Shared view · Expires {formatDate(expiresAt)}</span>
-			<a href="/" class="text-accent no-underline font-medium inline-flex min-h-6 items-center gap-1">
+			<a
+				href="/"
+				class="text-accent no-underline font-medium inline-flex min-h-6 items-center gap-1"
+			>
 				Sign in to collaborate <ArrowRightIcon className="h-4 w-4" aria-hidden="true" />
 			</a>
 		</div>

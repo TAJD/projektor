@@ -1034,11 +1034,9 @@ function CreatePageForm({
 						Content will be seeded from the "{selectedTemplate.title}" template on create.
 					</p>
 				) : (
-					<>
-						<Field label="Content (Markdown)">
-							<MarkdownEditor value={content} onChange={onContentChange} minHeight="280px" />
-						</Field>
-					</>
+					<Field label="Content (Markdown)">
+						<MarkdownEditor value={content} onChange={onContentChange} minHeight="280px" />
+					</Field>
 				)}
 			</div>
 			<div class="flex gap-2">

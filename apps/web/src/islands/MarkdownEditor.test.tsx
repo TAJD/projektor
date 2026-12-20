@@ -229,7 +229,7 @@ describe("MarkdownEditor — mobile ergonomics (PROJ-431)", () => {
 	// Toolbar buttons were ~24px tall (py-[2px] at 0.8rem), well under the 44px
 	// accessible touch target. Desktop keeps the original compact sizing.
 	it("gives toolbar buttons a 44px touch target on small screens only", () => {
-		expect(source).toMatch(/min-w-\[44px\] min-h-\[44px\] sm:min-w-0 sm:min-h-0/);
+		expect(source).toMatch(/min-w-\[44px\] min-h-\[44px\] sm:min-w-6 sm:min-h-6/);
 	});
 
 	it("gives the mobile Edit/Preview toggle a 44px touch target", () => {
