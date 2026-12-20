@@ -107,6 +107,14 @@ describe("CreateIssueModal — Select field captions (PROJ-566)", () => {
 			expect(screen.getByRole("combobox", { name })).toBeTruthy();
 		}
 	});
+
+	it("gives every field in the row the same spacing so they share a baseline (PROJ-1185)", () => {
+		render(<FieldsHarness />);
+		const boxes = ["Project", "Priority", "Type", "Status"].map(
+			(caption) => screen.getByText(caption, { selector: "label, span" }).parentElement?.className
+		);
+		expect(new Set(boxes).size).toBe(1);
+	});
 });
 
 // WCAG 2.4.3 / 2.1.2: opening moves focus into the form, Tab can't leave it, and

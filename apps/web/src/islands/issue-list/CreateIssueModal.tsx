@@ -87,7 +87,7 @@ function CreateIssueModalFields({
 	return (
 		<div class="flex gap-3 mb-5 flex-wrap items-end">
 			{projects.length > 1 && (
-				<Field label="Project" flush>
+				<Field label="Project">
 					<Select
 						ariaLabel="Select project"
 						value={createProjectId}
