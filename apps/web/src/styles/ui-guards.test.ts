@@ -234,8 +234,14 @@ describe("UI guards", () => {
 			),
 			[]
 		);
-		const css = files.filter((f) => f.path.endsWith(".css") && f.path !== "styles/tokens.css");
-		expectClean(scanLines(css, /box-shadow:(?!\s*(var\(--elevation-|none))/), []);
+		// .ts and .tsx too: some islands carry their CSS in a template string.
+		const styled = files.filter(
+			(f) =>
+				/\.(css|tsx?|astro)$/.test(f.path) &&
+				!f.path.includes(".test.") &&
+				f.path !== "styles/tokens.css"
+		);
+		expectClean(scanLines(styled, /box-shadow:(?!\s*(var\(--elevation-|none))/), []);
 	});
 
 	it("sizes no text inline", () => {
