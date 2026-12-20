@@ -87,7 +87,7 @@ function CreateIssueModalFields({
 	return (
 		<div class="flex gap-3 mb-5 flex-wrap items-end">
 			{projects.length > 1 && (
-				<Field label="Project" class="mb-0">
+				<Field label="Project" flush>
 					<Select
 						ariaLabel="Select project"
 						value={createProjectId}
@@ -98,8 +98,6 @@ function CreateIssueModalFields({
 			)}
 
 			<Field label="Priority">
-				{/* biome-ignore lint/a11y/noLabelWithoutControl: Select uses ariaLabel for accessibility */}
-
 				<Select
 					ariaLabel="Select priority"
 					value={createPriority}
@@ -117,8 +115,6 @@ function CreateIssueModalFields({
 
 			{taskTypes.length > 0 && (
 				<Field label="Type">
-					{/* biome-ignore lint/a11y/noLabelWithoutControl: Select uses ariaLabel for accessibility */}
-
 					<Select
 						ariaLabel="Select type"
 						value={createTypeId}
@@ -133,8 +129,6 @@ function CreateIssueModalFields({
 
 			{statuses.length > 0 && (
 				<Field label="Status">
-					{/* biome-ignore lint/a11y/noLabelWithoutControl: Select uses ariaLabel for accessibility */}
-
 					<Select
 						ariaLabel="Select status"
 						value={createStatusId}
@@ -149,8 +143,6 @@ function CreateIssueModalFields({
 
 			{members.length > 0 && (
 				<Field label="Assignees">
-					{/* biome-ignore lint/a11y/noLabelWithoutControl: MultiSelect uses ariaLabel for accessibility */}
-
 					<MultiSelect
 						ariaLabel="Select assignees"
 						values={createAssigneeIds}
@@ -162,8 +154,6 @@ function CreateIssueModalFields({
 
 			{sprints.length > 0 && (
 				<Field label="Sprint">
-					{/* biome-ignore lint/a11y/noLabelWithoutControl: Select uses ariaLabel for accessibility */}
-
 					<Select
 						ariaLabel="Select sprint"
 						value={createSprintId}
@@ -178,8 +168,6 @@ function CreateIssueModalFields({
 
 			{createProjectId && (
 				<Field label="Tags" class="basis-full min-w-0">
-					{/* biome-ignore lint/a11y/noLabelWithoutControl: TagPicker uses ariaLabel for accessibility */}
-
 					<TagPicker
 						ariaLabel="Tags"
 						values={createTags}
@@ -225,7 +213,7 @@ export default function CreateIssueModal(props: CreateIssueModalProps) {
 					{createError && <FormError class="mb-3">{createError}</FormError>}
 
 					<div class="mb-[0.875rem]">
-						<Field label="Title" htmlFor="create-issue-title" required class="mb-0">
+						<Field label="Title" htmlFor="create-issue-title" required flush>
 							<Input
 								id="create-issue-title"
 								type="text"
@@ -243,22 +231,16 @@ export default function CreateIssueModal(props: CreateIssueModalProps) {
 						</Field>
 					</div>
 
-					<div class="mb-[0.875rem]">
-						{/* PROJ-566: a caption sibling, NOT a wrapper. A <label> with no `for` forwards
-						    clicks on its non-interactive descendants to its first labelable control —
-						    here the editor toolbar's Bold button — so every tap in the editor body ran
-						    Bold. The editor names itself via ariaLabel instead. */}
-						{/* biome-ignore lint/a11y/noLabelWithoutControl: caption for MarkdownEditor, which has no associable control */}
-						<label class="block text-ui font-semibold text-text-muted mb-[0.3rem] uppercase tracking-[0.04em]">
-							Description
-						</label>
+					{/* A Field without htmlFor captions with a span: a <label> here would forward every
+						    click in the editor to its Bold button (PROJ-566). */}
+					<Field label="Description">
 						<MarkdownEditor
 							value={createBody}
 							onChange={setCreateBody}
 							minHeight="160px"
 							ariaLabel="Description"
 						/>
-					</div>
+					</Field>
 
 					<CreateIssueModalFields {...props} />
 				</div>

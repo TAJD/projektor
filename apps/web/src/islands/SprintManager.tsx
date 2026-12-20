@@ -20,6 +20,7 @@ import { FormError } from "./ui/FormError";
 import { Input } from "./ui/Input";
 import { ArrowRightIcon, PlusIcon } from "./ui/icons";
 import { Loading } from "./ui/Loading";
+import { PageHeader } from "./ui/PageHeader";
 
 export interface Sprint {
 	id: string;
@@ -515,13 +516,19 @@ function SprintManagerContent({
 
 	return (
 		<div>
-			{/* Title */}
-			<div class="flex items-center gap-3 mb-5">
-				<h1 class="m-0 text-2xl font-bold text-text-base">Sprints</h1>
-				<Badge class="font-mono bg-surface border border-border text-text-muted">
-					{project.key}
-				</Badge>
-			</div>
+			<PageHeader
+				title="Sprints"
+				breadcrumb={[
+					{ label: "Projects", href: "/" },
+					{ label: project.name, href: "/projects/view" },
+					{ label: "Sprints" },
+				]}
+				keyBadge={
+					<Badge class="font-mono bg-surface border border-border text-text-muted">
+						{project.key}
+					</Badge>
+				}
+			/>
 
 			{/* Completion summary */}
 			{complete.completionSummary && (
@@ -570,6 +577,7 @@ function SprintManagerContent({
 				title="Mark complete?"
 				confirmLabel={complete.completing ? "…" : "Yes, complete"}
 				busy={complete.completing}
+				tone="primary"
 				onConfirm={() => complete.completeId && complete.confirm(complete.completeId)}
 				onCancel={complete.cancel}
 			>

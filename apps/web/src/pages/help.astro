@@ -55,7 +55,7 @@ const sections = [
         {sections.map((s) => (
           <div>
             <dt style="font-weight: 600; color: var(--text-strong);">{s.term}</dt>
-            <dd style="margin: 0.25rem 0 0; color: var(--text); font-size: 0.9375rem; line-height: 1.5;">
+            <dd class="text-sm" style="margin: 0.25rem 0 0; color: var(--text); line-height: 1.5;">
               {s.body}
             </dd>
           </div>
@@ -65,7 +65,7 @@ const sections = [
 
     <section>
       <h2 class="section-title" style="margin: 0 0 0.75rem;">Typical workflow</h2>
-      <ol style="margin: 0; padding-left: 1.25rem; color: var(--text); font-size: 0.9375rem; line-height: 1.7;">
+      <ol class="text-sm" style="margin: 0; padding-left: 1.25rem; color: var(--text); line-height: 1.7;">
         <li>Someone creates an issue describing work to do.</li>
         <li>Issues are triaged and moved out of the Backlog once they're ready to start.</li>
         <li>Someone — or an AI agent — picks it up and works on it (In Progress).</li>

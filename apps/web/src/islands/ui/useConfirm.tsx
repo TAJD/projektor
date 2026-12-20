@@ -6,6 +6,7 @@ export interface ConfirmRequest {
 	title: string;
 	confirmLabel: string;
 	message: ComponentChildren;
+	tone?: "danger" | "primary";
 }
 
 /** `await ask(…)` resolves to the answer; render `dialog` somewhere in the component. */
@@ -24,6 +25,7 @@ export function useConfirm() {
 			open={pending !== null}
 			title={pending?.title ?? ""}
 			confirmLabel={pending?.confirmLabel ?? ""}
+			tone={pending?.tone}
 			onConfirm={() => answer(true)}
 			onCancel={() => answer(false)}
 		>

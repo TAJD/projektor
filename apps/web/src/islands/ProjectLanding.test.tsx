@@ -209,12 +209,13 @@ describe("ProjectLanding", () => {
 		expect(await screen.findByRole("heading", { name: "Projektor" })).toBeTruthy();
 	});
 
-	it("leaves project navigation to ProjectNav, with no breadcrumb of its own", async () => {
+	it("breadcrumb has no redundant 'Projektor /' prefix (PROJ-353)", async () => {
 		history.replaceState(null, "", "?id=p1");
 		mockFetchProject();
 		render(<ProjectLanding />);
 		await screen.findByRole("heading", { name: "Projektor" });
-		expect(screen.queryByRole("navigation")).toBeNull();
+		const nav = screen.getByRole("navigation");
+		expect(nav.textContent?.trim()).toBe("Projects / Projektor");
 	});
 });
 

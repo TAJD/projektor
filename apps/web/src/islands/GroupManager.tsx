@@ -6,6 +6,7 @@ import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
 import { EmptyState } from "./ui/EmptyState";
 import { Field } from "./ui/Field";
+import { FormError } from "./ui/FormError";
 import { Input } from "./ui/Input";
 import { Loading } from "./ui/Loading";
 import { Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRow } from "./ui/Table";
@@ -352,7 +353,7 @@ function GroupMembersSection({
 				{detail.members.length === 0 && <EmptyState compact title="No members yet." />}
 				{detail.members.map((m) => (
 					<div key={m.userId} class="flex items-center gap-2 mb-1">
-						<Badge class={CHIP}>{m.name || m.email}</Badge>
+						<Badge class={`${CHIP} m-0`}>{m.name || m.email}</Badge>
 						<Button
 							variant="danger"
 							disabled={busy}
@@ -682,11 +683,7 @@ function GroupDetailEditor(props: DetailProps) {
 	const [grantRole, setGrantRole] = useState<GrantRole>("member");
 
 	if (!detail) {
-		return (
-			<div class={CARD}>
-				{err ? <span class="text-danger-text">{err}</span> : <Loading class="" />}
-			</div>
-		);
+		return <div class={CARD}>{err ? <FormError>{err}</FormError> : <Loading class="" />}</div>;
 	}
 
 	const memberIds = new Set(detail.members.map((m) => m.userId));
@@ -707,7 +704,7 @@ function GroupDetailEditor(props: DetailProps) {
 				run={run}
 				onClose={props.onClose}
 			/>
-			{err && <div class="text-danger-text text-ui mb-2">{err}</div>}
+			{err && <FormError class="mb-2">{err}</FormError>}
 
 			<GroupMembersSection
 				slug={slug}
@@ -868,7 +865,7 @@ function GroupsSection(props: GroupsSectionProps) {
 						</div>
 					</Field>
 				)}
-				{props.createErr && <div class="text-danger-text text-ui mb-2">{props.createErr}</div>}
+				{props.createErr && <FormError class="mb-2">{props.createErr}</FormError>}
 
 				{data.groups.length === 0 ? (
 					<EmptyState
@@ -963,7 +960,12 @@ function GroupManagerGuard({ slug, loading, forbidden, error, data, children }: 
 	if (!slug) return <div class={CARD}>No workspace configured.</div>;
 	if (loading) return <Loading class={CARD} />;
 	if (forbidden) return <div class={CARD}>Only workspace owners and admins can manage groups.</div>;
-	if (error) return <div class={CARD}>Error: {error}</div>;
+	if (error)
+		return (
+			<div class={CARD}>
+				<FormError>Error: {error}</FormError>
+			</div>
+		);
 	if (!data) return null;
 	return children(data);
 }

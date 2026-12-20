@@ -24,6 +24,7 @@ import { FormError } from "./ui/FormError";
 import { Textarea } from "./ui/Input";
 import { CheckIcon } from "./ui/icons";
 import { Loading } from "./ui/Loading";
+import { PageHeader } from "./ui/PageHeader";
 
 interface Project {
 	id: string;
@@ -657,24 +658,36 @@ export default function ProjectLanding({ workspaceSlug }: Props) {
 	return (
 		<div>
 			{/* Header */}
-			<header class="mb-6">
-				<div class="flex items-center gap-3 mb-2">
-					<h1 class="m-0 text-2xl font-bold text-text-base">{project.name}</h1>
-					<Badge class={KEY_BADGE_CLASS} style={projectBadgeStyle(project.color)}>
-						{project.key}
-					</Badge>
-					{project.archivedAt != null && <Badge class={KEY_BADGE_CLASS}>Archived</Badge>}
-					{!isPublicViewer && (
+			<div class="mb-6">
+				<PageHeader
+					title={project.name}
+					breadcrumb={[{ label: "Projects", href: "/" }, { label: project.name }]}
+					keyBadge={
 						<>
-							<Button type="button" variant="outline" onClick={() => setShowSettings(true)}>
-								Settings
-							</Button>
-							<Button type="button" variant="outline" onClick={toggleArchived} disabled={archiving}>
-								{project.archivedAt != null ? "Unarchive" : "Archive"}
-							</Button>
+							<Badge class={KEY_BADGE_CLASS} style={projectBadgeStyle(project.color)}>
+								{project.key}
+							</Badge>
+							{project.archivedAt != null && <Badge class={KEY_BADGE_CLASS}>Archived</Badge>}
 						</>
-					)}
-				</div>
+					}
+					actions={
+						isPublicViewer ? undefined : (
+							<>
+								<Button type="button" variant="outline" onClick={() => setShowSettings(true)}>
+									Settings
+								</Button>
+								<Button
+									type="button"
+									variant="outline"
+									onClick={toggleArchived}
+									disabled={archiving}
+								>
+									{project.archivedAt != null ? "Unarchive" : "Archive"}
+								</Button>
+							</>
+						)
+					}
+				/>
 
 				<div class="max-w-[640px]">
 					<DescriptionEditor
@@ -691,7 +704,7 @@ export default function ProjectLanding({ workspaceSlug }: Props) {
 						canEdit={!isPublicViewer}
 					/>
 				</div>
-			</header>
+			</div>
 
 			<ProjectFlowCharts workspaceSlug={workspaceSlug} projectId={project.id} />
 			<RecentIssuesSection issues={recentIssues} />

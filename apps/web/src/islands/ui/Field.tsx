@@ -9,6 +9,8 @@ export interface FieldProps {
 	help?: string;
 	error?: string;
 	class?: string;
+	/** No bottom margin, for rows that space themselves. */
+	flush?: boolean;
 	children: ComponentChildren;
 }
 
@@ -19,10 +21,11 @@ export function Field({
 	help,
 	error,
 	class: extraClass,
+	flush,
 	children,
 }: FieldProps) {
 	const Label = htmlFor ? "label" : "span";
-	const classes = ["mb-3", extraClass].filter(Boolean).join(" ");
+	const classes = [!flush && "mb-3", extraClass].filter(Boolean).join(" ");
 
 	return (
 		<div class={classes}>

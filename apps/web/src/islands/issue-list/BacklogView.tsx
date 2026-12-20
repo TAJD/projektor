@@ -15,6 +15,7 @@ import {
 import type { Member } from "../issue-detail-helpers";
 import { Badge } from "../ui/Badge";
 import { CopyButton } from "../ui/CopyButton";
+import { EmptyState } from "../ui/EmptyState";
 import { Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRow } from "../ui/Table";
 import {
 	AssigneeSelect,
@@ -388,7 +389,7 @@ export default function BacklogView({
 
 	const { sprintGroups, backlog } = groupIssuesBySprint(issues, sprints);
 	if (issues.length === 0 && sprintGroups.length === 0) {
-		return <p class="text-text-base">No backlog issues match the current filters.</p>;
+		return <EmptyState compact title="No backlog issues match the current filters." />;
 	}
 	const orderedIssues = applyBacklogOrder(backlog, backlogOrder);
 	const isExpanded = (key: string) => toggled[key] ?? key === "backlog";

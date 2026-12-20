@@ -1,6 +1,7 @@
 import { formatIssueRef } from "../../lib/issue-ref";
 import { issueUrl } from "../../utils/issue-url";
 import { Badge } from "../ui/Badge";
+import { EmptyState } from "../ui/EmptyState";
 import { FormError } from "../ui/FormError";
 import { Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRow } from "../ui/Table";
 import type { SearchResult } from "./useIssueSearch";
@@ -105,7 +106,7 @@ export default function SearchResultsSection({
 	}
 	if (searchResults === null) return null;
 	if (searchResults.length === 0) {
-		return <p class="text-text-muted">No results for «{searchQuery.trim()}»</p>;
+		return <EmptyState compact title={`No results for «${searchQuery.trim()}»`} />;
 	}
 	return (
 		<>

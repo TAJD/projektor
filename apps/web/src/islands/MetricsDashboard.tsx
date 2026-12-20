@@ -218,7 +218,7 @@ function RangeControls({
 }) {
 	return (
 		<div class="flex flex-wrap items-end gap-4 mb-6">
-			<Field label="From" htmlFor="metrics-from" class="mb-0">
+			<Field label="From" htmlFor="metrics-from" flush>
 				<Input
 					id="metrics-from"
 					type="date"
@@ -232,7 +232,7 @@ function RangeControls({
 					class="block mt-[0.2rem]"
 				/>
 			</Field>
-			<Field label="To" htmlFor="metrics-to" class="mb-0">
+			<Field label="To" htmlFor="metrics-to" flush>
 				<Input
 					id="metrics-to"
 					type="date"
@@ -246,19 +246,14 @@ function RangeControls({
 					class="block mt-[0.2rem]"
 				/>
 			</Field>
-			<div class="text-xs text-text-muted">
-				Granularity
-				<div class="mt-[0.2rem]">
-					<Select
-						value={range.granularity}
-						options={GRANULARITY_OPTIONS}
-						ariaLabel="Chart granularity"
-						onChange={(value) =>
-							setRange((prev) => ({ ...prev, granularity: value as Granularity }))
-						}
-					/>
-				</div>
-			</div>
+			<Field label="Granularity" flush>
+				<Select
+					value={range.granularity}
+					options={GRANULARITY_OPTIONS}
+					ariaLabel="Chart granularity"
+					onChange={(value) => setRange((prev) => ({ ...prev, granularity: value as Granularity }))}
+				/>
+			</Field>
 		</div>
 	);
 }

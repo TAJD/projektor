@@ -156,7 +156,7 @@ function DateRangeFilter({
 			</select>
 			{filterDateField && (
 				<div class="flex gap-2 mt-2">
-					<Field label="From" htmlFor="filter-from" class="flex-1 mb-0">
+					<Field label="From" htmlFor="filter-from" class="flex-1" flush>
 						<Input
 							id="filter-from"
 							type="date"
@@ -166,7 +166,7 @@ function DateRangeFilter({
 							class="w-full mt-[0.2rem]"
 						/>
 					</Field>
-					<Field label="To" htmlFor="filter-to" class="flex-1 mb-0">
+					<Field label="To" htmlFor="filter-to" class="flex-1" flush>
 						<Input
 							id="filter-to"
 							type="date"

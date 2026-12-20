@@ -161,11 +161,15 @@ function DangerZone({
 	setConfirming,
 	onRotate,
 	onRevoke,
+	busy,
+	error,
 }: Readonly<{
 	confirming: Confirming;
 	setConfirming: (c: Confirming) => void;
 	onRotate: () => void;
 	onRevoke: () => void;
+	busy: boolean;
+	error: string | null;
 }>) {
 	return (
 		<div class={SECTION}>
@@ -187,11 +191,13 @@ function DangerZone({
 				title={confirming === "rotate" ? "Rotate token?" : "Revoke source?"}
 				confirmLabel={confirming === "rotate" ? "Rotate token" : "Revoke source"}
 				onConfirm={confirming === "rotate" ? onRotate : onRevoke}
+				busy={busy}
 				onCancel={() => setConfirming(null)}
 			>
 				{confirming === "rotate"
 					? "Rotate the token? The current token stops working immediately; update your site with the new one."
 					: "Revoke this source permanently? Its token stops working for good. Past feedback is kept."}
+				{error && <FormError class="mt-2">{error}</FormError>}
 			</ConfirmDialog>
 		</div>
 	);
@@ -207,6 +213,8 @@ export default function FeedbackSourceSettings({
 	const [newToken, setNewToken] = useState<string | null>(null);
 	const [error, setError] = useState<string | null>(null);
 	const [saved, setSaved] = useState(false);
+	const [busy, setBusy] = useState(false);
+	const [confirmError, setConfirmError] = useState<string | null>(null);
 	const path = `/api/projects/${projectId}/feedback-sources/${source.id}`;
 	const revoked = source.revokedAt !== null;
 
@@ -233,8 +241,21 @@ export default function FeedbackSourceSettings({
 			onChanged();
 		});
 
+	const confirmed = async (fn: () => Promise<void>) => {
+		setBusy(true);
+		setConfirmError(null);
+		setSaved(false);
+		try {
+			await fn();
+		} catch (e) {
+			setConfirmError(String(e));
+		} finally {
+			setBusy(false);
+		}
+	};
+
 	const rotate = () =>
-		run(async () => {
+		confirmed(async () => {
 			const result = await apiFetch<{ token: string }>(`${path}/rotate`, {
 				method: "POST",
 				workspaceSlug,
@@ -245,7 +266,7 @@ export default function FeedbackSourceSettings({
 		});
 
 	const revoke = () =>
-		run(async () => {
+		confirmed(async () => {
 			await apiFetch(path, { method: "DELETE", workspaceSlug });
 			setConfirming(null);
 			onChanged();
@@ -297,7 +318,12 @@ export default function FeedbackSourceSettings({
 
 					<DangerZone
 						confirming={confirming}
-						setConfirming={setConfirming}
+						setConfirming={(c) => {
+							setConfirmError(null);
+							setConfirming(c);
+						}}
+						busy={busy}
+						error={confirmError}
 						onRotate={rotate}
 						onRevoke={revoke}
 					/>

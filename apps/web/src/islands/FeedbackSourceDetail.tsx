@@ -10,6 +10,7 @@ import FeedbackSummary from "./FeedbackSummary";
 import { Badge } from "./ui/Badge";
 import { FormError } from "./ui/FormError";
 import { Loading } from "./ui/Loading";
+import { PageHeader } from "./ui/PageHeader";
 import Select from "./ui/Select";
 
 interface Props {
@@ -49,12 +50,14 @@ function FeedbackSourceHeader({
 }) {
 	return (
 		<div class="flex flex-wrap items-center justify-between gap-3 mb-4">
-			<div class="flex items-center gap-2">
-				<h1 class="page-title">{source.name}</h1>
-				<Badge class="font-medium bg-surface border border-border text-text-muted">
-					{statusLabel(source)}
-				</Badge>
-			</div>
+			<PageHeader
+				title={source.name}
+				keyBadge={
+					<Badge class="font-medium bg-surface border border-border text-text-muted">
+						{statusLabel(source)}
+					</Badge>
+				}
+			/>
 			{sources.length > 1 && (
 				<Select
 					ariaLabel="Switch feedback source"

@@ -146,6 +146,7 @@ export function DeleteIssueButton({
 }) {
 	const [deleting, setDeleting] = useState(false);
 	const [confirming, setConfirming] = useState(false);
+	const menuRef = useRef<HTMLDivElement>(null);
 	const [menuOpen, setMenuOpen] = useState(false);
 	const [deleteError, setDeleteError] = useState<string | null>(null);
 
@@ -179,9 +180,19 @@ export function DeleteIssueButton({
 		}
 	}
 
+	useEffect(() => {
+		if (!menuOpen) return;
+		function onPointerDown(e: Event) {
+			if (!menuRef.current?.contains(e.target as Node)) setMenuOpen(false);
+		}
+		document.addEventListener("pointerdown", onPointerDown);
+		return () => document.removeEventListener("pointerdown", onPointerDown);
+	}, [menuOpen]);
+
 	return (
 		// biome-ignore lint/a11y/noStaticElementInteractions: closes the menu on Escape or focus leaving it
 		<div
+			ref={menuRef}
 			class="relative"
 			onKeyDown={(e) => {
 				if (e.key === "Escape") setMenuOpen(false);
@@ -193,6 +204,7 @@ export function DeleteIssueButton({
 			<Button
 				variant="outline"
 				aria-label="More issue actions"
+				aria-haspopup="true"
 				aria-expanded={menuOpen}
 				disabled={deleting}
 				onClick={() => setMenuOpen(!menuOpen)}
@@ -221,12 +233,8 @@ export function DeleteIssueButton({
 				onCancel={() => setConfirming(false)}
 			>
 				This cannot be undone.
+				{deleteError && <FormError class="mt-2">{deleteError}</FormError>}
 			</ConfirmDialog>
-			{deleteError && (
-				<div class="popover absolute right-0 top-full mt-1 z-50 rounded-md p-3 w-72">
-					<FormError class="m-0">{deleteError}</FormError>
-				</div>
-			)}
 		</div>
 	);
 }

@@ -66,8 +66,6 @@ function NewSourceForm({
 			{error && <FormError class="mb-3">{error}</FormError>}
 			{projects && projects.length > 1 && (
 				<Field label="Project" class="mb-[0.875rem]">
-					{/* biome-ignore lint/a11y/noLabelWithoutControl: Select uses ariaLabel for accessibility */}
-
 					<Select
 						ariaLabel="Select project"
 						value={selectedProjectId}

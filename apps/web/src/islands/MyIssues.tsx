@@ -9,6 +9,7 @@ import {
 	spBadge,
 	statusBadge,
 } from "./issue-list/issue-render-helpers";
+import { EmptyState } from "./ui/EmptyState";
 import { FormError } from "./ui/FormError";
 import { Loading } from "./ui/Loading";
 import { Switch } from "./ui/Switch";
@@ -183,14 +184,14 @@ export default function MyIssues({ workspaceSlug }: Props) {
 			</div>
 
 			{!hasAny ? (
-				<div class="text-center py-16 text-text-muted">
-					<p class="text-lg font-medium mb-1">No issues assigned to you</p>
-					<p class="text-sm">
-						{includeDone
+				<EmptyState
+					title="No issues assigned to you"
+					description={
+						includeDone
 							? "You have no issues across any project."
-							: 'You have no open issues. Toggle "Include done" to see completed ones.'}
-					</p>
-				</div>
+							: 'You have no open issues. Toggle "Include done" to see completed ones.'
+					}
+				/>
 			) : (
 				<div class="flex flex-col gap-8">
 					{projectOrder.map((key) => {

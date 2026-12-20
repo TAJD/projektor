@@ -658,8 +658,6 @@ function CreateEpicModal({
 				<div class="flex gap-3 mb-5 flex-wrap items-end">
 					{projects.length > 1 && (
 						<Field label="Project">
-							{/* biome-ignore lint/a11y/noLabelWithoutControl: Select uses ariaLabel for accessibility */}
-
 							<Select
 								ariaLabel="Select project"
 								value={createProjectId}
@@ -670,8 +668,6 @@ function CreateEpicModal({
 					)}
 
 					<Field label="Priority">
-						{/* biome-ignore lint/a11y/noLabelWithoutControl: Select uses ariaLabel for accessibility */}
-
 						<Select
 							ariaLabel="Select priority"
 							value={createPriority}

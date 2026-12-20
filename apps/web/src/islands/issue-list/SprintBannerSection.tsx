@@ -118,7 +118,7 @@ function SprintEditFields({
 	return (
 		<div class="flex gap-3 flex-wrap items-end">
 			<div class="flex-1 min-w-[160px]">
-				<Field label="Name" htmlFor="sprint-edit-name" required class="mb-0">
+				<Field label="Name" htmlFor="sprint-edit-name" required flush>
 					<Input
 						id="sprint-edit-name"
 						type="text"
@@ -131,7 +131,7 @@ function SprintEditFields({
 				</Field>
 			</div>
 			<div>
-				<Field label="Status" htmlFor="sprint-edit-status" class="mb-0">
+				<Field label="Status" htmlFor="sprint-edit-status" flush>
 					<select
 						id="sprint-edit-status"
 						value={sprintEditStatus}
@@ -149,7 +149,7 @@ function SprintEditFields({
 				</Field>
 			</div>
 			<div>
-				<Field label="Start date" htmlFor="sprint-edit-start-date" class="mb-0">
+				<Field label="Start date" htmlFor="sprint-edit-start-date" flush>
 					<Input
 						id="sprint-edit-start-date"
 						type="date"
@@ -160,7 +160,7 @@ function SprintEditFields({
 				</Field>
 			</div>
 			<div>
-				<Field label="End date" htmlFor="sprint-edit-end-date" class="mb-0">
+				<Field label="End date" htmlFor="sprint-edit-end-date" flush>
 					<Input
 						id="sprint-edit-end-date"
 						type="date"
@@ -208,7 +208,7 @@ function SprintEditForm({
 					setSprintEditEnd={setSprintEditEnd}
 				/>
 				<div>
-					<Field label="Goal" htmlFor="sprint-edit-goal" class="mb-0">
+					<Field label="Goal" htmlFor="sprint-edit-goal" flush>
 						<Input
 							id="sprint-edit-goal"
 							type="text"

@@ -457,7 +457,7 @@ td .select--compact .select-button {
 	background: var(--surface);
 }
 .account-menu-item:focus-visible {
-	outline: 2px solid var(--accent);
+	outline: var(--focus-ring);
 	outline-offset: -2px;
 }
 
@@ -709,8 +709,8 @@ td .select--compact .select-button {
 	),
 	textarea
 ):focus-visible {
-	outline: 2px solid var(--accent);
-	outline-offset: 1px;
+	outline: var(--focus-ring);
+	outline-offset: 2px;
 }
 
 /* Native checkboxes default to ~13px; 16px in the brand colour reads as a control. The
@@ -738,7 +738,7 @@ input[type="checkbox"] {
 	user-select: none;
 }
 .switch:disabled {
-	opacity: 0.6;
+	opacity: var(--disabled-opacity);
 	cursor: not-allowed;
 }
 .switch-track {
@@ -772,7 +772,7 @@ input[type="checkbox"] {
 	transform: translateX(0.75rem);
 }
 .switch:focus-visible {
-	outline: 2px solid var(--accent);
+	outline: var(--focus-ring);
 	outline-offset: 2px;
 	border-radius: var(--radius-sm);
 }

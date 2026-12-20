@@ -207,7 +207,10 @@ describe("UI guards", () => {
 		const sources = files.filter(
 			(f) => /\.(tsx?|astro)$/.test(f.path) && !f.path.includes(".test.")
 		);
-		expectClean(scanLines(sources, /(?<![\w.])(?<!function )(window\.)?(alert|confirm)\(/), []);
+		expectClean(
+			scanLines(sources, /(?<![\w.])(?<!function )((window|globalThis)\.)?(alert|confirm)\(/),
+			[]
+		);
 	});
 
 	it("removes no focus outline without a focus-visible replacement", () => {
@@ -233,5 +236,43 @@ describe("UI guards", () => {
 		);
 		const css = files.filter((f) => f.path.endsWith(".css") && f.path !== "styles/tokens.css");
 		expectClean(scanLines(css, /box-shadow:(?!\s*(var\(--elevation-|none))/), []);
+	});
+
+	it("sizes no text inline", () => {
+		expectClean(scanLines(markup, /style="[^"]*font-size:\s*[\d.]/), []);
+	});
+
+	it("renders page titles through PageHeader", () => {
+		expectClean(scanLines(outsideUi, /<h1\b/), [
+			{ file: "islands/IssueDetailParts.tsx", match: "<h1", reason: "click-to-edit title" },
+			{ file: "islands/WikiPage.tsx", match: "page-title", reason: "title swapped for an input" },
+			{ file: "islands/ShareView.tsx", match: "{issue.title}", reason: "public page layout" },
+			{ file: "islands/ShareView.tsx", match: "{page.title}", reason: "public page layout" },
+		]);
+	});
+
+	it("builds tables, dialogs, badges and labels from the shared components", () => {
+		expectClean(scanLines(outsideUi, /^<table\b/), []);
+		expectClean(scanLines(outsideUi, /role="dialog"/), [
+			{ file: "islands/GlossaryHelp.tsx", match: "dialog", reason: "a non-modal help popover" },
+			{ file: "islands/MetricHelp.tsx", match: "dialog", reason: "a non-modal help popover" },
+		]);
+		expectClean(
+			scanTags(outsideUi, ["span", "div"], (tag) => /class="([^"]* )?badge[ "]/.test(tag)),
+			[]
+		);
+		// A raw label is either screen-reader only or wraps a checkbox or file input.
+		expectClean(
+			scanTags(
+				// Comments here talk about <label>.
+				outsideUi.map((f) => ({
+					...f,
+					text: f.text.replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, ""),
+				})),
+				["label"],
+				(tag) => !cls("sr-only|cursor-pointer").test(tag)
+			),
+			[]
+		);
 	});
 });

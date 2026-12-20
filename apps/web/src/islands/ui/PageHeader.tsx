@@ -18,7 +18,7 @@ export function PageHeader({
 }: Readonly<{
 	title: ComponentChildren;
 	breadcrumb?: Crumb[];
-	keyBadge?: string;
+	keyBadge?: ComponentChildren;
 	actions?: ComponentChildren;
 	description?: string;
 }>) {
@@ -42,7 +42,7 @@ export function PageHeader({
 			)}
 			<div class="flex flex-wrap items-center gap-2">
 				<h1 class="page-title">{title}</h1>
-				{keyBadge && <span class="badge font-mono text-text-muted">{keyBadge}</span>}
+				{keyBadge}
 				{actions && <div class="ml-auto flex flex-wrap items-center gap-2">{actions}</div>}
 			</div>
 			{description && <p class="m-0 mt-1 text-sm text-text-muted">{description}</p>}

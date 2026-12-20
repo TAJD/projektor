@@ -5,6 +5,7 @@ import { projectColorForIssue, projectRefStyle } from "../../utils/project-color
 import { useMediaQuery } from "../../utils/use-media-query";
 import type { AssigneeRef, Issue, SortKey, TaskStatus } from "../board-utils";
 import type { Member } from "../issue-detail-helpers";
+import { EmptyState } from "../ui/EmptyState";
 import { Loading } from "../ui/Loading";
 import { Table, TableBody, TableCell, TableHead, TableRow } from "../ui/Table";
 import { TagChips } from "../ui/TagChips";
@@ -258,7 +259,7 @@ export default function ListSection({
 	const isMobile = useMediaQuery("(max-width: 639.98px)");
 
 	if (issues.length === 0) {
-		return <p class="text-text-base">No issues match the current filters.</p>;
+		return <EmptyState compact title="No issues match the current filters." />;
 	}
 
 	const rows: RowsProps = {

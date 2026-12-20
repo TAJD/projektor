@@ -1478,6 +1478,9 @@ function WikiShareControl({ slug, workspaceSlug }: { slug: string; workspaceSlug
 	);
 }
 
+/** `at` is the revision being restored, or "delete". */
+type ActionError = { at: string; message: string };
+
 function ArticleHeader({
 	editing,
 	pageId,
@@ -1652,6 +1655,7 @@ function RevisionRow({
 	onRestore,
 	restoring,
 	editing,
+	error,
 }: {
 	revision: WikiRevision;
 	workspaceSlug: string | undefined;
@@ -1659,6 +1663,7 @@ function RevisionRow({
 	onRestore: (revision: WikiRevision) => void;
 	restoring: boolean;
 	editing: boolean;
+	error?: string;
 }) {
 	const [diffOpen, setDiffOpen] = useState(false);
 	const [diff, setDiff] = useState<string | null>(null);
@@ -1709,6 +1714,7 @@ function RevisionRow({
 					{restoring ? "Restoring…" : "Restore"}
 				</Button>
 			</div>
+			{error && <FormError class="mt-2 mb-1">{error}</FormError>}
 			{revision.summary && <p class="mt-1 mb-0 italic">{revision.summary}</p>}
 			{diffOpen &&
 				(diffLoading ? (
@@ -1731,6 +1737,7 @@ function RevisionsHistory({
 	onRestore,
 	restoringId,
 	editing,
+	error,
 }: {
 	revisions: WikiRevision[];
 	showHistory: boolean;
@@ -1740,6 +1747,7 @@ function RevisionsHistory({
 	onRestore: (revision: WikiRevision) => void;
 	restoringId: string | null;
 	editing: boolean;
+	error?: ActionError | null;
 }) {
 	if (revisions.length === 0) return null;
 	return (
@@ -1758,6 +1766,7 @@ function RevisionsHistory({
 							onRestore={onRestore}
 							restoring={restoringId === r.id}
 							editing={editing}
+							error={error?.at === r.id ? error.message : undefined}
 						/>
 					))}
 				</ul>
@@ -1987,6 +1996,7 @@ interface PageArticleProps {
 	onToggleHistory: () => void;
 	onRestoreRevision: (revision: WikiRevision) => void;
 	restoringRevisionId: string | null;
+	actionError?: ActionError | null;
 	attachments: Attachment[];
 	workspaceSlug?: string;
 	uploadFormOpen: boolean;
@@ -2019,6 +2029,7 @@ function PageArticleMeta(
 		| "onStartEdit"
 		| "onStartCreateChild"
 		| "onDelete"
+		| "actionError"
 		| "onVerify"
 		| "verifying"
 		| "verifyError"
@@ -2076,6 +2087,7 @@ function PageArticleMeta(
 				onDelete={props.onDelete}
 				isPublicViewer={isPublicViewer}
 			/>
+			{props.actionError?.at === "delete" && <FormError>{props.actionError.message}</FormError>}
 
 			{!props.editing && (
 				<WikiMetadataCard
@@ -2121,7 +2133,7 @@ function PageArticleMeta(
 			)}
 
 			{props.saveError && (
-				<div role="alert" class="text-danger-text mb-3">
+				<FormError as="div" class="mb-3">
 					<p class="m-0">{props.saveError}</p>
 					{props.onOverwriteWithMine && (
 						<div class="mt-2 flex gap-2 flex-wrap items-center">
@@ -2133,7 +2145,7 @@ function PageArticleMeta(
 							</span>
 						</div>
 					)}
-				</div>
+				</FormError>
 			)}
 
 			{props.editing && props.draftWarning && (
@@ -2202,6 +2214,7 @@ function PageArticle(props: PageArticleProps) {
 					pageSlug={page.slug}
 					onRestore={props.onRestoreRevision}
 					restoringId={props.restoringRevisionId}
+					error={props.actionError}
 					editing={props.editing}
 				/>
 
@@ -3460,7 +3473,7 @@ function useWikiRestore(
 	fetchRevisions: (s: string) => Promise<void>,
 	editing: boolean,
 	ask: Ask,
-	setActionError: (message: string | null) => void
+	setActionError: (error: ActionError | null) => void
 ) {
 	const [restoringId, setRestoringId] = useState<string | null>(null);
 
@@ -3474,6 +3487,7 @@ function useWikiRestore(
 		const ok = await ask({
 			title: "Restore revision?",
 			confirmLabel: "Restore",
+			tone: "primary",
 			message: `Restore this page to the version from ${when}? This creates a new revision — no history is lost.`,
 		});
 		if (!ok) return;
@@ -3497,11 +3511,13 @@ function useWikiRestore(
 			await fetchRevisions(page.slug);
 		} catch (e) {
 			if (String(e).endsWith("failed: 409")) {
-				setActionError(
-					"This page was changed by someone else since you loaded it. Reload the page before restoring."
-				);
+				setActionError({
+					at: revision.id,
+					message:
+						"This page was changed by someone else since you loaded it. Reload the page before restoring.",
+				});
 			} else {
-				setActionError(`Restore failed: ${String(e)}`);
+				setActionError({ at: revision.id, message: `Restore failed: ${String(e)}` });
 			}
 		} finally {
 			setRestoringId(null);
@@ -3737,7 +3753,7 @@ function createWikiActions(
 		// existing trash-undelete endpoint. null dismisses whatever toast is showing.
 		showUndoToast: (toast: UndoToast | null) => void;
 		ask: Ask;
-		setActionError: (message: string | null) => void;
+		setActionError: (error: ActionError | null) => void;
 	}>
 ) {
 	const {
@@ -3821,7 +3837,7 @@ function createWikiActions(
 				},
 			});
 		} catch (e) {
-			setActionError(`Delete failed: ${String(e)}`);
+			setActionError({ at: "delete", message: `Delete failed: ${String(e)}` });
 		}
 	}
 
@@ -3909,7 +3925,7 @@ const WIKI_PAGE_STYLES = `
 			visibility: visible;
 			/* …but become visible immediately on open, so the slide-in is seen. */
 			transition: transform 0.22s ease, visibility 0s linear 0s;
-			box-shadow: 0 0 40px rgba(0, 0, 0, 0.35);
+			box-shadow: var(--elevation-lg);
 		}
 		.wiki-drawer-overlay {
 			display: block;
@@ -4302,9 +4318,11 @@ function useWikiPageState(
 	slugProp: string | undefined
 ) {
 	const { ask, dialog: confirmDialog } = useConfirm();
-	const [actionError, setActionError] = useState<string | null>(null);
+	const [actionError, setActionError] = useState<ActionError | null>(null);
 	const gate = useAccessGate(workspaceSlug);
 	const { slug, setSlug } = useWikiUrlState(slugProp);
+	// An error belongs to the page it happened on.
+	useEffect(() => setActionError(null), [slug]);
 	const pageData = useWikiPageData(workspaceSlug, slug);
 	const scope = useWikiScope(
 		workspaceSlug,
@@ -4513,7 +4531,12 @@ function assembleWikiPageProps(state: ReturnType<typeof useWikiPageState>, works
 		moveOptions,
 	});
 
-	return { navigateTo, startCreate, createProps, articleProps };
+	return {
+		navigateTo,
+		startCreate,
+		createProps,
+		articleProps: { ...articleProps, actionError: state.actionError },
+	};
 }
 
 // PROJ-807: shown after deleting a page. No existing toast utility in apps/web/src —
@@ -4630,7 +4653,6 @@ export default function WikiPage({
 		undoToast,
 		setUndoToast,
 		confirmDialog,
-		actionError,
 	} = state;
 	const { navigateTo, startCreate, createProps, articleProps } = assembleWikiPageProps(
 		state,
@@ -4667,7 +4689,6 @@ export default function WikiPage({
 				}}
 			/>
 			{confirmDialog}
-			{actionError && <FormError class="m-2">{actionError}</FormError>}
 			<UndoToastView toast={undoToast} onDismiss={dismissUndoToast} />
 		</>
 	);

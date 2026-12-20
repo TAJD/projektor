@@ -44,11 +44,11 @@ describe("CreateIssueModal — Description caption (PROJ-566)", () => {
 		render(<Harness />);
 
 		const caption = screen.getByText("Description");
-		expect(caption.tagName).toBe("LABEL");
+		expect(caption.tagName).toBe("SPAN");
 		// The assertion that fails on the old markup: a wrapping label captures the
 		// editor's first labelable descendant (the Bold button, or the lazy fallback's
 		// textarea before the chunk lands) as its implicit control.
-		expect((caption as HTMLLabelElement).control).toBeNull();
+		expect((caption as HTMLLabelElement).control ?? null).toBeNull();
 	});
 
 	it("gives the editor its own accessible name instead", async () => {

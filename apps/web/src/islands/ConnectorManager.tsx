@@ -4,6 +4,7 @@ import { apiFetch } from "../utils/api-client";
 import { resolveWorkspaceSlug } from "../utils/workspace";
 import { Button } from "./ui/Button";
 import { ConfirmDialog } from "./ui/ConfirmDialog";
+import { EmptyState } from "./ui/EmptyState";
 import { FormError } from "./ui/FormError";
 import { Loading } from "./ui/Loading";
 import { Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRow } from "./ui/Table";
@@ -181,13 +182,11 @@ export default function ConnectorManager({ workspaceSlug: propWorkspaceSlug }: P
 
 	if (grants.length === 0) {
 		return (
-			<div class="p-8 text-center text-text-muted bg-surface rounded-lg border border-border">
-				<p class="m-0 mb-2">No connected applications.</p>
-				<p class="m-0 text-sm">
-					Add this workspace as a connector in Claude to authorize one — it will appear here, and
-					you can withdraw it at any time.
-				</p>
-			</div>
+			<EmptyState
+				class="bg-surface rounded-lg border border-border"
+				title="No connected applications."
+				description="Add this workspace as a connector in Claude to authorize one — it will appear here, and you can withdraw it at any time."
+			/>
 		);
 	}
 

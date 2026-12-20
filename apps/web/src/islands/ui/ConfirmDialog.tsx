@@ -10,6 +10,7 @@ export function ConfirmDialog({
 	confirmLabel,
 	cancelLabel = "Cancel",
 	busy,
+	tone = "danger",
 	onConfirm,
 	onCancel,
 	children,
@@ -19,6 +20,8 @@ export function ConfirmDialog({
 	confirmLabel: string;
 	cancelLabel?: string;
 	busy?: boolean;
+	/** "primary" for actions that destroy nothing. */
+	tone?: "danger" | "primary";
 	onConfirm: () => void;
 	onCancel: () => void;
 	children?: ComponentChildren;
@@ -49,7 +52,7 @@ export function ConfirmDialog({
 					<Button variant="outline" disabled={busy} onClick={onCancel}>
 						{cancelLabel}
 					</Button>
-					<Button variant="danger" disabled={busy} onClick={onConfirm}>
+					<Button variant={tone} disabled={busy} onClick={onConfirm}>
 						{confirmLabel}
 					</Button>
 				</ButtonRow>
