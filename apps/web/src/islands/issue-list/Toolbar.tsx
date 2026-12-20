@@ -111,6 +111,7 @@ function SortControls({
 				value={sortBy}
 				onChange={(v) => setSortBy(v as SortKey)}
 				options={[
+					{ value: "rank", label: "Rank" },
 					{ value: "created_at", label: "Created" },
 					{ value: "project", label: "Project" },
 					{ value: "updated", label: "Updated" },

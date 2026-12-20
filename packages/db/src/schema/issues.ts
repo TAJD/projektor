@@ -2,6 +2,7 @@ import {
 	index,
 	integer,
 	primaryKey,
+	real,
 	sqliteTable,
 	text,
 	uniqueIndex,
@@ -152,6 +153,7 @@ export const issues = sqliteTable(
 		// criteria). NULL until first computed — see migration 0058.
 		dorReady: integer("dor_ready"),
 		dorMissing: text("dor_missing"),
+		rank: real("rank").notNull().default(0),
 	},
 	(t) => ({
 		projectIdx: index("issues_project_idx").on(t.projectId),
@@ -176,6 +178,7 @@ export const issues = sqliteTable(
 		wsDoneIdx: index("idx_issues_workspace_done_at").on(t.workspaceId, t.doneAt),
 		wsInReviewIdx: index("idx_issues_workspace_in_review_at").on(t.workspaceId, t.inReviewAt),
 		wsNeedsAuditIdx: index("idx_issues_workspace_needs_audit").on(t.workspaceId, t.needsAudit),
+		wsRankIdx: index("idx_issues_workspace_rank").on(t.workspaceId, t.rank, t.id),
 	})
 );
 

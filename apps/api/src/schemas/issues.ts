@@ -144,16 +144,42 @@ export const UpdateIssueSchema = z
 		{ message: "Nothing to update (use add_comment for a comment alone)" }
 	);
 
+const CREATED_CURSOR = /^\d+(?::[A-Za-z0-9-]+)?$/;
+const RANK_CURSOR = /^(-?\d+(?:\.\d+)?(?:e[+-]?\d+)?):([A-Za-z0-9-]+)$/;
+
 export const IssueListCursorInput = z.union([
 	z.number().int().nonnegative(),
-	z.string().regex(/^\d+(?::[A-Za-z0-9-]+)?$/),
+	z.string().regex(CREATED_CURSOR),
+	z.string().regex(RANK_CURSOR),
 ]);
 
-export const IssueListCursorSchema = IssueListCursorInput.transform((v) => {
-	if (typeof v === "number") return { createdAt: v } as { createdAt: number; id?: string };
+export const IssueListOrderEnum = z.enum(["created", "rank"]);
+export type IssueListOrder = z.infer<typeof IssueListOrderEnum>;
+
+export type IssueListCursor =
+	| { kind: "created"; createdAt: number; id?: string }
+	| { kind: "rank"; rank: number; id: string };
+
+export function issueListCursor(
+	row: Record<string, unknown>,
+	orderBy: IssueListOrder = "created"
+): string {
+	return `${orderBy === "rank" ? row.rank : row.created_at}:${row.id}`;
+}
+
+export function parseIssueListCursor(
+	v: z.infer<typeof IssueListCursorInput>,
+	orderBy: IssueListOrder
+): IssueListCursor | null {
+	if (orderBy === "rank") {
+		const m = typeof v === "string" ? v.match(RANK_CURSOR) : null;
+		return m ? { kind: "rank", rank: Number(m[1]), id: m[2] } : null;
+	}
+	if (typeof v === "number") return { kind: "created", createdAt: v };
+	if (!CREATED_CURSOR.test(v)) return null;
 	const [createdAt, id] = v.split(":");
-	return { createdAt: Number(createdAt), id } as { createdAt: number; id?: string };
-});
+	return { kind: "created", createdAt: Number(createdAt), id };
+}
 
 // PROJ-931: accepts either a real array (MCP JSON) or a comma-separated string
 // (REST query param), same convention as the existing statusIds/excludeTypeIds filters.
@@ -215,10 +241,21 @@ export const ListIssuesSchema = z
 		// PROJ-857: `<created_at>:<id>` — created_at alone (1 s precision) skipped rows
 		// created in the same second across a page boundary. A bare number (the old
 		// format) is still accepted from clients holding a pre-upgrade cursor.
-		cursor: IssueListCursorSchema.optional(),
+		cursor: IssueListCursorInput.optional(),
 		limit: z.coerce.number().min(1).max(100).default(30),
+		orderBy: IssueListOrderEnum.optional(),
 	})
 	.strict();
+
+export const RankIssueSchema = z
+	.object({
+		beforeId: z.string().min(1).optional(),
+		afterId: z.string().min(1).optional(),
+	})
+	.strict()
+	.refine((o) => (o.beforeId === undefined) !== (o.afterId === undefined), {
+		message: "Provide exactly one of beforeId or afterId",
+	});
 
 export const GetIssueSchema = z
 	.object({

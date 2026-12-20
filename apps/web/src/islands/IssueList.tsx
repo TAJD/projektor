@@ -122,6 +122,7 @@ function ProjectIssueList({ workspaceSlug }: Props) {
 		filterDateTo: filters.filterDateTo,
 		filterTags: filters.filterTags,
 		filterTagsMode: filters.filterTagsMode,
+		orderBy: filters.sortBy === "rank" ? "rank" : "created",
 	});
 	const search = useIssueSearch(workspaceSlug, filters.filterTags, filters.filterTagsMode);
 	const saved = useSavedViews(filters.filterProject, filters.filtersBundle, filters.applyFilters);

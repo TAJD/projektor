@@ -172,6 +172,9 @@ function IssueListMain({
 					nextCursor={data.nextCursor}
 					loadingMore={data.loadingMore}
 					loadMore={data.loadMore}
+					reorder={
+						filters.sortBy === "rank" ? { sortDir: filters.sortDir, onMove: data.moveIssue } : null
+					}
 				/>
 			)}
 

@@ -19,38 +19,38 @@ import { EmptyState } from "../ui/EmptyState";
 import { Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRow } from "../ui/Table";
 import {
 	AssigneeSelect,
+	DragHandle,
+	type DragItemProps,
 	getStoryPoints,
 	PrioritySelect,
+	type Reorder,
+	ReorderButtons,
 	SortableHeader,
 	StatusSelect,
 	spBadge,
+	useReorderDrag,
 } from "./issue-render-helpers";
 import type { ProjectMeta } from "./types";
-
-function applyBacklogOrder(issues: readonly Issue[], backlogOrder: string[]): readonly Issue[] {
-	if (backlogOrder.length === 0) return issues;
-	const inOrder = backlogOrder.flatMap((id) => {
-		const issue = issues.find((i) => i.id === id);
-		return issue ? [issue] : [];
-	});
-	const orderedIds = new Set(backlogOrder);
-	const rest = issues.filter((i) => !orderedIds.has(i.id));
-	return [...inOrder, ...rest];
-}
 
 function BacklogTableHead({
 	sortBy,
 	sortDir,
 	onSort,
+	reorder,
 }: {
 	sortBy: SortKey;
 	sortDir: "asc" | "desc";
 	onSort: (key: SortKey) => void;
+	reorder: boolean;
 }) {
 	return (
 		<TableHead>
 			<TableRow class="bg-surface">
-				<TableHeaderCell class="w-8 px-2" />
+				{reorder && (
+					<TableHeaderCell class="px-2">
+						<span class="sr-only">Reorder</span>
+					</TableHeaderCell>
+				)}
 				<SortableHeader
 					label="#"
 					sortKey="number"
@@ -106,9 +106,11 @@ interface EditProps {
 
 interface RowProps extends EditProps {
 	issue: Issue;
+	list: readonly Issue[];
+	reorder: Reorder | null;
 	isDragging: boolean;
-	isOver: boolean;
-	drag?: DragProps;
+	dropShadow: string | undefined;
+	dragProps: DragItemProps;
 }
 
 function BacklogRow({
@@ -121,34 +123,28 @@ function BacklogRow({
 	changeStatus,
 	changePriority,
 	changeAssignees,
+	list,
+	reorder,
 	isDragging,
-	isOver,
-	drag,
+	dropShadow,
+	dragProps,
 }: RowProps) {
 	const pts = getStoryPoints(issue);
 	return (
 		<TableRow
 			key={issue.id}
-			class="border-b border-border group"
-			draggable={!!drag}
-			onDragStart={drag && ((e: DragEvent) => drag.onDragStart(e, issue.id))}
-			onDragOver={drag && ((e: DragEvent) => drag.onDragOver(e, issue.id))}
-			onDrop={drag && ((e: DragEvent) => drag.onDrop(e, issue.id))}
-			onDragEnd={drag?.onDragEnd}
-			style={{
-				opacity: isDragging ? 0.5 : 1,
-				boxShadow: isOver ? "inset 0 2px 0 0 var(--accent)" : undefined,
-			}}
+			class="border-b border-border"
+			{...dragProps}
+			style={{ opacity: isDragging ? 0.5 : 1, boxShadow: dropShadow }}
 		>
-			<TableCell class="px-2 w-8">
-				<span
-					class="text-text-muted opacity-0 group-hover:opacity-100 transition-opacity select-none text-base leading-none"
-					style={{ cursor: isDragging ? "grabbing" : "grab" }}
-					aria-hidden="true"
-				>
-					⠿
-				</span>
-			</TableCell>
+			{reorder && (
+				<TableCell class="px-2 whitespace-nowrap">
+					<span class="inline-flex items-center gap-1">
+						<DragHandle />
+						<ReorderButtons issue={issue} list={list} reorder={reorder} />
+					</span>
+				</TableCell>
+			)}
 			<TableCell class="whitespace-nowrap">
 				<a
 					href={issueUrl(issue.project_key, issue.number, issue.title, issue.id)}
@@ -205,7 +201,8 @@ function BacklogMobileCards({
 	changeStatus,
 	changePriority,
 	changeAssignees,
-}: EditProps & { issues: readonly Issue[] }) {
+	reorder,
+}: EditProps & { issues: readonly Issue[]; reorder: Reorder | null }) {
 	return (
 		<div class="hidden max-sm:flex max-sm:flex-col max-sm:gap-3">
 			{issues.map((issue) => (
@@ -240,21 +237,14 @@ function BacklogMobileCards({
 							members={members}
 							onChange={(a) => changeAssignees(issue.id, a)}
 						/>
+						{reorder && (
+							<ReorderButtons issue={issue} list={issues} reorder={reorder} class="ml-auto" />
+						)}
 					</div>
 				</div>
 			))}
 		</div>
 	);
-}
-
-interface DragProps {
-	dragId: string | null;
-	overId: string | null;
-	onDragStart: (e: DragEvent, issueId: string) => void;
-	onDragOver: (e: DragEvent, issueId: string) => void;
-	onDrop: (e: DragEvent, issueId: string) => void;
-	onDragEnd: () => void;
-	onDragLeave: (e: DragEvent) => void;
 }
 
 interface SectionBodyProps extends EditProps {
@@ -263,7 +253,7 @@ interface SectionBodyProps extends EditProps {
 	sortDir: "asc" | "desc";
 	onSort: (key: SortKey) => void;
 	emptyText: string;
-	drag?: DragProps;
+	reorder: Reorder | null;
 }
 
 function BacklogSectionBody({
@@ -272,31 +262,39 @@ function BacklogSectionBody({
 	sortDir,
 	onSort,
 	emptyText,
-	drag,
+	reorder,
 	...edit
 }: SectionBodyProps) {
+	const drag = useReorderDrag(issues, reorder);
 	if (issues.length === 0) return <p class="text-text-muted m-0 py-2">{emptyText}</p>;
 	return (
 		<>
 			<div class="overflow-x-auto max-sm:hidden">
 				<Table>
-					<BacklogTableHead sortBy={sortBy} sortDir={sortDir} onSort={onSort} />
-					<TableBody onDragLeave={drag?.onDragLeave}>
+					<BacklogTableHead
+						sortBy={sortBy}
+						sortDir={sortDir}
+						onSort={onSort}
+						reorder={reorder !== null}
+					/>
+					<TableBody>
 						{issues.map((issue) => (
 							<BacklogRow
 								key={issue.id}
 								issue={issue}
+								list={issues}
+								reorder={reorder}
 								{...edit}
-								drag={drag}
-								isDragging={drag?.dragId === issue.id}
-								isOver={drag?.overId === issue.id && drag?.dragId !== issue.id}
+								dragProps={drag.itemProps(issue.id)}
+								isDragging={drag.dragId === issue.id}
+								dropShadow={drag.shadow(issue.id)}
 							/>
 						))}
 					</TableBody>
 				</Table>
 			</div>
 
-			<BacklogMobileCards issues={issues} {...edit} />
+			<BacklogMobileCards issues={issues} reorder={reorder} {...edit} />
 		</>
 	);
 }
@@ -371,6 +369,7 @@ interface BacklogViewProps extends EditProps {
 	sortBy: SortKey;
 	sortDir: "asc" | "desc";
 	onSort: (key: SortKey) => void;
+	reorder?: Reorder | null;
 }
 
 export default function BacklogView({
@@ -380,66 +379,17 @@ export default function BacklogView({
 	sortBy,
 	sortDir,
 	onSort,
+	reorder = null,
 	...edit
 }: BacklogViewProps) {
-	const [backlogOrder, setBacklogOrder] = useState<string[]>([]);
-	const [backlogDragId, setBacklogDragId] = useState<string | null>(null);
-	const [backlogDragOverId, setBacklogDragOverId] = useState<string | null>(null);
 	const [toggled, setToggled] = useState<Record<string, boolean>>({});
 
 	const { sprintGroups, backlog } = groupIssuesBySprint(issues, sprints);
 	if (issues.length === 0 && sprintGroups.length === 0) {
 		return <EmptyState compact title="No backlog issues match the current filters." />;
 	}
-	const orderedIssues = applyBacklogOrder(backlog, backlogOrder);
 	const isExpanded = (key: string) => toggled[key] ?? key === "backlog";
 	const toggle = (key: string) => setToggled({ ...toggled, [key]: !isExpanded(key) });
-
-	function onBacklogDragStart(e: DragEvent, issueId: string) {
-		e.dataTransfer?.setData("text/plain", issueId);
-		setBacklogDragId(issueId);
-	}
-
-	function onBacklogDragOver(e: DragEvent, issueId: string) {
-		e.preventDefault();
-		setBacklogDragOverId(issueId);
-	}
-
-	function onBacklogDrop(e: DragEvent, targetId: string) {
-		e.preventDefault();
-		const draggedId = e.dataTransfer?.getData("text/plain");
-		if (!draggedId || draggedId === targetId) {
-			setBacklogDragId(null);
-			setBacklogDragOverId(null);
-			return;
-		}
-		const ids = orderedIssues.map((i) => i.id);
-		const without = ids.filter((id) => id !== draggedId);
-		const targetIdx = without.indexOf(targetId);
-		without.splice(targetIdx, 0, draggedId);
-		setBacklogOrder(without);
-		setBacklogDragId(null);
-		setBacklogDragOverId(null);
-	}
-
-	function onBacklogDragEnd() {
-		setBacklogDragId(null);
-		setBacklogDragOverId(null);
-	}
-
-	const backlogDrag: DragProps = {
-		dragId: backlogDragId,
-		overId: backlogDragOverId,
-		onDragStart: onBacklogDragStart,
-		onDragOver: onBacklogDragOver,
-		onDrop: onBacklogDrop,
-		onDragEnd: onBacklogDragEnd,
-		onDragLeave: (e: DragEvent) => {
-			if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node)) {
-				setBacklogDragOverId(null);
-			}
-		},
-	};
 
 	return (
 		<>
@@ -481,6 +431,7 @@ export default function BacklogView({
 						sortDir={sortDir}
 						onSort={onSort}
 						emptyText="No issues in this sprint"
+						reorder={reorder}
 						{...edit}
 					/>
 				</BacklogSection>
@@ -489,17 +440,17 @@ export default function BacklogView({
 			<BacklogSection
 				sectionId="backlog"
 				title="Backlog"
-				issues={orderedIssues}
+				issues={backlog}
 				expanded={isExpanded("backlog")}
 				onToggle={() => toggle("backlog")}
 			>
 				<BacklogSectionBody
-					issues={orderedIssues}
+					issues={backlog}
 					sortBy={sortBy}
 					sortDir={sortDir}
 					onSort={onSort}
 					emptyText="No issues in the backlog"
-					drag={backlogDrag}
+					reorder={reorder}
 					{...edit}
 				/>
 			</BacklogSection>

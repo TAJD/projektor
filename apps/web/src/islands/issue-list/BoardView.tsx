@@ -12,6 +12,7 @@ import {
 	getDropStatusForColumn,
 	type Issue,
 	issueAssignees,
+	rankTarget,
 	type TaskStatus,
 } from "../board-utils";
 import type { Member } from "../issue-detail-helpers";
@@ -19,12 +20,23 @@ import { Badge } from "../ui/Badge";
 import { TagChips } from "../ui/TagChips";
 import {
 	AssigneeSelect,
+	dropEdgeShadow,
 	getStoryPoints,
 	priorityBadge,
+	type Reorder,
+	ReorderButtons,
 	StatusSelect,
 	spBadge,
 } from "./issue-render-helpers";
 import type { ProjectMeta } from "./types";
+
+interface CardReorder {
+	reorder: Reorder;
+	column: readonly Issue[];
+	overId: string | null;
+	setOverId: (id: string | null) => void;
+	onReordered: () => void;
+}
 
 function BoardCard({
 	issue,
@@ -35,7 +47,9 @@ function BoardCard({
 	setDragIssueId,
 	changeStatus,
 	changeAssignees,
+	ordering,
 }: {
+	ordering: CardReorder | null;
 	issue: Issue;
 	/** Projects for the ref tint — a card's ref takes its project's colour. */
 	projects: ProjectMeta[];
@@ -52,13 +66,35 @@ function BoardCard({
 	const assignees = issueAssignees(issue);
 	const firstAssignee = assignees[0];
 	return (
-		<div
+		<article
 			key={issue.id}
 			class={[
 				"bg-surface border border-border rounded-md px-3 py-2.5 shadow-elevation-sm select-none",
 				"transition-all duration-150 hover:shadow-elevation-md hover:border-accent hover:-translate-y-px",
 			].join(" ")}
-			style={{ opacity: dragIssueId === issue.id ? 0.4 : 1 }}
+			style={{
+				opacity: dragIssueId === issue.id ? 0.4 : 1,
+				boxShadow: ordering
+					? dropEdgeShadow(ordering.column, dragIssueId, ordering.overId, issue.id)
+					: undefined,
+			}}
+			onDragOver={(e: DragEvent) => {
+				if (!ordering?.column.some((i) => i.id === dragIssueId)) return;
+				e.preventDefault();
+				ordering.setOverId(issue.id);
+			}}
+			onDrop={(e: DragEvent) => {
+				if (!ordering) return;
+				const from = e.dataTransfer?.getData("text/plain");
+				const target = from
+					? rankTarget(ordering.column, from, issue.id, ordering.reorder.sortDir)
+					: null;
+				if (!from || !target) return;
+				e.preventDefault();
+				e.stopPropagation();
+				ordering.reorder.onMove(from, target);
+				ordering.onReordered();
+			}}
 		>
 			<a
 				href={issueUrl(issue.project_key, issue.number, issue.title, issue.id)}
@@ -126,7 +162,12 @@ function BoardCard({
 					onChange={(a) => changeAssignees(issue.id, a)}
 				/>
 			</div>
-		</div>
+			{ordering && (
+				<div class="flex justify-end mt-1">
+					<ReorderButtons issue={issue} list={ordering.column} reorder={ordering.reorder} />
+				</div>
+			)}
+		</article>
 	);
 }
 
@@ -163,7 +204,9 @@ export default function BoardView({
 	changeAssignees,
 	onShowBacklog,
 	onShowDone,
+	reorder = null,
 }: {
+	reorder?: Reorder | null;
 	issues: Issue[];
 	/** Projects for the ref tint — a card's ref takes its project's colour. */
 	projects: ProjectMeta[];
@@ -176,6 +219,7 @@ export default function BoardView({
 }) {
 	const [dragIssueId, setDragIssueId] = useState<string | null>(null);
 	const [dragOverColumn, setDragOverColumn] = useState<string | null>(null);
+	const [overCardId, setOverCardId] = useState<string | null>(null);
 	const rowRef = useRef<HTMLDivElement>(null);
 	const [rowHeight, setRowHeight] = useState<string | undefined>(undefined);
 
@@ -292,10 +336,25 @@ export default function BoardView({
 											projects={projects}
 											statuses={statuses}
 											dragIssueId={dragIssueId}
-											setDragIssueId={setDragIssueId}
+											setDragIssueId={(id) => {
+												setDragIssueId(id);
+												if (!id) setOverCardId(null);
+											}}
 											members={members}
 											changeStatus={changeStatus}
 											changeAssignees={changeAssignees}
+											ordering={
+												reorder && {
+													reorder,
+													column: colIssues,
+													overId: overCardId,
+													setOverId: setOverCardId,
+													onReordered: () => {
+														setOverCardId(null);
+														setDragOverColumn(null);
+													},
+												}
+											}
 										/>
 									))
 								)}

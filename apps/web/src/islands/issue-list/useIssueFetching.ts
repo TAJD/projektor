@@ -9,6 +9,7 @@ import type { ViewMode } from "./types-view";
 type FilterInputs = FilterQueryFilters & {
 	filterTags?: readonly string[];
 	filterTagsMode?: TagsMode;
+	orderBy?: "created" | "rank";
 };
 
 export function applyTagFilterParams(
@@ -87,11 +88,13 @@ export function useIssueFetching(
 	// lists get fresh identities on mount/arrival without changing the resulting
 	// query, and each identity change used to refire the issues fetch — 4
 	// byte-identical GETs per page load.
-	const filterQs = applyTagFilterParams(
+	const filterParams = applyTagFilterParams(
 		buildFilterQueryParams(filters, projects, taskTypes),
 		filters.filterTags,
 		filters.filterTagsMode
-	).toString();
+	);
+	if (filters.orderBy === "rank") filterParams.set("orderBy", "rank");
+	const filterQs = filterParams.toString();
 	const buildFilterParams = useCallback(() => new URLSearchParams(filterQs), [filterQs]);
 
 	// List view paginates 30 at a time (PROJ-201). Board/backlog operate on the

@@ -1,7 +1,13 @@
 import type { Dispatch, StateUpdater } from "preact/hooks";
 import { useRef, useState } from "preact/hooks";
 import { apiFetch } from "../../utils/api-client";
-import type { AssigneeRef, Issue, TaskStatus } from "../board-utils";
+import {
+	type AssigneeRef,
+	type Issue,
+	localRank,
+	type RankTarget,
+	type TaskStatus,
+} from "../board-utils";
 
 /** Owns the status/priority/assignee PATCH flows shared by the board, backlog, and list views. */
 export function useIssueMutations(
@@ -16,6 +22,7 @@ export function useIssueMutations(
 	const statusInFlight = useRef(new Set<string>());
 	const priorityInFlight = useRef(new Set<string>());
 	const assigneePending = useRef(new Map<string, string[] | null>());
+	const moveQueue = useRef<Promise<void>>(Promise.resolve());
 
 	async function changeStatus(issueId: string, statusId: string) {
 		const status = statuses.find((s) => s.id === statusId);
@@ -115,6 +122,37 @@ export function useIssueMutations(
 		pending.delete(issueId);
 	}
 
+	function setRank(issueId: string, rank: (prev: Issue[]) => number | undefined) {
+		setIssues((prev) => {
+			const next = rank(prev);
+			return prev.map((i) => (i.id === issueId ? { ...i, rank: next } : i));
+		});
+	}
+
+	function moveIssue(issueId: string, target: RankTarget) {
+		setUpdateError(null);
+		let previous: number | undefined;
+		setRank(issueId, (prev) => {
+			previous = prev.find((i) => i.id === issueId)?.rank;
+			return localRank(prev, issueId, target);
+		});
+		const send = async () => {
+			try {
+				const res = await apiFetch<{ rank: number; renumbered: boolean }>(
+					`/api/issues/${issueId}/rank`,
+					{ method: "POST", workspaceSlug, body: target }
+				);
+				if (res.renumbered) await fetchIssues();
+				else setRank(issueId, () => res.rank);
+			} catch (e) {
+				setUpdateError(`Reorder failed: ${String(e)}`);
+				setRank(issueId, () => previous);
+			}
+		};
+		moveQueue.current = moveQueue.current.then(send);
+		return moveQueue.current;
+	}
+
 	return {
 		updatingId,
 		updatingPriorityId,
@@ -122,5 +160,6 @@ export function useIssueMutations(
 		changeStatus,
 		changePriority,
 		changeAssignees,
+		moveIssue,
 	};
 }

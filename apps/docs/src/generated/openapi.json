@@ -1976,7 +1976,7 @@
 					"issues"
 				],
 				"summary": "List issues in the workspace, optionally filtered by status, priority, project, or assignee",
-				"description": "List issues in the workspace, optionally filtered by status, priority, project, or assignee. Items are summary rows {ref,title,status,priority,type?,parent?,assignee?,updated,rollup?} by default; view:\"full\" returns every non-empty field. Items omit `body` by default — pass bodyChars:N (max 1000) for a preview, or includeBody:true for whole bodies. Pass includeRollups:true to attach a `rollup` (child status counts: total/byStatus/done/remaining) to each item (a zero rollup is omitted unless verbose:true). Omitted keys are null/empty/false; pass verbose:true for the raw shape. See /projektor/agents/response-conventions/.",
+				"description": "List issues in the workspace, optionally filtered by status, priority, project, or assignee. Items are summary rows {ref,title,status,priority,type?,parent?,assignee?,updated,rollup?} by default; view:\"full\" returns every non-empty field. Items omit `body` by default — pass bodyChars:N (max 1000) for a preview, or includeBody:true for whole bodies. Pass includeRollups:true to attach a `rollup` (child status counts: total/byStatus/done/remaining) to each item (a zero rollup is omitted unless verbose:true). Newest first by default; orderBy:\"rank\" returns the manual order that rank_issue sets. Omitted keys are null/empty/false; pass verbose:true for the raw shape. See /projektor/agents/response-conventions/.",
 				"parameters": [
 					{
 						"$ref": "#/components/parameters/WorkspaceSlug"
@@ -2296,6 +2296,10 @@
 								{
 									"type": "string",
 									"pattern": "^\\d+(?::[A-Za-z0-9-]+)?$"
+								},
+								{
+									"type": "string",
+									"pattern": "^(-?\\d+(?:\\.\\d+)?(?:e[+-]?\\d+)?):([A-Za-z0-9-]+)$"
 								}
 							]
 						}
@@ -2310,6 +2314,19 @@
 							"type": "number",
 							"minimum": 1,
 							"maximum": 100
+						}
+					},
+					{
+						"name": "orderBy",
+						"in": "query",
+						"required": false,
+						"description": "created (default) = newest first; rank = the manual order (lowest rank first), as set by rank_issue. A cursor only continues the order it came from",
+						"schema": {
+							"type": "string",
+							"enum": [
+								"created",
+								"rank"
+							]
 						}
 					},
 					{
@@ -3912,6 +3929,90 @@
 					}
 				},
 				"x-tier": "destructive",
+				"x-keywords": [
+					"issue",
+					"ticket",
+					"task",
+					"bug",
+					"story",
+					"epic",
+					"backlog",
+					"work item"
+				]
+			}
+		},
+		"/api/issues/{id}/rank": {
+			"post": {
+				"operationId": "rank_issue",
+				"tags": [
+					"issues"
+				],
+				"summary": "Move an issue in the manual order",
+				"description": "Move an issue in the manual order: pass beforeId to place it just above that issue, or afterId to place it just below. The order is workspace-wide, so every filtered view (project, sprint, board column) is a slice of it; list_issues with orderBy:\"rank\" reads it. Returns {id, rank, renumbered}; renumbered:true means other issues' ranks changed too.\n\nConstraints: Provide exactly one of beforeId or afterId.",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"description": "UUID of the issue, or a ref like PROJ-42",
+						"schema": {
+							"type": "string",
+							"minLength": 1
+						}
+					},
+					{
+						"$ref": "#/components/parameters/WorkspaceSlug"
+					}
+				],
+				"requestBody": {
+					"required": false,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"beforeId": {
+										"description": "Place the issue just above this one: UUID or ref like PROJ-42. Not with afterId",
+										"type": "string",
+										"minLength": 1
+									},
+									"afterId": {
+										"description": "Place the issue just below this one: UUID or ref like PROJ-42. Not with beforeId",
+										"type": "string",
+										"minLength": 1
+									}
+								},
+								"additionalProperties": false
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "OK",
+						"content": {
+							"application/json": {
+								"schema": {}
+							}
+						}
+					},
+					"400": {
+						"$ref": "#/components/responses/Error"
+					},
+					"401": {
+						"$ref": "#/components/responses/Error"
+					},
+					"403": {
+						"$ref": "#/components/responses/Error"
+					},
+					"404": {
+						"$ref": "#/components/responses/Error"
+					},
+					"409": {
+						"$ref": "#/components/responses/Error"
+					}
+				},
+				"x-tier": "write",
 				"x-keywords": [
 					"issue",
 					"ticket",

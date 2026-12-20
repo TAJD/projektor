@@ -14,7 +14,9 @@ import {
 	CreateIssueSchema,
 	GetIssuesBatchSchema,
 	IssueListCursorInput,
+	issueListCursor,
 	ListIssuesSchema,
+	RankIssueSchema,
 	SearchIssuesInputSchema,
 	UpdateIssueSchema,
 } from "../schemas/issues";
@@ -28,6 +30,7 @@ import {
 	getPrioritizedIssues,
 	ISSUE_REF_PATTERN,
 	listIssues,
+	rankIssue,
 	searchIssues,
 	updateIssue,
 } from "../services/issues";
@@ -200,6 +203,7 @@ export const issueOperations = [
 			"Items omit `body` by default — pass bodyChars:N (max 1000) for a preview, or includeBody:true for whole bodies. Pass includeRollups:true " +
 			"to attach a `rollup` (child status counts: total/byStatus/done/remaining) to each item " +
 			"(a zero rollup is omitted unless verbose:true). " +
+			'Newest first by default; orderBy:"rank" returns the manual order that rank_issue sets. ' +
 			OMISSION_NOTE,
 		input: ListIssuesSchema.extend({
 			projectId: ProjectIdOrKey,
@@ -274,6 +278,10 @@ export const issueOperations = [
 				"Pagination cursor: pass the previous page's `next` unchanged"
 			),
 			limit: d(z.number().min(1).max(100).default(30), "Max 100"),
+			orderBy: d(
+				ListIssuesSchema.shape.orderBy,
+				"created (default) = newest first; rank = the manual order (lowest rank first), as set by rank_issue. A cursor only continues the order it came from"
+			),
 			bodyChars: BodyChars,
 			...Shape,
 			view: d(
@@ -306,7 +314,7 @@ export const issueOperations = [
 				total === undefined ? {} : { total }
 			);
 			return capPage(page, {
-				cursorOf: (i) => (raw[i] ? `${raw[i].created_at}:${raw[i].id}` : undefined),
+				cursorOf: (i) => (raw[i] ? issueListCursor(raw[i], input.orderBy) : undefined),
 			});
 		},
 	}),
@@ -554,6 +562,30 @@ export const issueOperations = [
 			),
 		}),
 		run: (ctx, { id, ...fields }) => updateIssue(ctx, id, fields),
+	}),
+	defineOperation({
+		...base,
+		id: "rank_issue",
+		method: "POST",
+		path: "/api/issues/:id/rank",
+		tier: "write",
+		summary:
+			"Move an issue in the manual order: pass beforeId to place it just above that issue, or " +
+			"afterId to place it just below. The order is workspace-wide, so every filtered view " +
+			'(project, sprint, board column) is a slice of it; list_issues with orderBy:"rank" reads it. ' +
+			"Returns {id, rank, renumbered}; renumbered:true means other issues' ranks changed too.",
+		input: RankIssueSchema.safeExtend({
+			id: IssueIdOrRef,
+			beforeId: d(
+				RankIssueSchema.shape.beforeId,
+				"Place the issue just above this one: UUID or ref like PROJ-42. Not with afterId"
+			),
+			afterId: d(
+				RankIssueSchema.shape.afterId,
+				"Place the issue just below this one: UUID or ref like PROJ-42. Not with beforeId"
+			),
+		}),
+		run: (ctx, { id, ...rest }) => rankIssue(ctx, id, rest),
 	}),
 	defineOperation({
 		...base,

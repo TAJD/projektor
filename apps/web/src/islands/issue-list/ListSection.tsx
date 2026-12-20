@@ -7,15 +7,19 @@ import type { AssigneeRef, Issue, SortKey, TaskStatus } from "../board-utils";
 import type { Member } from "../issue-detail-helpers";
 import { EmptyState } from "../ui/EmptyState";
 import { Loading } from "../ui/Loading";
-import { Table, TableBody, TableCell, TableHead, TableRow } from "../ui/Table";
+import { Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRow } from "../ui/Table";
 import { TagChips } from "../ui/TagChips";
 import {
 	AssigneeSelect,
+	DragHandle,
 	getStoryPoints,
 	PrioritySelect,
+	type Reorder,
+	ReorderButtons,
 	SortableHeader,
 	StatusSelect,
 	spBadge,
+	useReorderDrag,
 } from "./issue-render-helpers";
 import type { ProjectMeta } from "./types";
 
@@ -36,6 +40,7 @@ interface ListSectionProps {
 	nextCursor: string | number | null;
 	loadingMore: boolean;
 	loadMore: () => void;
+	reorder?: Reorder | null;
 }
 
 interface RowsProps {
@@ -49,6 +54,7 @@ interface RowsProps {
 	changeStatus: (issueId: string, statusId: string) => void;
 	changePriority: (issueId: string, priority: string) => void;
 	changeAssignees: (issueId: string, assignees: AssigneeRef[]) => void;
+	reorder: Reorder | null;
 }
 
 function DesktopTable({
@@ -61,15 +67,22 @@ function DesktopTable({
 	changeStatus,
 	changePriority,
 	changeAssignees,
+	reorder,
 	sortBy,
 	sortDir,
 	onSort,
 }: RowsProps & { sortBy: SortKey; sortDir: "asc" | "desc"; onSort: (key: SortKey) => void }) {
+	const drag = useReorderDrag(issues, reorder);
 	return (
 		<div class="overflow-x-auto max-sm:hidden">
 			<Table>
 				<TableHead>
 					<TableRow class="bg-surface">
+						{reorder && (
+							<TableHeaderCell class="px-2">
+								<span class="sr-only">Reorder</span>
+							</TableHeaderCell>
+						)}
 						<SortableHeader
 							label="#"
 							sortKey="number"
@@ -112,7 +125,23 @@ function DesktopTable({
 					{issues.map((issue) => {
 						const pts = getStoryPoints(issue);
 						return (
-							<TableRow key={issue.id} class="border-b border-border">
+							<TableRow
+								key={issue.id}
+								class="border-b border-border"
+								{...drag.itemProps(issue.id)}
+								style={{
+									opacity: drag.dragId === issue.id ? 0.5 : 1,
+									boxShadow: drag.shadow(issue.id),
+								}}
+							>
+								{reorder && (
+									<TableCell class="px-2 whitespace-nowrap">
+										<span class="inline-flex items-center gap-1">
+											<DragHandle />
+											<ReorderButtons issue={issue} list={issues} reorder={reorder} />
+										</span>
+									</TableCell>
+								)}
 								<TableCell class="whitespace-nowrap">
 									<a
 										href={issueUrl(issue.project_key, issue.number, issue.title, issue.id)}
@@ -177,6 +206,7 @@ function MobileCards({
 	changeStatus,
 	changePriority,
 	changeAssignees,
+	reorder,
 }: RowsProps) {
 	return (
 		<div class="hidden max-sm:flex max-sm:flex-col max-sm:gap-3">
@@ -214,6 +244,9 @@ function MobileCards({
 							members={members}
 							onChange={(a) => changeAssignees(issue.id, a)}
 						/>
+						{reorder && (
+							<ReorderButtons issue={issue} list={issues} reorder={reorder} class="ml-auto" />
+						)}
 					</div>
 				</div>
 			))}
@@ -237,6 +270,7 @@ export default function ListSection({
 	nextCursor,
 	loadingMore,
 	loadMore,
+	reorder = null,
 }: ListSectionProps) {
 	// Auto-paginate on scroll (PROJ-303): load the next page as soon as the sentinel
 	// at the bottom of the list scrolls into view, instead of requiring a manual click.
@@ -272,6 +306,7 @@ export default function ListSection({
 		changeStatus,
 		changePriority,
 		changeAssignees,
+		reorder,
 	};
 
 	return (
