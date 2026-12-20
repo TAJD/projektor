@@ -208,7 +208,7 @@ describe("ListSection — editing assignees and status", () => {
 
 		expect(screen.queryByRole("table")).toBeNull();
 
-		fireEvent.click(screen.getByRole("combobox", { name: "Change status for issue PROJ-1" }));
+		fireEvent.click(screen.getByRole("combobox", { name: /^Change status for issue PROJ-1(:|$)/ }));
 		fireEvent.click(screen.getByRole("option", { name: "Doing" }));
 		expect(changeStatus).toHaveBeenCalledWith("i1", "st-doing");
 

@@ -88,13 +88,13 @@ async function insertUploadedImages(
 // Sub-640px gets a 44px-square touch target (the toolbar was ~24px tall, well under
 // the accessible minimum on a phone). Desktop keeps the original compact sizing.
 const TOOLBAR_BUTTON_CLASS =
-	"min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 inline-flex items-center justify-center " +
-	"px-[7px] py-[2px] border border-transparent rounded-[3px] bg-transparent text-text-base " +
-	"cursor-pointer text-[0.8rem] font-[inherit] leading-[1.5] hover:bg-border";
+	"min-w-[44px] min-h-[44px] sm:min-w-6 sm:min-h-6 inline-flex items-center justify-center " +
+	"px-[7px] py-[2px] border border-transparent rounded-sm bg-transparent text-text-base " +
+	"cursor-pointer text-ui font-[inherit] leading-[1.5] hover:bg-border";
 
 function mobileToggleClass(active: boolean): string {
 	const base =
-		"min-h-[44px] px-[14px] py-[2px] border rounded-[3px] text-[0.8rem] font-[inherit] cursor-pointer";
+		"min-h-[44px] px-[14px] py-[2px] border rounded-sm text-ui font-[inherit] cursor-pointer";
 	const state = active
 		? " bg-accent text-on-accent border-accent"
 		: " border-border bg-transparent text-text-base";
@@ -295,7 +295,7 @@ function PreviewPane({
 		>
 			<div
 				class={
-					"px-2 py-[2px] text-[0.7rem] text-text-muted bg-surface border-b border-border " +
+					"px-2 py-[2px] text-xs text-text-muted bg-surface border-b border-border " +
 					"shrink-0 uppercase tracking-[0.06em]"
 				}
 			>
@@ -688,7 +688,7 @@ export default function MarkdownEditor({
 	}, []);
 
 	return (
-		<div class="flex flex-col border border-border rounded overflow-hidden bg-bg normal-case font-normal">
+		<div class="flex flex-col border border-border rounded-sm overflow-hidden bg-bg normal-case font-normal">
 			<EditorToolbar
 				onBold={bold}
 				onItalic={italic}

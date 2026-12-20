@@ -12,7 +12,7 @@ interface McpInfo {
 }
 
 const URL_CODE_CLASS =
-	"flex-1 font-mono text-[0.8rem] px-2 py-[0.375rem] bg-bg border border-border rounded text-text-base break-all";
+	"flex-1 font-mono text-ui px-2 py-[0.375rem] bg-bg border border-border rounded-sm text-text-base break-all";
 
 async function copyToClipboard(text: string) {
 	try {
@@ -35,7 +35,7 @@ export default function ConnectAgentGuide({ workspaceSlug: propWorkspaceSlug }: 
 
 	return (
 		<div class="mb-6 px-5 py-4 bg-surface border border-border rounded-lg">
-			<h3 class="m-0 mb-3 text-base font-semibold text-text-base">Set up in three steps</h3>
+			<h3 class="subsection-title m-0 mb-3">Set up in three steps</h3>
 			<ol class="m-0 mb-3 pl-5 list-decimal text-sm text-text-base [&>li]:mb-1.5">
 				<li>In Claude, go to Settings → Connectors and click "Add custom connector."</li>
 				<li>
@@ -47,7 +47,7 @@ export default function ConnectAgentGuide({ workspaceSlug: propWorkspaceSlug }: 
 			{mcpUrl && (
 				<div class="flex items-center gap-2">
 					<code class={URL_CODE_CLASS}>{mcpUrl}</code>
-					<Button variant="outline" size="sm" onClick={() => copyToClipboard(mcpUrl)}>
+					<Button variant="outline" onClick={() => copyToClipboard(mcpUrl)}>
 						Copy
 					</Button>
 				</div>

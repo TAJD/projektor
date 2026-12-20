@@ -36,7 +36,7 @@ function ModeToggle({
 	setMode: Dispatch<StateUpdater<TagsMode>>;
 }) {
 	return (
-		<fieldset class="flex items-center gap-1 mt-2 text-[0.8rem] border-0 p-0 mx-0 mb-0 min-w-0">
+		<fieldset class="flex items-center gap-1 mt-2 text-ui border-0 p-0 mx-0 mb-0 min-w-0">
 			<legend class="sr-only">Match tags</legend>
 			<span class="text-text-muted mr-1" aria-hidden="true">
 				Match
@@ -84,12 +84,12 @@ export function TagFilterSection({ state, projectTags, tagsError }: LoadedTags) 
 
 	return (
 		<>
-			<div class="text-[0.7rem] font-semibold text-text-muted uppercase tracking-[0.04em] mb-2 mt-3">
+			<div class="text-xs font-semibold text-text-muted uppercase tracking-[0.04em] mb-2 mt-3">
 				Tags
 			</div>
 			{note && (
 				<p
-					class="text-[0.8rem] text-text-muted m-0 w-0 min-w-full"
+					class="text-ui text-text-muted m-0 w-0 min-w-full"
 					role={tagsError ? "alert" : undefined}
 				>
 					{note}
@@ -106,7 +106,7 @@ export function TagFilterSection({ state, projectTags, tagsError }: LoadedTags) 
 								aria-pressed={active}
 								disabled={atLimit && !active}
 								onClick={() => setFilterTags((prev) => toggleTag(prev, tag.name))}
-								class="inline-flex items-center min-h-8 max-w-full rounded-full bg-transparent border-none p-0.5 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+								class="inline-flex items-center min-h-8 max-w-full rounded-full bg-transparent border-none p-0.5 cursor-pointer disabled:cursor-not-allowed disabled:opacity-(--disabled-opacity)"
 								style={active ? { outline: "2px solid var(--accent)" } : undefined}
 							>
 								{active && <CheckIcon className="h-3.5 w-3.5 mr-0.5 shrink-0" aria-hidden="true" />}
@@ -117,7 +117,7 @@ export function TagFilterSection({ state, projectTags, tagsError }: LoadedTags) 
 				</div>
 			)}
 			{atLimit && (
-				<p class="text-[0.8rem] text-text-muted mt-1 mb-0 w-0 min-w-full" role="status">
+				<p class="text-ui text-text-muted mt-1 mb-0 w-0 min-w-full" role="status">
 					You can filter by up to {MAX_LABELS} tags. Remove one to choose another.
 				</p>
 			)}
@@ -133,7 +133,7 @@ export function ActiveTagFilters({ state, projectTags }: LoadedTags) {
 		<fieldset class="inline-flex flex-wrap items-center gap-1 min-w-0 border-0 p-0 m-0">
 			<legend class="sr-only">Active tag filters</legend>
 			{filterTags.length > 1 && (
-				<span class="text-[0.75rem] text-text-muted">
+				<span class="text-xs text-text-muted">
 					{filterTagsMode === "any" ? "Any of" : "All of"}
 				</span>
 			)}

@@ -87,6 +87,16 @@ describe.each(["light", "dark"])("%s theme contrast floors", (theme) => {
 		const tint = over(parseColor(token(`${theme}-danger-bg`)), bg);
 		const text = parseColor(token(`${theme}-danger-text`)).rgb;
 		expect(contrast(text, tint)).toBeGreaterThanOrEqual(4.5);
+		// The wiki diff view
+		const surface = parseColor(token(`${theme}-surface`)).rgb;
+		expect(contrast(text, surface)).toBeGreaterThanOrEqual(4.5);
+	});
+
+	it("success text is ≥4.5:1 on the page and the success tint (WCAG 1.4.3)", () => {
+		const tint = over(parseColor(token(`${theme}-success-bg`)), bg);
+		const text = parseColor(token(`${theme}-success-text`)).rgb;
+		expect(contrast(text, bg)).toBeGreaterThanOrEqual(4.5);
+		expect(contrast(text, tint)).toBeGreaterThanOrEqual(4.5);
 	});
 
 	it("text on the accent colour (--on-accent) is ≥4.5:1 (WCAG 1.4.3)", () => {

@@ -1,5 +1,6 @@
 import type { RefObject } from "preact";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
+import { formatDate } from "../lib/date";
 import {
 	currentProject,
 	ensureProjectResolved,
@@ -15,9 +16,15 @@ import { PROJECT_COLORS, projectBadgeStyle } from "../utils/project-color";
 import { usePublicViewer } from "../utils/public-viewer";
 import ProjectFlowCharts from "./ProjectFlowCharts";
 import type ProjectTagSettingsSection from "./ProjectTagSettings";
+import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
-import { useModalFocus } from "./ui/Dialog";
+import { Dialog } from "./ui/Dialog";
+import { EmptyState } from "./ui/EmptyState";
+import { FormError } from "./ui/FormError";
+import { Textarea } from "./ui/Input";
 import { CheckIcon } from "./ui/icons";
+import { Loading } from "./ui/Loading";
+import { PageHeader } from "./ui/PageHeader";
 
 interface Project {
 	id: string;
@@ -63,18 +70,15 @@ const CATEGORY_COLORS: Record<string, string> = {
 	cancelled: "var(--status-cancelled)",
 };
 
-const KEY_BADGE_CLASS =
-	"font-mono text-xs font-medium px-2 py-[0.125rem] rounded bg-surface border border-border text-text-muted";
-const TEXTAREA_CLASS =
-	"w-full px-3 py-2 border border-border rounded text-sm bg-bg text-text-base font-[inherit] leading-[1.5] resize-y";
+const KEY_BADGE_CLASS = "font-mono font-medium bg-surface border border-border text-text-muted";
+const TEXTAREA_CLASS = "w-full leading-[1.5] resize-y";
 const DESC_VIEW_CLASS =
-	"cursor-pointer -mx-2 px-2 py-[0.375rem] rounded border border-transparent " +
+	"cursor-pointer -mx-2 px-2 py-[0.375rem] rounded-sm border border-transparent " +
 	"transition-[border-color,background] duration-100 hover:border-border hover:bg-surface";
-const SECTION_HEADING_CLASS =
-	"text-xs font-semibold text-text-muted m-0 mb-3 uppercase tracking-[0.05em]";
+const SECTION_HEADING_CLASS = "section-title m-0 mb-3";
 const ISSUE_LINK_CLASS =
 	"text-text-base no-underline text-sm flex-1 min-w-0 overflow-hidden text-ellipsis " +
-	"whitespace-nowrap hover:underline focus:underline";
+	"whitespace-nowrap leading-6 hover:underline focus:underline";
 
 function sortByRecency<T extends { updated_at: number }>(items: unknown, limit: number): T[] {
 	return (Array.isArray(items) ? (items as T[]) : [])
@@ -230,7 +234,7 @@ function ProjectColorPicker({
 							aria-pressed={selected}
 							disabled={saving}
 							onClick={() => onPick(c.value)}
-							class="w-6 h-6 rounded-full border-2 cursor-pointer disabled:opacity-50 inline-flex items-center justify-center text-[11px] font-bold leading-none"
+							class="w-6 h-6 rounded-full border-2 cursor-pointer disabled:opacity-(--disabled-opacity) inline-flex items-center justify-center text-xs font-bold leading-none"
 							style={{
 								backgroundColor: c.value,
 								borderColor: selected ? "var(--text-base)" : "transparent",
@@ -252,7 +256,7 @@ function ProjectColorPicker({
 					disabled={saving}
 					aria-pressed={color == null}
 					onClick={() => onPick(null)}
-					class={`text-xs px-2 py-1 rounded border cursor-pointer disabled:opacity-50 ${
+					class={`text-xs px-2 py-1 rounded-sm border cursor-pointer disabled:opacity-(--disabled-opacity) ${
 						color == null
 							? // "None" had no visible selected state at all — a
 								// null colour read as "nothing selected". The
@@ -266,11 +270,7 @@ function ProjectColorPicker({
 					None
 				</button>
 			</div>
-			{saveError && (
-				<p role="alert" class="m-0 mt-1 text-xs text-red-600">
-					{saveError}
-				</p>
-			)}
+			{saveError && <FormError class="m-0 mt-1">{saveError}</FormError>}
 		</fieldset>
 	);
 }
@@ -295,11 +295,9 @@ function ProjectTagSettings(props: Readonly<{ projectId: string; workspaceSlug?:
 
 	if (Section) return <Section {...props} />;
 	return failed ? (
-		<p role="alert" class="m-0 mt-6 text-xs text-danger-text">
-			Couldn't load the tag settings.
-		</p>
+		<FormError class="m-0 mt-6">Couldn't load the tag settings.</FormError>
 	) : (
-		<p class="m-0 mt-6 text-sm text-text-muted">Loading tags…</p>
+		<Loading text="Loading tags…" class="m-0 mt-6 text-sm text-text-muted" />
 	);
 }
 
@@ -323,43 +321,29 @@ function ProjectSettingsModal({
 	saveColor: (color: string | null) => void;
 	onClose: () => void;
 }) {
-	const panelRef = useRef<HTMLDivElement>(null);
-	useModalFocus(true, onClose, panelRef);
 	return (
-		// biome-ignore lint/a11y/noStaticElementInteractions: backdrop click-to-close; Escape handles keyboard
-		// biome-ignore lint/a11y/useKeyWithClickEvents: see above
-		<div
-			class="fixed inset-0 z-[120] flex items-start justify-center pt-12 bg-black/40 max-sm:items-end max-sm:pt-0"
-			onClick={(e) => {
-				if (e.target === e.currentTarget) onClose();
-			}}
+		<Dialog
+			open
+			onClose={onClose}
+			ariaLabel={`Settings for ${project.name}`}
+			panelClass="bg-bg border border-border rounded-lg w-full max-w-[480px] max-h-[80dvh] mx-4 flex flex-col overflow-hidden max-sm:h-[100dvh] max-sm:max-h-[100dvh] max-sm:rounded-none max-sm:mx-0"
 		>
-			<div
-				class="bg-bg border border-border rounded-lg w-full max-w-[480px] max-h-[80dvh] mx-4 flex flex-col overflow-hidden max-sm:h-[100dvh] max-sm:max-h-[100dvh] max-sm:rounded-none max-sm:mx-0"
-				ref={panelRef}
-				role="dialog"
-				aria-modal="true"
-				aria-label={`Settings for ${project.name}`}
-			>
-				<h2 class="shrink-0 px-6 pt-6 pb-4 text-lg font-bold text-text-base">
-					{project.name} settings
-				</h2>
-				<div class="flex-1 min-h-0 overflow-y-auto overscroll-contain px-6 pb-6">
-					<ProjectColorPicker
-						color={project.color}
-						saving={colorSaving}
-						saveError={colorSaveError}
-						onPick={saveColor}
-					/>
-					<ProjectTagSettings projectId={project.id} workspaceSlug={workspaceSlug} />
-				</div>
-				<div class="shrink-0 sticky bottom-0 flex gap-2 border-t border-border bg-bg px-6 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
-					<Button type="button" variant="outline" onClick={onClose}>
-						Done
-					</Button>
-				</div>
+			<h2 class="section-title shrink-0 px-6 pt-6 pb-4">{project.name} settings</h2>
+			<div class="flex-1 min-h-0 overflow-y-auto overscroll-contain px-6 pb-6">
+				<ProjectColorPicker
+					color={project.color}
+					saving={colorSaving}
+					saveError={colorSaveError}
+					onPick={saveColor}
+				/>
+				<ProjectTagSettings projectId={project.id} workspaceSlug={workspaceSlug} />
 			</div>
-		</div>
+			<div class="shrink-0 sticky bottom-0 flex gap-2 border-t border-border bg-bg px-6 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+				<Button type="button" variant="outline" onClick={onClose}>
+					Done
+				</Button>
+			</div>
+		</Dialog>
 	);
 }
 
@@ -423,8 +407,8 @@ function DescriptionEditForm({
 }) {
 	return (
 		<div>
-			<textarea
-				ref={textareaRef}
+			<Textarea
+				inputRef={textareaRef}
 				value={editDesc}
 				rows={3}
 				onInput={(e) => setEditDesc((e.target as HTMLTextAreaElement).value)}
@@ -432,16 +416,12 @@ function DescriptionEditForm({
 				maxLength={500}
 				aria-label="Project description"
 			/>
-			{saveError && (
-				<p role="alert" class="text-danger-text text-[0.8rem] my-1">
-					{saveError}
-				</p>
-			)}
+			{saveError && <FormError class="my-1">{saveError}</FormError>}
 			<div class="flex gap-2 mt-2">
-				<Button type="button" variant="primary" size="sm" onClick={onSave} disabled={saving}>
+				<Button type="button" variant="primary" onClick={onSave} disabled={saving}>
 					{saving ? "Saving…" : "Save"}
 				</Button>
-				<Button type="button" variant="outline" size="sm" onClick={onCancel} disabled={saving}>
+				<Button type="button" variant="outline" onClick={onCancel} disabled={saving}>
 					Cancel
 				</Button>
 			</div>
@@ -458,9 +438,7 @@ function DescriptionView({
 }) {
 	if (!onStartEdit) {
 		return project.description ? (
-			<p class="m-0 text-text-base text-[0.9375rem] leading-[1.6] py-[0.375rem]">
-				{project.description}
-			</p>
+			<p class="m-0 text-text-base text-sm leading-[1.6] py-[0.375rem]">{project.description}</p>
 		) : (
 			<p class="m-0 text-text-muted text-sm italic py-[0.375rem]">No description.</p>
 		);
@@ -479,7 +457,7 @@ function DescriptionView({
 			aria-label="Edit project description"
 		>
 			{project.description ? (
-				<p class="m-0 text-text-base text-[0.9375rem] leading-[1.6]">{project.description}</p>
+				<p class="m-0 text-text-base text-sm leading-[1.6]">{project.description}</p>
 			) : (
 				<p class="m-0 text-text-muted text-sm italic">Add a description…</p>
 			)}
@@ -490,7 +468,7 @@ function DescriptionView({
 /** "Jan 15, 2026" — the same style the issue detail page uses (issue-detail-helpers'
  * formatDate), done inline so this island doesn't pull that module into its chunk. */
 function shortDate(unixSeconds: number): string {
-	return new Date(unixSeconds * 1000).toLocaleDateString("en-US", {
+	return formatDate(unixSeconds, "en-US", {
 		month: "short",
 		day: "numeric",
 		year: "numeric",
@@ -508,7 +486,7 @@ function RecentIssuesSection({ issues }: { issues: RecentIssue[] }) {
 				Recent Issues
 			</h2>
 			{issues.length === 0 ? (
-				<p class="text-text-muted text-sm py-2">No issues yet.</p>
+				<EmptyState compact title="No issues yet." />
 			) : (
 				<div>
 					{issues.map((issue) => {
@@ -520,7 +498,7 @@ function RecentIssuesSection({ issues }: { issues: RecentIssue[] }) {
 								class="flex items-baseline gap-2 py-2 border-b border-border last:border-b-0"
 							>
 								<span class="font-mono text-xs text-text-muted shrink-0">{ref}</span>
-								<span class="text-[0.8rem] font-medium shrink-0 min-w-[4rem]" style={{ color }}>
+								<span class="text-ui font-medium shrink-0 min-w-[4rem]" style={{ color }}>
 									{statusDisplayName(issue.status_name, issue.status_key)}
 								</span>
 								<a href={`/issues/view?id=${issue.id}`} class={ISSUE_LINK_CLASS}>
@@ -543,7 +521,7 @@ function RecentWikiSection({ pages }: { pages: RecentWikiPage[] }) {
 				Recent Wiki Pages
 			</h2>
 			{pages.length === 0 ? (
-				<p class="text-text-muted text-sm py-2">No wiki pages yet.</p>
+				<EmptyState compact title="No wiki pages yet." />
 			) : (
 				<div>
 					{pages.map((page) => (
@@ -551,7 +529,7 @@ function RecentWikiSection({ pages }: { pages: RecentWikiPage[] }) {
 							<div class="flex justify-between items-baseline gap-2">
 								<a
 									href={`/wiki/${encodeURIComponent(page.slug)}`}
-									class="text-text-base no-underline text-sm hover:underline focus:underline"
+									class="text-text-base no-underline text-sm leading-6 hover:underline focus:underline"
 								>
 									{page.title}
 								</a>
@@ -673,55 +651,43 @@ export default function ProjectLanding({ workspaceSlug }: Props) {
 	}, [projectId, fetchData]);
 
 	if (redirecting) return null;
-	if (loading) return <p aria-live="polite">Loading…</p>;
-	if (error)
-		return (
-			<p role="alert" class="text-danger-text">
-				{error}
-			</p>
-		);
+	if (loading) return <Loading />;
+	if (error) return <FormError>{error}</FormError>;
 	if (!project) return null;
 
 	return (
 		<div>
 			{/* Header */}
-			<header class="mb-6">
-				<nav class="text-sm text-text-muted mb-2">
-					<a href="/" class="text-text-muted no-underline">
-						Projects
-					</a>
-					<span class="mx-[0.375rem]">/</span>
-					{project.name}
-				</nav>
-
-				<div class="flex items-center gap-3 mb-2">
-					<h1 class="m-0 text-2xl font-bold text-text-base">{project.name}</h1>
-					<span class={KEY_BADGE_CLASS} style={projectBadgeStyle(project.color)}>
-						{project.key}
-					</span>
-					{project.archivedAt != null && <span class={KEY_BADGE_CLASS}>Archived</span>}
-					{!isPublicViewer && (
+			<div class="mb-6">
+				<PageHeader
+					title={project.name}
+					breadcrumb={[{ label: "Projects", href: "/" }, { label: project.name }]}
+					keyBadge={
 						<>
-							<Button
-								type="button"
-								variant="outline"
-								size="sm"
-								onClick={() => setShowSettings(true)}
-							>
-								Settings
-							</Button>
-							<Button
-								type="button"
-								variant="outline"
-								size="sm"
-								onClick={toggleArchived}
-								disabled={archiving}
-							>
-								{project.archivedAt != null ? "Unarchive" : "Archive"}
-							</Button>
+							<Badge class={KEY_BADGE_CLASS} style={projectBadgeStyle(project.color)}>
+								{project.key}
+							</Badge>
+							{project.archivedAt != null && <Badge class={KEY_BADGE_CLASS}>Archived</Badge>}
 						</>
-					)}
-				</div>
+					}
+					actions={
+						isPublicViewer ? undefined : (
+							<>
+								<Button type="button" variant="outline" onClick={() => setShowSettings(true)}>
+									Settings
+								</Button>
+								<Button
+									type="button"
+									variant="outline"
+									onClick={toggleArchived}
+									disabled={archiving}
+								>
+									{project.archivedAt != null ? "Unarchive" : "Archive"}
+								</Button>
+							</>
+						)
+					}
+				/>
 
 				<div class="max-w-[640px]">
 					<DescriptionEditor
@@ -738,7 +704,7 @@ export default function ProjectLanding({ workspaceSlug }: Props) {
 						canEdit={!isPublicViewer}
 					/>
 				</div>
-			</header>
+			</div>
 
 			<ProjectFlowCharts workspaceSlug={workspaceSlug} projectId={project.id} />
 			<RecentIssuesSection issues={recentIssues} />

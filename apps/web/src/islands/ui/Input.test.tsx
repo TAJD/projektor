@@ -7,7 +7,7 @@ describe("Input", () => {
 		render(<Input placeholder="Name" />);
 		const input = screen.getByPlaceholderText("Name");
 		expect(input.className).toContain("w-full");
-		expect(input.className).toContain("border-border");
+		expect(input.className).toContain("field");
 	});
 
 	it("appends an extra class", () => {
@@ -35,8 +35,7 @@ describe("Input", () => {
 		render(<Input placeholder="Name" disabled />);
 		const input = screen.getByPlaceholderText("Name") as HTMLInputElement;
 		expect(input.disabled).toBe(true);
-		expect(input.className).toContain("disabled:opacity-60");
-		expect(input.className).toContain("disabled:cursor-not-allowed");
+		expect(input.className).toContain("field");
 	});
 
 	it("forwards inputRef to the underlying DOM input", () => {

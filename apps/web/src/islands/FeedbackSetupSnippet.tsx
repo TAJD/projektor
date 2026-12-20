@@ -6,8 +6,8 @@ export const FEEDBACK_GUIDE_URL =
 const TOKEN_PLACEHOLDER = "YOUR_SOURCE_TOKEN";
 
 const CODE_CLASS =
-	"block min-w-0 flex-1 font-mono text-[0.8rem] px-2 py-[0.375rem] bg-bg border border-border rounded text-text-base break-all";
-const LABEL_CLASS = "text-[0.8rem] font-semibold text-text-muted";
+	"block min-w-0 flex-1 font-mono text-ui px-2 py-[0.375rem] bg-bg border border-border rounded-sm text-text-base break-all";
+const LABEL_CLASS = "text-ui font-semibold text-text-muted";
 
 export function submitEndpoint(): string {
 	return `${window.location.origin}/api/feedback/submit`;
@@ -54,17 +54,17 @@ export default function FeedbackSetupSnippet({ token }: Readonly<{ token?: strin
 					<span class={LABEL_CLASS}>Example request</span>
 					<CopyButton text={snippet} label="Copy example request" />
 				</div>
-				<pre class="m-0 overflow-x-auto font-mono text-[0.75rem] leading-snug px-3 py-2 bg-bg border border-border rounded text-text-base">
+				<pre class="m-0 overflow-x-auto font-mono text-xs leading-snug px-3 py-2 bg-bg border border-border rounded-sm text-text-base">
 					<code>{snippet}</code>
 				</pre>
 				{!token && (
-					<p class="m-0 text-[0.75rem] text-text-muted">
+					<p class="m-0 text-xs text-text-muted">
 						Replace {TOKEN_PLACEHOLDER} with the token shown when the source was created or last
 						rotated. If nobody kept it, rotate the token.
 					</p>
 				)}
 			</div>
-			<p class="m-0 text-[0.75rem] text-text-muted">
+			<p class="m-0 text-xs text-text-muted">
 				Send a rating, a comment or both. Thumbs ratings are -1 or 1; use ratingScale "five_star"
 				for 1-5. The token can only submit feedback, so it is safe in browser code.{" "}
 				<a href={FEEDBACK_GUIDE_URL} target="_blank" rel="noopener noreferrer" class="underline">

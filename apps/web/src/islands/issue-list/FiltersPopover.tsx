@@ -2,6 +2,8 @@ import type { Dispatch, StateUpdater } from "preact/hooks";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { type ProjectTag, useProjectTags } from "../../lib/project-tags";
 import { categoryColor, type TaskStatus } from "../board-utils";
+import { Field } from "../ui/Field";
+import { Input } from "../ui/Input";
 import { XMarkIcon } from "../ui/icons";
 import { ActiveTagFilters, TagFilterSection, type TagFilterState } from "./TagFilter";
 
@@ -69,7 +71,7 @@ function StatusPills({
 								active ? prev.filter((id) => id !== s.id) : [...prev, s.id]
 							)
 						}
-						class="py-1 px-[0.625rem] rounded-full cursor-pointer text-[0.8rem]"
+						class="py-1 px-[0.625rem] rounded-full cursor-pointer text-ui"
 						style={{
 							border: active ? "none" : "1px solid var(--border)",
 							background: active ? categoryColor(s.category) : "var(--bg)",
@@ -105,7 +107,7 @@ function PriorityPills({
 						onClick={() =>
 							setFilterPriorities((prev) => (active ? prev.filter((k) => k !== p) : [...prev, p]))
 						}
-						class="py-1 px-[0.625rem] rounded-full cursor-pointer text-[0.8rem] capitalize"
+						class="py-1 px-[0.625rem] rounded-full cursor-pointer text-ui capitalize"
 						style={{
 							border: active ? "none" : "1px solid var(--border)",
 							background: active ? col.bg : "var(--bg)",
@@ -139,14 +141,14 @@ function DateRangeFilter({
 	return (
 		<>
 			{/* Date range (PROJ-212) — bound a chosen timestamp column server-side */}
-			<div class="text-[0.7rem] font-semibold text-text-muted uppercase tracking-[0.04em] mb-2 mt-3">
+			<div class="text-xs font-semibold text-text-muted uppercase tracking-[0.04em] mb-2 mt-3">
 				Date range
 			</div>
 			<select
 				aria-label="Date filter field"
 				value={filterDateField}
 				onChange={(e) => setFilterDateField((e.target as HTMLSelectElement).value as DateField)}
-				class="w-full px-2 py-[0.3rem] border border-border rounded text-sm bg-bg text-text-base cursor-pointer"
+				class="select-native w-full"
 			>
 				<option value="">No date filter</option>
 				<option value="completed">Completed date</option>
@@ -154,26 +156,26 @@ function DateRangeFilter({
 			</select>
 			{filterDateField && (
 				<div class="flex gap-2 mt-2">
-					<label class="flex-1 text-[0.7rem] text-text-muted">
-						From
-						<input
+					<Field label="From" htmlFor="filter-from" class="flex-1" flush>
+						<Input
+							id="filter-from"
 							type="date"
 							aria-label="From date"
 							value={filterDateFrom}
 							onInput={(e) => setFilterDateFrom((e.target as HTMLInputElement).value)}
-							class="w-full px-2 py-[0.3rem] border border-border rounded text-sm bg-bg text-text-base mt-[0.2rem]"
+							class="w-full mt-[0.2rem]"
 						/>
-					</label>
-					<label class="flex-1 text-[0.7rem] text-text-muted">
-						To
-						<input
+					</Field>
+					<Field label="To" htmlFor="filter-to" class="flex-1" flush>
+						<Input
+							id="filter-to"
 							type="date"
 							aria-label="To date"
 							value={filterDateTo}
 							onInput={(e) => setFilterDateTo((e.target as HTMLInputElement).value)}
-							class="w-full px-2 py-[0.3rem] border border-border rounded text-sm bg-bg text-text-base mt-[0.2rem]"
+							class="w-full mt-[0.2rem]"
 						/>
-					</label>
+					</Field>
 				</div>
 			)}
 		</>
@@ -223,7 +225,7 @@ function FiltersToggleButton({
 			disabled={isSearchActive}
 			onClick={onToggle}
 			aria-pressed={active}
-			class={`btn btn-sm ${active ? "btn-primary" : "btn-outline"}`}
+			class={`btn ${active ? "btn-primary" : "btn-outline"}`}
 		>
 			{activeFilterCount > 0 ? `Filters (${activeFilterCount})` : "Filters"}
 		</button>
@@ -256,7 +258,7 @@ function FiltersPopoverContent(
 	} = props;
 	return (
 		<>
-			<div class="text-[0.7rem] font-semibold text-text-muted uppercase tracking-[0.04em] mb-2">
+			<div class="text-xs font-semibold text-text-muted uppercase tracking-[0.04em] mb-2">
 				Status
 			</div>
 			<StatusPills
@@ -264,7 +266,7 @@ function FiltersPopoverContent(
 				filterStatuses={filterStatuses}
 				setFilterStatuses={setFilterStatuses}
 			/>
-			<div class="text-[0.7rem] font-semibold text-text-muted uppercase tracking-[0.04em] mb-2">
+			<div class="text-xs font-semibold text-text-muted uppercase tracking-[0.04em] mb-2">
 				Priority
 			</div>
 			<PriorityPills
@@ -293,7 +295,7 @@ function FiltersPopoverContent(
 							props.tags?.state.setFilterTags([]);
 							props.tags?.state.setFilterTagsMode("all");
 						}}
-						class="bg-transparent border-none text-text-muted cursor-pointer text-[0.8rem] p-0 inline-flex items-center gap-1"
+						class="bg-transparent border-none text-text-muted cursor-pointer text-ui p-0 inline-flex items-center gap-1"
 					>
 						<XMarkIcon className="h-4 w-4" aria-hidden="true" /> Clear all
 					</button>

@@ -1,4 +1,5 @@
 import type { Issue } from "../board-utils";
+import { FormError } from "../ui/FormError";
 import CreateIssueModal from "./CreateIssueModal";
 import { deriveStatusOptions, deriveTypeOptions } from "./derive";
 import HeaderRow from "./HeaderRow";
@@ -64,11 +65,7 @@ function IssueListTop({
 				issues={data.issues}
 			/>
 
-			{data.updateError && (
-				<p role="alert" class="text-danger-text mb-2">
-					{data.updateError}
-				</p>
-			)}
+			{data.updateError && <FormError class="mb-2">{data.updateError}</FormError>}
 
 			<Toolbar
 				searchQuery={search.searchQuery}
@@ -142,9 +139,7 @@ function IssueListMain({
 	return (
 		<>
 			{data.error ? (
-				<p role="alert" class="text-danger-text">
-					Failed to load issues: {data.error}
-				</p>
+				<FormError>Failed to load issues: {data.error}</FormError>
 			) : (
 				<MainContent
 					isSearchActive={search.isSearchActive}

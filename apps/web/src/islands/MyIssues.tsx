@@ -9,7 +9,11 @@ import {
 	spBadge,
 	statusBadge,
 } from "./issue-list/issue-render-helpers";
+import { EmptyState } from "./ui/EmptyState";
+import { FormError } from "./ui/FormError";
+import { Loading } from "./ui/Loading";
 import { Switch } from "./ui/Switch";
+import { Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRow } from "./ui/Table";
 import { TagChips } from "./ui/TagChips";
 
 interface Props {
@@ -50,43 +54,33 @@ function groupIssuesByProject(visible: readonly Issue[]): {
 function ProjectIssuesSection({ name, issues }: { name: string; issues: Issue[] }) {
 	return (
 		<section>
-			<h2 class="text-sm font-semibold text-text-muted uppercase tracking-[0.05em] mb-2 pb-1 border-b border-border">
-				{name}
-			</h2>
+			<h2 class="section-title mb-2 pb-1 border-b border-border">{name}</h2>
 
 			{/* Desktop table */}
 			<div class="overflow-x-auto max-sm:hidden">
-				<table class="w-full border-collapse text-[0.9rem]">
-					<thead>
-						<tr class="bg-surface">
-							<th class="text-left px-3 py-2 border-b-2 border-border font-semibold whitespace-nowrap text-text-base">
-								#
-							</th>
-							<th class="text-left px-3 py-2 border-b-2 border-border font-semibold w-full text-text-base">
-								Title
-							</th>
-							<th class="text-left px-3 py-2 border-b-2 border-border font-semibold whitespace-nowrap text-text-base">
-								Priority
-							</th>
-							<th class="text-left px-3 py-2 border-b-2 border-border font-semibold whitespace-nowrap text-text-base">
-								Status
-							</th>
-						</tr>
-					</thead>
-					<tbody>
+				<Table>
+					<TableHead>
+						<TableRow class="bg-surface">
+							<TableHeaderCell>#</TableHeaderCell>
+							<TableHeaderCell class="w-full">Title</TableHeaderCell>
+							<TableHeaderCell>Priority</TableHeaderCell>
+							<TableHeaderCell>Status</TableHeaderCell>
+						</TableRow>
+					</TableHead>
+					<TableBody>
 						{issues.map((issue) => {
 							const pts = getStoryPoints(issue);
 							return (
-								<tr key={issue.id} class="border-b border-border">
-									<td class="px-3 py-2 align-middle whitespace-nowrap">
+								<TableRow key={issue.id} class="border-b border-border">
+									<TableCell class="whitespace-nowrap">
 										<a
 											href={issueUrl(issue.project_key, issue.number, issue.title, issue.id)}
-											class="text-text-muted font-mono text-[0.8rem] no-underline hover:underline focus:underline"
+											class="text-text-muted font-mono text-ui no-underline hover:underline focus:underline"
 										>
 											{formatIssueRef(issue.project_key, issue.number)}
 										</a>
-									</td>
-									<td class="px-3 py-2 align-middle text-text-base">
+									</TableCell>
+									<TableCell class="text-text-base">
 										<a
 											href={issueUrl(issue.project_key, issue.number, issue.title, issue.id)}
 											class="text-text-base no-underline hover:underline focus:underline"
@@ -94,19 +88,19 @@ function ProjectIssuesSection({ name, issues }: { name: string; issues: Issue[] 
 											{issue.title}
 										</a>
 										<TagChips tags={issue.tags} class="mt-1" />
-									</td>
-									<td class="px-3 py-2 align-middle whitespace-nowrap">
+									</TableCell>
+									<TableCell class="whitespace-nowrap">
 										<div class="flex items-center gap-[0.375rem]">
 											{priorityBadge(issue)}
 											{pts && spBadge(pts)}
 										</div>
-									</td>
-									<td class="px-3 py-2 align-middle whitespace-nowrap">{statusBadge(issue)}</td>
-								</tr>
+									</TableCell>
+									<TableCell class="whitespace-nowrap">{statusBadge(issue)}</TableCell>
+								</TableRow>
 							);
 						})}
-					</tbody>
-				</table>
+					</TableBody>
+				</Table>
 			</div>
 
 			{/* Mobile cards */}
@@ -115,7 +109,7 @@ function ProjectIssuesSection({ name, issues }: { name: string; issues: Issue[] 
 					<div key={issue.id} class="py-3 px-4 border border-border rounded-md bg-surface">
 						<a
 							href={issueUrl(issue.project_key, issue.number, issue.title, issue.id)}
-							class="inline-block font-mono text-[0.8rem] text-text-muted no-underline hover:underline focus:underline mb-1"
+							class="inline-block font-mono text-ui text-text-muted no-underline hover:underline focus:underline mb-1"
 						>
 							{formatIssueRef(issue.project_key, issue.number)}
 						</a>
@@ -123,7 +117,7 @@ function ProjectIssuesSection({ name, issues }: { name: string; issues: Issue[] 
 							href={issueUrl(issue.project_key, issue.number, issue.title, issue.id)}
 							class="no-underline"
 						>
-							<div class="text-[0.9rem] text-text-base font-medium mb-2">{issue.title}</div>
+							<div class="text-sm text-text-base font-medium mb-2">{issue.title}</div>
 						</a>
 						<TagChips tags={issue.tags} class="mb-2" />
 						<div class="flex gap-[0.375rem] flex-wrap items-center">
@@ -173,13 +167,8 @@ export default function MyIssues({ workspaceSlug }: Props) {
 
 	// Only the first load replaces the page; toggling "Include done" refetches in place so
 	// the checkbox stays put.
-	if (loading && !hasLoaded) return <p aria-live="polite">Loading…</p>;
-	if (error)
-		return (
-			<p role="alert" class="text-danger-text">
-				Failed to load issues: {error}
-			</p>
-		);
+	if (loading && !hasLoaded) return <Loading />;
+	if (error) return <FormError>Failed to load issues: {error}</FormError>;
 
 	const visible = issues.filter((i) => isVisible(i, includeDone));
 	const { order: projectOrder, byProject } = groupIssuesByProject(visible);
@@ -195,14 +184,14 @@ export default function MyIssues({ workspaceSlug }: Props) {
 			</div>
 
 			{!hasAny ? (
-				<div class="text-center py-16 text-text-muted">
-					<p class="text-lg font-medium mb-1">No issues assigned to you</p>
-					<p class="text-sm">
-						{includeDone
+				<EmptyState
+					title="No issues assigned to you"
+					description={
+						includeDone
 							? "You have no issues across any project."
-							: 'You have no open issues. Toggle "Include done" to see completed ones.'}
-					</p>
-				</div>
+							: 'You have no open issues. Toggle "Include done" to see completed ones.'
+					}
+				/>
 			) : (
 				<div class="flex flex-col gap-8">
 					{projectOrder.map((key) => {

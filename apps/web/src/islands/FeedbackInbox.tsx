@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
+import { formatDate } from "../lib/date";
 import {
 	ensureProjectResolved,
 	resolvedProjectError,
@@ -11,9 +12,13 @@ import FeedbackList from "./FeedbackList";
 import { FEEDBACK_GUIDE_URL } from "./FeedbackSetupSnippet";
 import type { FeedbackSource, FeedbackVersionSummary } from "./FeedbackSourceSettings";
 import NewSourceModal from "./NewSourceModal";
+import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
 import { EmptyState } from "./ui/EmptyState";
+import { FormError } from "./ui/FormError";
 import { PlusIcon } from "./ui/icons";
+import { Loading } from "./ui/Loading";
+import { PageHeader } from "./ui/PageHeader";
 
 interface SourceSummary {
 	sourceId: string;
@@ -28,10 +33,6 @@ interface Props {
 	projectId?: string;
 }
 
-function formatDate(ts: number): string {
-	return new Date(ts * 1000).toLocaleDateString();
-}
-
 function statusLabel(s: FeedbackSource): string {
 	if (s.revokedAt !== null) return "Revoked";
 	return s.isActive ? "Active" : "Paused";
@@ -43,9 +44,9 @@ function statusClass(s: FeedbackSource): string {
 }
 
 const CARD_CLASS =
-	"flex flex-col gap-2 p-4 bg-surface border border-border rounded-lg no-underline shadow-xs " +
+	"flex flex-col gap-2 p-4 bg-surface border border-border rounded-lg no-underline shadow-elevation-sm " +
 	"transition-all duration-150 hover:border-accent hover:-translate-y-px";
-const H2 = "m-0 text-base font-bold text-text-base";
+const H2 = "section-title m-0";
 const GRID = "grid gap-4 grid-cols-[repeat(auto-fill,minmax(240px,1fr))]";
 
 function SourceCard({
@@ -67,9 +68,9 @@ function SourceCard({
 		>
 			<div class="flex items-center justify-between gap-2">
 				<span class="font-bold text-text-base">{source.name}</span>
-				<span class="text-[0.7rem] font-medium px-1.5 py-0.5 rounded bg-bg border border-border text-text-muted">
+				<Badge class="font-medium bg-bg border border-border text-text-muted">
 					{statusLabel(source)}
-				</span>
+				</Badge>
 			</div>
 			<span class="text-xs text-text-muted">
 				{total === 0 ? (
@@ -117,7 +118,7 @@ function NoSources({
 			action={
 				<div class="flex flex-wrap gap-2 justify-center items-center">
 					{isAdmin && (
-						<Button variant="primary" size="sm" onClick={onCreate}>
+						<Button variant="primary" onClick={onCreate}>
 							New source
 						</Button>
 					)}
@@ -125,7 +126,7 @@ function NoSources({
 						href={FEEDBACK_GUIDE_URL}
 						target="_blank"
 						rel="noopener noreferrer"
-						class="text-sm underline text-text-muted"
+						class="text-sm underline text-text-muted inline-flex items-center min-h-6"
 					>
 						How it works
 					</a>
@@ -215,13 +216,9 @@ export default function FeedbackInbox({ workspaceSlug, projectId: projectIdProp 
 	}, [resolvedReady, projectId, fetchAll, setLoading]);
 
 	if (redirecting) return null;
-	if (loading) return <p aria-live="polite">Loading feedback…</p>;
+	if (loading) return <Loading text="Loading feedback…" />;
 	if (error) {
-		return (
-			<p role="alert" class="text-danger-text">
-				Failed to load feedback: {error}
-			</p>
-		);
+		return <FormError>Failed to load feedback: {error}</FormError>;
 	}
 
 	const summaryBySource = new Map(summaries.map((s) => [s.sourceId, s]));
@@ -230,7 +227,7 @@ export default function FeedbackInbox({ workspaceSlug, projectId: projectIdProp 
 	return (
 		<section class="flex flex-col gap-8">
 			<div>
-				<h1 class="text-xl font-bold text-text-base mb-4">Feedback</h1>
+				<PageHeader title="Feedback" />
 				{hasSources ? (
 					<FeedbackList
 						workspaceSlug={workspaceSlug}
@@ -247,7 +244,7 @@ export default function FeedbackInbox({ workspaceSlug, projectId: projectIdProp 
 				<div>
 					<h2 class={`${H2} mb-3`}>Sources</h2>
 					{isAdmin === false && (
-						<p class="m-0 mb-3 text-[0.8rem] text-text-muted">
+						<p class="m-0 mb-3 text-ui text-text-muted">
 							Workspace owners and admins create and configure sources.
 						</p>
 					)}

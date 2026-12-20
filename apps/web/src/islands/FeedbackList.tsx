@@ -1,8 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
+import { formatDateTime } from "../lib/date";
 import { apiFetch } from "../utils/api-client";
+import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
 import { EmptyState } from "./ui/EmptyState";
+import { FormError } from "./ui/FormError";
+import { Loading } from "./ui/Loading";
 import Select from "./ui/Select";
+import { Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRow } from "./ui/Table";
 
 interface Feedback {
 	id: string;
@@ -47,10 +52,7 @@ const STATUS_LABELS: Record<string, string> = {
 	actioned: "Actioned",
 };
 
-const TD = "px-3 py-2 border-b border-border align-top text-[0.875rem]";
-const TH =
-	"text-left px-3 py-2 border-b-2 border-border font-semibold text-text-base whitespace-nowrap";
-const META = "text-[0.75rem] text-text-muted";
+const META = "text-xs text-text-muted";
 
 function ratingDisplay(rating: number | null, scale: string | null): string {
 	if (rating === null) return "—";
@@ -66,10 +68,7 @@ function ratingLabel(rating: number | null, scale: string | null): string {
 }
 
 function formatDate(ts: number): string {
-	return new Date(ts * 1000).toLocaleString(undefined, {
-		dateStyle: "medium",
-		timeStyle: "short",
-	});
+	return formatDateTime(ts, { dateStyle: "medium", timeStyle: "short" });
 }
 
 function parseContext(
@@ -88,11 +87,7 @@ function parseContext(
 function StatusPill({ status }: Readonly<{ status: string }>) {
 	const tone =
 		status === "new" ? "border-accent text-accent font-semibold" : "border-border text-text-muted";
-	return (
-		<span class={`inline-block text-[0.7rem] px-1.5 py-0.5 rounded border bg-bg ${tone}`}>
-			{STATUS_LABELS[status] ?? status}
-		</span>
-	);
+	return <Badge class={`border bg-bg ${tone}`}>{STATUS_LABELS[status] ?? status}</Badge>;
 }
 
 function Rating({ row }: Readonly<{ row: Feedback }>) {
@@ -128,14 +123,14 @@ function FeedbackContext({
 		<div class="mt-1">
 			<button
 				type="button"
-				class="text-[0.75rem] text-text-muted underline"
+				class="text-xs text-text-muted underline"
 				aria-expanded={expanded}
 				onClick={onToggle}
 			>
 				Context ({context.params.length})
 			</button>
 			{expanded && (
-				<div class="text-[0.75rem] text-text-muted mt-1 flex flex-col gap-0.5 break-all">
+				<div class="text-xs text-text-muted mt-1 flex flex-col gap-0.5 break-all">
 					<a href={context.url} target="_blank" rel="noopener noreferrer" class="underline">
 						{context.url}
 					</a>
@@ -169,7 +164,7 @@ function FeedbackRowActions({
 			{row.linkedIssueId ? (
 				<a
 					href={`/issues/view?id=${encodeURIComponent(row.linkedIssueId)}`}
-					class="text-[0.8rem] text-accent underline"
+					class="text-ui text-accent underline"
 				>
 					{row.linkedIssueRef ? `Issue ${row.linkedIssueRef}` : "View issue"}
 				</a>
@@ -222,12 +217,12 @@ function FeedbackMobileCards({
 						/>
 						<div class="flex-1 min-w-0">
 							<div class="flex justify-between items-center gap-2 mb-1">
-								<span class="text-[0.9rem]">
+								<span class="text-sm">
 									<Rating row={r} />
 								</span>
 								<StatusPill status={r.status} />
 							</div>
-							<div class="text-[0.875rem] text-text-base break-words">{r.body ?? "—"}</div>
+							<div class="text-sm text-text-base break-words">{r.body ?? "—"}</div>
 							<RowMeta row={r} showSource={showSource} />
 							<div class={`${META} mt-1`}>{formatDate(r.createdAt)}</div>
 							<FeedbackContext
@@ -257,41 +252,41 @@ function FeedbackTable({
 }: RowsProps & { onToggleSelectAll: () => void }) {
 	return (
 		<div class="overflow-x-auto max-sm:hidden">
-			<table class="w-full border-collapse text-[0.9rem]">
-				<thead>
-					<tr>
-						<th class={TH}>
+			<Table>
+				<TableHead>
+					<TableRow>
+						<TableHeaderCell>
 							<input
 								type="checkbox"
 								aria-label="select all"
 								checked={rows.length > 0 && selected.size === rows.length}
 								onChange={onToggleSelectAll}
 							/>
-						</th>
-						<th class={TH}>Rating</th>
-						<th class={TH}>Feedback</th>
-						<th class={TH}>Status</th>
-						<th class={TH}>Received</th>
-						<th class={TH}>
+						</TableHeaderCell>
+						<TableHeaderCell>Rating</TableHeaderCell>
+						<TableHeaderCell>Feedback</TableHeaderCell>
+						<TableHeaderCell>Status</TableHeaderCell>
+						<TableHeaderCell>Received</TableHeaderCell>
+						<TableHeaderCell>
 							<span class="sr-only">Actions</span>
-						</th>
-					</tr>
-				</thead>
-				<tbody>
+						</TableHeaderCell>
+					</TableRow>
+				</TableHead>
+				<TableBody>
 					{rows.map((r) => (
-						<tr key={r.id}>
-							<td class={TD}>
+						<TableRow key={r.id}>
+							<TableCell class="align-top! text-sm">
 								<input
 									type="checkbox"
 									aria-label={rowLabel(r)}
 									checked={selected.has(r.id)}
 									onChange={() => onToggleRow(r.id)}
 								/>
-							</td>
-							<td class={`${TD} whitespace-nowrap`}>
+							</TableCell>
+							<TableCell class="align-top! text-sm whitespace-nowrap">
 								<Rating row={r} />
-							</td>
-							<td class={`${TD} text-text-base`}>
+							</TableCell>
+							<TableCell class="align-top! text-sm text-text-base">
 								<div class="break-words">{r.body ?? "—"}</div>
 								<RowMeta row={r} showSource={showSource} />
 								<FeedbackContext
@@ -299,18 +294,20 @@ function FeedbackTable({
 									expanded={expanded.has(r.id)}
 									onToggle={() => onToggleExpanded(r.id)}
 								/>
-							</td>
-							<td class={TD}>
+							</TableCell>
+							<TableCell class="align-top! text-sm">
 								<StatusPill status={r.status} />
-							</td>
-							<td class={`${TD} text-text-muted whitespace-nowrap`}>{formatDate(r.createdAt)}</td>
-							<td class={TD}>
+							</TableCell>
+							<TableCell class="align-top! text-sm text-text-muted whitespace-nowrap">
+								{formatDate(r.createdAt)}
+							</TableCell>
+							<TableCell class="align-top! text-sm">
 								<FeedbackRowActions row={r} onMarkReviewed={onMarkReviewed} onConvert={onConvert} />
-							</td>
-						</tr>
+							</TableCell>
+						</TableRow>
 					))}
-				</tbody>
-			</table>
+				</TableBody>
+			</Table>
 		</div>
 	);
 }
@@ -477,7 +474,7 @@ export default function FeedbackList({
 		<section>
 			<div class="flex flex-wrap gap-4 items-end mb-4">
 				<div class="flex flex-col gap-1">
-					<span class="text-[0.8rem] font-semibold text-text-muted">Status</span>
+					<span class="text-ui font-semibold text-text-muted">Status</span>
 					<Select
 						ariaLabel="Status"
 						value={status}
@@ -490,7 +487,7 @@ export default function FeedbackList({
 				</div>
 				{showSourceFilter && (
 					<div class="flex flex-col gap-1">
-						<span class="text-[0.8rem] font-semibold text-text-muted">Source</span>
+						<span class="text-ui font-semibold text-text-muted">Source</span>
 						<Select
 							ariaLabel="Source"
 							value={sourceFilter}
@@ -507,34 +504,20 @@ export default function FeedbackList({
 				)}
 			</div>
 
-			{error && (
-				<p role="alert" class="text-danger-text">
-					{error}
-				</p>
-			)}
+			{error && <FormError>{error}</FormError>}
 			{selected.size > 0 && (
-				<div class="flex flex-wrap gap-2 items-center mb-3 p-2 bg-surface border border-border rounded">
-					<span class="text-[0.85rem] text-text-muted">{selected.size} selected</span>
-					<Button
-						type="button"
-						variant="outline"
-						size="sm"
-						onClick={() => bulkMarkReviewed(selected)}
-					>
+				<div class="flex flex-wrap gap-2 items-center mb-3 p-2 bg-surface border border-border rounded-sm">
+					<span class="text-ui text-text-muted">{selected.size} selected</span>
+					<Button type="button" variant="outline" onClick={() => bulkMarkReviewed(selected)}>
 						Mark all reviewed
 					</Button>
-					<Button
-						type="button"
-						variant="outline"
-						size="sm"
-						onClick={() => bulkConvertToIssue(selected)}
-					>
+					<Button type="button" variant="outline" onClick={() => bulkConvertToIssue(selected)}>
 						Convert all to issue
 					</Button>
 				</div>
 			)}
 			{loading ? (
-				<p aria-live="polite">Loading feedback…</p>
+				<Loading text="Loading feedback…" />
 			) : rows.length === 0 ? (
 				<EmptyFeedback status={status} />
 			) : (

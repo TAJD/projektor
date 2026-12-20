@@ -15,6 +15,9 @@ export interface ProjectSummary extends ProjectIdCandidate {
 	color: string | null;
 }
 
+// Fired after a page rewrites its own URL, so the header can re-read it.
+export const URL_CANONICALISED = "projektor:url-canonicalised";
+
 export const currentProject = signal<ProjectSummary | null>(null);
 export const projectsList = signal<ProjectSummary[]>([]);
 export const projectError = signal<string | null>(null);

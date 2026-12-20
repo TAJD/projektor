@@ -1,6 +1,9 @@
 import { useEffect, useState } from "preact/hooks";
 import { apiFetch } from "../../utils/api-client";
 import { SectionHeading } from "../MetricHelp";
+import { EmptyState } from "../ui/EmptyState";
+import { FormError } from "../ui/FormError";
+import { Loading } from "../ui/Loading";
 
 type HeatmapMode = "claims" | "contention";
 
@@ -92,11 +95,11 @@ function Breadcrumb({
 }) {
 	const segments = prefix ? prefix.split("/") : [];
 	return (
-		<div class="flex flex-wrap items-center gap-1 mb-3 text-[0.78rem]">
+		<div class="flex flex-wrap items-center gap-1 mb-3 text-ui">
 			<button
 				type="button"
 				onClick={() => onNavigate("")}
-				class={`px-1.5 py-1 rounded hover:bg-border ${
+				class={`px-1.5 py-1 rounded-sm hover:bg-border ${
 					segments.length === 0 ? "font-semibold text-text-base" : "text-accent"
 				}`}
 			>
@@ -111,7 +114,7 @@ function Breadcrumb({
 						<button
 							type="button"
 							onClick={() => onNavigate(path)}
-							class={`px-1.5 py-1 rounded hover:bg-border ${
+							class={`px-1.5 py-1 rounded-sm hover:bg-border ${
 								isLast ? "font-semibold text-text-base" : "text-accent"
 							}`}
 						>
@@ -132,11 +135,11 @@ function ModeToggle({
 	onChange: (mode: HeatmapMode) => void;
 }) {
 	return (
-		<div class="flex flex-wrap items-center gap-1 mb-3 text-[0.78rem]">
+		<div class="flex flex-wrap items-center gap-1 mb-3 text-ui">
 			<button
 				type="button"
 				onClick={() => onChange("claims")}
-				class={`px-1.5 py-1 rounded hover:bg-border ${
+				class={`px-1.5 py-1 rounded-sm hover:bg-border ${
 					mode === "claims" ? "font-semibold text-text-base" : "text-accent"
 				}`}
 			>
@@ -145,7 +148,7 @@ function ModeToggle({
 			<button
 				type="button"
 				onClick={() => onChange("contention")}
-				class={`px-1.5 py-1 rounded hover:bg-border ${
+				class={`px-1.5 py-1 rounded-sm hover:bg-border ${
 					mode === "contention" ? "font-semibold text-text-base" : "text-accent"
 				}`}
 			>
@@ -172,12 +175,12 @@ function HeatmapRow({
 			: formatIssueCount(entry.distinctIssueCount ?? 0);
 	const content = (
 		<>
-			<span class="min-w-0 truncate text-[0.82rem] text-text-base" title={entry.path}>
+			<span class="min-w-0 truncate text-ui text-text-base" title={entry.path}>
 				{entry.segment}
 				{entry.isLeaf ? "" : "/"}
 			</span>
 			<span
-				class="flex-1 min-w-[60px] h-5 rounded-[3px] overflow-hidden"
+				class="flex-1 min-w-[60px] h-5 rounded-sm overflow-hidden"
 				style={{ background: "color-mix(in srgb, var(--border) 30%, transparent)" }}
 			>
 				<span
@@ -185,14 +188,14 @@ function HeatmapRow({
 					style={{ width: `${Math.max(4, ratio * 100)}%`, background: heatBackground(ratio) }}
 				/>
 			</span>
-			<span class="w-[5.5rem] shrink-0 text-right text-[0.78rem] tabular-nums text-text-muted">
+			<span class="w-[5.5rem] shrink-0 text-right text-ui tabular-nums text-text-muted">
 				{formattedCount}
 			</span>
 		</>
 	);
 
 	const rowClass =
-		"grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)_auto] items-center gap-3 py-1 px-2 rounded";
+		"grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)_auto] items-center gap-3 py-1 px-2 rounded-sm";
 
 	if (entry.isLeaf) {
 		return <div class={rowClass}>{content}</div>;
@@ -213,10 +216,10 @@ function HeatmapRow({
 function CodeHeatmapEmptyState() {
 	return (
 		<div class="py-8 text-center">
-			<p class="m-0 text-sm text-text-base">No file claims in this window yet</p>
-			<p class="m-0 mt-1 text-[0.78rem] text-text-muted">
-				This view is fed by <code class="text-[0.78rem]">claim_files</code> — it fills in once
-				agents claim files while working issues on this project.
+			<EmptyState compact title="No file claims in this window yet" />
+			<p class="m-0 mt-1 text-ui text-text-muted">
+				This view is fed by <code class="text-ui">claim_files</code> — it fills in once agents claim
+				files while working issues on this project.
 			</p>
 		</div>
 	);
@@ -226,7 +229,7 @@ function ContentionEmptyState() {
 	return (
 		<div class="py-8 text-center">
 			<p class="m-0 text-sm text-text-base">No claim conflicts in this window</p>
-			<p class="m-0 mt-1 text-[0.78rem] text-text-muted">
+			<p class="m-0 mt-1 text-ui text-text-muted">
 				Agents aren't queuing up over the same files — that's a healthy sign for fleet parallelism.
 			</p>
 		</div>
@@ -254,12 +257,8 @@ function CodeHeatmapPanel({
 }) {
 	return (
 		<>
-			{loading && <p aria-live="polite">Loading…</p>}
-			{!loading && error && (
-				<p role="alert" class="text-danger-text">
-					{error}
-				</p>
-			)}
+			{loading && <Loading />}
+			{!loading && error && <FormError>{error}</FormError>}
 			{!loading && !error && data && (
 				<>
 					<Breadcrumb prefix={prefix} onNavigate={onNavigate} />

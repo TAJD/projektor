@@ -1,8 +1,10 @@
 import type { ComponentChildren, JSX } from "preact";
+import { useContext } from "preact/hooks";
+import { ButtonSizeContext } from "./ButtonRow";
 
 export interface ButtonProps {
-	variant?: "primary" | "outline" | "danger";
-	size?: "sm";
+	variant?: "primary" | "outline" | "danger" | "ghost";
+	size?: "sm" | "icon";
 	as?: "button" | "span" | "a";
 	href?: string;
 	class?: string;
@@ -39,7 +41,9 @@ export function Button({
 	children,
 	...rest
 }: ButtonProps) {
-	const classes = ["btn", variant && `btn-${variant}`, size === "sm" && "btn-sm", extraClass]
+	const rowSize = useContext(ButtonSizeContext);
+	const effective = size ?? rowSize;
+	const classes = ["btn", variant && `btn-${variant}`, effective && `btn-${effective}`, extraClass]
 		.filter(Boolean)
 		.join(" ");
 

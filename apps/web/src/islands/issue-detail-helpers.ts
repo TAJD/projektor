@@ -127,14 +127,7 @@ export function formatDate(unixSeconds: number): string {
 	return `${MONTHS[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}`;
 }
 
-export function relativeTime(unixSeconds: number): string {
-	const diff = Date.now() / 1000 - unixSeconds;
-	if (diff < 60) return "just now";
-	if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
-	if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
-	if (diff < 7 * 86400) return `${Math.floor(diff / 86400)}d ago`;
-	return formatDate(unixSeconds);
-}
+export { formatRelative as relativeTime } from "../lib/date";
 
 export function formatBytes(bytes: number): string {
 	if (bytes < 1024) return `${bytes} B`;

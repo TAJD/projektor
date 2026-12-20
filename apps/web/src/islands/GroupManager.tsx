@@ -5,7 +5,10 @@ import type { ProjectLookup as ProjectLite } from "./board-utils";
 import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
 import { EmptyState } from "./ui/EmptyState";
+import { Field } from "./ui/Field";
+import { FormError } from "./ui/FormError";
 import { Input } from "./ui/Input";
+import { Loading } from "./ui/Loading";
 import { Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRow } from "./ui/Table";
 
 type GrantRole = "viewer" | "member" | "admin";
@@ -54,22 +57,16 @@ interface Props {
 
 const GRANT_ROLES: GrantRole[] = ["viewer", "member", "admin"];
 
-const INPUT =
-	"px-[0.625rem] py-[0.4rem] border border-border rounded text-[0.85rem] bg-bg text-text-base " +
-	"font-[inherit] focus:outline-[2px] focus:outline-accent focus:outline-offset-1";
+const SELECT = "select-native";
 const CARD = "border border-border rounded-lg bg-surface p-4 mb-4";
 const INFO =
-	"flex items-center gap-2 border border-border rounded-lg bg-bg px-4 py-3 mb-4 text-[0.82rem] text-text-base";
-const ROLE_TAG =
-	"inline-flex items-center px-2 py-[0.1rem] rounded-full text-[0.72rem] font-semibold " +
-	"bg-accent text-on-accent uppercase tracking-wide";
-const CHIP =
-	"inline-flex items-center px-2 py-[0.1rem] mr-1 mb-1 rounded-full text-[0.72rem] " +
-	"bg-bg border border-border text-text-base";
-const H2 = "text-[1.05rem] font-bold text-text-base m-0 mb-3";
+	"flex items-center gap-2 border border-border rounded-lg bg-bg px-4 py-3 mb-4 text-ui text-text-base";
+const ROLE_TAG = "badge-pill font-semibold bg-accent text-on-accent uppercase tracking-wide";
+const CHIP = "mr-1 mb-1 badge-pill bg-bg border border-border text-text-base";
+const H2 = "section-title m-0 mb-3";
 const TAB_LIST = "flex gap-1 border-b border-border mb-4";
 const tabBtnClass = (active: boolean) =>
-	"px-4 py-2 text-[0.85rem] font-semibold border-b-2 -mb-px bg-transparent cursor-pointer " +
+	"px-4 py-2 text-ui font-semibold border-b-2 -mb-px bg-transparent cursor-pointer " +
 	(active
 		? "border-accent text-text-base"
 		: "border-transparent text-text-muted hover:text-text-base");
@@ -222,7 +219,7 @@ function useTabRefs() {
 function RoleBanner(props: Readonly<{ role: string; isAdmin: boolean }>) {
 	return (
 		<div class={INFO}>
-			<span class={ROLE_TAG}>{props.role}</span>
+			<Badge class={ROLE_TAG}>{props.role}</Badge>
 			<span>
 				{props.isAdmin
 					? "You manage which groups can access which projects."
@@ -244,15 +241,15 @@ function MemberGroupsCell(
 ) {
 	const isAdmin = props.member.role === "owner" || props.member.role === "admin";
 	if (isAdmin) {
-		return <span class="text-[0.78rem] text-text-muted">All projects (bypasses groups)</span>;
+		return <span class="text-ui text-text-muted">All projects (bypasses groups)</span>;
 	}
 	if (props.groups.length === 0) return <Badge>Pending — no access</Badge>;
 	return (
 		<>
 			{props.groups.map((g) => (
-				<span key={g.id} class={CHIP}>
+				<Badge key={g.id} class={CHIP}>
 					{g.name}
-				</span>
+				</Badge>
 			))}
 		</>
 	);
@@ -269,8 +266,8 @@ function MembersMobileCards(
 			{props.members.map((m) => (
 				<div key={m.id} class="py-3 px-4 border border-border rounded-md bg-surface">
 					<div class="font-medium text-text-base">{m.name || m.email}</div>
-					<div class="text-[0.75rem] text-text-muted mb-1">{m.email}</div>
-					<div class="text-[0.75rem] text-text-muted mb-2">Role: {m.role}</div>
+					<div class="text-xs text-text-muted mb-1">{m.email}</div>
+					<div class="text-xs text-text-muted mb-2">Role: {m.role}</div>
 					<div>
 						<MemberGroupsCell member={m} groups={props.groupsByUser.get(m.id) ?? []} />
 					</div>
@@ -288,7 +285,7 @@ function MembersOverview(
 		<section class={CARD}>
 			<h2 class={H2}>Members</h2>
 			<div class="overflow-x-auto max-sm:hidden">
-				<Table class="text-[0.85rem]">
+				<Table class="text-ui">
 					<TableHead>
 						<TableRow>
 							<TableHeaderCell>Member</TableHeaderCell>
@@ -301,7 +298,7 @@ function MembersOverview(
 							<TableRow key={m.id}>
 								<TableCell>
 									<div class="font-medium text-text-base">{m.name || m.email}</div>
-									<div class="text-[0.75rem] text-text-muted">{m.email}</div>
+									<div class="text-xs text-text-muted">{m.email}</div>
 								</TableCell>
 								<TableCell>{m.role}</TableCell>
 								<TableCell>
@@ -351,19 +348,14 @@ function GroupMembersSection({
 }) {
 	return (
 		<>
-			<h3 class="text-[0.85rem] font-semibold text-text-base mb-2">Members</h3>
+			<h3 class="subsection-title mb-2">Members</h3>
 			<div class="mb-2">
-				{detail.members.length === 0 && (
-					<div class="text-[0.8rem] text-text-muted mb-2">No members yet.</div>
-				)}
+				{detail.members.length === 0 && <EmptyState compact title="No members yet." />}
 				{detail.members.map((m) => (
 					<div key={m.userId} class="flex items-center gap-2 mb-1">
-						<span class={CHIP} style="margin:0;">
-							{m.name || m.email}
-						</span>
+						<Badge class={`${CHIP} m-0`}>{m.name || m.email}</Badge>
 						<Button
 							variant="danger"
-							size="sm"
 							disabled={busy}
 							onClick={() =>
 								run(async () => {
@@ -381,7 +373,7 @@ function GroupMembersSection({
 			</div>
 			<div class="flex items-center gap-2 mb-4">
 				<select
-					class={INPUT}
+					class={SELECT}
 					value={addUserId}
 					onChange={(e) => setAddUserId((e.target as HTMLSelectElement).value)}
 				>
@@ -428,11 +420,11 @@ function GroupGrantListItem({
 }) {
 	return (
 		<div class="flex items-center gap-2 mb-1">
-			<span class="text-[0.82rem] text-text-base min-w-[9rem]">
+			<span class="text-ui text-text-base min-w-[9rem]">
 				{grant.projectName} <span class="text-text-muted">({grant.projectKey})</span>
 			</span>
 			<select
-				class={INPUT}
+				class={SELECT}
 				value={grant.role}
 				disabled={busy}
 				onChange={(e) =>
@@ -453,7 +445,6 @@ function GroupGrantListItem({
 			</select>
 			<Button
 				variant="danger"
-				size="sm"
 				disabled={busy}
 				onClick={() =>
 					run(async () => {
@@ -493,7 +484,7 @@ function GroupGrantForm({
 		<div class="flex items-center gap-2">
 			<select
 				id={`group-grant-project-${groupId}`}
-				class={INPUT}
+				class={SELECT}
 				value={grantProjectId}
 				onChange={(e) => setGrantProjectId((e.target as HTMLSelectElement).value)}
 			>
@@ -505,7 +496,7 @@ function GroupGrantForm({
 				))}
 			</select>
 			<select
-				class={INPUT}
+				class={SELECT}
 				value={grantRole}
 				onChange={(e) => setGrantRole((e.target as HTMLSelectElement).value as GrantRole)}
 			>
@@ -547,12 +538,10 @@ function GroupGrantsSection({
 }) {
 	return (
 		<>
-			<h3 class="text-[0.85rem] font-semibold text-text-base mb-2">Project grants</h3>
+			<h3 class="subsection-title mb-2">Project grants</h3>
 			<div class="mb-2">
 				{detail.grants.length === 0 && (
-					<div class="text-[0.8rem] text-text-muted mb-2">
-						No grants — this group opens no projects.
-					</div>
+					<div class="text-ui text-text-muted mb-2">No grants — this group opens no projects.</div>
 				)}
 				{detail.grants.map((g) => (
 					<GroupGrantListItem
@@ -694,7 +683,7 @@ function GroupDetailEditor(props: DetailProps) {
 	const [grantRole, setGrantRole] = useState<GrantRole>("member");
 
 	if (!detail) {
-		return <div class={CARD}>{err ? <span class="text-danger-text">{err}</span> : "Loading…"}</div>;
+		return <div class={CARD}>{err ? <FormError>{err}</FormError> : <Loading class="" />}</div>;
 	}
 
 	const memberIds = new Set(detail.members.map((m) => m.userId));
@@ -715,7 +704,7 @@ function GroupDetailEditor(props: DetailProps) {
 				run={run}
 				onClose={props.onClose}
 			/>
-			{err && <div class="text-danger-text text-[0.8rem] mb-2">{err}</div>}
+			{err && <FormError class="mb-2">{err}</FormError>}
 
 			<GroupMembersSection
 				slug={slug}
@@ -759,7 +748,7 @@ interface GroupsTableProps {
 function GroupsTable({ groups, isAdmin, busy, onSelect, onDelete }: GroupsTableProps) {
 	return (
 		<div class="overflow-x-auto max-sm:hidden">
-			<Table class="text-[0.85rem]">
+			<Table class="text-ui">
 				<TableHead>
 					<TableRow>
 						<TableHeaderCell>Name</TableHeaderCell>
@@ -824,7 +813,7 @@ function GroupsMobileCards({ groups, isAdmin, busy, onSelect, onDelete }: Groups
 							</Button>
 						)}
 					</div>
-					<div class="text-[0.75rem] text-text-muted">
+					<div class="text-xs text-text-muted">
 						{g.memberCount} members · {g.grantCount} projects
 					</div>
 				</div>
@@ -855,27 +844,28 @@ function GroupsSection(props: GroupsSectionProps) {
 			<section class={CARD}>
 				<h2 class={H2}>{isAdmin ? "Groups" : "Your groups"}</h2>
 				{isAdmin && (
-					<div class="flex items-center gap-2 mb-4">
-						<Input
-							placeholder="New group name"
-							value={props.newName}
-							onInput={(e) => props.setNewName((e.target as HTMLInputElement).value)}
-							onKeyDown={(e) => {
-								if (e.key === "Enter") void props.createGroup();
-							}}
-						/>
-						<Button
-							variant="primary"
-							disabled={props.busy || !props.newName.trim()}
-							onClick={props.createGroup}
-						>
-							Create group
-						</Button>
-					</div>
+					<Field label="New group name" htmlFor="new-group-name">
+						<div class="flex items-center gap-2">
+							<Input
+								id="new-group-name"
+								placeholder="New group name"
+								value={props.newName}
+								onInput={(e) => props.setNewName((e.target as HTMLInputElement).value)}
+								onKeyDown={(e) => {
+									if (e.key === "Enter") void props.createGroup();
+								}}
+							/>
+							<Button
+								variant="primary"
+								disabled={props.busy || !props.newName.trim()}
+								onClick={props.createGroup}
+							>
+								Create group
+							</Button>
+						</div>
+					</Field>
 				)}
-				{props.createErr && (
-					<div class="text-danger-text text-[0.8rem] mb-2">{props.createErr}</div>
-				)}
+				{props.createErr && <FormError class="mb-2">{props.createErr}</FormError>}
 
 				{data.groups.length === 0 ? (
 					<EmptyState
@@ -968,9 +958,14 @@ interface GuardProps {
 
 function GroupManagerGuard({ slug, loading, forbidden, error, data, children }: GuardProps) {
 	if (!slug) return <div class={CARD}>No workspace configured.</div>;
-	if (loading) return <div class={CARD}>Loading…</div>;
+	if (loading) return <Loading class={CARD} />;
 	if (forbidden) return <div class={CARD}>Only workspace owners and admins can manage groups.</div>;
-	if (error) return <div class={CARD}>Error: {error}</div>;
+	if (error)
+		return (
+			<div class={CARD}>
+				<FormError>Error: {error}</FormError>
+			</div>
+		);
 	if (!data) return null;
 	return children(data);
 }

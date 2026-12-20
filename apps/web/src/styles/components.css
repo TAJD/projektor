@@ -21,12 +21,11 @@
 .btn:hover:not(:disabled) {
 	opacity: 0.82;
 }
-.btn:focus-visible {
-	outline: 2px solid var(--accent);
-	outline-offset: 2px;
-}
-.btn:disabled {
-	opacity: 0.45;
+.btn:disabled,
+.select-button:disabled,
+.field:disabled,
+.select-native:disabled {
+	opacity: var(--disabled-opacity);
 	cursor: not-allowed;
 }
 .btn-primary {
@@ -50,12 +49,113 @@
 	font-size: 0.8rem;
 }
 
-/* Phones: every button and select is at least 44px tall (Apple HIG / WCAG 2.5.5). */
+/* Size rule: page and form actions use the default (36px). `sm` is only for dense inline spots
+   (revision rows, comment actions, table cells). Buttons in one row share a size: use ButtonRow. */
+
+/* Inline text actions: 24px on desktop (WCAG 2.5.8), 44px on phones via .btn below. */
+.btn-ghost {
+	min-height: 1.5rem;
+	padding: 0.125rem 0.25rem;
+	background: transparent;
+	color: var(--text-muted);
+}
+.btn-ghost:hover:not(:disabled) {
+	color: var(--text);
+}
+.btn-icon {
+	min-width: 1.5rem;
+	min-height: 1.5rem;
+	padding: 0.125rem;
+}
+
+/* Text fields and native selects match buttons and .select-button. */
+.field {
+	min-height: 2.25rem;
+	border: 1px solid var(--border-control);
+	border-radius: var(--radius-sm);
+	background: var(--bg);
+	color: var(--text);
+}
+.field[aria-invalid="true"] {
+	border-color: var(--danger-text);
+}
+.select-native {
+	min-height: 2.25rem;
+	padding: 0.375rem 0.625rem;
+	border: 1px solid var(--border-control);
+	border-radius: var(--radius-sm);
+	background: var(--bg);
+	color: var(--text);
+	font-size: 0.875rem;
+}
+
+/* The one focus indicator. tabindex="-1" targets are programmatic focus only. */
+:where(a, button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"])):focus-visible {
+	outline: var(--focus-ring);
+	outline-offset: 2px;
+}
+
+/* Segmented controls match the row they sit in. */
+.segmented {
+	min-height: 2.25rem;
+}
+
+/* 2px less than the row: the fieldset border. */
+.segmented > button {
+	min-height: calc(2.25rem - 2px);
+}
+
+/* The fieldset clips its children, so their focus ring goes inside. */
+.segmented > button:focus-visible {
+	outline-offset: -2px;
+}
+
+/* Priority and status columns: one width, whatever the current value. */
+td .select--compact .select-button {
+	width: 8.5rem;
+	justify-content: space-between;
+}
+
+/* Phones: every button, select and field is at least 44px tall (Apple HIG / WCAG 2.5.5). */
 @media (max-width: 640px) {
 	.btn,
 	.select-button {
 		min-height: 2.75rem;
 	}
+	.field,
+	.select-native {
+		min-height: 2.75rem;
+	}
+	.btn-icon {
+		min-width: 2.75rem;
+	}
+	.segmented {
+		min-height: 2.75rem;
+	}
+	.segmented > button {
+		min-height: calc(2.75rem - 2px);
+	}
+}
+
+/* Heading styles: page title (one per page), section, subsection. */
+.page-title {
+	margin: 0;
+	font-size: 1.5rem;
+	line-height: 2rem;
+	font-weight: 700;
+	color: var(--text);
+}
+.section-title {
+	font-size: 1.125rem;
+	line-height: 1.75rem;
+	font-weight: 600;
+	color: var(--text);
+}
+.subsection-title {
+	font-size: 0.875rem;
+	line-height: 1.25rem;
+	font-weight: 600;
+	color: var(--text);
 }
 
 /* ── Shared badge utility ──────────────────────────────────────── */
@@ -67,6 +167,9 @@
 	font-size: 0.75rem;
 	font-weight: 500;
 	white-space: nowrap;
+}
+.badge-pill {
+	border-radius: var(--radius-full);
 }
 
 /* ── Custom Select (islands) ───────────────────────────────────── */
@@ -93,14 +196,6 @@
 }
 .select-button:hover:not(:disabled) {
 	border-color: var(--text-muted);
-}
-.select-button:focus-visible {
-	outline: 2px solid var(--accent);
-	outline-offset: 1px;
-}
-.select-button:disabled {
-	opacity: 0.6;
-	cursor: wait;
 }
 .select-caret {
 	font-size: 0.625rem;
@@ -240,10 +335,6 @@
 .metric-help-trigger:hover {
 	color: var(--text);
 }
-.metric-help-trigger:focus-visible {
-	outline: 2px solid var(--accent);
-	outline-offset: 1px;
-}
 /* ── Shared popover primitive (islands/ui/Popover) ────────────────── */
 .popover {
 	background: var(--bg);
@@ -294,13 +385,9 @@
 .account-menu-trigger:hover {
 	background: var(--surface);
 }
-.account-menu-trigger:focus-visible {
-	outline: 2px solid var(--accent);
-	outline-offset: 2px;
-}
 .account-menu-trigger:disabled {
-	cursor: default;
-	opacity: 0.6;
+	cursor: not-allowed;
+	opacity: var(--disabled-opacity);
 }
 .account-menu-avatar {
 	display: inline-flex;
@@ -375,7 +462,7 @@
 	background: var(--surface);
 }
 .account-menu-item:focus-visible {
-	outline: 2px solid var(--accent);
+	outline: var(--focus-ring);
 	outline-offset: -2px;
 }
 
@@ -550,7 +637,7 @@
 	background: var(--surface);
 	border: 1px solid var(--border);
 	border-radius: var(--radius-md);
-	box-shadow: 0 2px 8px color-mix(in oklab, var(--text) 15%, transparent);
+	box-shadow: var(--elevation-md);
 }
 
 .link-paste-popover button {
@@ -627,8 +714,8 @@
 	),
 	textarea
 ):focus-visible {
-	outline: 2px solid var(--accent);
-	outline-offset: 1px;
+	outline: var(--focus-ring);
+	outline-offset: 2px;
 }
 
 /* Native checkboxes default to ~13px; 16px in the brand colour reads as a control. The
@@ -644,7 +731,7 @@ input[type="checkbox"] {
 	display: inline-flex;
 	align-items: center;
 	gap: 0.5rem;
-	min-height: 1.5rem;
+	min-height: 2.25rem;
 	padding: 0;
 	border: none;
 	background: none;
@@ -656,7 +743,7 @@ input[type="checkbox"] {
 	user-select: none;
 }
 .switch:disabled {
-	opacity: 0.6;
+	opacity: var(--disabled-opacity);
 	cursor: not-allowed;
 }
 .switch-track {
@@ -677,7 +764,7 @@ input[type="checkbox"] {
 	height: 0.875rem;
 	border-radius: 999px;
 	background: #fff;
-	box-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
+	box-shadow: var(--elevation-sm);
 	transition: transform 0.15s;
 }
 .switch[aria-checked="true"] {
@@ -690,7 +777,7 @@ input[type="checkbox"] {
 	transform: translateX(0.75rem);
 }
 .switch:focus-visible {
-	outline: 2px solid var(--accent);
+	outline: var(--focus-ring);
 	outline-offset: 2px;
 	border-radius: var(--radius-sm);
 }
@@ -704,4 +791,10 @@ input[type="checkbox"] {
 /* Metrics band disclosure: hide the native marker; the band draws its own chevron. */
 .metrics-band > summary::-webkit-details-marker {
 	display: none;
+}
+
+@media (max-width: 640px) {
+	.switch {
+		min-height: 2.75rem;
+	}
 }

@@ -1,3 +1,5 @@
+import { Button } from "../ui/Button";
+import { Input } from "../ui/Input";
 import { XMarkIcon } from "../ui/icons";
 import Select, { type SelectOption } from "../ui/Select";
 import type { useSavedViews } from "./useSavedViews";
@@ -36,15 +38,15 @@ function SaveViewControl({ saved }: { saved: Saved }) {
 
 	if (!showSaveInput) {
 		return (
-			<button type="button" onClick={() => setShowSaveInput(true)} class="btn btn-outline btn-sm">
+			<Button variant="outline" onClick={() => setShowSaveInput(true)}>
 				Save view
-			</button>
+			</Button>
 		);
 	}
 
 	return (
 		<div class="flex items-center gap-1">
-			<input
+			<Input
 				type="text"
 				value={saveViewName}
 				onInput={(e) => setSaveViewName((e.target as HTMLInputElement).value)}
@@ -56,28 +58,22 @@ function SaveViewControl({ saved }: { saved: Saved }) {
 					}
 				}}
 				placeholder="View name…"
-				// biome-ignore lint/a11y/noAutofocus: intentional — triggered by user action
 				autoFocus
-				class="py-1 px-[0.625rem] border border-border rounded bg-bg text-text-base text-[0.8rem] outline-hidden w-32"
+				class="w-32"
 			/>
-			<button
-				type="button"
-				onClick={doSaveView}
-				class="py-1 px-[0.625rem] rounded border border-border bg-bg text-text-base text-[0.8rem] cursor-pointer"
-			>
+			<Button variant="outline" onClick={doSaveView}>
 				Save
-			</button>
-			<button
-				type="button"
+			</Button>
+			<Button
+				variant="outline"
 				aria-label="Cancel save view"
 				onClick={() => {
 					setSaveViewName("");
 					setShowSaveInput(false);
 				}}
-				class="bg-transparent border-none text-text-muted cursor-pointer text-base px-1 leading-none"
 			>
 				<XMarkIcon className="h-4 w-4" aria-hidden="true" />
-			</button>
+			</Button>
 		</div>
 	);
 }

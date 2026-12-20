@@ -21,6 +21,13 @@ describe("button and select sizing", () => {
 		expect(rule(".btn-sm")).toMatch(/min-height:\s*2rem/);
 	});
 
+	it("gives text fields and native selects the same 36px, and 44px on phones", () => {
+		expect(rule(".field")).toMatch(/min-height:\s*2\.25rem/);
+		expect(rule(".field")).toMatch(/var\(--border-control\)/);
+		expect(rule(".select-native")).toMatch(/min-height:\s*2\.25rem/);
+		expect(css).toMatch(/\.field,\s*\.select-native \{\s*min-height:\s*2\.75rem;/);
+	});
+
 	it("raises both to 44px on phones", () => {
 		expect(css).toMatch(
 			/@media \(max-width: 640px\) \{\s*\.btn,\s*\.select-button \{\s*min-height:\s*2\.75rem;/

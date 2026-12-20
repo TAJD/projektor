@@ -28,8 +28,13 @@ import {
 	relativeTime,
 } from "./issue-detail-helpers";
 import MarkdownEditor from "./LazyMarkdownEditor";
+import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
-import { Dialog } from "./ui/Dialog";
+import { ButtonRow } from "./ui/ButtonRow";
+import { ConfirmDialog } from "./ui/ConfirmDialog";
+import { EmptyState } from "./ui/EmptyState";
+import { FormError } from "./ui/FormError";
+import { Input } from "./ui/Input";
 import {
 	ArrowUpIcon,
 	BookOpenIcon,
@@ -42,10 +47,12 @@ import {
 	PlusIcon,
 	XMarkIcon,
 } from "./ui/icons";
+import { Loading } from "./ui/Loading";
 import MultiSelect from "./ui/MultiSelect";
 import Select from "./ui/Select";
 import { type TagChipData, TagChips } from "./ui/TagChips";
 import TagPicker from "./ui/TagPicker";
+import { useConfirm } from "./ui/useConfirm";
 
 const MERMAID_PROSE_STYLES = `
 	/* PROJ-603: the .prose box itself no longer scrolls (that forced overflow-y
@@ -66,7 +73,7 @@ const MERMAID_PROSE_STYLES = `
 function SectionDivider({ title }: { title: string }) {
 	return (
 		<div class="flex items-center gap-3 mb-4">
-			<span class="text-[0.7rem] font-semibold uppercase tracking-wider text-text-muted whitespace-nowrap">
+			<span class="text-xs font-semibold uppercase tracking-wider text-text-muted whitespace-nowrap">
 				{title}
 			</span>
 			<div class="flex-1 h-px bg-border" />
@@ -77,7 +84,7 @@ function SectionDivider({ title }: { title: string }) {
 function SidebarField({ label, children }: { label: string; children: preact.ComponentChildren }) {
 	return (
 		<div class="flex items-start gap-2 py-2">
-			<span class="text-[0.7rem] font-medium uppercase tracking-wider text-text-muted w-[4.5rem] shrink-0 pt-[0.2rem]">
+			<span class="text-xs font-medium uppercase tracking-wider text-text-muted w-[4.5rem] shrink-0 pt-[0.2rem]">
 				{label}
 			</span>
 			<div class="flex-1 min-w-0">{children}</div>
@@ -100,7 +107,7 @@ export function RefChip({ issueRef, copyUrl }: { issueRef: string; copyUrl: stri
 			onClick={copyLink}
 			title={copiedRef ? "Copied!" : "Copy link"}
 			aria-label={copiedRef ? `Link to ${issueRef} copied` : `Copy link to ${issueRef}`}
-			class="font-mono text-xs font-semibold px-2 py-[0.2rem] rounded bg-surface border
+			class="font-mono text-xs font-semibold px-2 py-[0.2rem] rounded-sm bg-surface border
 				border-border text-text-muted inline-flex items-center gap-1.5 cursor-pointer
 				hover:text-text-base transition-colors"
 		>
@@ -139,6 +146,8 @@ export function DeleteIssueButton({
 }) {
 	const [deleting, setDeleting] = useState(false);
 	const [confirming, setConfirming] = useState(false);
+	const menuRef = useRef<HTMLDivElement>(null);
+	const [menuOpen, setMenuOpen] = useState(false);
 	const [deleteError, setDeleteError] = useState<string | null>(null);
 
 	function goBack() {
@@ -171,37 +180,61 @@ export function DeleteIssueButton({
 		}
 	}
 
+	useEffect(() => {
+		if (!menuOpen) return;
+		function onPointerDown(e: Event) {
+			if (!menuRef.current?.contains(e.target as Node)) setMenuOpen(false);
+		}
+		document.addEventListener("pointerdown", onPointerDown);
+		return () => document.removeEventListener("pointerdown", onPointerDown);
+	}, [menuOpen]);
+
 	return (
-		<div class="relative">
+		// biome-ignore lint/a11y/noStaticElementInteractions: closes the menu on Escape or focus leaving it
+		<div
+			ref={menuRef}
+			class="relative"
+			onKeyDown={(e) => {
+				if (e.key === "Escape") setMenuOpen(false);
+			}}
+			onFocusOut={(e) => {
+				if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setMenuOpen(false);
+			}}
+		>
 			<Button
-				onClick={() => setConfirming(true)}
+				variant="outline"
+				aria-label="More issue actions"
+				aria-haspopup="true"
+				aria-expanded={menuOpen}
 				disabled={deleting}
-				variant="danger"
-				size="sm"
-				title="Delete issue"
+				onClick={() => setMenuOpen(!menuOpen)}
 			>
-				{deleting ? "…" : "Delete"}
+				{deleting ? "…" : "⋯"}
 			</Button>
-			<Dialog open={confirming} onClose={() => setConfirming(false)} ariaLabel="Delete issue?">
-				<h2 class="mb-2 text-lg font-bold text-text-base">Delete this issue?</h2>
-				<p class="m-0 mb-5 text-sm text-text-muted">This cannot be undone.</p>
-				<div class="flex gap-2">
-					<Button type="button" variant="outline" onClick={() => setConfirming(false)}>
-						Cancel
-					</Button>
-					<Button type="button" variant="danger" onClick={doDeleteIssue} disabled={deleting}>
-						{deleting ? "Deleting…" : "Delete"}
+			{menuOpen && (
+				<div class="popover absolute right-0 top-full z-50 mt-1 flex min-w-[10rem] flex-col rounded-md p-1">
+					<Button
+						variant="danger"
+						onClick={() => {
+							setMenuOpen(false);
+							setConfirming(true);
+						}}
+					>
+						Delete
 					</Button>
 				</div>
-			</Dialog>
-			{deleteError && (
-				<p
-					role="alert"
-					class="absolute left-0 top-full mt-1 z-50 bg-bg border border-border rounded-md shadow-elevation-sm p-3 w-72 text-xs text-danger-text"
-				>
-					{deleteError}
-				</p>
 			)}
+			<ConfirmDialog
+				open={confirming}
+				title="Delete issue?"
+				confirmLabel={deleting ? "Deleting…" : "Delete"}
+				busy={deleting}
+				onConfirm={doDeleteIssue}
+				onCancel={() => setConfirming(false)}
+			>
+				This cannot be undone.
+				{deleteError && <FormError class="mt-2">{deleteError}</FormError>}
+			</ConfirmDialog>
 		</div>
 	);
 }
@@ -215,7 +248,7 @@ export function ParentBadge({ parentEpic }: { parentEpic: IssueData | null }) {
 	return (
 		<a
 			href={issueUrl(parentEpic.project_key, parentEpic.number, parentEpic.title, parentEpic.id)}
-			class={`inline-flex items-center gap-1 px-2 py-[0.125rem] rounded no-underline text-xs font-medium border ${
+			class={`inline-flex items-center gap-1 px-2 py-[0.125rem] rounded-sm no-underline text-xs font-medium border ${
 				isEpic
 					? "bg-epic-bg text-epic-text border-epic-border"
 					: "bg-surface text-text-muted border-border"
@@ -284,12 +317,8 @@ export function TitleSection({
 	if (editingTitle) {
 		return (
 			<div>
-				{saveTitleError && (
-					<p role="alert" class="text-danger-text mb-2 text-sm">
-						{saveTitleError}
-					</p>
-				)}
-				<input
+				{saveTitleError && <FormError class="mb-2">{saveTitleError}</FormError>}
+				<Input
 					type="text"
 					value={editTitle}
 					onInput={(e) => setEditTitle((e.target as HTMLInputElement).value)}
@@ -298,16 +327,14 @@ export function TitleSection({
 						if (e.key === "Escape") cancelEditTitle();
 					}}
 					disabled={savingTitle}
-					// biome-ignore lint/a11y/noAutofocus: intentional focus when the inline editor opens
 					autoFocus
-					class="w-full text-2xl font-bold text-text-base bg-bg border border-border rounded-md px-3
-						py-1.5 mb-2 focus:outline-hidden focus:ring-1 focus:ring-accent"
+					class="w-full text-2xl font-bold mb-2"
 				/>
 				<div class="flex gap-2">
-					<Button onClick={saveTitle} disabled={savingTitle} variant="primary" size="sm">
+					<Button onClick={saveTitle} disabled={savingTitle} variant="primary">
 						{savingTitle ? "Saving…" : "Save"}
 					</Button>
-					<Button onClick={cancelEditTitle} disabled={savingTitle} variant="outline" size="sm">
+					<Button onClick={cancelEditTitle} disabled={savingTitle} variant="outline">
 						Cancel
 					</Button>
 				</div>
@@ -318,7 +345,7 @@ export function TitleSection({
 	return (
 		<div class="group flex items-start gap-2">
 			<h1
-				class="m-0 text-2xl font-bold text-text-base leading-tight cursor-pointer"
+				class="page-title leading-tight cursor-pointer"
 				onClick={startEditTitle}
 				onKeyDown={(e) => {
 					if (e.key === "Enter") startEditTitle();
@@ -327,16 +354,16 @@ export function TitleSection({
 			>
 				{issue.title}
 			</h1>
-			<button
-				type="button"
+			<Button
+				variant="ghost"
+				size="icon"
 				onClick={startEditTitle}
 				title="Edit title"
 				aria-label="Edit title"
-				class="shrink-0 mt-[0.35rem] text-text-muted opacity-0 group-hover:opacity-100
-					focus-visible:opacity-100 transition-opacity rounded p-0.5 hover:text-text-base"
+				class="shrink-0 mt-[0.35rem] opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
 			>
 				<PencilIcon className="h-3.5 w-3.5" aria-hidden="true" />
-			</button>
+			</Button>
 		</div>
 	);
 }
@@ -490,28 +517,24 @@ export function BodySection({
 	return (
 		<section class="mb-8">
 			<div class="flex items-center gap-3 mb-4">
-				<span class="text-[0.7rem] font-semibold uppercase tracking-wider text-text-muted whitespace-nowrap">
+				<span class="text-xs font-semibold uppercase tracking-wider text-text-muted whitespace-nowrap">
 					Description
 				</span>
 				<div class="flex-1 h-px bg-border" />
 				{!editingBody && (
-					<button
-						type="button"
+					<Button
+						variant="ghost"
+						size="icon"
 						onClick={() => startEditBody()}
 						title="Edit description"
 						aria-label="Edit description"
-						class="text-text-muted hover:text-text-base transition-colors rounded p-0.5"
 					>
 						<PencilIcon className="h-3.5 w-3.5" aria-hidden="true" />
-					</button>
+					</Button>
 				)}
 			</div>
 
-			{saveBodyError && (
-				<p role="alert" class="text-danger-text mb-2 text-sm">
-					{saveBodyError}
-				</p>
-			)}
+			{saveBodyError && <FormError class="mb-2">{saveBodyError}</FormError>}
 
 			{!editingBody && hasDraft && (
 				<p class="mb-3 text-sm text-text-muted">
@@ -561,7 +584,7 @@ export function ChildIssuesSection({
 	return (
 		<section class="mb-8">
 			<div class="flex items-center gap-3 mb-4">
-				<span class="text-[0.7rem] font-semibold uppercase tracking-wider text-text-muted whitespace-nowrap">
+				<span class="text-xs font-semibold uppercase tracking-wider text-text-muted whitespace-nowrap">
 					Child issues{childIssues.length > 0 && ` (${childIssues.length})`}
 				</span>
 				{issue.rollup && issue.rollup.total > 0 && (
@@ -572,7 +595,7 @@ export function ChildIssuesSection({
 				<div class="flex-1 h-px bg-border" />
 			</div>
 			{childIssues.length === 0 ? (
-				<p class="text-text-muted italic">No child issues yet.</p>
+				<EmptyState compact title="No child issues yet." />
 			) : (
 				<div class="flex flex-col gap-2">
 					{childIssues.map((child) => {
@@ -584,7 +607,7 @@ export function ChildIssuesSection({
 								key={child.id}
 								class="flex items-center gap-[0.625rem] px-3 py-2 border border-border rounded-md bg-surface flex-wrap"
 							>
-								<span class="font-mono text-[0.8rem] text-text-muted shrink-0">{childRef}</span>
+								<span class="font-mono text-ui text-text-muted shrink-0">{childRef}</span>
 								<a
 									href={issueUrl(child.project_key, child.number, child.title, child.id)}
 									class="text-text-base no-underline text-sm flex-1 min-w-0 truncate hover:underline"
@@ -592,23 +615,23 @@ export function ChildIssuesSection({
 									{child.title}
 								</a>
 								{child.status_category && (
-									<span
-										class="px-2 py-[0.125rem] rounded text-xs font-medium border border-border shrink-0"
+									<Badge
+										class="font-medium border border-border shrink-0"
 										style={{ color: categoryColor(child.status_category) }}
 									>
 										{child.status_name ?? child.status_category.replace("_", " ")}
-									</span>
+									</Badge>
 								)}
 								{child.priority && child.priority !== "none" && (
-									<span
-										class="px-2 py-[0.125rem] rounded text-xs font-medium shrink-0 capitalize"
+									<Badge
+										class="font-medium shrink-0 capitalize"
 										style={{
 											background: `var(--priority-${child.priority}-bg)`,
 											color: `var(--priority-${child.priority}-text)`,
 										}}
 									>
 										{child.priority}
-									</span>
+									</Badge>
 								)}
 							</div>
 						);
@@ -624,7 +647,7 @@ function LinkItem({ link, onRemove }: { link: IssueLink; onRemove: () => void })
 	return (
 		<span
 			class="inline-flex items-center gap-[0.375rem] px-2 py-1 border border-border
-				rounded-md bg-surface text-[0.8rem]"
+				rounded-md bg-surface text-ui"
 		>
 			<a
 				href={issueUrl(
@@ -638,12 +661,12 @@ function LinkItem({ link, onRemove }: { link: IssueLink; onRemove: () => void })
 				<span class="font-mono text-text-muted">{ref}</span>
 				<span class="text-text-base">{link.linkedIssueTitle}</span>
 				{link.linkedIssueStatusCategory && (
-					<span
-						class="px-[0.375rem] py-[0.0625rem] rounded-[3px] text-[0.7rem] bg-priority-low-bg font-medium"
+					<Badge
+						class="bg-priority-low-bg font-medium"
 						style={{ color: categoryColor(link.linkedIssueStatusCategory) }}
 					>
 						{link.linkedIssueStatusCategory.replace("_", " ")}
-					</span>
+					</Badge>
 				)}
 			</a>
 			<Button
@@ -687,7 +710,7 @@ function LinkForm({
 				onChange={setLinkFormType}
 				options={LINK_TYPE_OPTIONS}
 			/>
-			<input
+			<Input
 				type="text"
 				value={linkFormRef}
 				onInput={(e) => {
@@ -699,9 +722,8 @@ function LinkForm({
 					if (e.key === "Escape") onCancel();
 				}}
 				placeholder="PROJ-12"
-				// biome-ignore lint/a11y/noAutofocus: intentional focus when the inline editor opens
 				autoFocus
-				class="px-[0.625rem] py-[0.375rem] border border-border rounded text-sm w-28 max-sm:w-full bg-bg text-text-base"
+				class="w-28 max-sm:w-full"
 			/>
 			<Button onClick={onAdd} disabled={addingLink} variant="primary">
 				{addingLink ? "Adding…" : "Add"}
@@ -710,9 +732,9 @@ function LinkForm({
 				Cancel
 			</Button>
 			{linkFormError && (
-				<span role="alert" class="text-[0.8rem] text-danger-text self-center">
+				<FormError as="span" class="self-center">
 					{linkFormError}
-				</span>
+				</FormError>
 			)}
 		</div>
 	);
@@ -803,7 +825,7 @@ export function RelationsSection({
 		<section class="mb-8">
 			<SectionDivider title={`Relations${links.length > 0 ? ` (${links.length})` : ""}`} />
 
-			{fetchingLinks && links.length === 0 && <p class="text-text-muted text-sm">Loading…</p>}
+			{fetchingLinks && links.length === 0 && <Loading class="text-text-muted text-sm" />}
 
 			{linksByType.length > 0 && (
 				<div class="mb-4">
@@ -835,14 +857,10 @@ export function RelationsSection({
 					onCancel={() => setLinkFormOpen(false)}
 				/>
 			) : (
-				<button
-					type="button"
-					onClick={() => setLinkFormOpen(true)}
-					class="text-sm text-text-muted hover:text-text-base transition-colors flex items-center gap-1"
-				>
+				<Button variant="ghost" onClick={() => setLinkFormOpen(true)}>
 					<PlusIcon className="h-4 w-4" aria-hidden="true" />
 					<span>Add relation</span>
-				</button>
+				</Button>
 			)}
 		</section>
 	);
@@ -923,12 +941,7 @@ function AttachmentRow({
 				<span class="text-text-muted text-sm italic flex-1 min-w-0 truncate">{label}</span>
 			)}
 			{meta && <span class="text-xs text-text-muted shrink-0">{meta}</span>}
-			<Button
-				onClick={onDelete}
-				aria-label={`Remove ${label}`}
-				size="sm"
-				class="bg-transparent border-none text-text-muted px-[0.125rem] leading-none min-h-[44px] min-w-[44px]"
-			>
+			<Button onClick={onDelete} aria-label={`Remove ${label}`} variant="ghost" size="icon">
 				<XMarkIcon className="h-4 w-4" aria-hidden="true" />
 			</Button>
 		</div>
@@ -953,7 +966,7 @@ function AttachmentUploadForm({
 	onCancel: () => void;
 }) {
 	return (
-		<div class="flex flex-wrap gap-2 items-center max-sm:flex-col max-sm:items-stretch">
+		<ButtonRow class="flex flex-wrap gap-2 items-center max-sm:flex-col max-sm:items-stretch">
 			<label class="relative cursor-pointer max-sm:w-full">
 				<input
 					type="file"
@@ -964,12 +977,7 @@ function AttachmentUploadForm({
 						setUploadError(null);
 					}}
 				/>
-				<Button
-					as="span"
-					variant="outline"
-					size="sm"
-					class="max-sm:w-full max-sm:min-h-[44px] truncate block text-center"
-				>
+				<Button as="span" variant="outline" class="max-sm:w-full truncate block text-center">
 					{uploadFile ? uploadFile.name : "Choose file"}
 				</Button>
 			</label>
@@ -978,20 +986,20 @@ function AttachmentUploadForm({
 					onClick={onUpload}
 					disabled={!uploadFile || uploading}
 					variant="primary"
-					class="max-sm:flex-1 max-sm:min-h-[44px]"
+					class="max-sm:flex-1"
 				>
 					{uploading ? "Uploading…" : "Upload"}
 				</Button>
-				<Button onClick={onCancel} variant="outline" class="max-sm:flex-1 max-sm:min-h-[44px]">
+				<Button onClick={onCancel} variant="outline" class="max-sm:flex-1">
 					Cancel
 				</Button>
 			</div>
 			{uploadError && (
-				<span role="alert" class="text-[0.8rem] text-danger-text self-center">
+				<FormError as="span" class="self-center">
 					{uploadError}
-				</span>
+				</FormError>
 			)}
-		</div>
+		</ButtonRow>
 	);
 }
 
@@ -1049,7 +1057,7 @@ function WikiPageLinkForm({
 
 	return (
 		<div class="flex flex-col gap-2 max-w-sm max-sm:max-w-none">
-			<input
+			<Input
 				type="text"
 				value={query}
 				onInput={(e) => {
@@ -1060,10 +1068,9 @@ function WikiPageLinkForm({
 					if (e.key === "Escape") onCancel();
 				}}
 				placeholder="Search wiki pages…"
-				// biome-ignore lint/a11y/noAutofocus: intentional focus when the inline picker opens
 				autoFocus
 				disabled={linking}
-				class="px-[0.625rem] py-[0.5rem] border border-border rounded text-sm bg-bg text-text-base min-h-[44px]"
+				class="min-h-[44px]"
 			/>
 			{searching && <p class="text-xs text-text-muted m-0">Searching…</p>}
 			{results.length > 0 && (
@@ -1074,7 +1081,7 @@ function WikiPageLinkForm({
 								type="button"
 								disabled={linking}
 								onClick={() => onLink(r.id)}
-								class="w-full text-left px-[0.625rem] py-2 border border-border rounded text-sm
+								class="w-full text-left px-[0.625rem] py-2 border border-border rounded-sm text-sm
 									bg-surface hover:bg-bg transition-colors min-h-[44px]"
 							>
 								{r.title}
@@ -1084,21 +1091,11 @@ function WikiPageLinkForm({
 				</ul>
 			)}
 			<div class="flex gap-2">
-				<Button
-					onClick={onCancel}
-					disabled={linking}
-					variant="outline"
-					size="sm"
-					class="max-sm:flex-1 max-sm:min-h-[44px]"
-				>
+				<Button onClick={onCancel} disabled={linking} variant="outline" class="max-sm:flex-1">
 					Cancel
 				</Button>
 			</div>
-			{linkError && (
-				<span role="alert" class="text-[0.8rem] text-danger-text">
-					{linkError}
-				</span>
-			)}
+			{linkError && <FormError as="span">{linkError}</FormError>}
 		</div>
 	);
 }
@@ -1126,7 +1123,7 @@ function UrlLinkForm({
 }) {
 	return (
 		<div class="flex flex-wrap gap-2 items-start max-sm:flex-col">
-			<input
+			<Input
 				type="url"
 				value={urlValue}
 				onInput={(e) => {
@@ -1138,13 +1135,11 @@ function UrlLinkForm({
 					if (e.key === "Escape") onCancel();
 				}}
 				placeholder="https://example.com/…"
-				// biome-ignore lint/a11y/noAutofocus: intentional focus when the inline editor opens
 				autoFocus
 				disabled={linking}
-				class="px-[0.625rem] py-[0.375rem] border border-border rounded text-sm flex-1 min-w-[10rem]
-					max-sm:w-full bg-bg text-text-base min-h-[44px]"
+				class="flex-1 min-w-[10rem] max-sm:w-full"
 			/>
-			<input
+			<Input
 				type="text"
 				value={labelValue}
 				onInput={(e) => setLabelValue((e.target as HTMLInputElement).value)}
@@ -1154,31 +1149,25 @@ function UrlLinkForm({
 				}}
 				placeholder="Label (optional)"
 				disabled={linking}
-				class="px-[0.625rem] py-[0.375rem] border border-border rounded text-sm w-40
-					max-sm:w-full bg-bg text-text-base min-h-[44px]"
+				class="w-40 max-sm:w-full"
 			/>
 			<div class="flex gap-2 max-sm:w-full">
 				<Button
 					onClick={onAdd}
 					disabled={linking || !urlValue.trim()}
 					variant="primary"
-					class="max-sm:flex-1 max-sm:min-h-[44px]"
+					class="max-sm:flex-1"
 				>
 					{linking ? "Adding…" : "Add"}
 				</Button>
-				<Button
-					onClick={onCancel}
-					disabled={linking}
-					variant="outline"
-					class="max-sm:flex-1 max-sm:min-h-[44px]"
-				>
+				<Button onClick={onCancel} disabled={linking} variant="outline" class="max-sm:flex-1">
 					Cancel
 				</Button>
 			</div>
 			{linkError && (
-				<span role="alert" class="text-[0.8rem] text-danger-text self-center">
+				<FormError as="span" class="self-center">
 					{linkError}
-				</span>
+				</FormError>
 			)}
 		</div>
 	);
@@ -1357,11 +1346,7 @@ export function AttachmentsSection({
 				title={`Attachments${attachments.length > 0 ? ` (${attachments.length})` : ""}`}
 			/>
 
-			{deleteError && (
-				<p role="alert" class="mb-2 text-[0.8rem] text-danger-text">
-					{deleteError}
-				</p>
-			)}
+			{deleteError && <FormError class="mb-2">{deleteError}</FormError>}
 			{attachments.length > 0 && (
 				<div class="mb-4 flex flex-col gap-2">
 					{attachments.map((a) => (
@@ -1414,30 +1399,18 @@ export function AttachmentsSection({
 				// One wrapping row on every width — stacked, three one-word actions ate half
 				// a phone screen. Each keeps a 44px tap height on phones.
 				<div class="flex flex-wrap gap-x-4 gap-y-0" data-testid="attachment-actions">
-					<button
-						type="button"
-						onClick={() => setMode("file")}
-						class="text-sm text-text-muted hover:text-text-base transition-colors flex items-center gap-1 max-sm:min-h-[44px]"
-					>
+					<Button variant="ghost" onClick={() => setMode("file")}>
 						<PlusIcon className="h-4 w-4" aria-hidden="true" />
 						<span>Attach file</span>
-					</button>
-					<button
-						type="button"
-						onClick={() => setMode("wiki")}
-						class="text-sm text-text-muted hover:text-text-base transition-colors flex items-center gap-1 max-sm:min-h-[44px]"
-					>
+					</Button>
+					<Button variant="ghost" onClick={() => setMode("wiki")}>
 						<PlusIcon className="h-4 w-4" aria-hidden="true" />
 						<span>Link wiki page</span>
-					</button>
-					<button
-						type="button"
-						onClick={() => setMode("url")}
-						class="text-sm text-text-muted hover:text-text-base transition-colors flex items-center gap-1 max-sm:min-h-[44px]"
-					>
+					</Button>
+					<Button variant="ghost" onClick={() => setMode("url")}>
 						<PlusIcon className="h-4 w-4" aria-hidden="true" />
 						<span>Add URL</span>
-					</button>
+					</Button>
 				</div>
 			)}
 		</section>
@@ -1512,11 +1485,7 @@ function CommentItem({
 			</div>
 			{isEditing ? (
 				<div>
-					{editError && (
-						<p role="alert" class="text-danger-text mb-2 text-sm">
-							{editError}
-						</p>
-					)}
+					{editError && <FormError class="mb-2">{editError}</FormError>}
 					{/* PROJ-1037: the markdown editor, so a pasted link becomes a card here too. */}
 					<div class="mb-2">
 						<MarkdownEditor
@@ -1552,6 +1521,7 @@ function useCommentEditing(
 	workspaceSlug: string | undefined,
 	fetchComments: () => Promise<void>
 ) {
+	const { ask, dialog } = useConfirm();
 	const [editingCommentId, setEditingCommentId] = useState<string | null>(null);
 	const [editCommentBody, setEditCommentBody] = useState("");
 	const [savingComment, setSavingComment] = useState(false);
@@ -1587,7 +1557,12 @@ function useCommentEditing(
 	}
 
 	async function doDeleteComment(commentId: string) {
-		if (!window.confirm("Delete this comment?")) return;
+		const ok = await ask({
+			title: "Delete comment?",
+			confirmLabel: "Delete",
+			message: "Delete this comment?",
+		});
+		if (!ok) return;
 		try {
 			await apiFetch(`/api/issues/${issueId}/comments/${commentId}`, {
 				workspaceSlug,
@@ -1609,6 +1584,7 @@ function useCommentEditing(
 		cancelEditComment,
 		saveEditComment,
 		doDeleteComment,
+		confirmDialog: dialog,
 	};
 }
 
@@ -1681,6 +1657,7 @@ export function CommentsSection({
 		cancelEditComment,
 		saveEditComment,
 		doDeleteComment,
+		confirmDialog,
 	} = useCommentEditing(issueId, workspaceSlug, fetchComments);
 
 	const { newComment, setNewComment, postingComment, commentError, submitComment } =
@@ -1696,7 +1673,7 @@ export function CommentsSection({
 			<SectionDivider title={`Comments${comments.length > 0 ? ` (${comments.length})` : ""}`} />
 
 			{comments.length === 0 ? (
-				<p class="text-text-muted mb-4">No comments yet.</p>
+				<EmptyState compact title="No comments yet." />
 			) : (
 				<div class="mb-6">
 					{comments.map((c) => (
@@ -1720,11 +1697,7 @@ export function CommentsSection({
 			)}
 
 			<form onSubmit={submitComment}>
-				{commentError && (
-					<p role="alert" class="text-danger-text mb-2 text-sm">
-						{commentError}
-					</p>
-				)}
+				{commentError && <FormError class="mb-2">{commentError}</FormError>}
 				{composing ? (
 					<>
 						{/* PROJ-1037: the markdown editor (16px text on phones, like the textarea it
@@ -1744,7 +1717,7 @@ export function CommentsSection({
 								type="submit"
 								disabled={postingComment || !newComment.trim()}
 								variant="primary"
-								class="max-sm:w-full min-h-[44px]"
+								class="max-sm:w-full"
 							>
 								{postingComment ? "Posting…" : "Comment"}
 							</Button>
@@ -1752,7 +1725,7 @@ export function CommentsSection({
 								<Button
 									type="button"
 									variant="outline"
-									class="max-sm:w-full min-h-[44px]"
+									class="max-sm:w-full"
 									onClick={() => setComposing(false)}
 								>
 									Cancel
@@ -1767,12 +1740,13 @@ export function CommentsSection({
 						type="button"
 						onClick={() => setComposing(true)}
 						class="w-full min-h-[44px] px-3 py-2 text-left text-sm text-text-muted bg-bg
-							border border-border-control rounded cursor-text hover:border-text-muted"
+							border border-border-control rounded-sm cursor-text hover:border-text-muted"
 					>
 						Add a comment…
 					</button>
 				)}
 			</form>
+			{confirmDialog}
 		</section>
 	);
 }
@@ -1840,11 +1814,7 @@ function TypeField({
 				/>
 				{/* PROJ-602: without this, a rejected type change (e.g. demoting an epic
 					that still has children) reverts the dropdown with zero explanation. */}
-				{typeChangeError && (
-					<p role="alert" class="text-danger-text text-xs mt-1">
-						{typeChangeError}
-					</p>
-				)}
+				{typeChangeError && <FormError class="mt-1">{typeChangeError}</FormError>}
 			</>
 		);
 	}
@@ -1908,7 +1878,7 @@ function PointsField({
 		return (
 			<span class="inline-flex flex-col gap-1">
 				<span class="inline-flex items-center gap-1">
-					<input
+					<Input
 						type="text"
 						inputMode="decimal"
 						spellcheck={false}
@@ -1927,37 +1897,33 @@ function PointsField({
 						}}
 						onBlur={savePoints}
 						disabled={savingPoints}
-						// biome-ignore lint/a11y/noAutofocus: intentional focus when the inline editor opens
 						autoFocus
-						class={`w-16 px-[0.375rem] py-[0.125rem] border rounded text-[0.8rem] text-center bg-bg text-text-base ${
-							pointsError ? "border-danger-text" : "border-border"
-						}`}
+						class="w-16 text-center"
 					/>
 					<span class="text-xs text-text-muted">pts</span>
 				</span>
 				{pointsError && (
-					<span id="points-error" role="alert" class="text-xs text-danger-text">
+					<FormError as="span" id="points-error">
 						{pointsError}
-					</span>
+					</FormError>
 				)}
 			</span>
 		);
 	}
 
 	return (
-		<button
-			type="button"
+		<Button
+			variant="ghost"
 			onClick={startEditPoints}
 			title="Edit story points"
 			aria-label={storyPointsValue ? `Story points: ${storyPointsValue}. Edit` : "Set story points"}
-			class="inline-flex items-center gap-1.5 text-sm text-text-base hover:text-accent
-				transition-colors cursor-pointer bg-transparent border-none p-0 text-left"
+			class="text-text-base"
 		>
 			<span>{storyPointsValue ? `${storyPointsValue} pts` : "—"}</span>
 			<span class="text-text-muted">
 				<PencilIcon className="h-3.5 w-3.5" aria-hidden="true" />
 			</span>
-		</button>
+		</Button>
 	);
 }
 
@@ -2090,11 +2056,7 @@ export function SidebarPanel({
 					) : (
 						<span class="text-sm text-text-base">—</span>
 					)}
-					{tagsError && (
-						<p role="alert" class="mt-1 text-xs text-danger-text">
-							{tagsError}
-						</p>
-					)}
+					{tagsError && <FormError class="mt-1">{tagsError}</FormError>}
 				</SidebarField>
 
 				<SidebarField label="Sprint">

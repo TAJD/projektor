@@ -1,12 +1,16 @@
 import type { ComponentChildren } from "preact";
+import { FormError } from "./FormError";
 
 export interface FieldProps {
 	label: string;
-	htmlFor: string;
+	/** Omit for a control that names itself (Select, MultiSelect): the label is then a caption. */
+	htmlFor?: string;
 	required?: boolean;
 	help?: string;
 	error?: string;
 	class?: string;
+	/** No bottom margin, for rows that space themselves. */
+	flush?: boolean;
 	children: ComponentChildren;
 }
 
@@ -17,13 +21,15 @@ export function Field({
 	help,
 	error,
 	class: extraClass,
+	flush,
 	children,
 }: FieldProps) {
-	const classes = ["mb-3", extraClass].filter(Boolean).join(" ");
+	const Label = htmlFor ? "label" : "span";
+	const classes = [!flush && "mb-3", extraClass].filter(Boolean).join(" ");
 
 	return (
 		<div class={classes}>
-			<label htmlFor={htmlFor} class="block mb-1 text-xs font-semibold text-text-muted">
+			<Label htmlFor={htmlFor} class="block mb-1 text-xs font-semibold text-text-muted">
 				{label}
 				{required && (
 					<span aria-hidden="true" class="text-accent">
@@ -31,12 +37,10 @@ export function Field({
 						*
 					</span>
 				)}
-			</label>
+			</Label>
 			{children}
 			{error ? (
-				<p role="alert" class="mt-1 text-xs text-danger-text">
-					{error}
-				</p>
+				<FormError class="mt-1">{error}</FormError>
 			) : (
 				help && <p class="mt-1 text-xs text-text-muted">{help}</p>
 			)}

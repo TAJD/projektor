@@ -7,6 +7,10 @@ import { useIsWorkspaceAdmin } from "../utils/workspace-role";
 import FeedbackList from "./FeedbackList";
 import FeedbackSourceSettings, { type FeedbackSource } from "./FeedbackSourceSettings";
 import FeedbackSummary from "./FeedbackSummary";
+import { Badge } from "./ui/Badge";
+import { FormError } from "./ui/FormError";
+import { Loading } from "./ui/Loading";
+import { PageHeader } from "./ui/PageHeader";
 import Select from "./ui/Select";
 
 interface Props {
@@ -25,7 +29,7 @@ const TAB_LABELS: Record<TabId, string> = {
 
 const TAB_LIST = "flex gap-1 border-b border-border mb-4";
 const tabBtnClass = (active: boolean) =>
-	"px-4 py-2 text-[0.85rem] font-semibold border-b-2 -mb-px bg-transparent cursor-pointer " +
+	"px-4 py-2 text-ui font-semibold border-b-2 -mb-px bg-transparent cursor-pointer " +
 	(active
 		? "border-accent text-text-base"
 		: "border-transparent text-text-muted hover:text-text-base");
@@ -46,12 +50,14 @@ function FeedbackSourceHeader({
 }) {
 	return (
 		<div class="flex flex-wrap items-center justify-between gap-3 mb-4">
-			<div class="flex items-center gap-2">
-				<h1 class="text-xl font-bold text-text-base m-0">{source.name}</h1>
-				<span class="text-[0.7rem] font-medium px-1.5 py-0.5 rounded bg-surface border border-border text-text-muted">
-					{statusLabel(source)}
-				</span>
-			</div>
+			<PageHeader
+				title={source.name}
+				keyBadge={
+					<Badge class="font-medium bg-surface border border-border text-text-muted">
+						{statusLabel(source)}
+					</Badge>
+				}
+			/>
 			{sources.length > 1 && (
 				<Select
 					ariaLabel="Switch feedback source"
@@ -250,13 +256,9 @@ export default function FeedbackSourceDetail({
 		focusTab(nextId);
 	}
 
-	if (loading) return <p aria-live="polite">Loading source…</p>;
+	if (loading) return <Loading text="Loading source…" />;
 	if (fetchError) {
-		return (
-			<p role="alert" class="text-danger-text">
-				{fetchError}
-			</p>
-		);
+		return <FormError>{fetchError}</FormError>;
 	}
 
 	const source = sources.find((s) => s.id === sourceId);

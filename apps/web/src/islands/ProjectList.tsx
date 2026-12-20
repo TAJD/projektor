@@ -4,12 +4,15 @@ import { apiFetch } from "../utils/api-client";
 import { projectBadgeStyle } from "../utils/project-color";
 import { usePublicViewer } from "../utils/public-viewer";
 import AccessPending from "./AccessPending";
+import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
 import { Card } from "./ui/Card";
 import { EmptyState } from "./ui/EmptyState";
 import { Field } from "./ui/Field";
+import { FormError } from "./ui/FormError";
 import { Input } from "./ui/Input";
 import { PlusIcon } from "./ui/icons";
+import { Loading } from "./ui/Loading";
 import { Switch } from "./ui/Switch";
 
 interface Project {
@@ -38,8 +41,7 @@ function deriveKey(name: string): string {
 }
 
 const KEY_BADGE_CLASS =
-	"font-mono text-[0.7rem] font-medium px-1.5 py-0.5 rounded bg-surface border border-border" +
-	" text-text-muted leading-6";
+	"font-mono font-medium bg-surface border border-border text-text-muted leading-6";
 
 interface ProjectCreateFormProps {
 	nameRef: { current: HTMLInputElement | null };
@@ -110,17 +112,13 @@ function ProjectCreateForm({
 				</Field>
 			</div>
 
-			{formError && (
-				<p role="alert" class="m-0 text-xs text-red-600">
-					{formError}
-				</p>
-			)}
+			{formError && <FormError class="m-0">{formError}</FormError>}
 
 			<div class="flex gap-2 justify-end">
-				<Button type="button" variant="outline" size="sm" onClick={onCancel} disabled={submitting}>
+				<Button type="button" variant="outline" onClick={onCancel} disabled={submitting}>
 					Cancel
 				</Button>
-				<Button type="submit" variant="primary" size="sm" disabled={submitting}>
+				<Button type="submit" variant="primary" disabled={submitting}>
 					{submitting ? "Creating…" : "Create project"}
 				</Button>
 			</div>
@@ -262,14 +260,14 @@ function ProjectCard({ project }: { project: Project }) {
 					: `/projects/view?projectId=${encodeURIComponent(project.id)}`
 			}
 			interactive
-			class={`shadow-xs${archived ? " opacity-60" : ""}`}
+			class={`shadow-elevation-sm${archived ? " opacity-60" : ""}`}
 		>
 			<div class="flex items-center gap-2">
 				<span class="font-bold text-text-base text-base">{project.name}</span>
-				<span class={KEY_BADGE_CLASS} style={projectBadgeStyle(project.color)}>
+				<Badge class={KEY_BADGE_CLASS} style={projectBadgeStyle(project.color)}>
 					{project.key}
-				</span>
-				{archived && <span class={KEY_BADGE_CLASS}>Archived</span>}
+				</Badge>
+				{archived && <Badge class={KEY_BADGE_CLASS}>Archived</Badge>}
 			</div>
 			<span class="text-xs text-text-muted">{countLabel}</span>
 			{project.description && (
@@ -319,13 +317,8 @@ export default function ProjectList({ workspaceSlug }: { workspaceSlug?: string 
 	);
 
 	if (gate.pending) return <AccessPending />;
-	if (loading) return <p aria-live="polite">Loading projects…</p>;
-	if (error)
-		return (
-			<p role="alert" class="text-red-600">
-				Failed to load projects: {error}
-			</p>
-		);
+	if (loading) return <Loading text="Loading projects…" />;
+	if (error) return <FormError>Failed to load projects: {error}</FormError>;
 
 	return (
 		<>
@@ -337,7 +330,7 @@ export default function ProjectList({ workspaceSlug }: { workspaceSlug?: string 
 					</p>
 				) : (
 					!createForm.formOpen && (
-						<Button type="button" variant="primary" size="sm" onClick={createForm.open}>
+						<Button type="button" variant="primary" onClick={createForm.open}>
 							<PlusIcon className="h-4 w-4" aria-hidden="true" /> New project
 						</Button>
 					)

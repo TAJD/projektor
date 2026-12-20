@@ -1,5 +1,6 @@
 import { useMemo } from "preact/hooks";
 import uPlot from "uplot";
+import { formatFullDate, formatShortDate } from "../../lib/date";
 import UplotChart, { createTooltipPlugin } from "../charts/UplotChart";
 
 export interface ThroughputPoint {
@@ -29,22 +30,7 @@ export function hexToRgba(hex: string, alpha: number): string {
 	return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
-export function formatShortDate(iso: string): string {
-	const d = new Date(`${iso}T00:00:00Z`);
-	if (Number.isNaN(d.getTime())) return iso;
-	return d.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
-}
-
-export function formatFullDate(iso: string): string {
-	const d = new Date(`${iso}T00:00:00Z`);
-	if (Number.isNaN(d.getTime())) return iso;
-	return d.toLocaleDateString("en-US", {
-		month: "short",
-		day: "numeric",
-		year: "numeric",
-		timeZone: "UTC",
-	});
-}
+export { formatFullDate, formatShortDate };
 
 // Single-hue ordinal ramp (lightest = earliest stage, darkest = done) for the CFD bands —
 // read from the --chart-seq-* tokens (Base.astro) so the ramp repaints on theme toggle.

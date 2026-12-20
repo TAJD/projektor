@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { apiFetch } from "../utils/api-client";
 import type { FeedbackVersionSummary } from "./FeedbackSourceSettings";
+import { EmptyState } from "./ui/EmptyState";
+import { FormError } from "./ui/FormError";
+import { Loading } from "./ui/Loading";
 
 interface SourceSummary {
 	sourceId: string;
@@ -53,32 +56,24 @@ export default function FeedbackSummary({ workspaceSlug, projectId, sourceId }: 
 	}, [fetchSummary]);
 
 	if (error) {
-		return (
-			<p role="alert" class="text-danger-text">
-				{error}
-			</p>
-		);
+		return <FormError>{error}</FormError>;
 	}
-	if (loading) return <p aria-live="polite">Loading summary…</p>;
+	if (loading) return <Loading text="Loading summary…" />;
 	if (!summary || summary.versions.length === 0) {
-		return (
-			<div class="p-6 text-center text-text-muted bg-surface rounded-lg border border-border">
-				No feedback yet.
-			</div>
-		);
+		return <EmptyState compact title="No feedback yet." />;
 	}
 
 	return (
 		<section class="flex flex-col gap-4">
 			<div class="bg-surface rounded-lg border border-border p-4">
 				<div class="flex items-baseline gap-2 mb-2">
-					<span class="text-[0.8rem] text-text-muted">{summary.totalCount} total</span>
+					<span class="text-ui text-text-muted">{summary.totalCount} total</span>
 				</div>
 				<ul class="flex flex-col gap-1">
 					{summary.versions.map((v) => (
 						<li
 							key={v.appVersion ?? "unknown"}
-							class="flex flex-wrap gap-x-3 text-[0.875rem] text-text-muted"
+							class="flex flex-wrap gap-x-3 text-sm text-text-muted"
 						>
 							<span class="font-medium text-text-base">{v.appVersion ?? "Unknown version"}</span>
 							<span>{versionMetric(v)}</span>

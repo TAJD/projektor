@@ -1,5 +1,9 @@
 import { useEffect, useState } from "preact/hooks";
+import { formatDateTime } from "../lib/date";
 import { ApiError, apiFetch } from "../utils/api-client";
+import { FormError } from "./ui/FormError";
+import { Loading } from "./ui/Loading";
+import { Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRow } from "./ui/Table";
 
 interface LimitEntry {
 	label: string;
@@ -70,22 +74,22 @@ function ResourceUsage({ resource }: { resource: ResourceLimitsResource }) {
 					<summary class="text-sm text-text-muted cursor-pointer">
 						Rows per table ({usage.tables.length})
 					</summary>
-					<table class="mt-2 w-full text-sm border-collapse">
-						<thead>
-							<tr class="text-left text-text-muted">
-								<th class="font-normal pr-4 py-1">Table</th>
-								<th class="font-normal py-1">Rows</th>
-							</tr>
-						</thead>
-						<tbody>
+					<Table class="mt-2">
+						<TableHead>
+							<TableRow class="text-left text-text-muted">
+								<TableHeaderCell class="font-normal pr-4 py-1">Table</TableHeaderCell>
+								<TableHeaderCell class="font-normal py-1">Rows</TableHeaderCell>
+							</TableRow>
+						</TableHead>
+						<TableBody>
 							{usage.tables.map((t) => (
-								<tr key={t.name} class="border-t border-border">
-									<td class="pr-4 py-1 font-mono text-xs">{t.name}</td>
-									<td class="py-1">{t.rows.toLocaleString()}</td>
-								</tr>
+								<TableRow key={t.name} class="border-t border-border">
+									<TableCell class="pr-4 py-1 font-mono text-xs">{t.name}</TableCell>
+									<TableCell class="py-1">{t.rows.toLocaleString()}</TableCell>
+								</TableRow>
 							))}
-						</tbody>
-					</table>
+						</TableBody>
+					</Table>
 				</details>
 			</div>
 		);
@@ -147,13 +151,8 @@ export default function ResourceLimits({ workspaceSlug }: { workspaceSlug?: stri
 				can see it.
 			</p>
 		);
-	if (error)
-		return (
-			<p role="alert" class="text-danger-text">
-				Failed to load resource limits: {error}
-			</p>
-		);
-	if (!data) return <p aria-live="polite">Loading…</p>;
+	if (error) return <FormError>Failed to load resource limits: {error}</FormError>;
+	if (!data) return <Loading />;
 
 	return (
 		<div data-testid="resource-limits">
@@ -163,7 +162,7 @@ export default function ResourceLimits({ workspaceSlug }: { workspaceSlug?: stri
 					data-testid={`resource-${resource.id}`}
 					class="mb-6 border border-border rounded-lg bg-surface p-4"
 				>
-					<h2 class="m-0 mb-1 text-base font-bold text-text-base">
+					<h2 class="section-title m-0 mb-1">
 						{resource.name}
 						{resource.binding && (
 							<code class="ml-2 text-xs font-normal text-text-muted">{resource.binding}</code>
@@ -194,8 +193,8 @@ export default function ResourceLimits({ workspaceSlug }: { workspaceSlug?: stri
 			))}
 			<p class="text-xs text-text-muted">
 				Free-plan limits as of {data.limitsAsOf}. Usage measured at{" "}
-				{new Date(data.generatedAt * 1000).toLocaleString()} and refreshed every 6 hours; limits are
-				Cloudflare's published Free-plan numbers, not live quotas.
+				{formatDateTime(data.generatedAt)} and refreshed every 6 hours; limits are Cloudflare's
+				published Free-plan numbers, not live quotas.
 			</p>
 		</div>
 	);

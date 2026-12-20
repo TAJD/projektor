@@ -1,11 +1,16 @@
 import type { Dispatch, StateUpdater } from "preact/hooks";
 import { useState } from "preact/hooks";
+import { formatDate } from "../../lib/date";
 import { apiFetch } from "../../utils/api-client";
 import { dateInputToUnix, unixToDateInput } from "../../utils/date-input";
 import { sprintBoardUrl } from "../../utils/issue-url";
 import type { Issue } from "../board-utils";
+import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
 import { CopyButton } from "../ui/CopyButton";
+import { Field } from "../ui/Field";
+import { FormError } from "../ui/FormError";
+import { Input } from "../ui/Input";
 import { XMarkIcon } from "../ui/icons";
 
 export interface SprintDetail {
@@ -49,7 +54,7 @@ function SprintProgress({ issues }: { issues: Issue[] }) {
 	const pct = Math.round((doneCount / totalCount) * 100);
 	return (
 		<div class="mt-2">
-			<div class="flex justify-between text-[0.72rem] text-text-muted mb-1">
+			<div class="flex justify-between text-xs text-text-muted mb-1">
 				<span>
 					{doneCount}/{totalCount} done
 				</span>
@@ -88,10 +93,7 @@ interface SprintBannerProps {
 	issues: Issue[];
 }
 
-const SPRINT_EDIT_INPUT_CLASS = [
-	"px-2 py-[0.3rem] border border-border rounded text-sm bg-bg text-text-base",
-	"font-normal normal-case tracking-normal mt-[0.2rem]",
-].join(" ");
+const SPRINT_EDIT_INPUT_CLASS = "font-normal normal-case tracking-normal mt-[0.2rem]";
 
 function SprintEditFields({
 	sprintEditName,
@@ -116,9 +118,9 @@ function SprintEditFields({
 	return (
 		<div class="flex gap-3 flex-wrap items-end">
 			<div class="flex-1 min-w-[160px]">
-				<label class="block text-[0.72rem] font-semibold text-text-muted uppercase tracking-[0.04em]">
-					Name *
-					<input
+				<Field label="Name" htmlFor="sprint-edit-name" required flush>
+					<Input
+						id="sprint-edit-name"
 						type="text"
 						value={sprintEditName}
 						onInput={(e) => setSprintEditName((e.target as HTMLInputElement).value)}
@@ -126,47 +128,47 @@ function SprintEditFields({
 						maxLength={255}
 						class={`w-full ${SPRINT_EDIT_INPUT_CLASS}`}
 					/>
-				</label>
+				</Field>
 			</div>
 			<div>
-				<label class="block text-[0.72rem] font-semibold text-text-muted uppercase tracking-[0.04em]">
-					Status
+				<Field label="Status" htmlFor="sprint-edit-status" flush>
 					<select
+						id="sprint-edit-status"
 						value={sprintEditStatus}
 						onChange={(e) =>
 							setSprintEditStatus(
 								(e.target as HTMLSelectElement).value as "planned" | "active" | "completed"
 							)
 						}
-						class={`cursor-pointer ${SPRINT_EDIT_INPUT_CLASS}`}
+						class={`select-native cursor-pointer ${SPRINT_EDIT_INPUT_CLASS}`}
 					>
 						<option value="planned">Planned</option>
 						<option value="active">Active</option>
 						<option value="completed">Completed</option>
 					</select>
-				</label>
+				</Field>
 			</div>
 			<div>
-				<label class="block text-[0.72rem] font-semibold text-text-muted uppercase tracking-[0.04em]">
-					Start date
-					<input
+				<Field label="Start date" htmlFor="sprint-edit-start-date" flush>
+					<Input
+						id="sprint-edit-start-date"
 						type="date"
 						value={sprintEditStart}
 						onInput={(e) => setSprintEditStart((e.target as HTMLInputElement).value)}
 						class={SPRINT_EDIT_INPUT_CLASS}
 					/>
-				</label>
+				</Field>
 			</div>
 			<div>
-				<label class="block text-[0.72rem] font-semibold text-text-muted uppercase tracking-[0.04em]">
-					End date
-					<input
+				<Field label="End date" htmlFor="sprint-edit-end-date" flush>
+					<Input
+						id="sprint-edit-end-date"
 						type="date"
 						value={sprintEditEnd}
 						onInput={(e) => setSprintEditEnd((e.target as HTMLInputElement).value)}
 						class={SPRINT_EDIT_INPUT_CLASS}
 					/>
-				</label>
+				</Field>
 			</div>
 		</div>
 	);
@@ -193,11 +195,7 @@ function SprintEditForm({
 >) {
 	return (
 		<form onSubmit={saveSprintEdit}>
-			{sprintEditError && (
-				<p role="alert" class="text-danger-text text-sm mb-2">
-					{sprintEditError}
-				</p>
-			)}
+			{sprintEditError && <FormError class="mb-2">{sprintEditError}</FormError>}
 			<div class="flex flex-col gap-3">
 				<SprintEditFields
 					sprintEditName={sprintEditName}
@@ -210,9 +208,9 @@ function SprintEditForm({
 					setSprintEditEnd={setSprintEditEnd}
 				/>
 				<div>
-					<label class="block text-[0.72rem] font-semibold text-text-muted uppercase tracking-[0.04em]">
-						Goal
-						<input
+					<Field label="Goal" htmlFor="sprint-edit-goal" flush>
+						<Input
+							id="sprint-edit-goal"
 							type="text"
 							value={sprintEditGoal}
 							onInput={(e) => setSprintEditGoal((e.target as HTMLInputElement).value)}
@@ -220,18 +218,17 @@ function SprintEditForm({
 							placeholder="What do you want to achieve this sprint?"
 							class={`w-full ${SPRINT_EDIT_INPUT_CLASS}`}
 						/>
-					</label>
+					</Field>
 				</div>
 				<div class="flex gap-2">
 					<Button
 						type="submit"
 						variant="primary"
-						size="sm"
 						disabled={sprintEditSaving || !sprintEditName.trim()}
 					>
 						{sprintEditSaving ? "Saving…" : "Save"}
 					</Button>
-					<Button type="button" variant="outline" size="sm" onClick={() => setSprintEditing(false)}>
+					<Button type="button" variant="outline" onClick={() => setSprintEditing(false)}>
 						Cancel
 					</Button>
 				</div>
@@ -254,43 +251,30 @@ function SprintBannerView({
 		<>
 			<div class="flex items-center gap-2 flex-wrap">
 				<span class="font-semibold text-text-base">{sprintDetail.name}</span>
-				<span
-					class="text-[0.72rem] font-semibold px-2 py-0.5 rounded-full capitalize border"
+				<Badge
+					class="font-semibold badge-pill capitalize border"
 					style={sprintStatusStyle(sprintDetail.status)}
 				>
 					{sprintDetail.status}
-				</span>
+				</Badge>
 				{sprintDetail.startDate && (
 					<span class="text-sm text-text-muted">
-						{new Date(sprintDetail.startDate * 1000).toLocaleDateString()}
+						{formatDate(sprintDetail.startDate)}
 						{" – "}
-						{sprintDetail.endDate
-							? new Date(sprintDetail.endDate * 1000).toLocaleDateString()
-							: "ongoing"}
+						{sprintDetail.endDate ? formatDate(sprintDetail.endDate) : "ongoing"}
 					</span>
 				)}
-				<button
-					type="button"
-					onClick={openSprintEdit}
-					class={[
-						"py-[0.2rem] px-2 rounded border border-border bg-bg text-text-muted cursor-pointer",
-						"text-[0.78rem] hover:text-text-base",
-					].join(" ")}
-				>
+				<Button variant="outline" onClick={openSprintEdit}>
 					Edit
-				</button>
+				</Button>
 				<CopyButton
 					text={`${window.location.origin}${sprintBoardUrl(projectKey, sprintDetail.id)}`}
 					label={`Copy link to sprint ${sprintDetail.name}`}
 					idleText="Copy link"
 				/>
-				<button
-					type="button"
-					onClick={() => setFilterSprintId("")}
-					class="ml-auto py-[0.2rem] px-2 rounded border border-border bg-bg text-text-muted cursor-pointer text-[0.78rem] inline-flex items-center gap-1"
-				>
+				<Button variant="outline" class="ml-auto" onClick={() => setFilterSprintId("")}>
 					<XMarkIcon className="h-4 w-4" aria-hidden="true" /> Clear sprint
-				</button>
+				</Button>
 			</div>
 			{sprintDetail.goal && <p class="mt-1 text-sm text-text-muted m-0">{sprintDetail.goal}</p>}
 			<SprintProgress issues={issues} />

@@ -311,7 +311,7 @@ function SelectMenu({
 								e.stopPropagation();
 								opt.action?.onClick();
 							}}
-							class="ml-auto bg-transparent border-none cursor-pointer text-text-muted px-[0.2rem] py-0 text-[0.85rem] leading-none shrink-0"
+							class="ml-auto bg-transparent border-none cursor-pointer text-text-muted px-[0.2rem] py-0 text-ui leading-none shrink-0"
 						>
 							{opt.action.icon ?? <XMarkIcon className="h-4 w-4" />}
 						</button>
@@ -442,7 +442,7 @@ export default function Select({
 				role="combobox"
 				class={buttonClass ? `select-button ${buttonClass}` : "select-button"}
 				style={{ textTransform: capitalize ? "capitalize" : undefined, ...buttonStyle }}
-				aria-label={ariaLabel}
+				aria-label={compact && ariaLabel ? `${ariaLabel}: ${label}` : ariaLabel}
 				aria-haspopup="listbox"
 				aria-expanded={open}
 				aria-controls={`${baseId}-menu`}
@@ -451,7 +451,7 @@ export default function Select({
 				onClick={() => (open ? close() : openMenu())}
 				onKeyDown={onKeyDown}
 			>
-				<span>{label}</span>
+				<span class="min-w-0 truncate">{label}</span>
 				<span class="select-caret" aria-hidden="true">
 					<ChevronDownIcon className="h-4 w-4" />
 				</span>

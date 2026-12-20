@@ -1,6 +1,7 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import type uPlot from "uplot";
+import { formatDate } from "../lib/date";
 import {
 	ensureProjectResolved,
 	resolvedProjectError,
@@ -22,7 +23,12 @@ import {
 	ThroughputChart,
 	tickIndices,
 } from "./metrics/flow-charts";
+import { Field } from "./ui/Field";
+import { FormError } from "./ui/FormError";
+import { Input } from "./ui/Input";
 import { ChevronRightIcon } from "./ui/icons";
+import { Loading } from "./ui/Loading";
+import { PageHeader } from "./ui/PageHeader";
 import Select, { type SelectOption } from "./ui/Select";
 
 interface Distribution {
@@ -212,9 +218,9 @@ function RangeControls({
 }) {
 	return (
 		<div class="flex flex-wrap items-end gap-4 mb-6">
-			<label class="text-[0.7rem] text-text-muted">
-				From
-				<input
+			<Field label="From" htmlFor="metrics-from" flush>
+				<Input
+					id="metrics-from"
 					type="date"
 					aria-label="From date"
 					value={range.since}
@@ -223,12 +229,12 @@ function RangeControls({
 						const value = (e.target as HTMLInputElement).value;
 						if (value) setRange((prev) => ({ ...prev, since: value }));
 					}}
-					class="block px-2 py-[0.3rem] border border-border rounded text-sm bg-bg text-text-base mt-[0.2rem]"
+					class="block mt-[0.2rem]"
 				/>
-			</label>
-			<label class="text-[0.7rem] text-text-muted">
-				To
-				<input
+			</Field>
+			<Field label="To" htmlFor="metrics-to" flush>
+				<Input
+					id="metrics-to"
 					type="date"
 					aria-label="To date"
 					value={range.until}
@@ -237,22 +243,17 @@ function RangeControls({
 						const value = (e.target as HTMLInputElement).value;
 						if (value) setRange((prev) => ({ ...prev, until: value }));
 					}}
-					class="block px-2 py-[0.3rem] border border-border rounded text-sm bg-bg text-text-base mt-[0.2rem]"
+					class="block mt-[0.2rem]"
 				/>
-			</label>
-			<div class="text-[0.7rem] text-text-muted">
-				Granularity
-				<div class="mt-[0.2rem]">
-					<Select
-						value={range.granularity}
-						options={GRANULARITY_OPTIONS}
-						ariaLabel="Chart granularity"
-						onChange={(value) =>
-							setRange((prev) => ({ ...prev, granularity: value as Granularity }))
-						}
-					/>
-				</div>
-			</div>
+			</Field>
+			<Field label="Granularity" flush>
+				<Select
+					value={range.granularity}
+					options={GRANULARITY_OPTIONS}
+					ariaLabel="Chart granularity"
+					onChange={(value) => setRange((prev) => ({ ...prev, granularity: value as Granularity }))}
+				/>
+			</Field>
 		</div>
 	);
 }
@@ -260,7 +261,7 @@ function RangeControls({
 function StatTile({ label, value }: { label: string; value: string }) {
 	return (
 		<div class="px-4 py-3 bg-surface border border-border rounded-lg min-w-0">
-			<p class="m-0 mb-1 text-[0.72rem] font-semibold text-text-muted uppercase tracking-[0.04em]">
+			<p class="m-0 mb-1 text-xs font-semibold text-text-muted uppercase tracking-[0.04em]">
 				{label}
 			</p>
 			<p class="m-0 text-lg font-semibold text-text-base">{value}</p>
@@ -302,12 +303,12 @@ function DistributionTiles({
 	return (
 		<div class="mb-8">
 			{showHeading && (
-				<h2 class="m-0 mb-1 text-base font-semibold text-text-base inline-flex items-center gap-1.5">
+				<h2 class="section-title m-0 mb-1 inline-flex items-center gap-1.5">
 					{title ?? def.label}
 					<MetricHelp id={metricId} />
 				</h2>
 			)}
-			{showHeading && caption && <p class="m-0 mb-3 text-[0.72rem] text-text-muted">{caption}</p>}
+			{showHeading && caption && <p class="m-0 mb-3 text-xs text-text-muted">{caption}</p>}
 			<div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
 				<StatTile label="Count" value={String(dist.count)} />
 				<StatTile label="Avg" value={format(dist.avg)} />
@@ -336,7 +337,7 @@ function HealthTile({ metricId, value }: { metricId: MetricId; value: number }) 
 		>
 			<p
 				class={
-					"m-0 mb-1 text-[0.72rem] font-semibold text-text-muted uppercase " +
+					"m-0 mb-1 text-xs font-semibold text-text-muted uppercase " +
 					"tracking-[0.04em] inline-flex items-center gap-1"
 				}
 			>
@@ -501,7 +502,7 @@ function WipChart({ data }: { data: FlowMetrics["wipOverTime"] }) {
 				plugins: [
 					createTooltipPlugin({
 						formatX: (xVal) =>
-							new Date(xVal * 1000).toLocaleDateString("en-US", {
+							formatDate(xVal, "en-US", {
 								month: "short",
 								day: "numeric",
 								year: "numeric",
@@ -713,7 +714,7 @@ function SectionBand({
 							>
 								<ChevronRightIcon className="h-4 w-4" aria-hidden="true" />
 							</span>
-							<h2 class="m-0 inline text-lg font-bold text-text-base">{title}</h2>
+							<h2 class="section-title m-0 inline">{title}</h2>
 						</span>
 						{summary && <p class="m-0 mt-1 ml-5 text-sm text-text-muted">{summary}</p>}
 					</summary>
@@ -724,11 +725,7 @@ function SectionBand({
 	}
 	return (
 		<section class="mb-10">
-			{title && (
-				<h2 class="m-0 mb-4 pb-2 text-lg font-bold text-text-base border-b border-border">
-					{title}
-				</h2>
-			)}
+			{title && <h2 class="section-title m-0 mb-4 pb-2 border-b border-border">{title}</h2>}
 			<div class="flex flex-col">{children}</div>
 		</section>
 	);
@@ -864,7 +861,7 @@ function FactoryHealthBand({ factoryHealth }: { factoryHealth: FlowMetrics["fact
 			summary="Warning signs in how agents claim, hold and hand back work."
 		>
 			<div class="mb-8">
-				<p class="m-0 mb-3 text-[0.72rem] text-text-muted">
+				<p class="m-0 mb-3 text-xs text-text-muted">
 					Fault signals for the factory itself, for the selected window — a low background rate is
 					normal; watch the trend, not any single nonzero tile
 				</p>
@@ -887,16 +884,12 @@ export default function MetricsDashboard({ workspaceSlug }: Props) {
 
 	return (
 		<div>
-			<h1 class="m-0 mb-5 text-2xl font-bold text-text-base">Metrics</h1>
+			<PageHeader title="Metrics" />
 
 			<RangeControls range={range} setRange={setRange} />
 
-			{loading && <p aria-live="polite">Loading metrics…</p>}
-			{!loading && error && (
-				<p role="alert" class="text-danger-text">
-					{error}
-				</p>
-			)}
+			{loading && <Loading text="Loading metrics…" />}
+			{!loading && error && <FormError>{error}</FormError>}
 			{!loading && !error && metrics && (
 				<>
 					<FlowBand metrics={metrics} />

@@ -215,7 +215,7 @@ describe("ProjectLanding", () => {
 		render(<ProjectLanding />);
 		await screen.findByRole("heading", { name: "Projektor" });
 		const nav = screen.getByRole("navigation");
-		expect(nav.textContent?.trim()).toBe("Projects/Projektor");
+		expect(nav.textContent?.trim()).toBe("Projects / Projektor");
 	});
 });
 

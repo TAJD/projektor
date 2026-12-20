@@ -851,7 +851,7 @@ describe("PROJ-567 — issue type change in the sidebar", () => {
 		render(<IssueDetail issueId="plain-1" />);
 
 		await waitFor(() => {
-			expect(screen.getByLabelText("Change type")).toBeTruthy();
+			expect(screen.getByLabelText(/^Change type(:|$)/)).toBeTruthy();
 		});
 	});
 
@@ -877,7 +877,7 @@ describe("PROJ-567 — issue type change in the sidebar", () => {
 
 		render(<IssueDetail issueId="plain-1" />);
 
-		const trigger = await screen.findByRole("combobox", { name: "Change type" });
+		const trigger = await screen.findByRole("combobox", { name: /^Change type(:|$)/ });
 		fireEvent.click(trigger);
 		fireEvent.click(await screen.findByRole("option", { name: "Bug" }));
 
@@ -952,13 +952,14 @@ describe("IssueDetail — delete button and sprint assignment", () => {
 		return fetchMock;
 	}
 
-	it("shows a Delete button next to Share", async () => {
+	it("keeps Delete behind the ⋯ menu next to Share", async () => {
 		setupDetailFetch(PLAIN_ISSUE_DATA);
 		render(<IssueDetail issueId="plain-1" />);
 
 		await screen.findByText("Plain Task");
 		expect(screen.getByRole("button", { name: "Share" })).toBeTruthy();
-		expect(screen.getByRole("button", { name: "Delete" })).toBeTruthy();
+		expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
+		expect(screen.getByRole("button", { name: "More issue actions" })).toBeTruthy();
 	});
 
 	it("Share POSTs to /api/issues/<id>/share and shows the link", async () => {
@@ -991,7 +992,8 @@ describe("IssueDetail — delete button and sprint assignment", () => {
 
 			// The confirm is an in-app dialog, not window.confirm: it must be
 			// visible in the DOM before any DELETE fires.
-			fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+			fireEvent.click(screen.getByRole("button", { name: "More issue actions" }));
+			fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
 			const dialog = await screen.findByRole("dialog", { name: "Delete issue?" });
 			expect(
 				(fetchMock.mock.calls as [string, RequestInit][]).some(
@@ -1020,7 +1022,8 @@ describe("IssueDetail — delete button and sprint assignment", () => {
 		render(<IssueDetail issueId="plain-1" />);
 		await screen.findByText("Plain Task");
 
-		fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+		fireEvent.click(screen.getByRole("button", { name: "More issue actions" }));
+		fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
 		const dialog = await screen.findByRole("dialog", { name: "Delete issue?" });
 		fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
 
@@ -1062,7 +1065,8 @@ describe("IssueDetail — delete button and sprint assignment", () => {
 			render(<IssueDetail issueId="plain-1" />);
 			await screen.findByText("Plain Task");
 
-			fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+			fireEvent.click(screen.getByRole("button", { name: "More issue actions" }));
+			fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
 			const dialog = await screen.findByRole("dialog", { name: "Delete issue?" });
 			fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
 
@@ -1079,7 +1083,7 @@ describe("IssueDetail — delete button and sprint assignment", () => {
 		setupDetailFetch({ ...PLAIN_ISSUE_DATA, project_id: "proj-1", sprint_id: "sp-1" });
 		render(<IssueDetail issueId="plain-1" />);
 
-		const trigger = await screen.findByRole("combobox", { name: "Change sprint" });
+		const trigger = await screen.findByRole("combobox", { name: /^Change sprint(:|$)/ });
 		expect(trigger.textContent).toContain("Sprint 1");
 	});
 
@@ -1091,7 +1095,7 @@ describe("IssueDetail — delete button and sprint assignment", () => {
 		});
 		render(<IssueDetail issueId="plain-1" />);
 
-		const trigger = await screen.findByRole("combobox", { name: "Change sprint" });
+		const trigger = await screen.findByRole("combobox", { name: /^Change sprint(:|$)/ });
 		fireEvent.click(trigger);
 		fireEvent.click(await screen.findByRole("option", { name: "Sprint 2" }));
 
@@ -1112,7 +1116,7 @@ describe("IssueDetail — delete button and sprint assignment", () => {
 		});
 		render(<IssueDetail issueId="plain-1" />);
 
-		const trigger = await screen.findByRole("combobox", { name: "Change sprint" });
+		const trigger = await screen.findByRole("combobox", { name: /^Change sprint(:|$)/ });
 		fireEvent.click(trigger);
 		fireEvent.click(await screen.findByRole("option", { name: "No sprint" }));
 
@@ -1130,7 +1134,7 @@ describe("IssueDetail — delete button and sprint assignment", () => {
 		render(<IssueDetail issueId="plain-1" />);
 
 		await screen.findByText("Plain Task");
-		expect(screen.queryByRole("combobox", { name: "Change sprint" })).toBeNull();
+		expect(screen.queryByRole("combobox", { name: /^Change sprint(:|$)/ })).toBeNull();
 	});
 });
 

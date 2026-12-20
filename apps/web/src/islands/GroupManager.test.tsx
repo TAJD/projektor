@@ -44,7 +44,7 @@ async function openEditor() {
 	await screen.findByRole("table");
 	const nameButtons = await screen.findAllByRole("button", { name: "Engineering" });
 	fireEvent.click(nameButtons[0]);
-	return (await screen.findByLabelText(/Group name/i)) as HTMLInputElement;
+	return (await screen.findByLabelText(/^Group name$/i)) as HTMLInputElement;
 }
 
 describe("GroupManager rename", () => {

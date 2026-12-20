@@ -1,23 +1,19 @@
 import type { Dispatch, StateUpdater } from "preact/hooks";
-import { useCallback, useRef } from "preact/hooks";
+import { useCallback } from "preact/hooks";
 import type { ProjectTag } from "../../lib/project-tags";
 import { PRIORITY_OPTIONS } from "../../utils/issue-utils";
 import type { TaskStatus } from "../board-utils";
 import type { Member, SprintOption } from "../issue-detail-helpers";
 import MarkdownEditor from "../LazyMarkdownEditor";
 import { Button } from "../ui/Button";
-import { useModalFocus } from "../ui/Dialog";
+import { Dialog } from "../ui/Dialog";
+import { Field } from "../ui/Field";
+import { FormError } from "../ui/FormError";
+import { Input } from "../ui/Input";
 import MultiSelect from "../ui/MultiSelect";
 import Select from "../ui/Select";
 import TagPicker from "../ui/TagPicker";
 import type { ProjectMeta } from "./types";
-
-// PROJ-566: a caption *sibling*, never a wrapper. A <label> with no `for` binds to
-// its first labelable descendant — for a Select that's the trigger <button>, so the
-// menu's own <li> options (not interactive content) forwarded their clicks to it too.
-// Matches EpicList.tsx's create-epic form; the Select names itself via `ariaLabel`.
-const FIELD_CAPTION_CLASS =
-	"block text-[0.78rem] font-semibold text-text-muted mb-[0.3rem] uppercase tracking-[0.04em]";
 
 interface CreateIssueModalProps {
 	createTitle: string;
@@ -91,21 +87,17 @@ function CreateIssueModalFields({
 	return (
 		<div class="flex gap-3 mb-5 flex-wrap items-end">
 			{projects.length > 1 && (
-				<div>
-					{/* biome-ignore lint/a11y/noLabelWithoutControl: Select uses ariaLabel for accessibility */}
-					<label class={FIELD_CAPTION_CLASS}>Project</label>
+				<Field label="Project" flush>
 					<Select
 						ariaLabel="Select project"
 						value={createProjectId}
 						onChange={setCreateProjectId}
 						options={projects.map((p) => ({ value: p.id, label: p.name }))}
 					/>
-				</div>
+				</Field>
 			)}
 
-			<div>
-				{/* biome-ignore lint/a11y/noLabelWithoutControl: Select uses ariaLabel for accessibility */}
-				<label class={FIELD_CAPTION_CLASS}>Priority</label>
+			<Field label="Priority">
 				<Select
 					ariaLabel="Select priority"
 					value={createPriority}
@@ -119,12 +111,10 @@ function CreateIssueModalFields({
 						borderColor: "transparent",
 					}}
 				/>
-			</div>
+			</Field>
 
 			{taskTypes.length > 0 && (
-				<div>
-					{/* biome-ignore lint/a11y/noLabelWithoutControl: Select uses ariaLabel for accessibility */}
-					<label class={FIELD_CAPTION_CLASS}>Type</label>
+				<Field label="Type">
 					<Select
 						ariaLabel="Select type"
 						value={createTypeId}
@@ -134,13 +124,11 @@ function CreateIssueModalFields({
 							...taskTypes.map((t) => ({ value: t.id, label: t.name })),
 						]}
 					/>
-				</div>
+				</Field>
 			)}
 
 			{statuses.length > 0 && (
-				<div>
-					{/* biome-ignore lint/a11y/noLabelWithoutControl: Select uses ariaLabel for accessibility */}
-					<label class={FIELD_CAPTION_CLASS}>Status</label>
+				<Field label="Status">
 					<Select
 						ariaLabel="Select status"
 						value={createStatusId}
@@ -150,26 +138,22 @@ function CreateIssueModalFields({
 							...statuses.map((s) => ({ value: s.id, label: s.name })),
 						]}
 					/>
-				</div>
+				</Field>
 			)}
 
 			{members.length > 0 && (
-				<div>
-					{/* biome-ignore lint/a11y/noLabelWithoutControl: MultiSelect uses ariaLabel for accessibility */}
-					<label class={FIELD_CAPTION_CLASS}>Assignees</label>
+				<Field label="Assignees">
 					<MultiSelect
 						ariaLabel="Select assignees"
 						values={createAssigneeIds}
 						onChange={setCreateAssigneeIds}
 						options={members.map((m) => ({ value: m.id, label: m.name ?? m.email }))}
 					/>
-				</div>
+				</Field>
 			)}
 
 			{sprints.length > 0 && (
-				<div>
-					{/* biome-ignore lint/a11y/noLabelWithoutControl: Select uses ariaLabel for accessibility */}
-					<label class={FIELD_CAPTION_CLASS}>Sprint</label>
+				<Field label="Sprint">
 					<Select
 						ariaLabel="Select sprint"
 						value={createSprintId}
@@ -179,20 +163,18 @@ function CreateIssueModalFields({
 							...sprints.map((s) => ({ value: s.id, label: s.name })),
 						]}
 					/>
-				</div>
+				</Field>
 			)}
 
 			{createProjectId && (
-				<div class="basis-full min-w-0">
-					{/* biome-ignore lint/a11y/noLabelWithoutControl: TagPicker uses ariaLabel for accessibility */}
-					<label class={FIELD_CAPTION_CLASS}>Tags</label>
+				<Field label="Tags" class="basis-full min-w-0">
 					<TagPicker
 						ariaLabel="Tags"
 						values={createTags}
 						knownTags={projectTags ?? []}
 						onChange={setCreateTags}
 					/>
-				</div>
+				</Field>
 			)}
 		</div>
 	);
@@ -210,112 +192,78 @@ export default function CreateIssueModal(props: CreateIssueModalProps) {
 		setShowCreateModal,
 		createProjectId,
 	} = props;
-	// Focus moves into the form on open, Tab stays inside, and closing returns focus to
-	// the "New issue" button (WCAG 2.4.3). Escape is also handled by useCreateIssueModal.
-	const panelRef = useRef<HTMLDivElement>(null);
 	const close = useCallback(() => setShowCreateModal(false), [setShowCreateModal]);
-	useModalFocus(true, close, panelRef);
 	return (
-		// biome-ignore lint/a11y/noStaticElementInteractions: backdrop click-to-close; Escape handles keyboard
-		// biome-ignore lint/a11y/useKeyWithClickEvents: see above
-		<div
-			// CD-294: above the topbar's z-index: 110 (Base.astro), below the
-			// popover/select-menu layer at 200. At z-50 the topbar painted over the
-			// modal and stayed tappable behind it.
-			class="fixed inset-0 z-[120] flex items-start justify-center pt-12 bg-black/40 max-sm:items-end max-sm:pt-0"
-			onClick={(e) => {
-				if (e.target === e.currentTarget) setShowCreateModal(false);
-			}}
+		<Dialog
+			open
+			onClose={close}
+			ariaLabel="Create new issue"
+			// CD-294: dvh, not vh — iOS never shrinks vh for the keyboard, which pushed the
+			// action row below the fold. On phones this is a full-height sheet.
+			panelClass={[
+				"bg-bg border border-border rounded-lg w-full max-w-[660px] max-h-[80dvh] mx-4",
+				"flex flex-col overflow-hidden",
+				"max-sm:h-[100dvh] max-sm:max-h-[100dvh] max-sm:rounded-none max-sm:mx-0",
+			].join(" ")}
 		>
-			<div
-				// CD-294: `dvh`, not `vh` — iOS reports `vh` as the large viewport
-				// (chrome collapsed) and never shrinks it for the keyboard or an
-				// expanded URL bar, which pushed the action row below the fold. On
-				// phones the field count already forces near-full height, so this is a
-				// full-height sheet with its own scroll region rather than a floating one.
-				class={[
-					"bg-bg border border-border rounded-lg w-full max-w-[660px] max-h-[80dvh] mx-4",
-					"flex flex-col overflow-hidden",
-					"max-sm:h-[100dvh] max-sm:max-h-[100dvh] max-sm:rounded-none max-sm:mx-0",
-				].join(" ")}
-				ref={panelRef}
-				role="dialog"
-				aria-modal="true"
-				aria-label="Create new issue"
-			>
-				<h2 class="shrink-0 px-6 pt-6 pb-4 text-lg font-bold text-text-base">New issue</h2>
+			<h2 class="section-title shrink-0 px-6 pt-6 pb-4">New issue</h2>
 
-				<form onSubmit={submitCreate} class="flex flex-col flex-1 min-h-0">
-					<div class="flex-1 min-h-0 overflow-y-auto overscroll-contain px-6">
-						{createError && (
-							<p role="alert" class="text-danger-text mb-3 text-sm">
-								{createError}
-							</p>
-						)}
+			<form onSubmit={submitCreate} class="flex flex-col flex-1 min-h-0">
+				<div class="flex-1 min-h-0 overflow-y-auto overscroll-contain px-6">
+					{createError && <FormError class="mb-3">{createError}</FormError>}
 
-						<div class="mb-[0.875rem]">
-							<label class="block text-[0.78rem] font-semibold text-text-muted uppercase tracking-[0.04em]">
-								Title *
-								<input
-									type="text"
-									value={createTitle}
-									onInput={(e) => setCreateTitle((e.target as HTMLInputElement).value)}
-									placeholder="Issue title"
-									required
-									// CD-294 follow-up (deliberately NOT changed here): on iOS this opens
-									// the keyboard the instant the modal mounts, shrinking the visual
-									// viewport before the user has seen the form. Gating it to
-									// non-touch/desktop is a UX behaviour change and needs a human call.
-									// biome-ignore lint/a11y/noAutofocus: intentional — modal opens on user action
-									autoFocus
-									class={[
-										"w-full px-3 py-2 border border-border rounded bg-bg text-text-base box-border text-[0.9rem]",
-										"font-normal normal-case tracking-normal mt-[0.3rem]",
-									].join(" ")}
-								/>
-							</label>
-						</div>
-
-						<div class="mb-[0.875rem]">
-							{/* PROJ-566: a caption sibling, NOT a wrapper. A <label> with no `for` forwards
-							    clicks on its non-interactive descendants to its first labelable control —
-							    here the editor toolbar's Bold button — so every tap in the editor body ran
-							    Bold. The editor names itself via ariaLabel instead. */}
-							{/* biome-ignore lint/a11y/noLabelWithoutControl: caption for MarkdownEditor, which has no associable control */}
-							<label class="block text-[0.78rem] font-semibold text-text-muted mb-[0.3rem] uppercase tracking-[0.04em]">
-								Description
-							</label>
-							<MarkdownEditor
-								value={createBody}
-								onChange={setCreateBody}
-								minHeight="160px"
-								ariaLabel="Description"
+					<div class="mb-[0.875rem]">
+						<Field label="Title" htmlFor="create-issue-title" required flush>
+							<Input
+								id="create-issue-title"
+								type="text"
+								value={createTitle}
+								onInput={(e) => setCreateTitle((e.target as HTMLInputElement).value)}
+								placeholder="Issue title"
+								required
+								// CD-294 follow-up (deliberately NOT changed here): on iOS this opens
+								// the keyboard the instant the modal mounts, shrinking the visual
+								// viewport before the user has seen the form. Gating it to
+								// non-touch/desktop is a UX behaviour change and needs a human call.
+								autoFocus
+								class="w-full font-normal normal-case tracking-normal mt-[0.3rem]"
 							/>
-						</div>
-
-						<CreateIssueModalFields {...props} />
+						</Field>
 					</div>
 
-					{/* Stays inside the <form> so the submit button still submits it. */}
-					<div
-						class={[
-							"shrink-0 sticky bottom-0 flex gap-2 border-t border-border bg-bg px-6 pt-4",
-							"pb-[max(1rem,env(safe-area-inset-bottom))]",
-						].join(" ")}
+					{/* A Field without htmlFor captions with a span: a <label> here would forward every
+						    click in the editor to its Bold button (PROJ-566). */}
+					<Field label="Description">
+						<MarkdownEditor
+							value={createBody}
+							onChange={setCreateBody}
+							minHeight="160px"
+							ariaLabel="Description"
+						/>
+					</Field>
+
+					<CreateIssueModalFields {...props} />
+				</div>
+
+				{/* Stays inside the <form> so the submit button still submits it. */}
+				<div
+					class={[
+						"shrink-0 sticky bottom-0 flex gap-2 border-t border-border bg-bg px-6 pt-4",
+						"pb-[max(1rem,env(safe-area-inset-bottom))]",
+					].join(" ")}
+				>
+					<Button
+						type="submit"
+						variant="primary"
+						disabled={submittingCreate || !createTitle.trim() || !createProjectId}
 					>
-						<Button
-							type="submit"
-							variant="primary"
-							disabled={submittingCreate || !createTitle.trim() || !createProjectId}
-						>
-							{submittingCreate ? "Creating…" : "Create issue"}
-						</Button>
-						<Button type="button" variant="outline" onClick={() => setShowCreateModal(false)}>
-							Cancel
-						</Button>
-					</div>
-				</form>
-			</div>
-		</div>
+						{submittingCreate ? "Creating…" : "Create issue"}
+					</Button>
+					<Button type="button" variant="outline" onClick={() => setShowCreateModal(false)}>
+						Cancel
+					</Button>
+				</div>
+			</form>
+		</Dialog>
 	);
 }

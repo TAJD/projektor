@@ -5,6 +5,9 @@ import { projectColorForIssue, projectRefStyle } from "../../utils/project-color
 import { useMediaQuery } from "../../utils/use-media-query";
 import type { AssigneeRef, Issue, SortKey, TaskStatus } from "../board-utils";
 import type { Member } from "../issue-detail-helpers";
+import { EmptyState } from "../ui/EmptyState";
+import { Loading } from "../ui/Loading";
+import { Table, TableBody, TableCell, TableHead, TableRow } from "../ui/Table";
 import { TagChips } from "../ui/TagChips";
 import {
 	AssigneeSelect,
@@ -64,9 +67,9 @@ function DesktopTable({
 }: RowsProps & { sortBy: SortKey; sortDir: "asc" | "desc"; onSort: (key: SortKey) => void }) {
 	return (
 		<div class="overflow-x-auto max-sm:hidden">
-			<table class="w-full border-collapse text-[0.9rem]">
-				<thead>
-					<tr class="bg-surface">
+			<Table>
+				<TableHead>
+					<TableRow class="bg-surface">
 						<SortableHeader
 							label="#"
 							sortKey="number"
@@ -103,25 +106,25 @@ function DesktopTable({
 							sortDir={sortDir}
 							onSort={onSort}
 						/>
-					</tr>
-				</thead>
-				<tbody>
+					</TableRow>
+				</TableHead>
+				<TableBody>
 					{issues.map((issue) => {
 						const pts = getStoryPoints(issue);
 						return (
-							<tr key={issue.id} class="border-b border-border">
-								<td class="px-3 py-2 align-middle whitespace-nowrap">
+							<TableRow key={issue.id} class="border-b border-border">
+								<TableCell class="whitespace-nowrap">
 									<a
 										href={issueUrl(issue.project_key, issue.number, issue.title, issue.id)}
-										class="text-text-muted font-mono text-[0.8rem] no-underline hover:underline focus:underline"
+										class="text-text-muted font-mono text-ui no-underline hover:underline focus:underline"
 										style={projectRefStyle(
 											projectColorForIssue(projects, issue.project_id ?? null)
 										)}
 									>
 										{formatIssueRef(issue.project_key, issue.number)}
 									</a>
-								</td>
-								<td class="px-3 py-2 align-middle text-text-base">
+								</TableCell>
+								<TableCell class="text-text-base">
 									<a
 										href={issueUrl(issue.project_key, issue.number, issue.title, issue.id)}
 										class="text-text-base no-underline hover:underline focus:underline"
@@ -129,8 +132,8 @@ function DesktopTable({
 										{issue.title}
 									</a>
 									<TagChips tags={issue.tags} class="mt-1" />
-								</td>
-								<td class="px-3 py-2 align-middle whitespace-nowrap">
+								</TableCell>
+								<TableCell class="whitespace-nowrap">
 									<div class="flex items-center gap-[0.375rem]">
 										<PrioritySelect
 											issue={issue}
@@ -139,27 +142,27 @@ function DesktopTable({
 										/>
 										{pts && spBadge(pts)}
 									</div>
-								</td>
-								<td class="px-3 py-2 align-middle whitespace-nowrap text-text-base">
+								</TableCell>
+								<TableCell class="whitespace-nowrap text-text-base">
 									<AssigneeSelect
 										issue={issue}
 										members={members}
 										onChange={(a) => changeAssignees(issue.id, a)}
 									/>
-								</td>
-								<td class="px-3 py-2 align-middle whitespace-nowrap">
+								</TableCell>
+								<TableCell class="whitespace-nowrap">
 									<StatusSelect
 										issue={issue}
 										statuses={statuses}
 										busy={updatingId === issue.id}
 										onChange={(v) => changeStatus(issue.id, v)}
 									/>
-								</td>
-							</tr>
+								</TableCell>
+							</TableRow>
 						);
 					})}
-				</tbody>
-			</table>
+				</TableBody>
+			</Table>
 		</div>
 	);
 }
@@ -184,12 +187,12 @@ function MobileCards({
 						class="block no-underline mb-2 group"
 					>
 						<span
-							class="block font-mono text-[0.75rem] text-text-muted mb-0.5"
+							class="block font-mono text-xs text-text-muted mb-0.5"
 							style={projectRefStyle(projectColorForIssue(projects, issue.project_id ?? null))}
 						>
 							{formatIssueRef(issue.project_key, issue.number)}
 						</span>
-						<span class="block text-[0.95rem] leading-snug text-text-base font-medium group-hover:underline group-focus:underline">
+						<span class="block text-sm leading-snug text-text-base font-medium group-hover:underline group-focus:underline">
 							{issue.title}
 						</span>
 					</a>
@@ -256,7 +259,7 @@ export default function ListSection({
 	const isMobile = useMediaQuery("(max-width: 639.98px)");
 
 	if (issues.length === 0) {
-		return <p class="text-text-base">No issues match the current filters.</p>;
+		return <EmptyState compact title="No issues match the current filters." />;
 	}
 
 	const rows: RowsProps = {
@@ -281,7 +284,7 @@ export default function ListSection({
 			    into view; only rendered while the server has another page. */}
 			{nextCursor != null && (
 				<div ref={sentinelRef} class="flex justify-center mt-4 py-2">
-					{loadingMore && <span class="text-sm text-text-muted">Loading more…</span>}
+					{loadingMore && <Loading text="Loading more…" class="text-sm text-text-muted" />}
 				</div>
 			)}
 		</>

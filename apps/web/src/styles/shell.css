@@ -237,7 +237,7 @@ h4 {
 	background: var(--surface);
 }
 .hamburger:focus-visible {
-	outline: 2px solid var(--accent);
+	outline: var(--focus-ring);
 	outline-offset: 2px;
 }
 .drawer-overlay {
@@ -259,7 +259,7 @@ h4 {
 	}
 	.app-shell.drawer-open .sidebar {
 		transform: translateX(0);
-		box-shadow: 0 0 40px rgba(0, 0, 0, 0.35);
+		box-shadow: var(--elevation-lg);
 	}
 
 	/* Dim + capture taps behind the drawer */

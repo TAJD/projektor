@@ -81,7 +81,7 @@ export default function HeaderRow({
 
 			<div class="flex gap-2 items-center max-sm:justify-between">
 				{projectsCount > 0 && (
-					<Button variant="primary" size="sm" onClick={openCreateModal}>
+					<Button variant="primary" onClick={openCreateModal}>
 						<PlusIcon className="h-4 w-4" aria-hidden="true" /> New issue
 					</Button>
 				)}
@@ -89,7 +89,7 @@ export default function HeaderRow({
 				{!isSearchActive && (
 					<fieldset
 						aria-label="View mode"
-						class="flex border border-border rounded-md overflow-hidden m-0 p-0"
+						class="segmented flex border border-border rounded-md overflow-hidden m-0 p-0"
 					>
 						<legend class="hidden">View mode</legend>
 						{(["list", "board", "backlog"] as const).map((v) => (
@@ -98,7 +98,7 @@ export default function HeaderRow({
 								key={v}
 								aria-pressed={view === v}
 								onClick={() => setView(v)}
-								class="border-none py-1 px-3 cursor-pointer text-[0.8rem] capitalize transition-colors duration-100"
+								class="border-none py-1 px-3 cursor-pointer text-ui capitalize transition-colors duration-100"
 								style={{
 									borderRight: v !== "backlog" ? "1px solid var(--border)" : "none",
 									background: view === v ? "var(--accent)" : "var(--bg)",

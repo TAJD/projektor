@@ -17,7 +17,7 @@ export default function AccessPending() {
 			>
 				<LockClosedIcon className="h-6 w-6" aria-hidden="true" />
 			</div>
-			<h2 class="m-0 text-lg font-semibold text-text-base">Access pending</h2>
+			<h2 class="section-title m-0">Access pending</h2>
 			<p class="m-0 text-sm text-text-muted">
 				You’re not a member of any project group yet. Once a workspace admin adds you to a group,
 				the projects, issues, and wiki pages you can access will appear here.

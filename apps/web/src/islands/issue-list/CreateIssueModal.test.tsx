@@ -44,11 +44,11 @@ describe("CreateIssueModal — Description caption (PROJ-566)", () => {
 		render(<Harness />);
 
 		const caption = screen.getByText("Description");
-		expect(caption.tagName).toBe("LABEL");
+		expect(caption.tagName).toBe("SPAN");
 		// The assertion that fails on the old markup: a wrapping label captures the
 		// editor's first labelable descendant (the Bold button, or the lazy fallback's
 		// textarea before the chunk lands) as its implicit control.
-		expect((caption as HTMLLabelElement).control).toBeNull();
+		expect((caption as HTMLLabelElement).control ?? null).toBeNull();
 	});
 
 	it("gives the editor its own accessible name instead", async () => {
@@ -96,8 +96,8 @@ describe("CreateIssueModal — Select field captions (PROJ-566)", () => {
 	for (const caption of ["Project", "Priority", "Type", "Status"]) {
 		it(`renders the ${caption} label as a caption with no implicit control`, () => {
 			render(<FieldsHarness />);
-			const label = screen.getByText(caption, { selector: "label" }) as HTMLLabelElement;
-			expect(label.control).toBeNull();
+			const label = screen.getByText(caption, { selector: "label, span" }) as HTMLLabelElement;
+			expect(label.control ?? null).toBeNull();
 		});
 	}
 
@@ -198,8 +198,8 @@ function AssigneeHarness({ members }: { members: typeof MEMBERS }) {
 describe("CreateIssueModal — Assignees field", () => {
 	it("renders the Assignees label as a caption with no implicit control", () => {
 		render(<AssigneeHarness members={MEMBERS} />);
-		const label = screen.getByText("Assignees", { selector: "label" }) as HTMLLabelElement;
-		expect(label.control).toBeNull();
+		const label = screen.getByText("Assignees", { selector: "label, span" }) as HTMLLabelElement;
+		expect(label.control ?? null).toBeNull();
 	});
 
 	it("leaves the MultiSelect named by its own ariaLabel and lists the members", async () => {
@@ -283,8 +283,8 @@ function SprintHarness({ sprints }: { sprints: typeof SPRINTS }) {
 describe("CreateIssueModal — Sprint field", () => {
 	it("renders the Sprint label as a caption with no implicit control", () => {
 		render(<SprintHarness sprints={SPRINTS} />);
-		const label = screen.getByText("Sprint", { selector: "label" }) as HTMLLabelElement;
-		expect(label.control).toBeNull();
+		const label = screen.getByText("Sprint", { selector: "label, span" }) as HTMLLabelElement;
+		expect(label.control ?? null).toBeNull();
 	});
 
 	it("leaves the Select named by its own ariaLabel and lists the sprints", async () => {

@@ -60,7 +60,9 @@ describe("BacklogView — editing from the row and the phone card", () => {
 	it("moves a backlog issue out of Backlog from the phone card's status picker", () => {
 		const { card, changeStatus } = renderBacklog();
 
-		fireEvent.click(within(card).getByRole("combobox", { name: "Change status for issue PROJ-7" }));
+		fireEvent.click(
+			within(card).getByRole("combobox", { name: /^Change status for issue PROJ-7(:|$)/ })
+		);
 		fireEvent.click(screen.getByRole("option", { name: "Todo" }));
 
 		expect(changeStatus).toHaveBeenCalledWith("i1", "st-todo");

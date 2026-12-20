@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useState } from "preact/hooks";
 import {
 	ensureProjectResolved,
 	projectsList,
@@ -22,13 +22,18 @@ import {
 import { applyDateRangeParams } from "./IssueList-helpers";
 import type { DateField } from "./issue-list/FiltersPopover";
 import FiltersPopover from "./issue-list/FiltersPopover";
+import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
 import { Card } from "./ui/Card";
-import { useModalFocus } from "./ui/Dialog";
+import { Dialog } from "./ui/Dialog";
 import { EmptyState } from "./ui/EmptyState";
+import { Field } from "./ui/Field";
+import { FormError } from "./ui/FormError";
 import { Input } from "./ui/Input";
 import { ArrowDownIcon, ArrowUpIcon, PlusIcon } from "./ui/icons";
+import { Loading } from "./ui/Loading";
 import Select from "./ui/Select";
+import { Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRow } from "./ui/Table";
 
 interface Props {
 	workspaceSlug?: string;
@@ -47,20 +52,6 @@ const PRIORITY_LABEL: Record<string, string> = {
 	low: "Low",
 	none: "None",
 };
-
-const TH_CLASS =
-	"text-left px-3 py-2 text-xs font-semibold text-text-muted uppercase tracking-[0.05em] border-b-2 border-border";
-const CELL_CLASS =
-	"px-3 py-[0.625rem] border-b border-border align-middle group-hover:bg-surface [tr:last-child_&]:border-b-0";
-// CD-294: the panel had no max-height and no scroll region, so inside the
-// `fixed inset-0` backdrop (bottom-anchored on phones) anything taller than the
-// visual viewport overflowed off the top with no way to scroll to it — the Title
-// field first. `dvh`, not `vh`: iOS never shrinks `vh` for the keyboard or an
-// expanded URL bar, which is exactly when this panel runs out of room.
-const MODAL_CLASS =
-	"bg-bg border border-border rounded-lg p-6 w-full max-w-[480px] mx-4 " +
-	"max-h-[80dvh] overflow-y-auto overscroll-contain " +
-	"max-sm:rounded-t-lg max-sm:rounded-b-none max-sm:mx-0 max-sm:max-h-[90dvh]";
 
 function parseDateField(v: string | null): DateField {
 	return v === "completed" || v === "updated" ? v : "";
@@ -170,7 +161,7 @@ function EpicListHeader(props: EpicListHeaderProps) {
 				isSearchActive={false}
 			/>
 			{props.epicTypeId && (
-				<Button variant="primary" size="sm" onClick={props.onOpenCreate}>
+				<Button variant="primary" onClick={props.onOpenCreate}>
 					<PlusIcon className="h-4 w-4" aria-hidden="true" /> New epic
 				</Button>
 			)}
@@ -448,19 +439,9 @@ export default function EpicList({ workspaceSlug }: Props) {
 	const derivedStatuses = computeDerivedStatuses(epics);
 
 	if (redirecting) return null;
-	if (projectError)
-		return (
-			<p role="alert" class="text-danger-text">
-				{projectError}
-			</p>
-		);
-	if (!projectIdReady || loading) return <p aria-live="polite">Loading…</p>;
-	if (error)
-		return (
-			<p role="alert" class="text-danger-text">
-				{error}
-			</p>
-		);
+	if (projectError) return <FormError>{projectError}</FormError>;
+	if (!projectIdReady || loading) return <Loading />;
+	if (error) return <FormError>{error}</FormError>;
 
 	return (
 		<div>
@@ -532,26 +513,26 @@ function EpicsTable({ epics, filteredEpics, sortBy, sortDir, toggleSort }: Epics
 	return (
 		<>
 			<div class="overflow-x-auto max-sm:hidden">
-				<table class="w-full border-collapse text-sm" aria-label="Epics">
-					<thead>
-						<tr>
-							<th class={TH_CLASS}>Title</th>
-							<th class={TH_CLASS}>Status</th>
-							<th
-								class={`${TH_CLASS} cursor-pointer select-none hover:text-text-base`}
+				<Table aria-label="Epics">
+					<TableHead>
+						<TableRow>
+							<TableHeaderCell>Title</TableHeaderCell>
+							<TableHeaderCell>Status</TableHeaderCell>
+							<TableHeaderCell
+								class="cursor-pointer select-none hover:text-text-base"
 								onClick={() => toggleSort("priority")}
 							>
 								Priority{sortIndicator("priority", sortBy, sortDir)}
-							</th>
-							<th class={TH_CLASS}>Children</th>
-						</tr>
-					</thead>
-					<tbody>
+							</TableHeaderCell>
+							<TableHeaderCell>Children</TableHeaderCell>
+						</TableRow>
+					</TableHead>
+					<TableBody>
 						{sorted.map((ep) => (
 							<EpicRow key={ep.id} ep={ep} rollup={ep.rollup} />
 						))}
-					</tbody>
-				</table>
+					</TableBody>
+				</Table>
 			</div>
 			<div class="hidden max-sm:flex max-sm:flex-col max-sm:gap-3">
 				{sorted.map((ep) => (
@@ -573,7 +554,7 @@ function EpicMobileCard({ ep, rollup }: EpicRowProps) {
 				{ep.title}
 			</a>
 			<div class="flex justify-between items-center gap-2">
-				<span class="font-medium text-[0.8rem]" style={{ color: statusColor }}>
+				<span class="font-medium text-ui" style={{ color: statusColor }}>
 					{statusDisplayName(ep.status_name, ep.status_key)}
 				</span>
 				<span class="text-xs font-medium">{PRIORITY_LABEL[ep.priority] ?? ep.priority}</span>
@@ -595,26 +576,24 @@ interface EpicRowProps {
 function EpicRow({ ep, rollup }: EpicRowProps) {
 	const statusColor = CATEGORY_COLORS[ep.status_category ?? ""] ?? "var(--text-muted)";
 	return (
-		<tr class="group">
-			<td class={CELL_CLASS}>
+		<TableRow class="group">
+			<TableCell class="py-[0.625rem] group-hover:bg-surface">
 				<a
 					href={issueUrl(ep.project_key, ep.number, ep.title, ep.id)}
 					class="text-text-base no-underline font-medium hover:underline"
 				>
 					{ep.title}
 				</a>
-			</td>
-			<td class={CELL_CLASS}>
-				<span class="font-medium text-[0.8rem]" style={{ color: statusColor }}>
+			</TableCell>
+			<TableCell class="py-[0.625rem] group-hover:bg-surface">
+				<span class="font-medium text-ui" style={{ color: statusColor }}>
 					{statusDisplayName(ep.status_name, ep.status_key)}
 				</span>
-			</td>
-			<td class={CELL_CLASS}>
-				<span class="inline-flex items-center px-[0.45rem] py-[0.1rem] rounded-[3px] text-xs font-medium">
-					{PRIORITY_LABEL[ep.priority] ?? ep.priority}
-				</span>
-			</td>
-			<td class={CELL_CLASS}>
+			</TableCell>
+			<TableCell class="py-[0.625rem] group-hover:bg-surface">
+				<Badge class="font-medium">{PRIORITY_LABEL[ep.priority] ?? ep.priority}</Badge>
+			</TableCell>
+			<TableCell class="py-[0.625rem] group-hover:bg-surface">
 				{!rollup || rollup.total === 0 ? (
 					<span class="font-mono text-xs text-text-muted">—</span>
 				) : (
@@ -622,8 +601,8 @@ function EpicRow({ ep, rollup }: EpicRowProps) {
 						{rollup.done} done · {rollup.remaining} remaining
 					</span>
 				)}
-			</td>
-		</tr>
+			</TableCell>
+		</TableRow>
 	);
 }
 
@@ -656,106 +635,68 @@ function CreateEpicModal({
 	projects,
 	submitCreate,
 }: CreateEpicModalProps) {
-	// Focus into the form on open, Tab trapped, Escape closes, focus back to the trigger.
-	const panelRef = useRef<HTMLDivElement>(null);
 	const close = useCallback(() => setShowCreate(false), [setShowCreate]);
-	useModalFocus(showCreate, close, panelRef);
-	if (!showCreate) return null;
 	return (
-		// biome-ignore lint/a11y/noStaticElementInteractions: backdrop closes on click; Escape on the dialog covers keyboard
-		// biome-ignore lint/a11y/useKeyWithClickEvents: backdrop closes on click; Escape on the dialog covers keyboard
-		<div
-			// CD-294: above the topbar (z-index: 110), below popovers (200).
-			class="fixed inset-0 z-[120] flex items-start justify-center pt-12 bg-black/40 max-sm:items-end max-sm:pt-0"
-			onClick={(e) => {
-				if (e.target === e.currentTarget) setShowCreate(false);
-			}}
-		>
-			<div
-				ref={panelRef}
-				class={MODAL_CLASS}
-				role="dialog"
-				aria-modal="true"
-				aria-label="Create new epic"
-			>
-				<h2 class="mb-5 text-lg font-bold text-text-base">New epic</h2>
+		<Dialog open={showCreate} onClose={close} ariaLabel="Create new epic">
+			<h2 class="section-title mb-5">New epic</h2>
 
-				{createError && (
-					<p role="alert" class="text-danger-text mb-3 text-sm">
-						{createError}
-					</p>
-				)}
+			{createError && <FormError class="mb-3">{createError}</FormError>}
 
-				<form onSubmit={submitCreate}>
-					<div class="mb-[0.875rem]">
-						<label
-							htmlFor="create-epic-title"
-							class="block text-[0.78rem] font-semibold text-text-muted mb-[0.3rem] uppercase tracking-[0.04em]"
-						>
-							Title *
-						</label>
-						<Input
-							id="create-epic-title"
-							type="text"
-							value={createTitle}
-							onInput={(e) => setCreateTitle((e.target as HTMLInputElement).value)}
-							placeholder="Epic title"
-							required
-							autoFocus
-						/>
-					</div>
+			<form onSubmit={submitCreate}>
+				<Field label="Title" htmlFor="create-epic-title" required class="mb-[0.875rem]">
+					<Input
+						id="create-epic-title"
+						type="text"
+						value={createTitle}
+						onInput={(e) => setCreateTitle((e.target as HTMLInputElement).value)}
+						placeholder="Epic title"
+						required
+						autoFocus
+					/>
+				</Field>
 
-					<div class="flex gap-3 mb-5 flex-wrap items-end">
-						{projects.length > 1 && (
-							<div>
-								{/* biome-ignore lint/a11y/noLabelWithoutControl: Select uses ariaLabel for accessibility */}
-								<label class="block text-[0.78rem] font-semibold text-text-muted mb-[0.3rem] uppercase tracking-[0.04em]">
-									Project
-								</label>
-								<Select
-									ariaLabel="Select project"
-									value={createProjectId}
-									onChange={setCreateProjectId}
-									options={projects.map((p) => ({ value: p.id, label: p.name }))}
-								/>
-							</div>
-						)}
-
-						<div>
-							{/* biome-ignore lint/a11y/noLabelWithoutControl: Select uses ariaLabel for accessibility */}
-							<label class="block text-[0.78rem] font-semibold text-text-muted mb-[0.3rem] uppercase tracking-[0.04em]">
-								Priority
-							</label>
+				<div class="flex gap-3 mb-5 flex-wrap items-end">
+					{projects.length > 1 && (
+						<Field label="Project">
 							<Select
-								ariaLabel="Select priority"
-								value={createPriority}
-								onChange={setCreatePriority}
-								capitalize
-								options={PRIORITY_OPTIONS}
-								buttonStyle={{
-									background: `var(--priority-${createPriority}-bg, var(--priority-low-bg))`,
-									color: `var(--priority-${createPriority}-text, var(--text-muted))`,
-									fontWeight: 500,
-									borderColor: "transparent",
-								}}
+								ariaLabel="Select project"
+								value={createProjectId}
+								onChange={setCreateProjectId}
+								options={projects.map((p) => ({ value: p.id, label: p.name }))}
 							/>
-						</div>
-					</div>
+						</Field>
+					)}
 
-					<div class="flex gap-2">
-						<Button
-							type="submit"
-							variant="primary"
-							disabled={submitting || !createTitle.trim() || !createProjectId}
-						>
-							{submitting ? "Creating…" : "Create Epic"}
-						</Button>
-						<Button variant="outline" onClick={() => setShowCreate(false)}>
-							Cancel
-						</Button>
-					</div>
-				</form>
-			</div>
-		</div>
+					<Field label="Priority">
+						<Select
+							ariaLabel="Select priority"
+							value={createPriority}
+							onChange={setCreatePriority}
+							capitalize
+							options={PRIORITY_OPTIONS}
+							buttonStyle={{
+								background: `var(--priority-${createPriority}-bg, var(--priority-low-bg))`,
+								color: `var(--priority-${createPriority}-text, var(--text-muted))`,
+								fontWeight: 500,
+								borderColor: "transparent",
+							}}
+						/>
+					</Field>
+				</div>
+
+				<div class="flex gap-2">
+					<Button
+						type="submit"
+						variant="primary"
+						disabled={submitting || !createTitle.trim() || !createProjectId}
+					>
+						{submitting ? "Creating…" : "Create Epic"}
+					</Button>
+					<Button variant="outline" onClick={() => setShowCreate(false)}>
+						Cancel
+					</Button>
+				</div>
+			</form>
+		</Dialog>
 	);
 }

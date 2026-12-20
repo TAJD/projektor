@@ -124,7 +124,6 @@ function SortControls({
 			<Button
 				type="button"
 				variant="outline"
-				size="sm"
 				aria-label={sortDir === "asc" ? "Sort descending" : "Sort ascending"}
 				onClick={() => setSortDir((d) => (d === "asc" ? "desc" : "asc"))}
 			>
@@ -223,7 +222,6 @@ export default function Toolbar(props: ToolbarProps) {
 				<Button
 					type="button"
 					variant="outline"
-					size="sm"
 					aria-expanded={showMore}
 					aria-controls="issue-toolbar-more"
 					onClick={() => setShowMore((v) => !v)}

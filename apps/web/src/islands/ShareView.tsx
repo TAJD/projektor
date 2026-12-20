@@ -4,6 +4,7 @@ import { applyShareBrand, type WorkspaceBrandDto } from "../utils/brand";
 import { renderMd, renderMermaidDiagrams } from "../utils/markdown";
 import { Badge } from "./ui/Badge";
 import { ArrowLeftIcon, ArrowRightIcon, ExclamationTriangleIcon, LinkIcon } from "./ui/icons";
+import { Loading } from "./ui/Loading";
 
 interface SharedWiki {
 	kind: "wiki";
@@ -65,7 +66,9 @@ function ErrorState({ error }: { error: string }) {
 					<ExclamationTriangleIcon className="mx-auto block h-12 w-12" aria-hidden="true" />
 				)}
 			</p>
-			<h2 class="mb-2">{isExpired ? "Link not found or expired" : "Something went wrong"}</h2>
+			<h2 class="section-title mb-2">
+				{isExpired ? "Link not found or expired" : "Something went wrong"}
+			</h2>
 			<p class="text-text-muted">
 				{isExpired
 					? "This share link may have expired (links are valid for 3 days) or the URL is incorrect."
@@ -99,8 +102,8 @@ function IssueHeader({ issue }: { issue: SharedIssue }) {
 					</span>
 				)}
 			</div>
-			<h1 class="m-0 text-[1.375rem] font-bold leading-[1.3]">{issue.title}</h1>
-			<div class="mt-2 text-[0.8rem] text-text-muted flex gap-4 flex-wrap">
+			<h1 class="page-title">{issue.title}</h1>
+			<div class="mt-2 text-ui text-text-muted flex gap-4 flex-wrap">
 				{issue.assignee_name && <span>Assignee: {issue.assignee_name}</span>}
 				<span>Created {formatDate(issue.created_at)}</span>
 			</div>
@@ -110,9 +113,12 @@ function IssueHeader({ issue }: { issue: SharedIssue }) {
 
 function ShareBanner({ expiresAt }: { expiresAt: number }) {
 	return (
-		<div class="bg-surface border border-border rounded-md py-[0.625rem] px-4 mb-6 flex items-center justify-between flex-wrap gap-2 text-[0.8125rem] text-text-muted">
+		<div class="bg-surface border border-border rounded-md py-[0.625rem] px-4 mb-6 flex items-center justify-between flex-wrap gap-2 text-ui text-text-muted">
 			<span>Shared view · Expires {formatDate(expiresAt)}</span>
-			<a href="/" class="text-accent no-underline font-medium inline-flex items-center gap-1">
+			<a
+				href="/"
+				class="text-accent no-underline font-medium inline-flex min-h-6 items-center gap-1"
+			>
 				Sign in to collaborate <ArrowRightIcon className="h-4 w-4" aria-hidden="true" />
 			</a>
 		</div>
@@ -144,8 +150,8 @@ function WikiShare({ page }: { page: SharedWiki }) {
 			<ShareBanner expiresAt={page.expires_at} />
 			<header class="mb-6">
 				{page.projectName && <p class="m-0 mb-2 text-xs text-text-muted">{page.projectName}</p>}
-				<h1 class="m-0 text-[1.375rem] font-bold leading-[1.3] break-words">{page.title}</h1>
-				<p class="mt-2 mb-0 text-[0.8rem] text-text-muted">Updated {formatDate(page.updatedAt)}</p>
+				<h1 class="page-title break-words">{page.title}</h1>
+				<p class="mt-2 mb-0 text-ui text-text-muted">Updated {formatDate(page.updatedAt)}</p>
 			</header>
 			<ShareBody body={page.body} emptyText="This page is empty." />
 		</div>
@@ -156,10 +162,8 @@ function CustomFieldsSection({ fields }: { fields: SharedIssue["customFields"] }
 	if (fields.length === 0) return null;
 	return (
 		<div class="border-t border-border pt-4">
-			<p class="text-[0.7rem] font-semibold uppercase tracking-[0.06em] text-text-muted mb-3">
-				Fields
-			</p>
-			<dl class="grid grid-cols-[max-content_1fr] gap-[0.4rem_1rem] text-[0.8125rem]">
+			<p class="text-xs font-semibold uppercase tracking-[0.06em] text-text-muted mb-3">Fields</p>
+			<dl class="grid grid-cols-[max-content_1fr] gap-[0.4rem_1rem] text-ui">
 				{fields.map((f) => (
 					<>
 						<dt class="text-text-muted font-medium">{f.label}</dt>
@@ -199,12 +203,7 @@ export default function ShareView() {
 			});
 	}, []);
 
-	if (loading)
-		return (
-			<p aria-live="polite" class="p-8">
-				Loading…
-			</p>
-		);
+	if (loading) return <Loading class="p-8" />;
 
 	if (error) return <ErrorState error={error} />;
 

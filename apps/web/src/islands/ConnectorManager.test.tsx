@@ -40,7 +40,7 @@ describe("ConnectorManager", () => {
 		await screen.findAllByText("claude.ai");
 
 		fireEvent.click(screen.getAllByRole("button", { name: /^Disconnect$/i })[0]);
-		expect(screen.getAllByText(/Disconnect\?/i).length).toBeGreaterThan(0);
+		expect(screen.getAllByText(/Disconnect .*\?/i).length).toBeGreaterThan(0);
 
 		fireEvent.click(screen.getAllByRole("button", { name: /^Yes$/i })[0]);
 		expect(await screen.findByText(/No connected applications/i)).toBeTruthy();

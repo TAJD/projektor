@@ -9,6 +9,8 @@ export interface DialogProps {
 	onClose: () => void;
 	ariaLabel: string;
 	class?: string;
+	/** Replaces the default panel layout, for dialogs with their own header and sticky footer. */
+	panelClass?: string;
 	children: ComponentChildren;
 }
 
@@ -77,7 +79,14 @@ export function useModalFocus(
 	}, [open, onClose, panelRef]);
 }
 
-export function Dialog({ open, onClose, ariaLabel, class: extraClass, children }: DialogProps) {
+export function Dialog({
+	open,
+	onClose,
+	ariaLabel,
+	class: extraClass,
+	panelClass,
+	children,
+}: DialogProps) {
 	const panelRef = useRef<HTMLDivElement>(null);
 	useModalFocus(open, onClose, panelRef);
 
@@ -94,14 +103,17 @@ export function Dialog({ open, onClose, ariaLabel, class: extraClass, children }
 		>
 			<div
 				ref={panelRef}
-				class={[
-					"bg-bg border border-border rounded-lg p-6 w-full max-w-[480px] max-h-[80dvh]",
-					"overflow-y-auto overscroll-contain mx-4 max-sm:rounded-t-lg max-sm:rounded-b-none",
-					"max-sm:max-h-[90dvh] max-sm:mx-0 max-sm:pb-[max(1.5rem,env(safe-area-inset-bottom))]",
-					extraClass,
-				]
-					.filter(Boolean)
-					.join(" ")}
+				class={
+					panelClass ??
+					[
+						"bg-bg border border-border rounded-lg p-6 w-full max-w-[480px] max-h-[80dvh]",
+						"overflow-y-auto overscroll-contain mx-4 max-sm:rounded-t-lg max-sm:rounded-b-none",
+						"max-sm:max-h-[90dvh] max-sm:mx-0 max-sm:pb-[max(1.5rem,env(safe-area-inset-bottom))]",
+						extraClass,
+					]
+						.filter(Boolean)
+						.join(" ")
+				}
 				role="dialog"
 				aria-modal="true"
 				aria-label={ariaLabel}

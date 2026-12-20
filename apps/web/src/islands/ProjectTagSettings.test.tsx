@@ -190,7 +190,7 @@ describe("ProjectTagSettings", () => {
 	it("confirms a delete with the usage count before sending it", async () => {
 		await renderAdmin();
 		fireEvent.click(screen.getByRole("button", { name: "Delete tag bug" }));
-		const group = screen.getByRole("group", { name: "Delete tag bug" });
+		const group = screen.getByRole("dialog", { name: "Delete tag bug" });
 		expect(group.textContent).toContain("Delete “bug”? It will be removed from 3 issues.");
 		fireEvent.click(within(group).getByRole("button", { name: "Cancel" }));
 		expect(calls).toEqual([]);
@@ -558,7 +558,7 @@ describe("ProjectTagSettings focus and Escape", () => {
 		dropFocusLikeABrowser();
 		release();
 		await screen.findByRole("alert");
-		const group = screen.getByRole("group", { name: "Delete tag bug" });
+		const group = screen.getByRole("dialog", { name: "Delete tag bug" });
 		await waitFor(() => expect(group.contains(document.activeElement)).toBe(true));
 	});
 

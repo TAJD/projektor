@@ -1,7 +1,13 @@
 import { useCallback, useEffect, useState } from "preact/hooks";
+import { formatDate } from "../lib/date";
 import { apiFetch } from "../utils/api-client";
 import { resolveWorkspaceSlug } from "../utils/workspace";
 import { Button } from "./ui/Button";
+import { ConfirmDialog } from "./ui/ConfirmDialog";
+import { EmptyState } from "./ui/EmptyState";
+import { FormError } from "./ui/FormError";
+import { Loading } from "./ui/Loading";
+import { Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRow } from "./ui/Table";
 
 // PROJ-659: connector grants — the OAuth authorizations a user hands to Claude and
 // similar clients. Deliberately a separate island from TokenManager rather than another
@@ -21,13 +27,8 @@ interface Props {
 	workspaceSlug?: string;
 }
 
-const TD_BASE = "px-3 py-2 border-b border-border align-middle [tr:last-child_&]:border-b-0";
-const TD_MUTED = `${TD_BASE} font-mono text-[0.8rem] text-text-muted`;
-const TH_CLASS =
-	"text-left px-3 py-2 border-b-2 border-border font-semibold text-text-base whitespace-nowrap";
-
-function formatDate(ts: number): string {
-	return new Date(ts * 1000).toLocaleDateString();
+function formatGrantDate(ts: number): string {
+	return formatDate(ts);
 }
 
 // Grant scopes are the OAuth names (`projektor:read`), not the `pk_` token's bare
@@ -39,41 +40,12 @@ function formatScopes(scopes: string[]): string {
 }
 
 interface RevokeState {
-	revokeId: string | null;
-	revoking: boolean;
-	revokeError: string | null;
 	onSelect: (id: string) => void;
-	onCancel: () => void;
-	onConfirm: (id: string) => void;
 }
 
 function RevokeControl({ id, state }: { id: string; state: RevokeState }) {
-	if (state.revokeId === id) {
-		return (
-			<span class="inline-flex gap-[0.375rem] items-center flex-wrap">
-				<span class="text-[0.8rem] text-text-muted">Disconnect?</span>
-				<Button
-					variant="danger"
-					size="sm"
-					disabled={state.revoking}
-					onClick={() => state.onConfirm(id)}
-				>
-					{state.revoking ? "…" : "Yes"}
-				</Button>
-				<Button variant="outline" size="sm" disabled={state.revoking} onClick={state.onCancel}>
-					No
-				</Button>
-				{state.revokeError && <span class="text-danger-text text-xs">{state.revokeError}</span>}
-			</span>
-		);
-	}
 	return (
-		<Button
-			variant="outline"
-			size="sm"
-			class="text-danger-text border-danger-border"
-			onClick={() => state.onSelect(id)}
-		>
+		<Button variant="danger" size="sm" onClick={() => state.onSelect(id)}>
 			Disconnect
 		</Button>
 	);
@@ -82,30 +54,30 @@ function RevokeControl({ id, state }: { id: string; state: RevokeState }) {
 function ConnectorTable({ grants, state }: { grants: ConnectorGrant[]; state: RevokeState }) {
 	return (
 		<div class="overflow-x-auto max-sm:hidden">
-			<table class="w-full border-collapse text-[0.9rem]">
-				<thead>
-					<tr>
-						<th class={TH_CLASS}>Application</th>
-						<th class={TH_CLASS}>Access</th>
-						<th class={TH_CLASS}>Connected</th>
-						<th class={TH_CLASS}>Expires</th>
-						<th class={TH_CLASS}></th>
-					</tr>
-				</thead>
-				<tbody>
+			<Table>
+				<TableHead>
+					<TableRow>
+						<TableHeaderCell>Application</TableHeaderCell>
+						<TableHeaderCell>Access</TableHeaderCell>
+						<TableHeaderCell>Connected</TableHeaderCell>
+						<TableHeaderCell>Expires</TableHeaderCell>
+						<TableHeaderCell />
+					</TableRow>
+				</TableHead>
+				<TableBody>
 					{grants.map((grant) => (
-						<tr key={grant.id}>
-							<td class={`${TD_BASE} text-text-base font-medium`}>{grant.client}</td>
-							<td class={TD_MUTED}>{formatScopes(grant.scopes)}</td>
-							<td class={TD_MUTED}>{formatDate(grant.grantedAt)}</td>
-							<td class={TD_MUTED}>{formatDate(grant.expiresAt)}</td>
-							<td class={`${TD_BASE} whitespace-nowrap`}>
+						<TableRow key={grant.id}>
+							<TableCell class="text-text-base font-medium">{grant.client}</TableCell>
+							<TableCell muted>{formatScopes(grant.scopes)}</TableCell>
+							<TableCell muted>{formatGrantDate(grant.grantedAt)}</TableCell>
+							<TableCell muted>{formatGrantDate(grant.expiresAt)}</TableCell>
+							<TableCell class="whitespace-nowrap">
 								<RevokeControl id={grant.id} state={state} />
-							</td>
-						</tr>
+							</TableCell>
+						</TableRow>
 					))}
-				</tbody>
-			</table>
+				</TableBody>
+			</Table>
 		</div>
 	);
 }
@@ -115,14 +87,14 @@ function ConnectorCards({ grants, state }: { grants: ConnectorGrant[]; state: Re
 		<div class="hidden max-sm:flex max-sm:flex-col max-sm:gap-3">
 			{grants.map((grant) => (
 				<div key={grant.id} class="py-3 px-4 border border-border rounded-md bg-surface">
-					<div class="text-[0.9rem] text-text-base font-medium mb-2">{grant.client}</div>
-					<dl class="grid grid-cols-[auto_1fr] gap-x-2 gap-y-1 text-[0.8rem] text-text-muted mb-3">
+					<div class="text-sm text-text-base font-medium mb-2">{grant.client}</div>
+					<dl class="grid grid-cols-[auto_1fr] gap-x-2 gap-y-1 text-ui text-text-muted mb-3">
 						<dt class="font-semibold">Access</dt>
 						<dd class="m-0">{formatScopes(grant.scopes)}</dd>
 						<dt class="font-semibold">Connected</dt>
-						<dd class="m-0">{formatDate(grant.grantedAt)}</dd>
+						<dd class="m-0">{formatGrantDate(grant.grantedAt)}</dd>
 						<dt class="font-semibold">Expires</dt>
-						<dd class="m-0">{formatDate(grant.expiresAt)}</dd>
+						<dd class="m-0">{formatGrantDate(grant.expiresAt)}</dd>
 					</dl>
 					<RevokeControl id={grant.id} state={state} />
 				</div>
@@ -186,19 +158,14 @@ export default function ConnectorManager({ workspaceSlug: propWorkspaceSlug }: P
 	}
 
 	const state: RevokeState = {
-		revokeId,
-		revoking,
-		revokeError,
 		onSelect: (id) => {
 			setRevokeId(id);
 			setRevokeError(null);
 		},
-		onCancel: () => setRevokeId(null),
-		onConfirm: handleRevoke,
 	};
 
 	if (!workspaceSlug) return null;
-	if (loading) return <p aria-live="polite">Loading connected applications…</p>;
+	if (loading) return <Loading text="Loading connected applications…" />;
 
 	if (forbidden) {
 		return (
@@ -210,22 +177,16 @@ export default function ConnectorManager({ workspaceSlug: propWorkspaceSlug }: P
 	}
 
 	if (error) {
-		return (
-			<p role="alert" class="text-danger-text">
-				Failed to load connected applications: {error}
-			</p>
-		);
+		return <FormError>Failed to load connected applications: {error}</FormError>;
 	}
 
 	if (grants.length === 0) {
 		return (
-			<div class="p-8 text-center text-text-muted bg-surface rounded-lg border border-border">
-				<p class="m-0 mb-2">No connected applications.</p>
-				<p class="m-0 text-sm">
-					Add this workspace as a connector in Claude to authorize one — it will appear here, and
-					you can withdraw it at any time.
-				</p>
-			</div>
+			<EmptyState
+				class="bg-surface rounded-lg border border-border"
+				title="No connected applications."
+				description="Add this workspace as a connector in Claude to authorize one — it will appear here, and you can withdraw it at any time."
+			/>
 		);
 	}
 
@@ -234,6 +195,19 @@ export default function ConnectorManager({ workspaceSlug: propWorkspaceSlug }: P
 			<p class="m-0 mb-5 text-sm text-text-muted">
 				{grants.length} connected application{grants.length !== 1 ? "s" : ""}
 			</p>
+			<ConfirmDialog
+				open={revokeId !== null}
+				title="Disconnect application?"
+				confirmLabel={revoking ? "…" : "Yes"}
+				cancelLabel="No"
+				busy={revoking}
+				onConfirm={() => revokeId && handleRevoke(revokeId)}
+				onCancel={() => setRevokeId(null)}
+			>
+				Disconnect {grants.find((g) => g.id === revokeId)?.client}? It will have to be authorised
+				again.
+				{revokeError && <FormError class="mt-2">{revokeError}</FormError>}
+			</ConfirmDialog>
 			<ConnectorTable grants={grants} state={state} />
 			<ConnectorCards grants={grants} state={state} />
 		</div>

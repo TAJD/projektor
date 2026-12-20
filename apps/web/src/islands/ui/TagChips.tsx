@@ -7,7 +7,7 @@ export interface TagChipData {
 
 const CHIP_CLASS =
 	"inline-block align-middle max-w-full px-2 py-[0.1rem] rounded-full border border-border " +
-	"bg-bg text-[0.72rem] leading-tight text-text-base truncate";
+	"bg-bg text-xs leading-tight text-text-base truncate";
 
 export function TagChip({ tag }: Readonly<{ tag: TagChipData }>) {
 	return (

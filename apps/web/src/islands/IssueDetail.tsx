@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { formatIssueRef } from "../lib/issue-ref";
-import { currentProject } from "../lib/project-context";
+import { currentProject, URL_CANONICALISED } from "../lib/project-context";
 import { foldTagName, type ProjectTag, useProjectTags } from "../lib/project-tags";
 import { ApiError, apiFetch } from "../utils/api-client";
 import { claimPrefetchedIssue } from "../utils/issue-prefetch";
@@ -34,7 +34,10 @@ import type {
 	TaskType,
 } from "./issue-detail-helpers";
 import { PublicShareLink } from "./PublicShareLink";
+import { Badge } from "./ui/Badge";
+import { FormError } from "./ui/FormError";
 import { ArrowLeftIcon, ExclamationTriangleIcon } from "./ui/icons";
+import { Loading } from "./ui/Loading";
 
 interface Props {
 	issueId?: string;
@@ -247,6 +250,7 @@ function useEpicRelations(issue: IssueData | null, workspaceSlug: string | undef
 		if (issue.project_key) {
 			const canonical = issueUrl(issue.project_key, issue.number, issue.title, issue.id);
 			history.replaceState(history.state, "", canonical);
+			window.dispatchEvent(new Event(URL_CANONICALISED));
 			document.title = `${formatIssueRef(issue.project_key, issue.number)} - ${issue.title}`;
 		}
 
@@ -726,14 +730,14 @@ function IssueBreadcrumb({ issue, backHref }: { issue: IssueData; backHref: stri
 						backHref ??
 						`/epics${issue.project_id ? `?projectId=${encodeURIComponent(issue.project_id)}` : ""}`
 					}
-					class="text-text-muted no-underline inline-flex items-center gap-1"
+					class="text-text-muted no-underline inline-flex items-center gap-1 min-h-6 max-sm:min-h-11"
 				>
 					<ArrowLeftIcon className="h-4 w-4" aria-hidden="true" /> Epics
 				</a>
 			) : (
 				<a
 					href={backHref ?? `/issues${issue.project_key ? `?project=${issue.project_key}` : ""}`}
-					class="text-text-muted no-underline inline-flex items-center gap-1"
+					class="text-text-muted no-underline inline-flex items-center gap-1 min-h-6 max-sm:min-h-11"
 				>
 					<ArrowLeftIcon className="h-4 w-4" aria-hidden="true" /> Issues
 				</a>
@@ -785,15 +789,14 @@ function IssueDetailView(
 ) {
 	const { issue, issueId, workspaceSlug } = props;
 	return (
-		<article class="max-w-[900px] mx-auto">
+		<article class="max-w-[900px]">
 			<IssueBreadcrumb issue={issue} backHref={props.backHref} />
 
 			{/* Blocked-by banner */}
 			{props.blockedByLinks.length > 0 && (
 				<div
 					role="alert"
-					class="mb-4 px-[0.875rem] py-2 bg-warning-bg border border-warning-border
-						rounded-md text-sm text-text-base flex items-center gap-2"
+					class="mb-4 px-[0.875rem] py-2 bg-warning-bg border border-warning-border rounded-md text-sm text-text-base flex items-center gap-2"
 				>
 					<span className="inline-flex">
 						<ExclamationTriangleIcon className="h-4 w-4" aria-hidden="true" />
@@ -820,12 +823,12 @@ function IssueDetailView(
 						projectKey={issue.project_key}
 					/>
 					{issue.type_name && (
-						<span
-							class="inline-flex items-center px-2 py-[0.125rem] rounded bg-surface border
-								border-border text-xs font-medium text-text-muted"
+						<Badge
+							class="bg-surface border
+								border-border font-medium text-text-muted"
 						>
 							{issue.type_name}
-						</span>
+						</Badge>
 					)}
 					<ParentBadge parentEpic={props.parentEpic} />
 				</div>
@@ -988,12 +991,7 @@ export default function IssueDetail({
 	// Error first: a failed resolve leaves issueId empty, so this has to be checked
 	// before the branches below or it would show as a permanent "Loading…".
 	const loadError = error ?? resolveError;
-	if (loadError)
-		return (
-			<p role="alert" class="text-danger-text">
-				Failed to load issue: {loadError}
-			</p>
-		);
+	if (loadError) return <FormError>Failed to load issue: {loadError}</FormError>;
 	if (!issueId && !resolving)
 		return (
 			<p class="text-text-muted">
@@ -1004,7 +1002,7 @@ export default function IssueDetail({
 	// whole seven-request fan-out (statuses, members, files, links…). Every section
 	// below already degrades on empty data and upgrades when it arrives — e.g.
 	// StatusField renders a read-only label until `statuses` lands, then a <Select>.
-	if (loading && !issue) return <p aria-live="polite">Loading…</p>;
+	if (loading && !issue) return <Loading />;
 	if (!issue) return null;
 
 	const issueRef = formatIssueRef(issue.project_key, issue.number);

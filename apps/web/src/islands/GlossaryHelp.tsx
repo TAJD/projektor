@@ -117,7 +117,7 @@ export function GlossaryHelp({ id }: { id: GlossaryTermId }) {
 					elementRef={popoverRef}
 					position={popoverPos}
 				>
-					<p class="m-0 text-[0.8rem] text-text-base">{term.definition}</p>
+					<p class="m-0 text-ui text-text-base">{term.definition}</p>
 				</Popover>
 			)}
 		</span>

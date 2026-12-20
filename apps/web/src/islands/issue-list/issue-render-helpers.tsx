@@ -12,9 +12,11 @@ import {
 	type TaskStatus,
 } from "../board-utils";
 import type { Member } from "../issue-detail-helpers";
+import { Badge } from "../ui/Badge";
 import { ArrowDownIcon, ArrowUpIcon } from "../ui/icons";
 import MultiSelect from "../ui/MultiSelect";
 import Select from "../ui/Select";
+import { TableHeaderCell } from "../ui/Table";
 
 export function getStoryPoints(issue: Issue): string | null {
 	const field = (issue.customFields ?? []).find((f) => f.key === "story_points");
@@ -23,28 +25,28 @@ export function getStoryPoints(issue: Issue): string | null {
 
 export function spBadge(pts: string) {
 	return (
-		<span
+		<Badge
 			class={[
-				"text-[0.68rem] text-text-muted bg-surface border border-border rounded-[3px] px-[0.3rem]",
+				"text-xs text-text-muted bg-surface border border-border rounded-sm px-[0.3rem]",
 				"font-semibold whitespace-nowrap leading-[1.6]",
 			].join(" ")}
 		>
 			{pts} SP
-		</span>
+		</Badge>
 	);
 }
 
 export function priorityBadge(issue: Issue) {
 	return (
-		<span
-			class="inline-flex items-center px-1.5 py-0.5 rounded text-[0.7rem] font-semibold capitalize whitespace-nowrap"
+		<Badge
+			class="font-semibold capitalize"
 			style={{
 				background: `var(--priority-${issue.priority}-bg, var(--priority-low-bg))`,
 				color: `var(--priority-${issue.priority}-text, var(--text-muted))`,
 			}}
 		>
 			{issue.priority === "none" ? "–" : issue.priority}
-		</span>
+		</Badge>
 	);
 }
 
@@ -173,20 +175,13 @@ export function SortableHeader({
 }) {
 	const active = sortBy === sortKey;
 	return (
-		<th
-			class={[
-				"text-left px-3 py-2 border-b-2 border-border font-semibold whitespace-nowrap text-text-base",
-				extraClass ?? "",
-			]
-				.join(" ")
-				.trim()}
-		>
+		<TableHeaderCell class={["", extraClass ?? ""].join(" ").trim()}>
 			<button
 				type="button"
 				onClick={() => onSort(sortKey)}
 				class={[
-					"inline-flex items-center gap-0.5 cursor-pointer bg-transparent border-none p-0 font-semibold",
-					"text-text-base text-[0.9rem] hover:text-accent",
+					"inline-flex items-center gap-0.5 min-h-6 min-w-6 cursor-pointer bg-transparent border-none p-0 font-semibold",
+					"text-text-base text-sm hover:text-accent",
 				].join(" ")}
 			>
 				{label}
@@ -200,6 +195,6 @@ export function SortableHeader({
 					</span>
 				)}
 			</button>
-		</th>
+		</TableHeaderCell>
 	);
 }

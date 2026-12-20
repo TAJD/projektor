@@ -141,7 +141,9 @@ describe("BoardView — mobile status menu (PROJ-416)", () => {
 				changeStatus={changeStatus}
 			/>
 		);
-		expect(screen.getByRole("combobox", { name: "Change status for issue PROJ-1" })).toBeTruthy();
+		expect(
+			screen.getByRole("combobox", { name: /^Change status for issue PROJ-1(:|$)/ })
+		).toBeTruthy();
 	});
 
 	it("changes status when a different option is chosen from the menu", () => {
@@ -156,7 +158,7 @@ describe("BoardView — mobile status menu (PROJ-416)", () => {
 			/>
 		);
 
-		fireEvent.click(screen.getByRole("combobox", { name: "Change status for issue PROJ-1" }));
+		fireEvent.click(screen.getByRole("combobox", { name: /^Change status for issue PROJ-1(:|$)/ }));
 		fireEvent.click(screen.getByRole("option", { name: "In Progress" }));
 
 		expect(changeStatus).toHaveBeenCalledWith("i1", "st-in-progress");
@@ -179,7 +181,7 @@ describe("BoardView — mobile status menu (PROJ-416)", () => {
 		);
 
 		const link = screen.getByText("Move me").closest("a") as HTMLElement;
-		const trigger = screen.getByRole("combobox", { name: "Change status for issue PROJ-1" });
+		const trigger = screen.getByRole("combobox", { name: /^Change status for issue PROJ-1(:|$)/ });
 
 		expect(link.contains(trigger)).toBe(false);
 	});
@@ -423,7 +425,7 @@ describe("BoardView — phone-width card controls", () => {
 			/>
 		);
 
-		const status = screen.getByRole("combobox", { name: "Change status for issue PROJ-1" });
+		const status = screen.getByRole("combobox", { name: /^Change status for issue PROJ-1(:|$)/ });
 		const assignee = screen.getByRole("combobox", { name: "Change assignees for issue PROJ-1" });
 		expect(status.closest("a")).toBeNull();
 		expect(assignee.closest("a")).toBeNull();
