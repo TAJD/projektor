@@ -65,8 +65,7 @@ function SaveViewControl({ saved }: { saved: Saved }) {
 				Save
 			</Button>
 			<Button
-				variant="ghost"
-				size="icon"
+				variant="outline"
 				aria-label="Cancel save view"
 				onClick={() => {
 					setSaveViewName("");

@@ -88,7 +88,7 @@ async function insertUploadedImages(
 // Sub-640px gets a 44px-square touch target (the toolbar was ~24px tall, well under
 // the accessible minimum on a phone). Desktop keeps the original compact sizing.
 const TOOLBAR_BUTTON_CLASS =
-	"min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 inline-flex items-center justify-center " +
+	"min-w-[44px] min-h-[44px] sm:min-w-6 sm:min-h-6 inline-flex items-center justify-center " +
 	"px-[7px] py-[2px] border border-transparent rounded-sm bg-transparent text-text-base " +
 	"cursor-pointer text-ui font-[inherit] leading-[1.5] hover:bg-border";
 

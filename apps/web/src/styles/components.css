@@ -105,6 +105,11 @@
 	min-height: calc(2.25rem - 2px);
 }
 
+/* The fieldset clips its children, so their focus ring goes inside. */
+.segmented > button:focus-visible {
+	outline-offset: -2px;
+}
+
 /* Priority and status columns: one width, whatever the current value. */
 td .select--compact .select-button {
 	width: 8.5rem;

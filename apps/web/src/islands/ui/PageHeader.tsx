@@ -30,7 +30,7 @@ export function PageHeader({
 						<span key={c.label}>
 							{i > 0 && " / "}
 							{c.href ? (
-								<a href={c.href} class="text-text-muted hover:text-text-base">
+								<a href={c.href} class="inline-flex min-h-6 items-center text-text-muted hover:text-text-base">
 									{c.label}
 								</a>
 							) : (
