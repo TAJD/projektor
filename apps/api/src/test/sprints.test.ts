@@ -8,6 +8,7 @@ import {
 	seedProject,
 	seedProjectFixture,
 	seedWorkspaceRoles,
+	topRanks,
 } from "./helpers";
 
 // PROJ-311: role-guard tests grant the member a member-role and the viewer a
@@ -269,14 +270,15 @@ describe("Sprints API", () => {
 
 			const issueIds = Array.from({ length: 500 }, () => crypto.randomUUID());
 			const now = Math.floor(Date.now() / 1000);
+			const ranks = await topRanks(workspaceId, issueIds.length);
 			await env.DB.batch(
 				issueIds.map((id, i) =>
 					env.DB.prepare(
 						`INSERT INTO issues (id, workspace_id, project_id, number, title, body, status, priority,
-               created_by_id, created_at, updated_at)
-             SELECT ?, ?, ?, COALESCE(MAX(number), 0) + 1, ?, '', 'backlog', 'none', ?, ?, ?
+               created_by_id, created_at, updated_at, rank)
+             SELECT ?, ?, ?, COALESCE(MAX(number), 0) + 1, ?, '', 'backlog', 'none', ?, ?, ?, ?
              FROM issues WHERE project_id = ?`
-					).bind(id, workspaceId, projectId, `Bulk ${i}`, userId, now, now, projectId)
+					).bind(id, workspaceId, projectId, `Bulk ${i}`, userId, now, now, ranks[i], projectId)
 				)
 			);
 

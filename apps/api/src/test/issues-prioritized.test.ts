@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { checkDefinitionOfReady } from "../services/definition-of-ready";
 import { getPrioritizedIssues } from "../services/issues";
 import type { ServiceCtx } from "../services/types";
-import { seedFixture, seedProject } from "./helpers";
+import { seedFixture, seedProject, topRanks } from "./helpers";
 
 const READY_BODY =
 	"Do the thing.\n\n## Acceptance criteria\n- [ ] it works\n\n## Scope\n`apps/api/src/x.ts`";
@@ -20,6 +20,7 @@ async function seedWorkspaceWithIssues(n: number) {
 	const now = Math.floor(Date.now() / 1000);
 	const ids: string[] = [];
 	const stmts: D1PreparedStatement[] = [];
+	const ranks = await topRanks(workspace.id, n);
 	for (let i = 0; i < n; i++) {
 		const id = crypto.randomUUID();
 		ids.push(id);
@@ -28,8 +29,8 @@ async function seedWorkspaceWithIssues(n: number) {
 		stmts.push(
 			env.DB.prepare(
 				`INSERT INTO issues (id, workspace_id, project_id, number, title, body, status, priority,
-				   created_by_id, created_at, updated_at)
-				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+				   created_by_id, created_at, updated_at, rank)
+				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 			).bind(
 				id,
 				workspace.id,
@@ -41,7 +42,8 @@ async function seedWorkspaceWithIssues(n: number) {
 				PRIORITIES[(i * 3) % 5],
 				user.id,
 				now,
-				now
+				now,
+				ranks[i]
 			)
 		);
 	}

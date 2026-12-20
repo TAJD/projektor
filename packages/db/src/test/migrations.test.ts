@@ -127,18 +127,18 @@ describe("schema constraints", () => {
 			"INSERT INTO projects (id, workspace_id, name, key, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)"
 		).run("p1", "w1", "Acme Project", "ACME", 0, 0);
 		db.prepare(
-			`INSERT INTO issues (id, workspace_id, project_id, number, title, created_by_id, created_at, updated_at)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-		).run("i1", "w1", "p1", 1, "First issue", "u1", 0, 0);
+			`INSERT INTO issues (id, workspace_id, project_id, number, title, created_by_id, created_at, updated_at, rank)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+		).run("i1", "w1", "p1", 1, "First issue", "u1", 0, 0, "0|a0");
 
 		expect(() =>
 			db
 				.prepare(
-					`INSERT INTO issues (id, workspace_id, project_id, number, title, created_by_id, created_at, updated_at)
-					 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+					`INSERT INTO issues (id, workspace_id, project_id, number, title, created_by_id, created_at, updated_at, rank)
+					 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
 				)
-				.run("i2", "w1", "p1", 1, "Duplicate number", "u1", 0, 0)
-		).toThrow();
+				.run("i2", "w1", "p1", 1, "Duplicate number", "u1", 0, 0, "0|a1")
+		).toThrow(/issues\.project_id, issues\.number/);
 	});
 
 	// PROJ-376: the 0035 backfill must not violate its own unique index when two

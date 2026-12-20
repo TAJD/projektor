@@ -1,3 +1,5 @@
+import { compareRanks, rankBetween } from "@projektor/types";
+
 export interface TaskStatus {
 	id: string;
 	key: string;
@@ -53,7 +55,8 @@ export interface Issue {
 	created_at: number;
 	customFields?: CustomFieldValue[];
 	tags?: IssueTag[];
-	rank?: number;
+	/** The workspace manual order: an opaque key, compared as a plain string, lower first. */
+	rank?: string;
 }
 
 export type SortKey =
@@ -253,7 +256,7 @@ function statusSortOrder(issue: Issue): number {
 }
 
 const SORT_COMPARATORS: Record<Exclude<SortKey, "project">, (a: Issue, b: Issue) => number> = {
-	rank: (a, b) => (a.rank ?? 0) - (b.rank ?? 0),
+	rank: (a, b) => compareRanks(a.rank ?? "", b.rank ?? ""),
 	number: (a, b) => a.number - b.number,
 	priority: (a, b) => (PRIORITY_ORDER[a.priority] ?? 99) - (PRIORITY_ORDER[b.priority] ?? 99),
 	updated: (a, b) => a.updated_at - b.updated_at,
@@ -294,8 +297,6 @@ export function sortIssues(
 	});
 }
 
-export const RANK_STEP = 1024;
-
 export type RankTarget = { beforeId: string } | { afterId: string };
 
 export function rankTarget(
@@ -310,15 +311,29 @@ export function rankTarget(
 	return to < from === (sortDir === "asc") ? { beforeId: toId } : { afterId: toId };
 }
 
-export function localRank(issues: readonly Issue[], movedId: string, target: RankTarget): number {
+/**
+ * The optimistic key for a move, from the loaded slice of the order (the server places it
+ * against the whole workspace and its key replaces this one). Undefined if the anchor isn't
+ * loaded.
+ */
+export function localRank(
+	issues: readonly Issue[],
+	movedId: string,
+	target: RankTarget
+): string | undefined {
 	const ordered = issues
-		.filter((i) => i.id !== movedId)
-		.sort((a, b) => (a.rank ?? 0) - (b.rank ?? 0) || a.id.localeCompare(b.id));
+		.filter((i): i is Issue & { rank: string } => i.id !== movedId && Boolean(i.rank))
+		.sort((a, b) => compareRanks(a.rank, b.rank));
 	const above = "beforeId" in target;
 	const anchorId = above ? target.beforeId : target.afterId;
 	const at = ordered.findIndex((i) => i.id === anchorId);
-	const anchorRank = ordered[at]?.rank ?? 0;
-	const other = ordered[at + (above ? -1 : 1)];
-	if (at < 0 || !other) return anchorRank + (above ? -RANK_STEP : RANK_STEP);
-	return (anchorRank + (other.rank ?? 0)) / 2;
+	if (at < 0) return undefined;
+	const other = ordered[at + (above ? -1 : 1)]?.rank ?? null;
+	return above ? rankBetween(other, ordered[at].rank) : rankBetween(ordered[at].rank, other);
+}
+
+/** The optimistic key for a new issue: above everything loaded. */
+export function topRank(issues: readonly Issue[]): string {
+	const ranks = issues.flatMap((i) => (i.rank ? [i.rank] : [])).sort(compareRanks);
+	return rankBetween(null, ranks[0] ?? null);
 }

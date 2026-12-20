@@ -1,0 +1,121 @@
+import { env } from "cloudflare:test";
+import { describe, expect, it, vi } from "vitest";
+import { createIssue, rankIssue } from "../services/issues";
+import { rebalanceBatch } from "../services/rank-rebalance";
+import type { ServiceCtx } from "../services/types";
+import { seedProjectFixture } from "./helpers";
+import { beforeNextRankWrite } from "./rank-helpers";
+
+// PROJ-1188: random sequences of creates, moves, moves interleaved with a rebalance batch
+// (between its reads and its write) and rebalance batches across every bucket rotation,
+// checked against a reference array after every step.
+
+function mulberry32(seed: number): () => number {
+	let a = seed;
+	return () => {
+		a = (a + 0x6d2b79f5) | 0;
+		let t = Math.imul(a ^ (a >>> 15), 1 | a);
+		t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+		return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+	};
+}
+
+type State = { workspace_id: string; from_bucket: number; to_bucket: number };
+
+async function dbOrder(workspaceId: string): Promise<string[]> {
+	const { results } = await env.DB.prepare(
+		"SELECT id FROM issues WHERE workspace_id = ? ORDER BY rank"
+	)
+		.bind(workspaceId)
+		.all<{ id: string }>();
+	return results.map((r) => r.id);
+}
+
+async function currentState(workspaceId: string): Promise<State> {
+	const row = await env.DB.prepare(
+		"SELECT workspace_id, from_bucket, to_bucket FROM rank_rebalances WHERE workspace_id = ?"
+	)
+		.bind(workspaceId)
+		.first<State>();
+	if (row) return row;
+	const top = await env.DB.prepare("SELECT MIN(rank) AS top FROM issues WHERE workspace_id = ?")
+		.bind(workspaceId)
+		.first<{ top: string }>();
+	const from = Number(top?.top[0]);
+	const state = { workspace_id: workspaceId, from_bucket: from, to_bucket: (from + 1) % 3 };
+	await env.DB.prepare(
+		"INSERT INTO rank_rebalances (workspace_id, from_bucket, to_bucket, started_at) VALUES (?, ?, ?, 0)"
+	)
+		.bind(workspaceId, state.from_bucket, state.to_bucket)
+		.run();
+	return state;
+}
+
+async function batch(state: State, size: number): Promise<void> {
+	if ((await rebalanceBatch(env.DB, state, size)) === "done")
+		await env.DB.prepare("DELETE FROM rank_rebalances WHERE workspace_id = ?")
+			.bind(state.workspace_id)
+			.run();
+}
+
+function applyToRef(ref: string[], id: string, anchor: string, side: "above" | "below") {
+	ref.splice(ref.indexOf(id), 1);
+	ref.splice(ref.indexOf(anchor) + (side === "below" ? 1 : 0), 0, id);
+}
+
+describe("issue rank property test", () => {
+	for (const seed of [1, 7, 42]) {
+		it(`matches a reference array through random operations (seed ${seed})`, async () => {
+			const rand = mulberry32(seed);
+			const pick = <T>(xs: readonly T[]) => xs[Math.floor(rand() * xs.length)];
+			const f = await seedProjectFixture();
+			const ctx: ServiceCtx = {
+				db: env.DB,
+				kv: env.KV,
+				r2: env.R2,
+				workspaceId: f.workspaceId,
+				userId: f.userId,
+				role: "owner",
+			};
+			const ref: string[] = [];
+			const create = async () => {
+				const { id } = (await createIssue(ctx, { projectId: f.projectId, title: "p" })) as {
+					id: string;
+				};
+				ref.unshift(id);
+			};
+			for (let i = 0; i < 6; i++) await create();
+
+			const buckets = new Set<number>();
+			for (let step = 0; step < 150; step++) {
+				const r = rand();
+				const id = pick(ref);
+				const anchor = pick(ref.filter((x) => x !== id));
+				const side = rand() < 0.5 ? "above" : "below";
+				if (r < 0.12) {
+					await create();
+				} else if (r < 0.45) {
+					await rankIssue(ctx, id, side === "above" ? { beforeId: anchor } : { afterId: anchor });
+					applyToRef(ref, id, anchor, side);
+				} else if (r < 0.7) {
+					const state = await currentState(f.workspaceId);
+					const size = 1 + Math.floor(rand() * 3);
+					beforeNextRankWrite(() => batch(state, size));
+					try {
+						await rankIssue(ctx, id, side === "above" ? { beforeId: anchor } : { afterId: anchor });
+					} finally {
+						vi.restoreAllMocks();
+					}
+					applyToRef(ref, id, anchor, side);
+				} else {
+					const state = await currentState(f.workspaceId);
+					buckets.add(state.to_bucket);
+					await batch(state, 1 + Math.floor(rand() * 4));
+				}
+				expect(await dbOrder(f.workspaceId), `step ${step}`).toEqual(ref);
+			}
+			// Every rotation ran, the 2→0 wrap included.
+			expect([...buckets].sort()).toEqual([0, 1, 2]);
+		});
+	}
+});

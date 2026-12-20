@@ -1,7 +1,7 @@
 import { env, SELF } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import m0062 from "../../../../packages/db/migrations/0062_repair_zero_lead_time.sql?raw";
-import { authHeaders, seedProjectFixture } from "./helpers";
+import { authHeaders, seedProjectFixture, topRanks } from "./helpers";
 
 // PROJ-921: lead time (ready -> done) came out as a 0s median because an issue moved
 // straight from backlog to done in one update got ready_at = done_at. ready_at is now
@@ -95,11 +95,12 @@ describe("PROJ-921: migration 0062 clears zero lead times", () => {
 		];
 		let n = 1000;
 		for (const r of rows) {
+			const [rank] = await topRanks(workspaceId);
 			await env.DB.prepare(
-				`INSERT INTO issues (id, workspace_id, project_id, number, title, body, status, created_by_id, created_at, updated_at, ready_at, done_at)
-				 VALUES (?, ?, ?, ?, 't', '', 'todo', ?, 0, 0, ?, ?)`
+				`INSERT INTO issues (id, workspace_id, project_id, number, title, body, status, created_by_id, created_at, updated_at, ready_at, done_at, rank)
+				 VALUES (?, ?, ?, ?, 't', '', 'todo', ?, 0, 0, ?, ?, ?)`
 			)
-				.bind(r.id, workspaceId, projectId, n++, userId, r.ready, r.done)
+				.bind(r.id, workspaceId, projectId, n++, userId, r.ready, r.done, rank)
 				.run();
 		}
 		const repair = m0062

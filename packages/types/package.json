@@ -10,5 +10,8 @@
 	"devDependencies": {
 		"@cloudflare/workers-types": "^5.20260813.1",
 		"typescript": "^6.0.3"
+	},
+	"dependencies": {
+		"fractional-indexing": "3.2.0"
 	}
 }

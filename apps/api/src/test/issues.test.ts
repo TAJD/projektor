@@ -1813,9 +1813,9 @@ describe("Issue reads are never cached (PROJ-1018)", () => {
 		await env.DB.prepare("UPDATE issues SET title = 'D1 was read' WHERE id = ?").bind(id).run();
 		await env.DB.prepare(
 			`INSERT INTO issues (id, workspace_id, project_id, number, title, status, priority,
-			   parent_id, created_by_id, created_at, updated_at)
+			   parent_id, created_by_id, created_at, updated_at, rank)
 			 SELECT ?, workspace_id, project_id, number + 1000, 'sneaky child', 'todo', 'none',
-			   id, created_by_id, created_at, updated_at FROM issues WHERE id = ?`
+			   id, created_by_id, created_at, updated_at, rank || 'V' FROM issues WHERE id = ?`
 		)
 			.bind(crypto.randomUUID(), id)
 			.run();
@@ -1909,9 +1909,9 @@ describe("Issue reads are never cached (PROJ-1018)", () => {
 		await env.DB.prepare("UPDATE issues SET title = 'D1 was read' WHERE id = ?").bind(id).run();
 		await env.DB.prepare(
 			`INSERT INTO issues (id, workspace_id, project_id, number, title, status, priority,
-			   parent_id, created_by_id, created_at, updated_at)
+			   parent_id, created_by_id, created_at, updated_at, rank)
 			 SELECT ?, workspace_id, project_id, number + 1000, 'sneaky child', 'todo', 'none',
-			   id, created_by_id, created_at, updated_at FROM issues WHERE id = ?`
+			   id, created_by_id, created_at, updated_at, rank || 'V' FROM issues WHERE id = ?`
 		)
 			.bind(crypto.randomUUID(), id)
 			.run();

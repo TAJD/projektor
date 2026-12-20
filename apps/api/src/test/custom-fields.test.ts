@@ -13,6 +13,7 @@ import {
 	seedProjectFixture,
 	seedToken,
 	seedUser,
+	topRanks,
 } from "./helpers";
 
 // ─── Definition CRUD ──────────────────────────────────────────────────────────
@@ -646,13 +647,14 @@ describe("PROJ-197: batchLoadCustomFields is workspace-scoped", () => {
 		const COUNT = 95; // > CHUNK_SIZE (90), so ids span two queries
 		const issueIds = Array.from({ length: COUNT }, () => crypto.randomUUID());
 		const now = Math.floor(Date.now() / 1000);
+		const ranks = await topRanks(ws.workspace.id, COUNT);
 		await env.DB.batch(
 			issueIds.flatMap((id, i) => [
 				env.DB.prepare(
 					`INSERT INTO issues (id, workspace_id, project_id, number, title, body, status, priority,
-					   created_by_id, created_at, updated_at)
-					 VALUES (?, ?, ?, ?, 'Seeded issue', '', 'backlog', 'none', ?, ?, ?)`
-				).bind(id, ws.workspace.id, proj.id, i + 1, ws.user.id, now, now),
+					   created_by_id, created_at, updated_at, rank)
+					 VALUES (?, ?, ?, ?, 'Seeded issue', '', 'backlog', 'none', ?, ?, ?, ?)`
+				).bind(id, ws.workspace.id, proj.id, i + 1, ws.user.id, now, now, ranks[i]),
 				env.DB.prepare(
 					"INSERT INTO custom_field_values (issue_id, field_id, value) VALUES (?, ?, ?)"
 				).bind(id, def.id, String(i)),

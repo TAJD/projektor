@@ -1,4 +1,5 @@
 import { drizzle, schema } from "@projektor/db";
+import { rankBetween, ranksBetween } from "@projektor/types";
 import { and, asc, desc, eq, gte, inArray, isNull, lte, notInArray, or, sql } from "drizzle-orm";
 import type { z } from "zod";
 import { issuePath } from "../lib/urls";
@@ -387,11 +388,7 @@ async function buildListIssuesConditions(
 }
 
 function cursorConditions(cursor: IssueListCursor): Condition[] {
-	if (cursor.kind === "rank")
-		return [
-			sql`${schema.issues.rank} >= ${cursor.rank}`,
-			sql`(${schema.issues.rank} > ${cursor.rank} OR ${schema.issues.id} > ${cursor.id})`,
-		];
+	if (cursor.kind === "rank") return [sql`${schema.issues.rank} > ${cursor.rank}`];
 	if (cursor.id === undefined) return [sql`${schema.issues.createdAt} < ${cursor.createdAt}`];
 	return [
 		sql`${schema.issues.createdAt} <= ${cursor.createdAt}`,
@@ -461,7 +458,7 @@ export async function listIssues(
 		.where(and(...pageConditions))
 		.orderBy(
 			...(orderBy === "rank"
-				? [asc(schema.issues.rank), asc(schema.issues.id)]
+				? [asc(schema.issues.rank)]
 				: [desc(schema.issues.createdAt), desc(schema.issues.id)])
 		)
 		.limit(limit + 1);
@@ -1202,6 +1199,7 @@ function buildInsertIssueStatement(
 		resolvedTypeId: string | null;
 		// PROJ-921: set when the issue is created straight into a ready status.
 		readyAt: number | null;
+		rank: string;
 		now: number;
 	}>
 ): D1PreparedStatement {
@@ -1218,8 +1216,7 @@ function buildInsertIssueStatement(
 			    rank)
 			 VALUES
 			   (?, ?, ?, (SELECT COALESCE(MAX(number), 0) + 1 FROM issues WHERE project_id = ?),
-			    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-			    (SELECT COALESCE(MIN(rank), 0) - ${RANK_STEP} FROM issues WHERE workspace_id = ?))
+			    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 			 RETURNING number`
 		)
 		.bind(
@@ -1245,7 +1242,7 @@ function buildInsertIssueStatement(
 			params.now,
 			...dorColumns(params.resolvedBody),
 			params.readyAt,
-			ctx.workspaceId
+			params.rank
 		);
 }
 
@@ -1363,7 +1360,7 @@ async function resolveTypeNameParam(
 
 export async function createIssue(ctx: ServiceCtx, raw: unknown) {
 	const prepared = await prepareCreateIssue(ctx, raw);
-	const results = await runIssueWriteBatch(ctx, prepared.statements);
+	const results = await writeAtTop(ctx, 1, ([rank]) => prepared.statements(rank));
 	return prepared.finish(insertedNumber(results[0]));
 }
 
@@ -1388,13 +1385,23 @@ export async function createIssues(ctx: ServiceCtx, raw: unknown) {
 			)
 		)
 	);
-	const statements: D1PreparedStatement[] = [];
-	const insertAt = prepared.map((p) => {
-		if (!("ok" in p)) return -1;
-		statements.push(...p.ok.statements);
-		return statements.length - p.ok.statements.length;
-	});
-	const written = statements.length > 0 ? await runIssueWriteBatch(ctx, statements) : [];
+	// Later items land higher, as if each were created at the top after the one before.
+	const okCount = prepared.filter((p) => "ok" in p).length;
+	let insertAt: number[] = [];
+	const written =
+		okCount === 0
+			? []
+			: await writeAtTop(ctx, okCount, (ranks) => {
+					const statements: D1PreparedStatement[] = [];
+					let k = 0;
+					insertAt = prepared.map((p) => {
+						if (!("ok" in p)) return -1;
+						const at = statements.length;
+						statements.push(...p.ok.statements(ranks[okCount - 1 - k++]));
+						return at;
+					});
+					return statements;
+				});
 	const results = await Promise.all(
 		prepared.map(async (p, i) => {
 			if (!("ok" in p)) return p;
@@ -1425,7 +1432,7 @@ async function prepareCreateIssue(
 	checkedProjectId?: string,
 	roles?: ProjectRoleCache
 ): Promise<{
-	statements: D1PreparedStatement[];
+	statements: (rank: string) => D1PreparedStatement[];
 	finish: (number: number | undefined) => Promise<CreatedIssue>;
 }> {
 	const result = CreateIssueSchema.safeParse(raw);
@@ -1545,8 +1552,9 @@ async function prepareCreateIssue(
 	// happened (all validation/resolution reads are done), so the issue INSERT (with its
 	// status_category computed inline and its allocated number returned), the FTS mirror
 	// insert, the custom-field upserts, and the activity-log insert all go in one
-	// ctx.db.batch() — one D1 round trip instead of up to 6 sequential ones.
-	const statements: D1PreparedStatement[] = [
+	// ctx.db.batch() — one D1 round trip instead of up to 6 sequential ones. The rank is
+	// bound last (PROJ-1188): it comes from a MIN(rank) read the caller retries on a race.
+	const insertWithRank = (rank: string) =>
 		buildInsertIssueStatement(ctx, {
 			id,
 			projectId,
@@ -1561,8 +1569,10 @@ async function prepareCreateIssue(
 			parentId: parentId ?? null,
 			resolvedTypeId,
 			readyAt,
+			rank,
 			now: nowTs,
-		}),
+		});
+	const statements: D1PreparedStatement[] = [
 		...buildFtsInsertStatements(ctx, id, title, resolvedBody),
 		...buildIssueTagStatements(ctx, {
 			issueId: id,
@@ -1615,7 +1625,7 @@ async function prepareCreateIssue(
 	if (linkPlan) statements.push(...linkPlan.statements);
 	if (agentSessionId) statements.push(buildTouchAgentHeartbeatStatement(ctx, agentSessionId));
 
-	return { statements, finish };
+	return { statements: (rank: string) => [insertWithRank(rank), ...statements], finish };
 
 	async function finish(number: number | undefined) {
 		await broadcastWorkspaceEvent(ctx, {
@@ -2770,10 +2780,55 @@ async function createRemainderFollowUp(
 	return { id: created.id, ref: `${row?.projectKey ?? ""}-${created.number}` };
 }
 
-export const RANK_STEP = 1024;
-export const RANK_MIN_GAP = 1 / 1024;
+// PROJ-1188: an issue's rank is "<bucket>|<fractional-indexing key>" (see @projektor/types
+// rank.ts), unique per workspace. A write never renumbers other issues: it computes a key
+// from the rows it read and applies only if those rows are still as read, retrying on a race.
+// Long keys are shortened later by the background rebalance (services/rank-rebalance.ts).
+const RANK_WRITE_ATTEMPTS = 5;
+const STALE_RANK_MARKER = "__projektor_stale_rank__";
 
-type RankRow = { id: string; rank: number };
+function isRankRace(err: unknown): boolean {
+	const msg = String(err);
+	return (
+		msg.includes("issues.rank") || msg.includes(STALE_RANK_MARKER) || /malformed JSON/i.test(msg)
+	);
+}
+
+async function readTopRank(ctx: ServiceCtx): Promise<string | null> {
+	const row = await ctx.db
+		.prepare("SELECT MIN(rank) AS top FROM issues WHERE workspace_id = ?")
+		.bind(ctx.workspaceId)
+		.first<{ top: string | null }>();
+	return row?.top ?? null;
+}
+
+// Runs build(ranks) as one batch holding n new issues above the workspace's current top,
+// behind a guard that the top is still the one read; a concurrent create or rebalance batch
+// fails the guard (or the unique index) and the whole batch is re-read and retried.
+async function writeAtTop(
+	ctx: ServiceCtx,
+	n: number,
+	build: (ranks: string[]) => D1PreparedStatement[]
+): Promise<D1Result[]> {
+	for (let attempt = 0; attempt < RANK_WRITE_ATTEMPTS; attempt++) {
+		const top = await readTopRank(ctx);
+		const guard = ctx.db
+			.prepare(
+				`SELECT CASE WHEN (SELECT MIN(rank) FROM issues WHERE workspace_id = ?) IS ?
+				 THEN 1 ELSE json('${STALE_RANK_MARKER}') END`
+			)
+			.bind(ctx.workspaceId, top);
+		try {
+			const results = await runIssueWriteBatch(ctx, [guard, ...build(ranksBetween(null, top, n))]);
+			return results.slice(1);
+		} catch (err) {
+			if (!isRankRace(err)) throw err;
+		}
+	}
+	throw new ConflictError("Issues were being created at the same moment; retry the call");
+}
+
+type RankRow = { id: string; rank: string };
 
 async function readRankRow(ctx: ServiceCtx, id: string): Promise<RankRow | undefined> {
 	const orm = drizzle(ctx.db, { schema });
@@ -2792,47 +2847,82 @@ async function rankNeighbour(
 ): Promise<RankRow | undefined> {
 	const orm = drizzle(ctx.db, { schema });
 	const { rank, id } = schema.issues;
-	const beyond =
-		side === "above"
-			? sql`${rank} <= ${anchor.rank} AND (${rank} < ${anchor.rank} OR ${id} < ${anchor.id})`
-			: sql`${rank} >= ${anchor.rank} AND (${rank} > ${anchor.rank} OR ${id} > ${anchor.id})`;
 	return orm
 		.select({ id, rank })
 		.from(schema.issues)
-		.where(and(eq(schema.issues.workspaceId, ctx.workspaceId), sql`${id} <> ${movingId}`, beyond))
-		.orderBy(...(side === "above" ? [desc(rank), desc(id)] : [asc(rank), asc(id)]))
+		.where(
+			and(
+				eq(schema.issues.workspaceId, ctx.workspaceId),
+				sql`${id} <> ${movingId}`,
+				side === "above" ? sql`${rank} < ${anchor.rank}` : sql`${rank} > ${anchor.rank}`
+			)
+		)
+		.orderBy(side === "above" ? desc(rank) : asc(rank))
 		.limit(1)
 		.get();
 }
 
-async function placeRank(
+type RankMovePlan = {
+	id: string;
+	rank: string;
+	neighbours: RankRow[];
+	lo: string | null;
+	hi: string | null;
+};
+
+/** Reads the anchor and its neighbour on `side` and picks a key between them. */
+async function planRankMove(
 	ctx: ServiceCtx,
-	movingId: string,
+	id: string,
 	anchorId: string,
 	side: "above" | "below"
-): Promise<number | null> {
+): Promise<RankMovePlan> {
 	const anchor = await readRankRow(ctx, anchorId);
 	if (!anchor) throw new NotFoundError("Issue not found");
-	const other = await rankNeighbour(ctx, anchor, side, movingId);
-	if (!other) return side === "above" ? anchor.rank - RANK_STEP : anchor.rank + RANK_STEP;
-	const lo = Math.min(anchor.rank, other.rank);
-	const hi = Math.max(anchor.rank, other.rank);
-	const mid = (lo + hi) / 2;
-	return hi - lo >= RANK_MIN_GAP && lo < mid && mid < hi ? mid : null;
+	const other = await rankNeighbour(ctx, anchor, side, id);
+	const lo = side === "above" ? (other?.rank ?? null) : anchor.rank;
+	const hi = side === "above" ? anchor.rank : (other?.rank ?? null);
+	return {
+		id,
+		rank: rankBetween(lo, hi),
+		neighbours: other ? [anchor, other] : [anchor],
+		lo,
+		hi,
+	};
 }
 
-async function renumberWorkspaceRanks(ctx: ServiceCtx): Promise<void> {
-	await ctx.db
-		.prepare(
-			`UPDATE issues SET rank = ranked.rn * ${RANK_STEP}
-			 FROM (
-			   SELECT id, ROW_NUMBER() OVER (ORDER BY rank, id) AS rn
-			   FROM issues WHERE workspace_id = ?
-			 ) AS ranked
-			 WHERE issues.id = ranked.id AND issues.workspace_id = ?`
-		)
-		.bind(ctx.workspaceId, ctx.workspaceId)
-		.run();
+/**
+ * The single-row compare-and-set write of a planned move: it applies only if both neighbours
+ * still hold the keys that were read and no other issue has landed between them. Returns
+ * false when it lost a race (nothing was written).
+ */
+async function applyRankMove(ctx: ServiceCtx, plan: RankMovePlan): Promise<boolean> {
+	const held = plan.neighbours.map(
+		() => "AND EXISTS (SELECT 1 FROM issues WHERE id = ? AND workspace_id = ? AND rank = ?)"
+	);
+	const between = [plan.lo === null ? "" : "AND rank > ?", plan.hi === null ? "" : "AND rank < ?"];
+	try {
+		const res = await ctx.db
+			.prepare(
+				`UPDATE issues SET rank = ? WHERE id = ? AND workspace_id = ?
+				 ${held.join("\n")}
+				 AND NOT EXISTS (SELECT 1 FROM issues WHERE workspace_id = ? AND id <> ? ${between.join(" ")})`
+			)
+			.bind(
+				plan.rank,
+				plan.id,
+				ctx.workspaceId,
+				...plan.neighbours.flatMap((n) => [n.id, ctx.workspaceId, n.rank]),
+				ctx.workspaceId,
+				plan.id,
+				...[plan.lo, plan.hi].filter((r) => r !== null)
+			)
+			.run();
+		return (res.meta.changes ?? 0) === 1;
+	} catch (err) {
+		if (isRankRace(err)) return false;
+		throw err;
+	}
 }
 
 export async function rankIssue(ctx: ServiceCtx, rawId: string, raw: unknown) {
@@ -2863,24 +2953,17 @@ export async function rankIssue(ctx: ServiceCtx, rawId: string, raw: unknown) {
 		if (!canWriteProject(projRole)) throw new ForbiddenError("Insufficient permissions");
 	}
 
-	let rank = await placeRank(ctx, id, anchorId, side);
-	const renumbered = rank === null;
-	if (rank === null) {
-		await renumberWorkspaceRanks(ctx);
-		rank = await placeRank(ctx, id, anchorId, side);
-		if (rank === null) throw new ConflictError("Could not place the issue; retry the move");
+	for (let attempt = 0; attempt < RANK_WRITE_ATTEMPTS; attempt++) {
+		const plan = await planRankMove(ctx, id, anchorId, side);
+		if (!(await applyRankMove(ctx, plan))) continue;
+		await broadcastWorkspaceEvent(ctx, {
+			type: "issue.updated",
+			projectId: existing.projectId,
+			data: { id, updates: { rank: plan.rank } },
+		});
+		return { id, rank: plan.rank };
 	}
-
-	await orm
-		.update(schema.issues)
-		.set({ rank })
-		.where(and(eq(schema.issues.id, id), eq(schema.issues.workspaceId, ctx.workspaceId)));
-	await broadcastWorkspaceEvent(ctx, {
-		type: "issue.updated",
-		projectId: existing.projectId,
-		data: { id, updates: { rank } },
-	});
-	return { id, rank, renumbered };
+	throw new ConflictError("The issues around the target moved at the same moment; retry the move");
 }
 
 export async function deleteIssue(ctx: ServiceCtx, rawId: string) {

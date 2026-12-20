@@ -65,6 +65,7 @@ import { workspaceRootRouter, workspacesRouter } from "./routes/workspaces";
 import { seedDefaultCustomFields } from "./services/custom-fields";
 import { ServiceError } from "./services/errors";
 import { listProjectsAcrossWorkspaces } from "./services/projects";
+import { runRankRebalance } from "./services/rank-rebalance";
 import { seedDefaultTaskStatuses } from "./services/task-statuses";
 import { seedDefaultTaskTypes } from "./services/task-types";
 import type { ServiceCtx } from "./services/types";
@@ -443,6 +444,19 @@ export async function scheduled(
 	ctx.waitUntil(purgeExpiredRetentionData(env));
 	ctx.waitUntil(runFtsDedupeOnce(env));
 	ctx.waitUntil(runIssueFtsAdoptOnce(env));
+	ctx.waitUntil(runRankRebalanceTick(env));
+}
+
+// PROJ-1188: shortens long issue-rank keys, a bounded number of rows per daily tick.
+export async function runRankRebalanceTick(env: Env): Promise<void> {
+	try {
+		const { batches, finished } = await runRankRebalance(env.DB);
+		if (batches > 0) console.log("issue rank rebalance tick", { batches, finished });
+	} catch (err) {
+		console.error("issue rank rebalance failed", {
+			err: err instanceof Error ? `${err.name}: ${err.message}` : String(err),
+		});
+	}
 }
 
 // PROJ-816 follow-up: migration 0065 rebuilt wiki_fts keyed by wiki_pages.search_rowid, but

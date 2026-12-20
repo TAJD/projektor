@@ -1,0 +1,34 @@
+import { env } from "cloudflare:test";
+import { vi } from "vitest";
+
+/**
+ * Runs `action` once, just before the next rank_issue write executes: after the move read
+ * its neighbours and picked a key, before its compare-and-set UPDATE. `writes()` counts the
+ * move writes attempted (a lost race is retried, so it reads 2). Restore with
+ * vi.restoreAllMocks().
+ */
+export function beforeNextRankWrite(action: () => Promise<unknown>): { writes: () => number } {
+	let writes = 0;
+	let fired = false;
+	const origPrepare = env.DB.prepare.bind(env.DB);
+	vi.spyOn(env.DB, "prepare").mockImplementation((q: string) => {
+		const stmt = origPrepare(q);
+		if (!q.startsWith("UPDATE issues SET rank = ? WHERE id = ? AND workspace_id = ?")) return stmt;
+		const origBind = stmt.bind.bind(stmt);
+		stmt.bind = (...args: unknown[]) => {
+			const bound = origBind(...args);
+			const origRun = bound.run.bind(bound);
+			bound.run = (async () => {
+				writes++;
+				if (!fired) {
+					fired = true;
+					await action();
+				}
+				return origRun();
+			}) as typeof bound.run;
+			return bound;
+		};
+		return stmt;
+	});
+	return { writes: () => writes };
+}

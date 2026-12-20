@@ -318,6 +318,7 @@ const WORKSPACE_CLEANUP_SQL: readonly string[] = [
 	"DELETE FROM activity WHERE workspace_id = ?1",
 	"DELETE FROM api_tokens WHERE workspace_id = ?1",
 	"DELETE FROM provisioning_removals WHERE workspace_id = ?1",
+	"DELETE FROM rank_rebalances WHERE workspace_id = ?1",
 	"DELETE FROM workspace_members WHERE workspace_id = ?1",
 	"DELETE FROM workspaces WHERE id = ?1",
 ];

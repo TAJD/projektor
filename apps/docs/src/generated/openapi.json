@@ -2299,7 +2299,7 @@
 								},
 								{
 									"type": "string",
-									"pattern": "^(-?\\d+(?:\\.\\d+)?(?:e[+-]?\\d+)?):([A-Za-z0-9-]+)$"
+									"pattern": "^[012]\\|[0-9A-Za-z]+$"
 								}
 							]
 						}
@@ -3948,7 +3948,7 @@
 					"issues"
 				],
 				"summary": "Move an issue in the manual order",
-				"description": "Move an issue in the manual order: pass beforeId to place it just above that issue, or afterId to place it just below. The order is workspace-wide, so every filtered view (project, sprint, board column) is a slice of it; list_issues with orderBy:\"rank\" reads it. Returns {id, rank, renumbered}; renumbered:true means other issues' ranks changed too.\n\nConstraints: Provide exactly one of beforeId or afterId.",
+				"description": "Move an issue in the manual order: pass beforeId to place it just above that issue, or afterId to place it just below. The order is workspace-wide, so every filtered view (project, sprint, board column) is a slice of it; list_issues with orderBy:\"rank\" reads it. Only the moved issue changes. Returns {id, rank}; rank is an opaque string key, compared as plain (binary) strings, lower first.\n\nConstraints: Provide exactly one of beforeId or afterId.",
 				"parameters": [
 					{
 						"name": "id",

@@ -90,6 +90,8 @@ const REST_ONLY: Record<string, string> = {
 	"oauth.ts:revokeConnectorGrant": "settings-only: revoking a credential is a browser action",
 	// Misc.
 	"issue-ref.ts:resolveIssueIdParam": "URL param coercion, not an operation",
+	"rank-rebalance.ts:runRankRebalance":
+		"PROJ-1188: daily cron maintenance called from scheduled() in index.ts, not an operation a client invokes",
 	"projects.ts:listProjectsAcrossWorkspaces":
 		"cross-workspace summary for the browser's project switcher; MCP is scoped to one workspace per endpoint",
 	"wiki-export.ts:exportWiki": "file download response, not a JSON operation",

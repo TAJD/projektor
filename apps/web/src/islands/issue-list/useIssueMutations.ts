@@ -122,7 +122,7 @@ export function useIssueMutations(
 		pending.delete(issueId);
 	}
 
-	function setRank(issueId: string, rank: (prev: Issue[]) => number | undefined) {
+	function setRank(issueId: string, rank: (prev: Issue[]) => string | undefined) {
 		setIssues((prev) => {
 			const next = rank(prev);
 			return prev.map((i) => (i.id === issueId ? { ...i, rank: next } : i));
@@ -131,19 +131,19 @@ export function useIssueMutations(
 
 	function moveIssue(issueId: string, target: RankTarget) {
 		setUpdateError(null);
-		let previous: number | undefined;
+		let previous: string | undefined;
 		setRank(issueId, (prev) => {
 			previous = prev.find((i) => i.id === issueId)?.rank;
-			return localRank(prev, issueId, target);
+			return localRank(prev, issueId, target) ?? previous;
 		});
 		const send = async () => {
 			try {
-				const res = await apiFetch<{ rank: number; renumbered: boolean }>(
-					`/api/issues/${issueId}/rank`,
-					{ method: "POST", workspaceSlug, body: target }
-				);
-				if (res.renumbered) await fetchIssues();
-				else setRank(issueId, () => res.rank);
+				const res = await apiFetch<{ rank: string }>(`/api/issues/${issueId}/rank`, {
+					method: "POST",
+					workspaceSlug,
+					body: target,
+				});
+				setRank(issueId, () => res.rank);
 			} catch (e) {
 				setUpdateError(`Reorder failed: ${String(e)}`);
 				setRank(issueId, () => previous);
