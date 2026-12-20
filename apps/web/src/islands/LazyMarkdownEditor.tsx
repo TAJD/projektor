@@ -27,6 +27,7 @@ function EditorFallback({
 	return (
 		<div class="flex flex-col border border-border rounded-sm overflow-hidden bg-bg normal-case font-normal">
 			<div
+				role="status"
 				class={
 					"px-2 py-[2px] text-xs text-text-muted bg-surface border-b border-border " +
 					"shrink-0 uppercase tracking-[0.06em]"

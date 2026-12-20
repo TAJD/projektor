@@ -4,7 +4,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/preact";
 import { render as preactRender } from "preact";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { __resetProjectStoreForTests } from "../lib/project-context";
+import { __resetProjectStoreForTests, URL_CANONICALISED } from "../lib/project-context";
 import ProjectNav from "./ProjectNav";
 
 const PROJECT: {
@@ -211,6 +211,15 @@ describe("ProjectNav", () => {
 		} finally {
 			vi.unstubAllGlobals();
 		}
+	});
+
+	it("shows the header on /issues/view?id=… once the issue canonicalises the URL", async () => {
+		window.history.pushState({}, "", "/issues/view?id=some-issue-uuid");
+		mockFetchProject(PROJECT);
+		render(<ProjectNav />);
+		window.history.replaceState({}, "", "/projects/PROJ/issues/1/title");
+		window.dispatchEvent(new Event(URL_CANONICALISED));
+		expect(await screen.findByText("Projektor")).toBeTruthy();
 	});
 
 	it("renders the project name and key badge once the fetch resolves", async () => {

@@ -5,6 +5,7 @@ import type { ProjectLookup as ProjectLite } from "./board-utils";
 import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
 import { EmptyState } from "./ui/EmptyState";
+import { Field } from "./ui/Field";
 import { Input } from "./ui/Input";
 import { Loading } from "./ui/Loading";
 import { Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRow } from "./ui/Table";
@@ -846,23 +847,26 @@ function GroupsSection(props: GroupsSectionProps) {
 			<section class={CARD}>
 				<h2 class={H2}>{isAdmin ? "Groups" : "Your groups"}</h2>
 				{isAdmin && (
-					<div class="flex items-center gap-2 mb-4">
-						<Input
-							placeholder="New group name"
-							value={props.newName}
-							onInput={(e) => props.setNewName((e.target as HTMLInputElement).value)}
-							onKeyDown={(e) => {
-								if (e.key === "Enter") void props.createGroup();
-							}}
-						/>
-						<Button
-							variant="primary"
-							disabled={props.busy || !props.newName.trim()}
-							onClick={props.createGroup}
-						>
-							Create group
-						</Button>
-					</div>
+					<Field label="New group name" htmlFor="new-group-name">
+						<div class="flex items-center gap-2">
+							<Input
+								id="new-group-name"
+								placeholder="New group name"
+								value={props.newName}
+								onInput={(e) => props.setNewName((e.target as HTMLInputElement).value)}
+								onKeyDown={(e) => {
+									if (e.key === "Enter") void props.createGroup();
+								}}
+							/>
+							<Button
+								variant="primary"
+								disabled={props.busy || !props.newName.trim()}
+								onClick={props.createGroup}
+							>
+								Create group
+							</Button>
+						</div>
+					</Field>
 				)}
 				{props.createErr && <div class="text-danger-text text-ui mb-2">{props.createErr}</div>}
 

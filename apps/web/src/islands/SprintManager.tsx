@@ -697,13 +697,10 @@ function CreateSprintForm({
 			<h3 class="subsection-title m-0 mb-4">New sprint</h3>
 
 			{activeCount >= 1 && (
-				<FormError
-					as="div"
-					class="mb-[0.875rem] px-3 py-2 bg-danger-bg border border-danger-border "
-				>
+				<div role="alert" class={CREATE_FORM_ACTIVE_WARNING_CLASS}>
 					A sprint is already active. Only one sprint can be active at a time — the backend will
 					reject activating a second one.
-				</FormError>
+				</div>
 			)}
 
 			<form onSubmit={onSubmit}>

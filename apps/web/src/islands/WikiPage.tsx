@@ -1927,14 +1927,10 @@ function AttachmentsPanel({
 						onCancel={onCancelUpload}
 					/>
 				) : (
-					<button
-						type="button"
-						onClick={() => onToggleUploadForm(true)}
-						class="text-sm text-text-muted hover:text-text-base transition-colors flex items-center gap-1"
-					>
+					<Button variant="ghost" onClick={() => onToggleUploadForm(true)}>
 						<span class="text-base leading-none">+</span>
 						<span>Attach file</span>
-					</button>
+					</Button>
 				))}
 		</div>
 	);
@@ -2241,9 +2237,7 @@ function PageArticle(props: PageArticleProps) {
 					].join(" ")}
 					aria-label="Table of contents"
 				>
-					<h3 class="subsection-title m-0 mb-2">
-						Contents
-					</h3>
+					<h3 class="subsection-title m-0 mb-2">Contents</h3>
 					<TocList toc={props.toc} activeHeadingId={props.activeHeadingId} />
 				</nav>
 			)}
@@ -2296,7 +2290,11 @@ function WikiMainContent(
 		// PROJ-487: a slug that resolves to nothing (not even via a PROJ-483 redirect)
 		// gets a dedicated 404 message rather than the generic failure text.
 		if (props.error.includes("404")) {
-			return <FormError class="text-text-muted">No wiki page found at "{props.slug}".</FormError>;
+			return (
+				<p role="alert" class="text-sm text-text-muted">
+					No wiki page found at "{props.slug}".
+				</p>
+			);
 		}
 		return <FormError>Failed to load page: {props.error}</FormError>;
 	}

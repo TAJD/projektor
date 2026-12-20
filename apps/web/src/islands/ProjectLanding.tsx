@@ -77,7 +77,7 @@ const DESC_VIEW_CLASS =
 const SECTION_HEADING_CLASS = "section-title m-0 mb-3";
 const ISSUE_LINK_CLASS =
 	"text-text-base no-underline text-sm flex-1 min-w-0 overflow-hidden text-ellipsis " +
-	"whitespace-nowrap hover:underline focus:underline";
+	"whitespace-nowrap leading-6 hover:underline focus:underline";
 
 function sortByRecency<T extends { updated_at: number }>(items: unknown, limit: number): T[] {
 	return (Array.isArray(items) ? (items as T[]) : [])
@@ -528,7 +528,7 @@ function RecentWikiSection({ pages }: { pages: RecentWikiPage[] }) {
 							<div class="flex justify-between items-baseline gap-2">
 								<a
 									href={`/wiki/${encodeURIComponent(page.slug)}`}
-									class="text-text-base no-underline text-sm hover:underline focus:underline"
+									class="text-text-base no-underline text-sm leading-6 hover:underline focus:underline"
 								>
 									{page.title}
 								</a>

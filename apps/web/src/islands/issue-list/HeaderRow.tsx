@@ -89,7 +89,7 @@ export default function HeaderRow({
 				{!isSearchActive && (
 					<fieldset
 						aria-label="View mode"
-						class="flex border border-border rounded-md overflow-hidden m-0 p-0"
+						class="segmented flex border border-border rounded-md overflow-hidden m-0 p-0"
 					>
 						<legend class="hidden">View mode</legend>
 						{(["list", "board", "backlog"] as const).map((v) => (

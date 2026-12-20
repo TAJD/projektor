@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { formatIssueRef } from "../lib/issue-ref";
-import { currentProject } from "../lib/project-context";
+import { currentProject, URL_CANONICALISED } from "../lib/project-context";
 import { foldTagName, type ProjectTag, useProjectTags } from "../lib/project-tags";
 import { ApiError, apiFetch } from "../utils/api-client";
 import { claimPrefetchedIssue } from "../utils/issue-prefetch";
@@ -250,6 +250,7 @@ function useEpicRelations(issue: IssueData | null, workspaceSlug: string | undef
 		if (issue.project_key) {
 			const canonical = issueUrl(issue.project_key, issue.number, issue.title, issue.id);
 			history.replaceState(history.state, "", canonical);
+			window.dispatchEvent(new Event(URL_CANONICALISED));
 			document.title = `${formatIssueRef(issue.project_key, issue.number)} - ${issue.title}`;
 		}
 
@@ -729,14 +730,14 @@ function IssueBreadcrumb({ issue, backHref }: { issue: IssueData; backHref: stri
 						backHref ??
 						`/epics${issue.project_id ? `?projectId=${encodeURIComponent(issue.project_id)}` : ""}`
 					}
-					class="text-text-muted no-underline inline-flex items-center gap-1"
+					class="text-text-muted no-underline inline-flex items-center gap-1 min-h-6 max-sm:min-h-11"
 				>
 					<ArrowLeftIcon className="h-4 w-4" aria-hidden="true" /> Epics
 				</a>
 			) : (
 				<a
 					href={backHref ?? `/issues${issue.project_key ? `?project=${issue.project_key}` : ""}`}
-					class="text-text-muted no-underline inline-flex items-center gap-1"
+					class="text-text-muted no-underline inline-flex items-center gap-1 min-h-6 max-sm:min-h-11"
 				>
 					<ArrowLeftIcon className="h-4 w-4" aria-hidden="true" /> Issues
 				</a>
@@ -793,9 +794,9 @@ function IssueDetailView(
 
 			{/* Blocked-by banner */}
 			{props.blockedByLinks.length > 0 && (
-				<FormError
-					as="div"
-					class="mb-4 px-[0.875rem] py-2 bg-warning-bg border border-warning-border rounded-md text-text-base flex items-center gap-2"
+				<div
+					role="alert"
+					class="mb-4 px-[0.875rem] py-2 bg-warning-bg border border-warning-border rounded-md text-sm text-text-base flex items-center gap-2"
 				>
 					<span className="inline-flex">
 						<ExclamationTriangleIcon className="h-4 w-4" aria-hidden="true" />
@@ -804,7 +805,7 @@ function IssueDetailView(
 						Blocked by {props.blockedByLinks.length} issue
 						{props.blockedByLinks.length > 1 ? "s" : ""}
 					</span>
-				</FormError>
+				</div>
 			)}
 
 			{/* Issue header */}

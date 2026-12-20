@@ -126,7 +126,7 @@ function NoSources({
 						href={FEEDBACK_GUIDE_URL}
 						target="_blank"
 						rel="noopener noreferrer"
-						class="text-sm underline text-text-muted"
+						class="text-sm underline text-text-muted inline-flex items-center min-h-6"
 					>
 						How it works
 					</a>

@@ -180,7 +180,7 @@ export function SortableHeader({
 				type="button"
 				onClick={() => onSort(sortKey)}
 				class={[
-					"inline-flex items-center gap-0.5 cursor-pointer bg-transparent border-none p-0 font-semibold",
+					"inline-flex items-center gap-0.5 min-h-6 min-w-6 cursor-pointer bg-transparent border-none p-0 font-semibold",
 					"text-text-base text-sm hover:text-accent",
 				].join(" ")}
 			>

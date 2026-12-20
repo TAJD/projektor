@@ -4,6 +4,7 @@ import {
 	ensureProjectResolved,
 	type ProjectSummary,
 	resolvedProjectError,
+	URL_CANONICALISED,
 } from "../lib/project-context";
 import { projectBadgeStyle } from "../utils/project-color";
 import { Badge } from "./ui/Badge";
@@ -93,8 +94,13 @@ export default function ProjectNav({ workspaceSlug, pageLabel }: Props) {
 	const moreMenuId = useId();
 
 	useEffect(() => {
-		setActivePath(window.location.pathname);
-		setSearch(window.location.search);
+		const readUrl = () => {
+			setActivePath(window.location.pathname);
+			setSearch(window.location.search);
+		};
+		readUrl();
+		window.addEventListener(URL_CANONICALISED, readUrl);
+		return () => window.removeEventListener(URL_CANONICALISED, readUrl);
 	}, []);
 
 	const pathname = search === null ? "" : activePath.replace(/\/+$/, "") || "/";
@@ -261,7 +267,7 @@ export default function ProjectNav({ workspaceSlug, pageLabel }: Props) {
 	return (
 		<div class="border-b border-border bg-nav-bg">
 			<div class="flex items-center gap-2 px-6 pt-3 pb-[0.375rem] max-sm:px-3 max-sm:pt-1.5 max-sm:pb-1">
-				<a href={overviewHref} class="no-underline">
+				<a href={overviewHref} class="no-underline inline-flex items-center min-h-6">
 					<h2 class="m-0 text-sm max-sm:text-ui font-semibold text-text-base">{project.name}</h2>
 				</a>
 				<Badge class={KEY_BADGE_CLASS} style={projectBadgeStyle(project.color)}>
