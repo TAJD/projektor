@@ -1,3 +1,4 @@
+import type { JSX } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { issueUrl } from "../../utils/issue-url";
 import { projectColorForIssue, projectRefStyle } from "../../utils/project-color";
@@ -22,41 +23,39 @@ import {
 	AssigneeSelect,
 	dropEdgeShadow,
 	getStoryPoints,
+	KEY_SHORTCUTS,
 	priorityBadge,
 	type Reorder,
-	ReorderButtons,
+	reorderByKey,
 	StatusSelect,
 	spBadge,
 } from "./issue-render-helpers";
 import type { ProjectMeta } from "./types";
-
-interface CardReorder {
-	reorder: Reorder;
-	column: readonly Issue[];
-	overId: string | null;
-	setOverId: (id: string | null) => void;
-	onReordered: () => void;
-}
+import { type DragSourceProps, usePointerDrag } from "./usePointerDrag";
 
 function BoardCard({
 	issue,
 	projects,
 	statuses,
 	members,
-	dragIssueId,
-	setDragIssueId,
+	dragging,
+	dropShadow,
+	dragProps,
+	linkProps,
 	changeStatus,
 	changeAssignees,
-	ordering,
 }: {
-	ordering: CardReorder | null;
+	dragging: boolean;
+	dropShadow: string | undefined;
+	/** The whole card starts a drag: after a small move with a mouse, a long press on touch. */
+	dragProps: DragSourceProps;
+	/** Alt+ArrowUp / Alt+ArrowDown on the focused card's link moves it within its column. */
+	linkProps: Pick<JSX.HTMLAttributes<HTMLAnchorElement>, "onKeyDown" | "aria-keyshortcuts">;
 	issue: Issue;
 	/** Projects for the ref tint — a card's ref takes its project's colour. */
 	projects: ProjectMeta[];
 	statuses: TaskStatus[];
 	members: Member[];
-	dragIssueId: string | null;
-	setDragIssueId: (id: string | null) => void;
 	changeStatus: (issueId: string, statusId: string) => void;
 	changeAssignees: (issueId: string, assignees: AssigneeRef[]) => void;
 }) {
@@ -72,43 +71,19 @@ function BoardCard({
 				"bg-surface border border-border rounded-md px-3 py-2.5 shadow-elevation-sm select-none",
 				"transition-all duration-150 hover:shadow-elevation-md hover:border-accent hover:-translate-y-px",
 			].join(" ")}
+			data-drag-id={issue.id}
+			{...dragProps}
 			style={{
-				opacity: dragIssueId === issue.id ? 0.4 : 1,
-				boxShadow: ordering
-					? dropEdgeShadow(ordering.column, dragIssueId, ordering.overId, issue.id)
-					: undefined,
-			}}
-			onDragOver={(e: DragEvent) => {
-				if (!ordering?.column.some((i) => i.id === dragIssueId)) return;
-				e.preventDefault();
-				ordering.setOverId(issue.id);
-			}}
-			onDrop={(e: DragEvent) => {
-				if (!ordering) return;
-				const from = e.dataTransfer?.getData("text/plain");
-				const target = from
-					? rankTarget(ordering.column, from, issue.id, ordering.reorder.sortDir)
-					: null;
-				if (!from || !target) return;
-				e.preventDefault();
-				e.stopPropagation();
-				ordering.reorder.onMove(from, target);
-				ordering.onReordered();
+				opacity: dragging ? 0.4 : 1,
+				boxShadow: dropShadow,
+				WebkitTouchCallout: "none",
 			}}
 		>
 			<a
 				href={issueUrl(issue.project_key, issue.number, issue.title, issue.id)}
 				class="block no-underline"
-				draggable={true}
-				onDragStart={(e: DragEvent) => {
-					if (window.innerWidth < 640) {
-						e.preventDefault();
-						return;
-					}
-					e.dataTransfer?.setData("text/plain", issue.id);
-					setDragIssueId(issue.id);
-				}}
-				onDragEnd={() => setDragIssueId(null)}
+				draggable={false}
+				{...linkProps}
 			>
 				<div
 					class="font-mono text-xs text-text-muted mb-1"
@@ -143,10 +118,9 @@ function BoardCard({
 					)}
 				</div>
 			</a>
-			{/* Mobile-only: native HTML5 drag-and-drop (used above 640px) doesn't
-			    work on touch devices, so narrow viewports get a tap-to-open status
-			    menu instead (PROJ-416). Rendered as a sibling of the <a>, not
-			    nested inside it, so the interactive Select never lands inside
+			{/* Mobile-only: a tap-to-open status menu (PROJ-416), so a card can
+			    change status without a long-press drag across the stacked columns.
+			    Rendered as a sibling of the <a>, not nested inside it, so the interactive Select never lands inside
 			    anchor content (matching the ListSection desktop-table/mobile-card
 			    convention, and avoiding an invalid interactive-in-anchor nesting). */}
 			<div class="hidden max-sm:flex flex-wrap items-center gap-2 mt-2">
@@ -162,11 +136,6 @@ function BoardCard({
 					onChange={(a) => changeAssignees(issue.id, a)}
 				/>
 			</div>
-			{ordering && (
-				<div class="flex justify-end mt-1">
-					<ReorderButtons issue={issue} list={ordering.column} reorder={ordering.reorder} />
-				</div>
-			)}
 		</article>
 	);
 }
@@ -217,9 +186,45 @@ export default function BoardView({
 	onShowBacklog?: () => void;
 	onShowDone?: () => void;
 }) {
-	const [dragIssueId, setDragIssueId] = useState<string | null>(null);
 	const [dragOverColumn, setDragOverColumn] = useState<string | null>(null);
 	const [overCardId, setOverCardId] = useState<string | null>(null);
+	const columns = BOARD_COLUMNS.map((col) => ({
+		col,
+		issues: getBoardColumnIssues(issues, col.category, statuses),
+		dropStatusId: getDropStatusForColumn(statuses, col.category)?.id,
+	}));
+	// Where a drag is: the column under the pointer, the column the card came from, and
+	// the card under the pointer when it is in that same column (a reorder).
+	const locate = (dragId: string, el: Element | null) => {
+		const from = columns.find((c) => c.issues.some((i) => i.id === dragId));
+		const category = el?.closest("[data-drop-column]")?.getAttribute("data-drop-column");
+		const to = columns.find((c) => c.col.category === category);
+		const cardId = el?.closest("[data-drag-id]")?.getAttribute("data-drag-id") ?? null;
+		return { from, to, cardId: to && to === from ? cardId : null };
+	};
+	const drag = usePointerDrag({
+		longPress: true,
+		onOver: (dragId, el) => {
+			const { from, to, cardId } = locate(dragId, el);
+			setDragOverColumn(from && to && to !== from ? to.col.category : null);
+			setOverCardId(reorder ? cardId : null);
+		},
+		onDrop: (dragId, el) => {
+			const { from, to, cardId } = locate(dragId, el);
+			// No `from`: a refetch took the card off the board mid-drag. Leave it alone.
+			if (!from || !to) return;
+			if (to !== from) {
+				if (to.dropStatusId) changeStatus(dragId, to.dropStatusId);
+				return;
+			}
+			const target = reorder && cardId && rankTarget(to.issues, dragId, cardId, reorder.sortDir);
+			if (reorder && target) reorder.onMove(dragId, target);
+		},
+		onEnd: () => {
+			setDragOverColumn(null);
+			setOverCardId(null);
+		},
+	});
 	const rowRef = useRef<HTMLDivElement>(null);
 	const [rowHeight, setRowHeight] = useState<string | undefined>(undefined);
 
@@ -252,33 +257,15 @@ export default function BoardView({
 				class="flex gap-4 overflow-x-auto max-sm:flex-col"
 				style={{ height: rowHeight }}
 			>
-				{BOARD_COLUMNS.map((col) => {
-					const colIssues = getBoardColumnIssues(issues, col.category, statuses);
+				{columns.map(({ col, issues: colIssues }) => {
 					const isOver = dragOverColumn === col.category;
-					const dropStatusId = getDropStatusForColumn(statuses, col.category)?.id;
 
 					return (
 						<section
 							key={col.category}
 							aria-label={`${col.label} column`}
 							class="flex-1 min-w-[240px] min-h-0 flex flex-col max-sm:flex-none max-sm:w-full max-sm:min-w-0"
-							onDragOver={(e: DragEvent) => {
-								e.preventDefault();
-								setDragOverColumn(col.category);
-							}}
-							onDragLeave={(e: DragEvent) => {
-								if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node)) {
-									setDragOverColumn(null);
-								}
-							}}
-							onDrop={(e: DragEvent) => {
-								e.preventDefault();
-								const issueId = e.dataTransfer?.getData("text/plain");
-								if (issueId && dropStatusId && window.innerWidth >= 640) {
-									changeStatus(issueId, dropStatusId);
-								}
-								setDragOverColumn(null);
-							}}
+							data-drop-column={col.category}
 						>
 							<div class="px-3 py-2 bg-surface rounded-t-md border border-b-0 border-border flex justify-between items-center">
 								<span class="flex flex-wrap items-baseline gap-x-2">
@@ -321,6 +308,7 @@ export default function BoardView({
 									"flex-1 rounded-b-md min-h-24 max-sm:max-h-[62vh] overflow-y-auto p-2 flex flex-col gap-2",
 									"transition-[border-color,background] duration-100",
 								].join(" ")}
+								data-drag-list=""
 								style={{
 									border: `1px solid ${isOver ? "var(--accent)" : "var(--border)"}`,
 									background: isOver ? "var(--dropzone-bg)" : "var(--bg)",
@@ -335,26 +323,21 @@ export default function BoardView({
 											issue={issue}
 											projects={projects}
 											statuses={statuses}
-											dragIssueId={dragIssueId}
-											setDragIssueId={(id) => {
-												setDragIssueId(id);
-												if (!id) setOverCardId(null);
-											}}
+											dragging={drag.dragId === issue.id}
+											dropShadow={dropEdgeShadow(colIssues, drag.dragId, overCardId, issue.id)}
+											dragProps={drag.sourceProps(issue.id)}
+											linkProps={
+												reorder
+													? {
+															"aria-keyshortcuts": KEY_SHORTCUTS,
+															onKeyDown: (e: KeyboardEvent) =>
+																reorderByKey(e, colIssues, reorder, issue.id),
+														}
+													: {}
+											}
 											members={members}
 											changeStatus={changeStatus}
 											changeAssignees={changeAssignees}
-											ordering={
-												reorder && {
-													reorder,
-													column: colIssues,
-													overId: overCardId,
-													setOverId: setOverCardId,
-													onReordered: () => {
-														setOverCardId(null);
-														setDragOverColumn(null);
-													},
-												}
-											}
 										/>
 									))
 								)}
