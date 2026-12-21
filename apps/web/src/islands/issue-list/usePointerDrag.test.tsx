@@ -62,6 +62,7 @@ beforeEach(() => {
 afterEach(() => {
 	vi.useRealTimers();
 	vi.restoreAllMocks();
+	vi.unstubAllGlobals();
 });
 
 describe("usePointerDrag — mouse", () => {
@@ -295,7 +296,6 @@ describe("usePointerDrag — touch", () => {
 		expect(vibrate).toHaveBeenCalledTimes(1);
 		expect((ghost() as HTMLElement).style.transform).toContain("scale(1.03)");
 		act(() => pointerCancel());
-		vi.unstubAllGlobals();
 	});
 
 	it("neither enlarges the copy nor vibrates for a handle or a mouse drag", () => {
@@ -309,7 +309,6 @@ describe("usePointerDrag — touch", () => {
 			act(() => pointerCancel(kind));
 		}
 		expect(vibrate).not.toHaveBeenCalled();
-		vi.unstubAllGlobals();
 	});
 });
 

@@ -119,28 +119,21 @@ function selectedText(page: Page): Promise<string> {
 }
 
 /**
- * Whether the browser may start a selection on `el`. Headless Chromium never selects text
- * on a long press, so an empty selection alone doesn't prove that a phone won't.
+ * What the browser may still do by itself with a press on `el`. Headless Chromium never
+ * selects text or opens a menu on a long press, so ask it: send each event and see
+ * whether the page lets it through.
  */
-function selectable(el: Locator): Promise<{ css: string; selectstart: boolean }> {
-	return el.evaluate((node) => ({
-		css: getComputedStyle(node).userSelect,
-		selectstart: node.dispatchEvent(
-			new Event("selectstart", { bubbles: true, cancelable: true })
-		),
-	}));
-}
-
-/** Count long-press menus the page let through, from now on. */
-async function countContextMenus(page: Page): Promise<() => Promise<number>> {
-	await page.evaluate(() => {
-		document.body.dataset.menus = "0";
-		window.addEventListener("contextmenu", (e) => {
-			if (!e.defaultPrevented)
-				document.body.dataset.menus = String(Number(document.body.dataset.menus) + 1);
-		});
+function nativePress(el: Locator) {
+	return el.evaluate((node) => {
+		const allowed = (type: string) =>
+			node.dispatchEvent(new Event(type, { bubbles: true, cancelable: true }));
+		return {
+			userSelect: getComputedStyle(node).userSelect,
+			selectstart: allowed("selectstart"),
+			contextmenu: allowed("contextmenu"),
+			dragstart: allowed("dragstart"),
+		};
 	});
-	return () => page.evaluate(() => Number(document.body.dataset.menus));
 }
 
 /** How far the page and every scroll container on it have scrolled, summed. */
@@ -253,13 +246,12 @@ test.describe("Touch drag to reorder (390×844)", { tag: "@mobile" }, () => {
 		["backlog", "backlog"],
 		["board", "todo"],
 	] as const) {
-		test(`${view}: a long hold lifts the item and opens no menu, selection or issue`, async ({
+		test(`${view}: a hold lifts the item and allows no menu, selection, link drag or tap`, async ({
 			page,
 			request,
 		}) => {
 			const key = await seed(request, status, 1);
 			await open(page, view, key);
-			const menus = await countContextMenus(page);
 			const writes = recordWrites(page);
 			const held = await item(page, 1).boundingBox();
 			const cdp = await page.context().newCDPSession(page);
@@ -268,15 +260,16 @@ test.describe("Touch drag to reorder (390×844)", { tag: "@mobile" }, () => {
 			await expect(ghost).toBeAttached();
 			expect((await ghost.boundingBox())?.width).toBeGreaterThan(held?.width ?? 9999);
 			const title = item(page, 1).getByText("Drag item 1");
-			expect(await selectable(title)).toEqual({ css: "none", selectstart: false });
-			// A browser's own long press fires at about 500ms: hold well past it.
-			await page.waitForTimeout(1000);
-			expect(await selectedText(page)).toBe("");
+			expect(await nativePress(title)).toEqual({
+				userSelect: "none",
+				selectstart: false,
+				contextmenu: false,
+				dragstart: false,
+			});
 			await touchEnd(cdp);
 			await cdp.detach();
 			await expect(ghost).toHaveCount(0);
 			expect(await selectedText(page)).toBe("");
-			expect(await menus()).toBe(0);
 			expect(writes).toEqual([]);
 			await expect(page).toHaveURL(/\/issues\?/);
 		});
