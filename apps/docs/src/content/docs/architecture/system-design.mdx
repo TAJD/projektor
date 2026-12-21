@@ -153,6 +153,18 @@ implied by the runtime:
   a single INSERT, relying on SQLite's write lock rather than a transaction boundary.
   Multi-statement atomic writes elsewhere use `ctx.db.batch()` instead, e.g.
   `apps/api/src/services/wiki.ts`.
+- **Manual issue order writes one row per move** (PROJ-1188). D1 has a single writer, so
+  renumbering a workspace's positions on every drag would queue every other write behind
+  it. `issues.rank` is instead a fractional-index key, `<bucket>|<key>`, compared as
+  binary strings, with a unique index per workspace. A move writes a key between its two
+  neighbours and checks, in the same statement, that they are still neighbours; a move or
+  create that loses a race retries with a fresh key, which is jittered so two writers
+  rarely pick the same one. Keys grow by about one character per six moves into the same
+  gap. Once any key in a workspace passes 24 characters, the nightly cron
+  (`runRankRebalanceTick` in `apps/api/src/index.ts`) rewrites the workspace's keys as
+  short keys in the next bucket, 500 rows a batch. The order stays valid after every
+  batch, so it never depends on the cron finishing. See
+  `apps/api/src/services/rank-rebalance.ts`.
 - **D1 limits compound SELECT to a small number of terms.** `fetchActivityRows` in
   `apps/api/src/services/project-activity.ts` runs one query per event category and
   merges and sorts the results in JS rather than a single UNION.

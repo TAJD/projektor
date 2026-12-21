@@ -11,7 +11,27 @@ against an older release may rely on fields or errors that have since changed. T
 lists those changes, newest first. The REST API (`/api/*`) is not covered here: its rows
 keep the full shape.
 
-## Unreleased
+## v0.16.0
+
+- **New tool: `rank_issue`** (PROJ-1188). Moves an issue in the manual order: `beforeId`
+  places it just above that issue, `afterId` just below; both take a UUID or a ref like
+  `PROJ-42`. The order is workspace-wide, so a project, sprint or board column shows a
+  slice of it. Returns `{id, rank}`. Over REST it is `POST /api/issues/:id/rank`.
+- **`list_issues` takes `orderBy`.** `"created"`, the default, is newest first as before.
+  `"rank"` returns the manual order. A cursor continues only the order it came from.
+- **Issues carry `rank`** in the full view and over REST (summary rows leave it out). It
+  is an opaque string key: lower sorts first, compared as plain binary strings, not by
+  locale. `create_issue` and `create_issues` return it. New issues
+  go to the top of the order. Don't store a rank: the nightly run may rewrite it to a
+  shorter key without changing the order.
+- **Sprints have a per-project `number`** (PROJ-1187), counted from 1 in creation order and
+  never reused. `get_sprint` accepts a ref, `"PROJ/sprint/3"`, as well as a UUID; over REST,
+  percent-encode the slashes. Project rows carry `sprintSeq`, the last number handed out.
+- **`get_link_preview` previews sprint links.** `/projects/PROJ/sprints/3` (with or without
+  the name slug after it) and the older `/issues?project=PROJ&sprintId=<uuid>` return the
+  sprint's ref, status, dates and issue count.
+
+## v0.14.0
 
 - **Labels are project tags.** Each project has its own tag list with a colour per tag.
   `create_issue`, `create_issues` and `update_issue` still take `labels` as names. A name

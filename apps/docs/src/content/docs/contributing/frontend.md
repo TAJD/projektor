@@ -27,9 +27,13 @@ comes from the URL, or failing that from the store, which carries it across in-a
 navigation. Nothing else is consulted: no `localStorage` key, no "first project" fallback.
 When neither names a project, `ensureProjectResolved` resolves to no project and the page
 calls `useProjectPickerRedirect(projectId)`, which sends the user to the project picker (`/`).
-`/issues` needs `?project=KEY`. An old `/issues?sprintId=S` link is rewritten to
-`/issues?project=KEY&sprintId=S` from the sprint's own project, and `sprintBoardUrl(key, id)`
-builds that form. My Issues is the one cross-project page, since it is a personal view.
+`/issues` needs `?project=KEY`. A sprint board lives at `/projects/KEY/sprints/N/slug`, where
+`N` is the sprint's per-project number and the slug is decorative; `sprintBoardUrl(key, sprint)`
+builds it, and `spaFallbackPage` serves it the issue list page, which reads the sprint by its
+ref `KEY/sprint/N` (PROJ-1187). Sprint numbers are never reused, so a shared link keeps
+pointing at the same sprint after another one is deleted. An old `/issues?sprintId=S` link
+still works: it is rewritten to `/issues?project=KEY&sprintId=S` from the sprint's own
+project. My Issues is the one cross-project page, since it is a personal view.
 
 Read the result with `resolvedProjectId(urlHint?)`, not `currentProject`/`projectReady` directly.
 The store survives navigation, so on a new page's first render it can still hold the previous

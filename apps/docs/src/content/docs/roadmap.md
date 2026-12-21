@@ -17,7 +17,7 @@ Agree what matters and who does it.
 | | Works today | On the roadmap |
 |---|---|---|
 | **Plan** | Epics, stories, tasks and bugs; sprints and story points; specs and decisions in the wiki; custom fields, types and statuses | Recurring work and sprint capacity |
-| **Choose what is next** | Rules for when an issue is ready; a ranked list of next work; blocking links between issues | Required fields for each type of work |
+| **Choose what is next** | Rules for when an issue is ready; a ranked list of next work; your own order, set by dragging issues in any list, board or backlog; blocking links between issues | Required fields for each type of work |
 | **Share out the work** | Issue leases that expire; file claims that prevent clashes; limits on agent work in progress; agent messages and built-in playbooks | Playbooks your team writes |
 
 ## Deliver
