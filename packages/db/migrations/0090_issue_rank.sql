@@ -17,10 +17,19 @@ FROM (
 ) AS ranked
 WHERE issues.id = ranked.id;
 
--- Unique so two writers that compute the same key collide instead of tying; it is also the
--- workspace rank-order index. The project index serves project-filtered rank pages.
-CREATE UNIQUE INDEX IF NOT EXISTS idx_issues_workspace_rank ON issues (workspace_id, rank);
-CREATE INDEX IF NOT EXISTS idx_issues_ws_project_rank ON issues (workspace_id, project_id, rank);
+-- '' is "not yet ranked": what a Worker that predates this column inserts (one still serving
+-- between this migration and the deploy, or after a rollback). It sorts first, and the next
+-- create or move in the workspace, or the daily cron, gives such rows real keys
+-- (services/rank-rebalance.ts). So uniqueness covers only real keys: two writers that compute
+-- the same key collide instead of tying, while any number of '' rows can coexist.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_issues_workspace_rank_unique ON issues (workspace_id, rank)
+WHERE rank <> '';
+CREATE INDEX IF NOT EXISTS idx_issues_unranked ON issues (workspace_id) WHERE rank = '';
+
+-- The rank-order indexes for workspace and project-filtered pages; id breaks ties between ''
+-- rows, so a page cursor of (rank, id) is exact.
+CREATE INDEX IF NOT EXISTS idx_issues_workspace_rank ON issues (workspace_id, rank, id);
+CREATE INDEX IF NOT EXISTS idx_issues_ws_project_rank ON issues (workspace_id, project_id, rank, id);
 
 -- Only rows whose key outgrew the rebalance threshold (services/rank-rebalance.ts,
 -- RANK_REBALANCE_MAX_LENGTH), so the daily cron finds them without scanning issues.
@@ -28,11 +37,13 @@ CREATE INDEX IF NOT EXISTS idx_issues_long_rank ON issues (workspace_id) WHERE l
 
 -- A workspace whose keys are being rewritten from one bucket into the next, a bounded batch
 -- per cron tick. The row is the resume point; it is deleted when from_bucket is empty.
+-- processed_at is the last tick that served it: ticks serve the least recently served first.
 CREATE TABLE IF NOT EXISTS rank_rebalances (
   workspace_id TEXT PRIMARY KEY,
   from_bucket INTEGER NOT NULL,
   to_bucket INTEGER NOT NULL,
-  started_at INTEGER NOT NULL
+  started_at INTEGER NOT NULL,
+  processed_at INTEGER NOT NULL DEFAULT 0
 );
 
 -- Without planner stats SQLite breaks equal-cost ties toward the newest index, so the rank

@@ -1,5 +1,5 @@
 import { env, SELF } from "cloudflare:test";
-import { compareRanks, parseRank, type Role } from "@projektor/types";
+import { compareRanks, parseRank, type Role, ranksBetween } from "@projektor/types";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../services/errors";
 import { createIssue, createIssues, listIssues, rankIssue } from "../services/issues";
@@ -15,7 +15,7 @@ import {
 	seedUser,
 	toolError,
 } from "./helpers";
-import { beforeNextRankWrite } from "./rank-helpers";
+import { beforeNextRankWrite, insertWithoutRank } from "./rank-helpers";
 
 type Fixture = Awaited<ReturnType<typeof seedProjectFixture>>;
 
@@ -84,11 +84,10 @@ describe("issue ranking", () => {
 
 	it("puts a newly created issue at the top of the rank order, in the top's bucket", async () => {
 		const [high, low] = await seedRanked(f, ["1|a0", "1|a1"]);
-		const created = (await createIssue(ctx, { projectId: f.projectId, title: "new" })) as {
-			id: string;
-		};
+		const created = await createIssue(ctx, { projectId: f.projectId, title: "new" });
 		expect(await rankedIds(ctx)).toEqual([created.id, high, low]);
 		expect(await rankOf(created.id)).toBe("1|Zz");
+		expect(created.rank).toBe("1|Zz");
 	});
 
 	it("gives the first issue of an empty workspace the first key of bucket 0", async () => {
@@ -103,9 +102,10 @@ describe("issue ranking", () => {
 		const { results } = (await createIssues(ctx, {
 			projectId: f.projectId,
 			items: [{ title: "one" }, { title: "two" }, { title: "three" }],
-		})) as { results: Array<{ id: string }> };
+		})) as { results: Array<{ id: string; rank: string }> };
 		const [one, two, three] = results.map((r) => r.id);
 		expect(await rankedIds(ctx)).toEqual([three, two, one, top]);
+		for (const r of results) expect(r.rank).toBe(await rankOf(r.id));
 	});
 
 	it("leaves the default list order newest first", async () => {
@@ -184,18 +184,35 @@ describe("issue ranking", () => {
 			expect(order[3]).toBe(b);
 		});
 
-		it("rejects a move whose gap changed between its read and its write, then retries", async () => {
+		it("lands a move in a gap another issue entered between its read and its write", async () => {
 			const [a, b, c, d] = await seedRanked(f, ["0|a0", "0|a1", "0|a5", "0|a6"]);
-			// Another writer lands d in the gap under a different key than the move picked
-			// ("0|a0V"), so only the compare-and-set (not the unique index) can stop the write.
+			// d lands in the gap under a different key than the move picked ("0|a0V"). Both
+			// neighbours still hold their keys, so the move needs no retry: the two were placed
+			// at the same moment and either order between them is right.
 			const race = beforeNextRankWrite(() => setRank(d, "0|a0G"));
 			try {
 				await rankIssue(ctx, c, { afterId: a });
 			} finally {
 				vi.restoreAllMocks();
 			}
+			expect(race.writes()).toBe(1);
+			expect(await rankedIds(ctx)).toEqual([a, d, c, b]);
+		});
+
+		it("retries with a fresh key when another writer took the same one", async () => {
+			const [a, b, c, d] = await seedRanked(f, ["0|a0", "0|a1", "0|a5", "0|a6"]);
+			const race = beforeNextRankWrite(() => setRank(d, "0|a0V"));
+			try {
+				const { rank } = await rankIssue(ctx, c, { afterId: a });
+				expect(rank).not.toBe("0|a0V");
+			} finally {
+				vi.restoreAllMocks();
+			}
 			expect(race.writes()).toBe(2);
-			expect(await rankedIds(ctx)).toEqual([a, c, d, b]);
+			const order = await rankedIds(ctx);
+			expect(order[0]).toBe(a);
+			expect(new Set(order.slice(1, 3))).toEqual(new Set([c, d]));
+			expect(order[3]).toBe(b);
 		});
 
 		it("rejects a move whose neighbour's key changed (a rebalance) between read and write", async () => {
@@ -208,7 +225,8 @@ describe("issue ranking", () => {
 			}
 			expect(race.writes()).toBe(2);
 			// Re-placed against b's new key: on the old bucket's side of the 0|1 boundary.
-			expect(await rankOf(c)).toBe("0|a1");
+			between("0|a0", await rankOf(c), "1|a0");
+			expect(parseRank(await rankOf(c)).bucket).toBe(0);
 			expect(await rankedIds(ctx)).toEqual([a, c, b]);
 		});
 
@@ -237,23 +255,44 @@ describe("issue ranking", () => {
 			expect(order[2]).toBe(top);
 		});
 
-		it("retries a create whose top changed between its read and its batch", async () => {
+		it("lands 20 concurrent creates at the top, every one of them", async () => {
 			const [top] = await seedRanked(f, ["0|a0"]);
+			const created = await Promise.all(
+				Array.from({ length: 20 }, (_, n) =>
+					createIssue(ctx, { projectId: f.projectId, title: `c${n}` })
+				)
+			);
+			const order = await rankedIds(ctx);
+			expect(new Set(order.slice(0, 20))).toEqual(new Set(created.map((c) => c.id)));
+			expect(order[20]).toBe(top);
+			expect(new Set(created.map((c) => c.rank)).size).toBe(20);
+		});
+
+		it("lands 20 concurrent moves into one gap, every one of them", async () => {
+			const movers = ranksBetween("0|a1", null, 20);
+			const [a, b, ...moved] = await seedRanked(f, ["0|a0", "0|a1", ...movers]);
+			await Promise.all(moved.map((id) => rankIssue(ctx, id, { afterId: a })));
+			const order = await rankedIds(ctx);
+			expect(order[0]).toBe(a);
+			expect(new Set(order.slice(1, 21))).toEqual(new Set(moved));
+			expect(order[21]).toBe(b);
+		});
+
+		it("retries a create whose top moved to another bucket (a 2→0 wrap) before its batch", async () => {
+			const [top] = await seedRanked(f, ["2|a0"]);
 			const origBatch = env.DB.batch.bind(env.DB);
 			let raced = false;
 			vi.spyOn(env.DB, "batch").mockImplementation(async (stmts: D1PreparedStatement[]) => {
 				if (!raced) {
 					raced = true;
-					await setRank(top, "0|Z0");
+					await setRank(top, "0|a0");
 				}
 				return origBatch(stmts);
 			});
 			try {
-				const created = (await createIssue(ctx, { projectId: f.projectId, title: "n" })) as {
-					id: string;
-				};
+				const created = await createIssue(ctx, { projectId: f.projectId, title: "n" });
 				expect(await rankedIds(ctx)).toEqual([created.id, top]);
-				expect(await rankOf(created.id)).toBe("0|Yzz");
+				expect(parseRank(await rankOf(created.id)).bucket).toBe(0);
 			} finally {
 				vi.restoreAllMocks();
 			}
@@ -368,6 +407,66 @@ describe("issue ranking", () => {
 	});
 });
 
+describe("unranked issues (a Worker that predates the rank column)", () => {
+	let f: Fixture;
+	let ctx: ServiceCtx;
+	const t = 1_800_000_000;
+
+	beforeEach(async () => {
+		f = await seedProjectFixture();
+		ctx = ctxFor(f);
+	});
+
+	const unranked = (createdAt: number) =>
+		insertWithoutRank(f.workspaceId, f.projectId, f.userId, createdAt);
+
+	it("takes any number of rank-less inserts and lists them first", async () => {
+		const [top] = await seedRanked(f, ["0|a0"]);
+		const older = await unranked(t);
+		const newer = await unranked(t + 1);
+		expect([await rankOf(older), await rankOf(newer)]).toEqual(["", ""]);
+		const order = await rankedIds(ctx);
+		expect(new Set(order.slice(0, 2))).toEqual(new Set([older, newer]));
+		expect(order[2]).toBe(top);
+	});
+
+	it("pages through unranked rows one at a time, each exactly once", async () => {
+		const [top] = await seedRanked(f, ["0|a0"]);
+		const rows = [await unranked(t), await unranked(t + 1), await unranked(t + 2)];
+		const seen: string[] = [];
+		let cursor: string | null = null;
+		for (let pages = 0; pages < 10; pages++) {
+			const page = await listIssues(ctx, {
+				orderBy: "rank",
+				limit: 1,
+				...(cursor ? { cursor } : {}),
+			});
+			seen.push(...page.items.map((i) => i.id as string));
+			cursor = page.nextCursor;
+			if (!cursor) break;
+		}
+		expect(seen.slice(0, 3).sort()).toEqual([...rows].sort());
+		expect(seen.slice(3)).toEqual([top]);
+	});
+
+	it("gives them keys on the next create, newest first, below the created issue", async () => {
+		const [top] = await seedRanked(f, ["0|a0"]);
+		const older = await unranked(t);
+		const newer = await unranked(t + 1);
+		const created = await createIssue(ctx, { projectId: f.projectId, title: "n" });
+		expect(await rankedIds(ctx)).toEqual([created.id, newer, older, top]);
+		for (const id of [older, newer]) expect(parseRank(await rankOf(id)).bucket).toBe(0);
+	});
+
+	it("gives them keys before a move, so a move next to one works", async () => {
+		const [a, b] = await seedRanked(f, ["0|a0", "0|a1"]);
+		const older = await unranked(t);
+		const newer = await unranked(t + 1);
+		await rankIssue(ctx, b, { beforeId: older });
+		expect(await rankedIds(ctx)).toEqual([newer, b, older, a]);
+	});
+});
+
 describe("rank_issue over REST and MCP", () => {
 	it("persists a REST move and returns it from GET /api/issues?orderBy=rank", async () => {
 		const f = await seedProjectFixture();
@@ -389,7 +488,7 @@ describe("rank_issue over REST and MCP", () => {
 			nextCursor: string;
 		};
 		expect(body.items.map((i) => [i.id, i.rank])).toEqual([[b, "0|Zz"]]);
-		expect(body.nextCursor).toBe("0|Zz");
+		expect(body.nextCursor).toBe(`0|Zz:${b}`);
 
 		const next = await SELF.fetch(
 			`http://localhost/api/issues?projectId=${f.projectId}&orderBy=rank&limit=1&cursor=${encodeURIComponent(body.nextCursor)}`,
@@ -522,8 +621,11 @@ describe("rank queries are index range scans", () => {
 		}
 		for (const plan of neighbour) expect(plan).toContain("idx_issues_workspace_rank");
 		for (const plan of write) {
-			expect(plan).toMatch(/SEARCH issues USING INDEX sqlite_autoindex_issues_1 \(id=\?\)/);
-			expect(plan).toContain("idx_issues_workspace_rank (workspace_id=? AND rank>? AND rank<?)");
+			// The row itself plus one EXISTS per neighbour, each a primary-key point read.
+			const reads = plan.split("\n").filter((line) => line.startsWith("SEARCH"));
+			expect(reads.length).toBeGreaterThan(1);
+			for (const read of reads)
+				expect(read).toMatch(/SEARCH issues USING INDEX sqlite_autoindex_issues_1 \(id=\?\)/);
 		}
 	});
 

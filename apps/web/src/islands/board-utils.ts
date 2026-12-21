@@ -314,7 +314,8 @@ export function rankTarget(
 /**
  * The optimistic key for a move, from the loaded slice of the order (the server places it
  * against the whole workspace and its key replaces this one). Undefined if the anchor isn't
- * loaded.
+ * loaded, or if the loaded keys don't leave a gap there (two equal keys): the server's key
+ * then places the issue.
  */
 export function localRank(
 	issues: readonly Issue[],
@@ -329,11 +330,21 @@ export function localRank(
 	const at = ordered.findIndex((i) => i.id === anchorId);
 	if (at < 0) return undefined;
 	const other = ordered[at + (above ? -1 : 1)]?.rank ?? null;
-	return above ? rankBetween(other, ordered[at].rank) : rankBetween(ordered[at].rank, other);
+	return above
+		? safeRankBetween(other, ordered[at].rank)
+		: safeRankBetween(ordered[at].rank, other);
 }
 
 /** The optimistic key for a new issue: above everything loaded. */
-export function topRank(issues: readonly Issue[]): string {
+export function topRank(issues: readonly Issue[]): string | undefined {
 	const ranks = issues.flatMap((i) => (i.rank ? [i.rank] : [])).sort(compareRanks);
-	return rankBetween(null, ranks[0] ?? null);
+	return safeRankBetween(null, ranks[0] ?? null);
+}
+
+function safeRankBetween(lo: string | null, hi: string | null): string | undefined {
+	try {
+		return rankBetween(lo, hi);
+	} catch {
+		return undefined;
+	}
 }

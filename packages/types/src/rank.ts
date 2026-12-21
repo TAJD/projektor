@@ -1,4 +1,4 @@
-import { generateNKeysBetween } from "fractional-indexing";
+import { generateKeyBetween, generateNKeysBetween } from "fractional-indexing";
 
 // An issue rank is "<bucket>|<key>": bucket is 0, 1 or 2 and key is a rocicorp
 // fractional-indexing key (base62, ASCII order). Lower sorts higher. Plain binary string
@@ -31,24 +31,60 @@ function oldBucket(lo: number, hi: number): number {
 	return lo === 0 && hi === RANK_BUCKETS - 1 ? hi : lo;
 }
 
+const DIGITS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+const JITTER_DIGITS = 3;
+
+function randomDigits(): string {
+	let s = "";
+	for (let i = 0; i < JITTER_DIGITS; i++) {
+		// A key must not end in "0", so the last digit is never "0".
+		const last = i === JITTER_DIGITS - 1;
+		s += DIGITS[(last ? 1 : 0) + Math.floor(Math.random() * (last ? 61 : 62))];
+	}
+	return s;
+}
+
+// A random key in (key, hi): key plus random digits, unless key is a prefix of hi and the
+// digits overshoot it, in which case step key towards hi and draw again.
+function jitterKey(key: string, hi: string | null): string {
+	let k = key;
+	for (let i = 0; i < 8; i++, k = generateKeyBetween(k, hi)) {
+		const c = k + randomDigits();
+		if (hi === null || c < hi) return c;
+	}
+	return k;
+}
+
+function keysBetween(lo: string | null, hi: string | null, n: number, jitter: boolean): string[] {
+	const keys = generateNKeysBetween(lo, hi, n);
+	return jitter ? keys.map((k, i) => jitterKey(k, keys[i + 1] ?? hi)) : keys;
+}
+
 /**
  * `n` ascending ranks strictly between `before` and `after` (null = open end). When the
  * two sit in different buckets, the keys go on the side being rebalanced away from,
  * unbounded towards the bucket boundary, so they sort between the two either way.
+ * `jitter` makes the keys random within their gaps, so writers that read the same
+ * neighbours still pick different keys.
  */
-export function ranksBetween(before: string | null, after: string | null, n: number): string[] {
+export function ranksBetween(
+	before: string | null,
+	after: string | null,
+	n: number,
+	jitter = false
+): string[] {
 	const a = before === null ? null : parseRank(before);
 	const b = after === null ? null : parseRank(after);
 	if (a && b && a.bucket !== b.bucket) {
 		const bucket = oldBucket(Math.min(a.bucket, b.bucket), Math.max(a.bucket, b.bucket));
 		const keys =
 			bucket === a.bucket
-				? generateNKeysBetween(a.key, null, n)
-				: generateNKeysBetween(null, b.key, n);
+				? keysBetween(a.key, null, n, jitter)
+				: keysBetween(null, b.key, n, jitter);
 		return keys.map((k) => formatRank(bucket, k));
 	}
 	const bucket = a?.bucket ?? b?.bucket ?? 0;
-	return generateNKeysBetween(a?.key ?? null, b?.key ?? null, n).map((k) => formatRank(bucket, k));
+	return keysBetween(a?.key ?? null, b?.key ?? null, n, jitter).map((k) => formatRank(bucket, k));
 }
 
 /** `n` ascending ranks in `bucket` between two ranks of that bucket (null = open end). */
@@ -62,6 +98,6 @@ export function ranksInBucket(
 	return generateNKeysBetween(key(before), key(after), n).map((k) => formatRank(bucket, k));
 }
 
-export function rankBetween(before: string | null, after: string | null): string {
-	return ranksBetween(before, after, 1)[0];
+export function rankBetween(before: string | null, after: string | null, jitter = false): string {
+	return ranksBetween(before, after, 1, jitter)[0];
 }

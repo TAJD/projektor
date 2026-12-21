@@ -32,3 +32,26 @@ export function beforeNextRankWrite(action: () => Promise<unknown>): { writes: (
 	});
 	return { writes: () => writes };
 }
+
+/**
+ * Inserts an issue the way a Worker that predates the rank column does (one still serving
+ * between migration 0090 and the deploy, or after a rollback): no rank, so it gets the
+ * column DEFAULT ''.
+ */
+export async function insertWithoutRank(
+	workspaceId: string,
+	projectId: string,
+	createdById: string,
+	createdAt: number
+): Promise<string> {
+	const id = crypto.randomUUID();
+	await env.DB.prepare(
+		`INSERT INTO issues (id, workspace_id, project_id, number, title, body, status, priority,
+		   created_by_id, created_at, updated_at)
+		 SELECT ?, ?, ?, COALESCE(MAX(number), 0) + 1, 'old worker', '', 'backlog', 'none', ?, ?, ?
+		 FROM issues WHERE project_id = ?`
+	)
+		.bind(id, workspaceId, projectId, createdById, createdAt, createdAt, projectId)
+		.run();
+	return id;
+}

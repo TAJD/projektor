@@ -1,5 +1,5 @@
 import { drizzle, schema } from "@projektor/db";
-import { rankBetween, ranksBetween } from "@projektor/types";
+import { parseRank, rankBetween, ranksBetween } from "@projektor/types";
 import { and, asc, desc, eq, gte, inArray, isNull, lte, notInArray, or, sql } from "drizzle-orm";
 import type { z } from "zod";
 import { issuePath } from "../lib/urls";
@@ -69,6 +69,14 @@ import {
 } from "./issue-ref";
 import { buildIssueTagStatements, foldTagName, loadTagsByIssue, type TagRef } from "./project-tags";
 import { resolveProjectIdParam, resolveVisibleProjectIdParam } from "./projects";
+import {
+	healUnrankedIssues,
+	isRankRace,
+	RANK_WRITE_ATTEMPTS,
+	rankBackoff,
+	readTopRank,
+	topBucketGuard,
+} from "./rank-rebalance";
 import { broadcastWorkspaceEvent } from "./realtime";
 import { inChunks, sanitizeFtsQuery } from "./sql";
 import { resolveStatus } from "./task-statuses";
@@ -387,8 +395,11 @@ async function buildListIssuesConditions(
 	return conditions;
 }
 
-function cursorConditions(cursor: IssueListCursor): Condition[] {
-	if (cursor.kind === "rank") return [sql`${schema.issues.rank} > ${cursor.rank}`];
+function cursorConditions(cursor: IssueListCursor, workspaceId: string): Condition[] {
+	if (cursor.kind === "rank") {
+		const from = sql`COALESCE((SELECT c.rank FROM issues AS c WHERE c.id = ${cursor.id} AND c.workspace_id = ${workspaceId}), ${cursor.rank})`;
+		return [sql`(${schema.issues.rank}, ${schema.issues.id}) > (${from}, ${cursor.id})`];
+	}
 	if (cursor.id === undefined) return [sql`${schema.issues.createdAt} < ${cursor.createdAt}`];
 	return [
 		sql`${schema.issues.createdAt} <= ${cursor.createdAt}`,
@@ -427,7 +438,9 @@ export async function listIssues(
 			formErrors: [],
 			fieldErrors: { cursor: [`Cursor does not match orderBy "${orderBy}"`] },
 		});
-	const pageConditions = cursor ? [...conditions, ...cursorConditions(cursor)] : conditions;
+	const pageConditions = cursor
+		? [...conditions, ...cursorConditions(cursor, ctx.workspaceId)]
+		: conditions;
 
 	// PROJ-857: the filtered total only changes the header count, which the first page
 	// already set — later pages skip the COUNT(*) and return total: null.
@@ -458,7 +471,7 @@ export async function listIssues(
 		.where(and(...pageConditions))
 		.orderBy(
 			...(orderBy === "rank"
-				? [asc(schema.issues.rank)]
+				? [asc(schema.issues.rank), asc(schema.issues.id)]
 				: [desc(schema.issues.createdAt), desc(schema.issues.id)])
 		)
 		.limit(limit + 1);
@@ -1360,8 +1373,8 @@ async function resolveTypeNameParam(
 
 export async function createIssue(ctx: ServiceCtx, raw: unknown) {
 	const prepared = await prepareCreateIssue(ctx, raw);
-	const results = await writeAtTop(ctx, 1, ([rank]) => prepared.statements(rank));
-	return prepared.finish(insertedNumber(results[0]));
+	const { results, ranks } = await writeAtTop(ctx, 1, ([rank]) => prepared.statements(rank));
+	return { ...(await prepared.finish(insertedNumber(results[0]))), rank: ranks[0] };
 }
 
 export async function createIssues(ctx: ServiceCtx, raw: unknown) {
@@ -1388,25 +1401,30 @@ export async function createIssues(ctx: ServiceCtx, raw: unknown) {
 	// Later items land higher, as if each were created at the top after the one before.
 	const okCount = prepared.filter((p) => "ok" in p).length;
 	let insertAt: number[] = [];
+	let rankOf: string[] = [];
 	const written =
 		okCount === 0
 			? []
-			: await writeAtTop(ctx, okCount, (ranks) => {
-					const statements: D1PreparedStatement[] = [];
-					let k = 0;
-					insertAt = prepared.map((p) => {
-						if (!("ok" in p)) return -1;
-						const at = statements.length;
-						statements.push(...p.ok.statements(ranks[okCount - 1 - k++]));
-						return at;
-					});
-					return statements;
-				});
+			: (
+					await writeAtTop(ctx, okCount, (ranks) => {
+						const statements: D1PreparedStatement[] = [];
+						let k = 0;
+						rankOf = [];
+						insertAt = prepared.map((p, i) => {
+							if (!("ok" in p)) return -1;
+							const at = statements.length;
+							rankOf[i] = ranks[okCount - 1 - k++];
+							statements.push(...p.ok.statements(rankOf[i]));
+							return at;
+						});
+						return statements;
+					})
+				).results;
 	const results = await Promise.all(
 		prepared.map(async (p, i) => {
 			if (!("ok" in p)) return p;
 			const created = await p.ok.finish(insertedNumber(written[insertAt[i]]));
-			return { ref: `${project.key}-${created.number}`, ...created };
+			return { ref: `${project.key}-${created.number}`, ...created, rank: rankOf[i] };
 		})
 	);
 	return { results };
@@ -2782,45 +2800,25 @@ async function createRemainderFollowUp(
 
 // PROJ-1188: an issue's rank is "<bucket>|<fractional-indexing key>" (see @projektor/types
 // rank.ts), unique per workspace. A write never renumbers other issues: it computes a key
-// from the rows it read and applies only if those rows are still as read, retrying on a race.
+// from the rows it read and applies only if the order it relies on still holds, retrying on
+// a race; a retry draws a random key in the gap so writers that read the same rows part ways.
 // Long keys are shortened later by the background rebalance (services/rank-rebalance.ts).
-const RANK_WRITE_ATTEMPTS = 5;
-const STALE_RANK_MARKER = "__projektor_stale_rank__";
 
-function isRankRace(err: unknown): boolean {
-	const msg = String(err);
-	return (
-		msg.includes("issues.rank") || msg.includes(STALE_RANK_MARKER) || /malformed JSON/i.test(msg)
-	);
-}
-
-async function readTopRank(ctx: ServiceCtx): Promise<string | null> {
-	const row = await ctx.db
-		.prepare("SELECT MIN(rank) AS top FROM issues WHERE workspace_id = ?")
-		.bind(ctx.workspaceId)
-		.first<{ top: string | null }>();
-	return row?.top ?? null;
-}
-
-// Runs build(ranks) as one batch holding n new issues above the workspace's current top,
-// behind a guard that the top is still the one read; a concurrent create or rebalance batch
-// fails the guard (or the unique index) and the whole batch is re-read and retried.
+// Runs build(ranks) as one batch holding n new issues above the workspace's top, behind a
+// guard that the top is still in the bucket read (see topBucketGuard).
 async function writeAtTop(
 	ctx: ServiceCtx,
 	n: number,
 	build: (ranks: string[]) => D1PreparedStatement[]
-): Promise<D1Result[]> {
+): Promise<{ results: D1Result[]; ranks: string[] }> {
 	for (let attempt = 0; attempt < RANK_WRITE_ATTEMPTS; attempt++) {
-		const top = await readTopRank(ctx);
-		const guard = ctx.db
-			.prepare(
-				`SELECT CASE WHEN (SELECT MIN(rank) FROM issues WHERE workspace_id = ?) IS ?
-				 THEN 1 ELSE json('${STALE_RANK_MARKER}') END`
-			)
-			.bind(ctx.workspaceId, top);
+		if (attempt > 0) await rankBackoff(attempt);
+		const top = await readTopRank(ctx.db, ctx.workspaceId);
+		const ranks = ranksBetween(null, top, n, attempt > 0);
+		const guard = topBucketGuard(ctx.db, ctx.workspaceId, parseRank(ranks[0]).bucket);
 		try {
-			const results = await runIssueWriteBatch(ctx, [guard, ...build(ranksBetween(null, top, n))]);
-			return results.slice(1);
+			const results = await runIssueWriteBatch(ctx, [guard, ...build(ranks)]);
+			return { results: results.slice(1), ranks };
 		} catch (err) {
 			if (!isRankRace(err)) throw err;
 		}
@@ -2854,7 +2852,9 @@ async function rankNeighbour(
 			and(
 				eq(schema.issues.workspaceId, ctx.workspaceId),
 				sql`${id} <> ${movingId}`,
-				side === "above" ? sql`${rank} < ${anchor.rank}` : sql`${rank} > ${anchor.rank}`
+				side === "above"
+					? sql`${rank} < ${anchor.rank} AND ${rank} > ''`
+					: sql`${rank} > ${anchor.rank}`
 			)
 		)
 		.orderBy(side === "above" ? desc(rank) : asc(rank))
@@ -2862,60 +2862,48 @@ async function rankNeighbour(
 		.get();
 }
 
-type RankMovePlan = {
-	id: string;
-	rank: string;
-	neighbours: RankRow[];
-	lo: string | null;
-	hi: string | null;
-};
+type RankMovePlan = { id: string; rank: string; neighbours: RankRow[] };
 
 /** Reads the anchor and its neighbour on `side` and picks a key between them. */
 async function planRankMove(
 	ctx: ServiceCtx,
 	id: string,
 	anchorId: string,
-	side: "above" | "below"
+	side: "above" | "below",
+	jitter: boolean
 ): Promise<RankMovePlan> {
-	const anchor = await readRankRow(ctx, anchorId);
+	let anchor = await readRankRow(ctx, anchorId);
+	if (anchor?.rank === "") {
+		await healUnrankedIssues(ctx.db, ctx.workspaceId);
+		anchor = await readRankRow(ctx, anchorId);
+	}
 	if (!anchor) throw new NotFoundError("Issue not found");
+	if (anchor.rank === "")
+		throw new ConflictError("The target issue has no rank yet; retry the move");
 	const other = await rankNeighbour(ctx, anchor, side, id);
 	const lo = side === "above" ? (other?.rank ?? null) : anchor.rank;
 	const hi = side === "above" ? anchor.rank : (other?.rank ?? null);
-	return {
-		id,
-		rank: rankBetween(lo, hi),
-		neighbours: other ? [anchor, other] : [anchor],
-		lo,
-		hi,
-	};
+	return { id, rank: rankBetween(lo, hi, jitter), neighbours: other ? [anchor, other] : [anchor] };
 }
 
 /**
  * The single-row compare-and-set write of a planned move: it applies only if both neighbours
- * still hold the keys that were read and no other issue has landed between them. Returns
- * false when it lost a race (nothing was written).
+ * still hold the keys that were read, so the key is still between them. Another issue landing
+ * in the same gap meanwhile is fine: the two were placed at the same moment, in either order.
+ * Returns false when it lost a race (nothing was written).
  */
 async function applyRankMove(ctx: ServiceCtx, plan: RankMovePlan): Promise<boolean> {
 	const held = plan.neighbours.map(
 		() => "AND EXISTS (SELECT 1 FROM issues WHERE id = ? AND workspace_id = ? AND rank = ?)"
 	);
-	const between = [plan.lo === null ? "" : "AND rank > ?", plan.hi === null ? "" : "AND rank < ?"];
 	try {
 		const res = await ctx.db
-			.prepare(
-				`UPDATE issues SET rank = ? WHERE id = ? AND workspace_id = ?
-				 ${held.join("\n")}
-				 AND NOT EXISTS (SELECT 1 FROM issues WHERE workspace_id = ? AND id <> ? ${between.join(" ")})`
-			)
+			.prepare(`UPDATE issues SET rank = ? WHERE id = ? AND workspace_id = ?\n${held.join("\n")}`)
 			.bind(
 				plan.rank,
 				plan.id,
 				ctx.workspaceId,
-				...plan.neighbours.flatMap((n) => [n.id, ctx.workspaceId, n.rank]),
-				ctx.workspaceId,
-				plan.id,
-				...[plan.lo, plan.hi].filter((r) => r !== null)
+				...plan.neighbours.flatMap((n) => [n.id, ctx.workspaceId, n.rank])
 			)
 			.run();
 		return (res.meta.changes ?? 0) === 1;
@@ -2953,8 +2941,11 @@ export async function rankIssue(ctx: ServiceCtx, rawId: string, raw: unknown) {
 		if (!canWriteProject(projRole)) throw new ForbiddenError("Insufficient permissions");
 	}
 
+	// Gives any unranked issues their keys first, so a move to the top lands above them.
+	await readTopRank(ctx.db, ctx.workspaceId);
 	for (let attempt = 0; attempt < RANK_WRITE_ATTEMPTS; attempt++) {
-		const plan = await planRankMove(ctx, id, anchorId, side);
+		if (attempt > 0) await rankBackoff(attempt);
+		const plan = await planRankMove(ctx, id, anchorId, side, attempt > 0);
 		if (!(await applyRankMove(ctx, plan))) continue;
 		await broadcastWorkspaceEvent(ctx, {
 			type: "issue.updated",

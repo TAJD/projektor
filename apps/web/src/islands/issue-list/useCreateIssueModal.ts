@@ -158,7 +158,7 @@ export function useCreateIssueModal({
 			createTags,
 		};
 		try {
-			const created = await apiFetch<{ id: string; number: number }>("/api/issues", {
+			const created = await apiFetch<{ id: string; number: number; rank?: string }>("/api/issues", {
 				method: "POST",
 				workspaceSlug,
 				body: buildCreateIssuePayload(createInput),
@@ -170,7 +170,7 @@ export function useCreateIssueModal({
 				taskTypes,
 				members,
 			});
-			setIssues((prev) => [{ ...newIssue, rank: topRank(prev) }, ...prev]);
+			setIssues((prev) => [{ ...newIssue, rank: created.rank ?? topRank(prev) }, ...prev]);
 			setShowCreateModal(false);
 		} catch (err) {
 			setCreateError(

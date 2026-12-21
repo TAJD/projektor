@@ -210,7 +210,8 @@ describe("PROJ-1011: compound writes on create_issue and update_issue", () => {
 	it("create_issue without the new fields keeps its old response", async () => {
 		const { err, data } = await call("create_issue", { projectId, title: "Plain" });
 		expect(err).toBeUndefined();
-		expect(Object.keys(data).sort()).toEqual(["id", "number"]);
+		// PROJ-1188: rank is part of every create response, so a client can adopt the key.
+		expect(Object.keys(data).sort()).toEqual(["id", "number", "rank"]);
 	});
 
 	it("update_issue writes a comment after the update in the same call", async () => {

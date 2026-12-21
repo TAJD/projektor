@@ -181,8 +181,15 @@ export const issues = sqliteTable(
 		wsDoneIdx: index("idx_issues_workspace_done_at").on(t.workspaceId, t.doneAt),
 		wsInReviewIdx: index("idx_issues_workspace_in_review_at").on(t.workspaceId, t.inReviewAt),
 		wsNeedsAuditIdx: index("idx_issues_workspace_needs_audit").on(t.workspaceId, t.needsAudit),
-		wsRankIdx: uniqueIndex("idx_issues_workspace_rank").on(t.workspaceId, t.rank),
-		wsProjectRankIdx: index("idx_issues_ws_project_rank").on(t.workspaceId, t.projectId, t.rank),
+		// Uniqueness of real (non-'') keys is the partial idx_issues_workspace_rank_unique in
+		// migration 0090; like the other partial indexes it is not mirrored here.
+		wsRankIdx: index("idx_issues_workspace_rank").on(t.workspaceId, t.rank, t.id),
+		wsProjectRankIdx: index("idx_issues_ws_project_rank").on(
+			t.workspaceId,
+			t.projectId,
+			t.rank,
+			t.id
+		),
 	})
 );
 

@@ -132,6 +132,21 @@ describe("rank placement helpers", () => {
 		expect(topRank(list)).toBe("0|a9");
 		expect(topRank([])).toBe("0|a0");
 	});
+
+	it("skips the estimate instead of throwing when loaded keys leave no gap", () => {
+		// A stale optimistic key equal to a real one that a later page brought in.
+		const tied = [issue(1, 10), issue(2, 10), issue(3, 30)];
+		expect(() => localRank(tied, "i3", { beforeId: "i2" })).not.toThrow();
+		expect(localRank(tied, "i3", { afterId: "i1" })).toBeUndefined();
+		expect(localRank(tied, "i3", { beforeId: "i2" })).toBeUndefined();
+	});
+
+	it("ignores unranked issues (rank '') when estimating", () => {
+		const withUnranked = [issue(1, 10, { rank: "" }), issue(2, 20), issue(3, 30)];
+		expect(localRank(withUnranked, "i3", { beforeId: "i1" })).toBeUndefined();
+		expect(localRank(withUnranked, "i3", { beforeId: "i2" })).toBe("0|aJ");
+		expect(topRank(withUnranked)).toBe("0|aJ");
+	});
 });
 
 describe("list view reorder", () => {

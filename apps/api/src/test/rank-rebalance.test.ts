@@ -1,7 +1,7 @@
 import { env } from "cloudflare:test";
 import { compareRanks, parseRank } from "@projektor/types";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { createIssue, rankIssue } from "../services/issues";
+import { createIssue, listIssues, rankIssue } from "../services/issues";
 import {
 	LONG_RANK_WORKSPACES_SQL,
 	RANK_REBALANCE_MAX_LENGTH,
@@ -10,6 +10,7 @@ import {
 } from "../services/rank-rebalance";
 import type { ServiceCtx } from "../services/types";
 import { seedIssue, seedProjectFixture } from "./helpers";
+import { insertWithoutRank } from "./rank-helpers";
 
 type Fixture = Awaited<ReturnType<typeof seedProjectFixture>>;
 
@@ -107,7 +108,76 @@ describe("rank rebalance", () => {
 			`DELETE FROM issues WHERE length(rank) > ${RANK_REBALANCE_MAX_LENGTH}`
 		).run();
 		await env.DB.prepare("DELETE FROM rank_rebalances").run();
+		await env.DB.prepare("DELETE FROM issues WHERE rank = ''").run();
 	});
+
+	it("gives unranked issues keys at the top, newest first, in the cron tick", async () => {
+		const f = await seedProjectFixture();
+		const [top] = await seedWithRanks(f, ["0|a0"]);
+		const older = await insertWithoutRank(f.workspaceId, f.projectId, f.userId, 1_800_000_000);
+		const newer = await insertWithoutRank(f.workspaceId, f.projectId, f.userId, 1_800_000_001);
+
+		const tick = await runRankRebalance(env.DB, { now: 100 });
+
+		expect(tick.healed).toBe(2);
+		expect(await order(f.workspaceId)).toEqual([newer, older, top]);
+		for (const r of await ranks(f.workspaceId)) expect(parseRank(r).bucket).toBe(0);
+	});
+
+	it("serves workspaces round-robin, least recently served first", async () => {
+		const big = await seedProjectFixture();
+		const small = await seedProjectFixture();
+		await seedWithRanks(big, growingRanks(0, 10));
+		await seedWithRanks(small, growingRanks(0, 2));
+		await startState(big.workspaceId, 0, 1);
+		const migrated = async (ws: string) =>
+			(await ranks(ws)).filter((r) => parseRank(r).bucket === 1).length;
+		const tick = (maxBatches: number, now: number) =>
+			runRankRebalance(env.DB, { maxBatches, batchSize: 1, now });
+
+		// big started first, so it goes first; then small, which has waited longest.
+		await tick(1, 100);
+		expect([await migrated(big.workspaceId), await migrated(small.workspaceId)]).toEqual([1, 0]);
+		await tick(1, 200);
+		expect([await migrated(big.workspaceId), await migrated(small.workspaceId)]).toEqual([1, 1]);
+		// A larger budget goes round the workspaces instead of draining the first.
+		await tick(2, 300);
+		expect([await migrated(big.workspaceId), await migrated(small.workspaceId)]).toEqual([2, 2]);
+		const last = await tick(3, 400);
+		expect(last.finished).toEqual([small.workspaceId]);
+		expect(await migrated(big.workspaceId)).toBe(4);
+	});
+
+	for (const [from, to, size] of [
+		[0, 1, 7],
+		[1, 2, 7],
+		[2, 0, 4],
+	]) {
+		it(`pages the rank order exactly across a ${from}→${to} batch that moves the cursor row`, async () => {
+			const f = await seedProjectFixture();
+			const ctx = ctxFor(f);
+			const ids = await seedWithRanks(
+				f,
+				Array.from({ length: 9 }, (_, i) => `${from}|a${i}`)
+			);
+			const page1 = await listIssues(ctx, { orderBy: "rank", limit: 3 });
+			expect(page1.items.map((i) => i.id)).toEqual(ids.slice(0, 3));
+
+			await startState(f.workspaceId, from, to);
+			const state = { workspace_id: f.workspaceId, from_bucket: from, to_bucket: to };
+			expect(await rebalanceBatch(env.DB, state, size)).toBe("moved");
+			expect(parseRank((await ranks(f.workspaceId))[2]).bucket).toBe(to);
+
+			const rest: string[] = [];
+			let cursor = page1.nextCursor;
+			for (let pages = 0; cursor && pages < 10; pages++) {
+				const page = await listIssues(ctx, { orderBy: "rank", limit: 3, cursor });
+				rest.push(...page.items.map((i) => i.id as string));
+				cursor = page.nextCursor;
+			}
+			expect(rest).toEqual(ids.slice(3));
+		});
+	}
 
 	it("starts only for a workspace holding a key longer than the threshold", async () => {
 		const atLimit = await seedProjectFixture();

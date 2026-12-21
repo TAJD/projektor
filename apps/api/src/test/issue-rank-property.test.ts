@@ -7,8 +7,10 @@ import { seedProjectFixture } from "./helpers";
 import { beforeNextRankWrite } from "./rank-helpers";
 
 // PROJ-1188: random sequences of creates, moves, moves interleaved with a rebalance batch
-// (between its reads and its write) and rebalance batches across every bucket rotation,
-// checked against a reference array after every step.
+// (between its reads and its write), rebalance batches across every bucket rotation, and
+// bursts of concurrent creates or concurrent moves into one gap, checked against a reference
+// array after every step. Concurrent writers may land in either order among themselves, so
+// a burst is checked for where its issues landed as a group, then the reference adopts it.
 
 function mulberry32(seed: number): () => number {
 	let a = seed;
@@ -58,6 +60,19 @@ async function batch(state: State, size: number): Promise<void> {
 			.run();
 }
 
+/** Checks a burst landed as one block at `at` in the rest of the order; returns the order. */
+async function expectBlock(
+	workspaceId: string,
+	rest: string[],
+	burst: string[],
+	at: number
+): Promise<string[]> {
+	const order = await dbOrder(workspaceId);
+	expect(order.filter((id) => !burst.includes(id))).toEqual(rest);
+	expect(new Set(order.slice(at, at + burst.length))).toEqual(new Set(burst));
+	return order;
+}
+
 function applyToRef(ref: string[], id: string, anchor: string, side: "above" | "below") {
 	ref.splice(ref.indexOf(id), 1);
 	ref.splice(ref.indexOf(anchor) + (side === "below" ? 1 : 0), 0, id);
@@ -92,8 +107,34 @@ describe("issue rank property test", () => {
 				const id = pick(ref);
 				const anchor = pick(ref.filter((x) => x !== id));
 				const side = rand() < 0.5 ? "above" : "below";
-				if (r < 0.12) {
+				if (r < 0.1) {
 					await create();
+				} else if (r < 0.16) {
+					const created = await Promise.all(
+						Array.from({ length: 2 + Math.floor(rand() * 4) }, () =>
+							createIssue(ctx, { projectId: f.projectId, title: "burst" })
+						)
+					);
+					const order = await expectBlock(
+						f.workspaceId,
+						ref,
+						created.map((c) => c.id),
+						0
+					);
+					ref.splice(0, ref.length, ...order);
+				} else if (r < 0.22) {
+					const movers = ref
+						.filter((x) => x !== anchor)
+						.sort(() => rand() - 0.5)
+						.slice(0, 2 + Math.floor(rand() * 4));
+					await Promise.all(
+						movers.map((m) =>
+							rankIssue(ctx, m, side === "above" ? { beforeId: anchor } : { afterId: anchor })
+						)
+					);
+					const rest = ref.filter((x) => !movers.includes(x));
+					const at = rest.indexOf(anchor) + (side === "below" ? 1 : 0);
+					ref.splice(0, ref.length, ...(await expectBlock(f.workspaceId, rest, movers, at)));
 				} else if (r < 0.45) {
 					await rankIssue(ctx, id, side === "above" ? { beforeId: anchor } : { afterId: anchor });
 					applyToRef(ref, id, anchor, side);

@@ -237,7 +237,9 @@ export async function seedTaskStatus(
 // PROJ-1188: issues.rank is unique per workspace, so a raw seeded row takes a real key above
 // the current top, as createIssue does. n keys, ascending.
 export async function topRanks(workspaceId: string, n = 1): Promise<string[]> {
-	const row = await env.DB.prepare("SELECT MIN(rank) AS top FROM issues WHERE workspace_id = ?")
+	const row = await env.DB.prepare(
+		"SELECT MIN(rank) AS top FROM issues WHERE workspace_id = ? AND rank > ''"
+	)
 		.bind(workspaceId)
 		.first<{ top: string | null }>();
 	return ranksBetween(null, row?.top ?? null, n);
