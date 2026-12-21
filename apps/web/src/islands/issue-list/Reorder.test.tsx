@@ -26,6 +26,7 @@ import type { Reorder } from "./issue-render-helpers";
 import ListSection from "./ListSection";
 import { useIssueFetching } from "./useIssueFetching";
 import { useIssueMutations } from "./useIssueMutations";
+import { LONG_PRESS_MS } from "./usePointerDrag";
 
 vi.mock("../../utils/api-client", () => ({ apiFetch: vi.fn() }));
 
@@ -151,6 +152,20 @@ function stackRects(items: Element[]) {
 	});
 }
 
+/** Hold a finger on `source` until it lifts, then drop it on `target`. */
+function longPressDrag(source: Element, target: Element) {
+	vi.useFakeTimers();
+	hitTest(source);
+	pointerDown(source, 100, 100, "touch");
+	act(() => {
+		vi.advanceTimersByTime(LONG_PRESS_MS);
+	});
+	hitTest(target);
+	act(() => pointerMove(100, 160, "touch"));
+	act(() => pointerUp(100, 160, "touch"));
+	vi.useRealTimers();
+}
+
 const liveRegion = () => document.querySelector("[aria-live]")?.textContent;
 
 function altKey(el: Element, key: "ArrowUp" | "ArrowDown") {
@@ -260,6 +275,21 @@ describe("list view reorder", () => {
 		expect(r.onMove).toHaveBeenCalledWith("i1", { afterId: "i2" });
 	});
 
+	it.each(["table row", "phone card"])("lifts a %s on a long press on its title", (layout) => {
+		if (layout === "phone card") stubPhoneWidth();
+		const r = reorder();
+		renderList([issue(1, 1), issue(2, 2)], r);
+		longPressDrag(screen.getByText("Issue 1"), screen.getByText("Issue 2"));
+		expect(r.onMove).toHaveBeenCalledWith("i1", { afterId: "i2" });
+	});
+
+	it("doesn't drag a row by mouse from outside its handle", () => {
+		const r = reorder();
+		renderList([issue(1, 1), issue(2, 2)], r);
+		mouseDrag(screen.getByText("Issue 1"), screen.getByText("Issue 2"));
+		expect(r.onMove).not.toHaveBeenCalled();
+	});
+
 	it("lets a phone card's handle reorder by keyboard too", () => {
 		stubPhoneWidth();
 		const r = reorder();
@@ -324,6 +354,19 @@ describe("backlog view reorder", () => {
 		renderBacklog(r);
 		mouseDrag(rowHandle("Backlog", 4), table("Backlog").getByText("Issue 2"));
 		expect(r.onMove).toHaveBeenLastCalledWith("i4", { beforeId: "i2" });
+	});
+
+	it("lifts a table row or phone card on a long press on its title", () => {
+		const r = reorder();
+		renderBacklog(r);
+		const [row1, card1] = screen.getAllByText("Issue 2");
+		const [row2, card2] = screen.getAllByText("Issue 4");
+		longPressDrag(row1, row2);
+		longPressDrag(card2, card1);
+		expect(r.onMove.mock.calls).toEqual([
+			["i2", { afterId: "i4" }],
+			["i4", { beforeId: "i2" }],
+		]);
 	});
 
 	it("gives phone cards in every section a drag handle and no arrow buttons", () => {

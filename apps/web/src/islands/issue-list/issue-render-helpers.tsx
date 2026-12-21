@@ -300,9 +300,12 @@ export function dropEdgeShadow(
 	return to < from ? "inset 0 2px 0 0 var(--accent)" : "inset 0 -2px 0 0 var(--accent)";
 }
 
-export type DragItemProps = { "data-drag-id"?: string };
+export type DragItemProps = Partial<DragSourceProps> & { "data-drag-id"?: string };
 
-/** Drag-to-reorder for one list: rows carry `itemProps`, their handle `handleProps`. */
+/**
+ * Drag-to-reorder for one list: rows carry `itemProps` (on touch, a long press anywhere on
+ * the row lifts it), their handle `handleProps` (drags at once).
+ */
 export function useReorderDrag(list: readonly Issue[], reorder: Reorder | null) {
 	const [overId, setOverId] = useState<string | null>(null);
 	const listedId = (el: Element | null) => {
@@ -320,7 +323,8 @@ export function useReorderDrag(list: readonly Issue[], reorder: Reorder | null) 
 	return {
 		dragId: drag.dragId,
 		overId,
-		itemProps: (issueId: string): DragItemProps => (reorder ? { "data-drag-id": issueId } : {}),
+		itemProps: (issueId: string): DragItemProps =>
+			reorder ? { "data-drag-id": issueId, ...drag.pressProps(issueId) } : {},
 		handleProps: (issue: Issue): DragHandleProps =>
 			reorder
 				? {

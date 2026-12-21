@@ -788,6 +788,26 @@ input[type="checkbox"] {
 	}
 }
 
+/* Issue rows and cards that lift on a long press (usePointerDrag): the press must not
+   select their text or open the iOS link preview. Mouse users can still select. */
+[data-drag-id] {
+	-webkit-touch-callout: none;
+}
+@media (pointer: coarse) {
+	[data-drag-id] {
+		-webkit-user-select: none;
+		user-select: none;
+	}
+	[data-drag-id] a {
+		-webkit-user-drag: none;
+	}
+	/* Safari can't type into a field that inherits `none`. */
+	[data-drag-id] input {
+		-webkit-user-select: text;
+		user-select: text;
+	}
+}
+
 /* Metrics band disclosure: hide the native marker; the band draws its own chevron. */
 .metrics-band > summary::-webkit-details-marker {
 	display: none;

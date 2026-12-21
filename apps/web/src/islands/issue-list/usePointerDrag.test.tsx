@@ -23,6 +23,20 @@ function Harness({ config }: { config: PointerDragConfig }) {
 	);
 }
 
+function RowHarness({ config }: { config: PointerDragConfig }) {
+	const drag = usePointerDrag(config);
+	return (
+		<div data-drag-id="a" data-testid="row" {...drag.pressProps("a")}>
+			<a href="/issues/a">Row A</a>
+			<button type="button" data-testid="handle" {...drag.sourceProps("a")}>
+				Handle
+			</button>
+			<div class="select-menu">Menu text</div>
+			<output data-testid="dragging">{drag.dragId ?? "none"}</output>
+		</div>
+	);
+}
+
 function setup(longPress = false) {
 	const config = { longPress, onOver: vi.fn(), onDrop: vi.fn(), onEnd: vi.fn() };
 	const onClick = vi.fn();
@@ -48,6 +62,7 @@ beforeEach(() => {
 afterEach(() => {
 	vi.useRealTimers();
 	vi.restoreAllMocks();
+	vi.unstubAllGlobals();
 });
 
 describe("usePointerDrag — mouse", () => {
@@ -248,13 +263,98 @@ describe("usePointerDrag — touch", () => {
 		}
 	});
 
-	it("keeps the browser's link menu from opening on a long press", () => {
+	const nativePress = (el: Element, type: string) => {
+		const ev = new Event(type, { bubbles: true, cancelable: true });
+		el.dispatchEvent(ev);
+		return ev.defaultPrevented;
+	};
+
+	it.each(["contextmenu", "selectstart", "dragstart"])(
+		"stops the browser's own %s while a touch is down, and only then",
+		(type) => {
+			const { source } = setup(true);
+			pointerDown(source, 100, 300, "touch");
+			expect(nativePress(source, type)).toBe(true);
+			pointerUp(100, 300, "touch");
+			expect(nativePress(source, type)).toBe(false);
+
+			pointerDown(source, 100, 300, "mouse");
+			expect(nativePress(source, type)).toBe(false);
+			pointerUp(100, 300, "mouse");
+		}
+	);
+
+	it("lifts the copy under the finger and vibrates once when the press completes", () => {
+		const vibrate = vi.fn();
+		vi.stubGlobal("navigator", { vibrate });
 		const { source } = setup(true);
 		pointerDown(source, 100, 300, "touch");
-		const menu = new Event("contextmenu", { bubbles: true, cancelable: true });
-		source.dispatchEvent(menu);
-		expect(menu.defaultPrevented).toBe(true);
-		pointerUp(100, 300, "touch");
+		expect(vibrate).not.toHaveBeenCalled();
+		act(() => {
+			vi.advanceTimersByTime(LONG_PRESS_MS);
+		});
+		expect(vibrate).toHaveBeenCalledTimes(1);
+		expect((ghost() as HTMLElement).style.transform).toContain("scale(1.03)");
+		act(() => pointerCancel());
+	});
+
+	it("neither enlarges the copy nor vibrates for a handle or a mouse drag", () => {
+		const vibrate = vi.fn();
+		vi.stubGlobal("navigator", { vibrate });
+		const { source } = setup(false);
+		for (const kind of ["touch", "mouse"] as const) {
+			pointerDown(source, 100, 300, kind);
+			act(() => pointerMove(100, 320, kind));
+			expect((ghost() as HTMLElement).style.transform).not.toContain("scale");
+			act(() => pointerCancel(kind));
+		}
+		expect(vibrate).not.toHaveBeenCalled();
+	});
+});
+
+describe("usePointerDrag — a row with its own handle", () => {
+	function setupRow() {
+		const config = { onOver: vi.fn(), onDrop: vi.fn(), onEnd: vi.fn() };
+		render(<RowHarness config={config} />);
+		const row = screen.getByTestId("row");
+		hitTest(row);
+		return { config, row, handle: screen.getByTestId("handle") };
+	}
+	const hold = () =>
+		act(() => {
+			vi.advanceTimersByTime(LONG_PRESS_MS);
+		});
+
+	it("lifts on a long press anywhere on the row", () => {
+		setupRow();
+		pointerDown(screen.getByText("Row A"), 100, 300, "touch");
+		hold();
+		expect(dragging()).toBe("a");
+		act(() => pointerCancel());
+	});
+
+	it("ignores a mouse, so its text can still be selected", () => {
+		const { row } = setupRow();
+		pointerDown(row, 100, 300);
+		act(() => pointerMove(100, 360));
+		hold();
+		expect(dragging()).toBe("none");
+		pointerUp(100, 360);
+	});
+
+	it("still drags at once from the handle", () => {
+		const { handle } = setupRow();
+		pointerDown(handle, 100, 300, "touch");
+		act(() => pointerMove(100, 320, "touch"));
+		expect(dragging()).toBe("a");
+		act(() => pointerCancel());
+	});
+
+	it("does not lift from an open menu inside the row", () => {
+		setupRow();
+		pointerDown(screen.getByText("Menu text"), 100, 300, "touch");
+		hold();
+		expect(dragging()).toBe("none");
 	});
 });
 
