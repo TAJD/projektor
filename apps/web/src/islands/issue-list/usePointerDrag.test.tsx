@@ -1,7 +1,12 @@
 import { act, fireEvent, render, screen } from "@testing-library/preact";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { hitTest, pointerCancel, pointerDown, pointerMove, pointerUp } from "../../test/pointer";
-import { LONG_PRESS_MS, type PointerDragConfig, usePointerDrag } from "./usePointerDrag";
+import {
+	dropTargetAt,
+	LONG_PRESS_MS,
+	type PointerDragConfig,
+	usePointerDrag,
+} from "./usePointerDrag";
 
 function Harness({ config }: { config: PointerDragConfig }) {
 	const drag = usePointerDrag(config);
@@ -64,6 +69,7 @@ describe("usePointerDrag — mouse", () => {
 		expect(config.onEnd).toHaveBeenCalledTimes(1);
 		expect(dragging()).toBe("none");
 		expect(ghost()).toBeNull();
+		fireEvent.click(document.body);
 	});
 
 	it("leaves a click that never moved as a click: no drag, and the link still gets it", () => {
@@ -102,6 +108,7 @@ describe("usePointerDrag — mouse", () => {
 		expect(ghost()).toBeNull();
 		expect(config.onEnd).toHaveBeenCalledTimes(1);
 		pointerUp(100, 340);
+		fireEvent.click(document.body);
 		expect(config.onDrop).not.toHaveBeenCalled();
 	});
 
@@ -138,6 +145,7 @@ describe("usePointerDrag — mouse", () => {
 		const [, dy] = vi.mocked(window.scrollBy).mock.calls[0] as unknown as [number, number];
 		expect(dy).toBeGreaterThan(0);
 		act(() => pointerUp(100, window.innerHeight - 4));
+		fireEvent.click(document.body);
 	});
 });
 
@@ -226,6 +234,18 @@ describe("usePointerDrag — touch", () => {
 		source.dispatchEvent(during);
 		expect(during.defaultPrevented).toBe(true);
 		act(() => pointerUp(100, 300, "touch"));
+		fireEvent.click(source);
+	});
+
+	it("listens for touchmove without passive, so it can stop the scroll", () => {
+		const add = vi.spyOn(HTMLElement.prototype, "addEventListener");
+		setup(true);
+		const calls = add.mock.calls.filter(([type]) => type === "touchmove");
+		expect(calls.length).toBeGreaterThan(0);
+		for (const [, , options] of calls) {
+			const passive = typeof options === "object" && options !== null && options.passive;
+			expect(passive).toBeFalsy();
+		}
 	});
 
 	it("keeps the browser's link menu from opening on a long press", () => {
@@ -235,5 +255,194 @@ describe("usePointerDrag — touch", () => {
 		source.dispatchEvent(menu);
 		expect(menu.defaultPrevented).toBe(true);
 		pointerUp(100, 300, "touch");
+	});
+});
+
+describe("usePointerDrag — ending a drag that went wrong", () => {
+	it("cancels when a move arrives with the mouse button already up (a lost pointerup)", () => {
+		const { config, onClick, source, target } = setup();
+		pointerDown(source, 100, 300);
+		hitTest(target);
+		act(() => pointerMove(100, 340));
+		act(() => pointerMove(100, 360, "mouse", 0));
+		expect(dragging()).toBe("none");
+		expect(ghost()).toBeNull();
+		expect(document.body.style.userSelect).toBe("");
+		expect(document.body.style.cursor).toBe("");
+		expect(config.onEnd).toHaveBeenCalledTimes(1);
+		// The next click is a fresh one: it must not drop, and it must reach the link.
+		pointerDown(source, 100, 360);
+		pointerUp(100, 360);
+		fireEvent.click(source);
+		expect(config.onDrop).not.toHaveBeenCalled();
+		expect(onClick).toHaveBeenCalledTimes(1);
+	});
+
+	it("cancels when the window loses focus", () => {
+		const { config, source } = setup();
+		pointerDown(source, 100, 300);
+		act(() => pointerMove(100, 340));
+		act(() => {
+			window.dispatchEvent(new Event("blur"));
+		});
+		expect(dragging()).toBe("none");
+		expect(ghost()).toBeNull();
+		pointerUp(100, 340);
+		fireEvent.click(document.body);
+		expect(config.onDrop).not.toHaveBeenCalled();
+	});
+
+	it("cancels when the page is hidden", () => {
+		const { config, source } = setup();
+		pointerDown(source, 100, 300);
+		act(() => pointerMove(100, 340));
+		vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+		act(() => {
+			document.dispatchEvent(new Event("visibilitychange"));
+		});
+		expect(dragging()).toBe("none");
+		expect(config.onEnd).toHaveBeenCalledTimes(1);
+		pointerUp(100, 340);
+		fireEvent.click(document.body);
+		expect(config.onDrop).not.toHaveBeenCalled();
+	});
+
+	it("after Escape, still swallows the click of a release that comes much later", () => {
+		const { onClick, source } = setup();
+		pointerDown(source, 100, 300);
+		act(() => pointerMove(100, 340));
+		act(() => {
+			fireEvent.keyDown(window, { key: "Escape" });
+		});
+		act(() => {
+			vi.advanceTimersByTime(2000);
+		});
+		pointerUp(100, 300);
+		fireEvent.click(source);
+		expect(onClick).not.toHaveBeenCalled();
+	});
+
+	it("tears down on unmount mid-drag: no ghost, body restored, later events do nothing", () => {
+		const config = { onOver: vi.fn(), onDrop: vi.fn(), onEnd: vi.fn() };
+		const { unmount } = render(<Harness config={config} />);
+		const source = screen.getByTestId("source");
+		hitTest(source);
+		pointerDown(source, 100, 300);
+		act(() => pointerMove(100, 340));
+		expect(ghost()).not.toBeNull();
+		unmount();
+		expect(ghost()).toBeNull();
+		expect(document.body.style.userSelect).toBe("");
+		expect(document.body.style.cursor).toBe("");
+		pointerMove(100, 380);
+		pointerUp(100, 380);
+		expect(config.onDrop).not.toHaveBeenCalled();
+	});
+
+	it("ignores a second finger (isPrimary false)", () => {
+		const { source } = setup();
+		fireEvent.pointerDown(source, {
+			clientX: 100,
+			clientY: 300,
+			pointerType: "touch",
+			pointerId: 2,
+			isPrimary: false,
+			button: 0,
+			buttons: 1,
+		});
+		act(() => pointerMove(100, 340, "touch"));
+		expect(dragging()).toBe("none");
+	});
+
+	it("lets a click through once the swallow has expired", () => {
+		const { onClick, source } = setup();
+		pointerDown(source, 100, 300);
+		act(() => pointerMove(100, 340));
+		act(() => pointerUp(100, 340));
+		act(() => {
+			vi.advanceTimersByTime(500);
+		});
+		fireEvent.click(source);
+		expect(onClick).toHaveBeenCalledTimes(1);
+	});
+
+	it("arms no swallow for a touch drag that moved, which the browser never follows with a click", () => {
+		const { source } = setup(false);
+		pointerDown(source, 100, 300, "touch");
+		act(() => pointerMove(100, 340, "touch"));
+		act(() => pointerUp(100, 340, "touch"));
+		const probe = new MouseEvent("click", { bubbles: true, cancelable: true });
+		document.body.dispatchEvent(probe);
+		expect(probe.defaultPrevented).toBe(false);
+	});
+});
+
+describe("usePointerDrag — the lifted copy", () => {
+	it("has no transition, so it keeps up with the pointer", () => {
+		const { source } = setup();
+		screen.getByTestId("item").style.transition = "all 150ms";
+		pointerDown(source, 100, 300);
+		act(() => pointerMove(100, 340));
+		expect((ghost() as HTMLElement).style.transition).toBe("none");
+		act(() => pointerUp(100, 340));
+		fireEvent.click(document.body);
+	});
+
+	it("copies no id, data-testid or aria-controls into the page", () => {
+		const { source } = setup();
+		const button = screen.getByRole("button", { name: "Pick" });
+		button.id = "pick-1";
+		button.setAttribute("aria-controls", "pick-1-list");
+		pointerDown(source, 100, 300);
+		act(() => pointerMove(100, 340));
+		const copy = ghost() as HTMLElement;
+		for (const el of [copy, ...copy.querySelectorAll("*")]) {
+			expect(el.hasAttribute("id")).toBe(false);
+			expect(el.hasAttribute("data-testid")).toBe(false);
+			expect(el.hasAttribute("aria-controls")).toBe(false);
+		}
+		expect(screen.getAllByTestId("source")).toHaveLength(1);
+		act(() => pointerUp(100, 340));
+		fireEvent.click(document.body);
+	});
+});
+
+describe("dropTargetAt — gaps between items", () => {
+	function list() {
+		render(
+			<div data-drag-list="" data-testid="list">
+				<div data-drag-id="a">A</div>
+				<div data-drag-id="b">B</div>
+				<div data-drag-id="c">C</div>
+			</div>
+		);
+		const rect = (top: number) => ({ top, bottom: top + 40, height: 40 }) as DOMRect;
+		const [a, b, c] = ["a", "b", "c"].map(
+			(id) => document.querySelector(`[data-drag-id="${id}"]`) as HTMLElement
+		);
+		a.getBoundingClientRect = () => rect(0);
+		b.getBoundingClientRect = () => rect(60);
+		c.getBoundingClientRect = () => rect(120);
+		return { list: screen.getByTestId("list"), a, b, c };
+	}
+
+	it("returns the item itself when the pointer is on one", () => {
+		const { b } = list();
+		hitTest(b);
+		expect(dropTargetAt(10, 70)).toBe(b);
+	});
+
+	it("resolves a gap or the padding to the nearest item, and below the last to the last", () => {
+		const { list: el, a, b, c } = list();
+		hitTest(el);
+		expect(dropTargetAt(10, 45)).toBe(a);
+		expect(dropTargetAt(10, 57)).toBe(b);
+		expect(dropTargetAt(10, 400)).toBe(c);
+	});
+
+	it("leaves a point outside any list alone", () => {
+		list();
+		hitTest(document.body);
+		expect(dropTargetAt(10, 400)).toBe(document.body);
 	});
 });

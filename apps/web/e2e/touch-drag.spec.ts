@@ -352,6 +352,48 @@ test.describe("Mouse drag to reorder (1280px)", { tag: "@desktop" }, () => {
 		).toBeVisible();
 	});
 
+	test("board: a card dropped below the last card of its column goes to the end", async ({
+		page,
+		request,
+	}) => {
+		const key = await seed(request, "todo", 3);
+		await open(page, "board", key);
+		const before = await order(page);
+		const first = Number(before[0].split(" ").pop());
+		const list = page.locator('[aria-label="Todo column"] [data-drag-list]');
+		const box = await list.boundingBox();
+		const last = await items(page).nth(2).boundingBox();
+		if (!box || !last) throw new Error("no bounding box");
+		// Below the last card, inside the column's padding: not on any card.
+		const below = { x: box.x + box.width / 2, y: Math.min(last.y + last.height + 6, box.y + box.height - 2) };
+		const saved = rankSaved(page);
+		await mouseDrag(page, await center(item(page, first)), below);
+		await saved;
+		await expect.poll(() => order(page)).toEqual([before[1], before[2], before[0]]);
+	});
+
+	test("list: Alt+Arrow on a focused handle reorders, and the order survives a reload", async ({
+		page,
+		request,
+	}) => {
+		const key = await seed(request, "todo", 3);
+		await open(page, "list", key);
+		const before = await order(page);
+		const top = Number(before[0].split(" ").pop());
+		const handle = page.getByRole("button", { name: `Reorder ${key}-${top}` });
+		await handle.focus();
+		const saved = rankSaved(page);
+		await page.keyboard.press("Alt+ArrowDown");
+		await saved;
+		const after = [before[1], before[0], before[2]];
+		await expect.poll(() => order(page)).toEqual(after);
+		await expect(page.locator("body > [role=status][aria-live=polite]")).toHaveText(`${key}-${top} moved to position 2 of 3`);
+		await expect(handle).toBeFocused();
+		await page.reload();
+		await expect(items(page).first()).toBeVisible({ timeout: 15_000 });
+		await expect.poll(() => order(page)).toEqual(after);
+	});
+
 	test("board: clicking a card without dragging opens the issue", async ({ page, request }) => {
 		const key = await seed(request, "todo", 1);
 		await open(page, "board", key);

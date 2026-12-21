@@ -1,3 +1,4 @@
+import type { JSX } from "preact";
 import { useState } from "preact/hooks";
 import { formatIssueRef } from "../../lib/issue-ref";
 import { statusDisplayName } from "../../lib/status";
@@ -213,23 +214,76 @@ function moveNextTo(list: readonly Issue[], reorder: Reorder, issueId: string, t
 	if (target) reorder.onMove(issueId, target);
 }
 
+export const KEY_SHORTCUTS = "Alt+ArrowUp Alt+ArrowDown";
+
+let liveRegion: HTMLElement | null = null;
+
+/** Say something to screen readers through one shared polite live region. */
+export function announce(text: string) {
+	if (!liveRegion?.isConnected) {
+		liveRegion = document.createElement("div");
+		liveRegion.setAttribute("role", "status");
+		liveRegion.setAttribute("aria-live", "polite");
+		liveRegion.className = "sr-only";
+		document.body.appendChild(liveRegion);
+	}
+	liveRegion.textContent = text;
+}
+
+/**
+ * Alt+ArrowUp / Alt+ArrowDown moves an issue one place in `list` and announces where it
+ * went: the keyboard and screen-reader way to reorder, now that there are no arrow
+ * buttons (PROJ-1192).
+ */
+export function reorderByKey(
+	e: KeyboardEvent,
+	list: readonly Issue[],
+	reorder: Reorder,
+	issueId: string
+) {
+	if (!e.altKey || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
+	e.preventDefault();
+	const at = list.findIndex((i) => i.id === issueId);
+	if (at < 0) return;
+	const issue = list[at];
+	const ref = formatIssueRef(issue.project_key, issue.number);
+	const up = e.key === "ArrowUp";
+	const neighbour = list[up ? at - 1 : at + 1];
+	if (!neighbour) {
+		announce(`${ref} is already ${up ? "first" : "last"}`);
+		return;
+	}
+	moveNextTo(list, reorder, issueId, neighbour.id);
+	announce(`${ref} moved to position ${up ? at : at + 2} of ${list.length}`);
+	// The re-render moves the row: keep focus on the control that moved it.
+	const control = e.currentTarget as HTMLElement;
+	requestAnimationFrame(() => {
+		if (control.isConnected && document.activeElement !== control) control.focus();
+	});
+}
+
+export type DragHandleProps = DragSourceProps &
+	Pick<JSX.HTMLAttributes<HTMLElement>, "onKeyDown" | "aria-label" | "aria-keyshortcuts">;
+
 /**
  * Starts a row's drag. `touch-none` lets a touch on it drag instead of scrolling (the rest
- * of the row still scrolls), and on a touch screen it is a full 44px target.
+ * of the row still scrolls), and on a touch screen it is a full 44px target. It is also
+ * a button: focused, Alt+ArrowUp / Alt+ArrowDown moves the row.
  */
-export function DragHandle(props: DragSourceProps) {
+export function DragHandle(props: DragHandleProps) {
 	return (
-		<span
+		<button
+			type="button"
 			{...props}
 			class={[
 				"inline-flex items-center justify-center text-text-muted select-none text-base leading-none",
+				"bg-transparent border-0 p-0 font-[inherit] rounded-sm",
 				"cursor-grab touch-none pointer-coarse:min-w-11 pointer-coarse:min-h-11",
 			].join(" ")}
-			aria-hidden="true"
 			data-testid="drag-handle"
 		>
-			⠿
-		</span>
+			<span aria-hidden="true">⠿</span>
+		</button>
 	);
 }
 
@@ -267,7 +321,15 @@ export function useReorderDrag(list: readonly Issue[], reorder: Reorder | null) 
 		dragId: drag.dragId,
 		overId,
 		itemProps: (issueId: string): DragItemProps => (reorder ? { "data-drag-id": issueId } : {}),
-		handleProps: (issueId: string): DragSourceProps => (reorder ? drag.sourceProps(issueId) : {}),
+		handleProps: (issue: Issue): DragHandleProps =>
+			reorder
+				? {
+						...drag.sourceProps(issue.id),
+						"aria-label": `Reorder ${formatIssueRef(issue.project_key, issue.number)}`,
+						"aria-keyshortcuts": KEY_SHORTCUTS,
+						onKeyDown: (e: KeyboardEvent) => reorderByKey(e, list, reorder, issue.id),
+					}
+				: {},
 		shadow: (id: string) => dropEdgeShadow(list, drag.dragId, overId, id),
 	};
 }

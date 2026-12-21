@@ -34,8 +34,15 @@ export type DragSourceProps = Pick<
 
 interface Session {
 	active: boolean;
-	stop: (drop: boolean) => void;
+	stop: (how: Ending) => void;
 }
+
+/**
+ * How a drag ends. `drop`: the pointer came up. `cancel`: Esc, or the window lost focus
+ * or was hidden, with the button possibly still down. `abandon`: the pointer is already
+ * gone (pointercancel, a lost pointerup, unmount).
+ */
+type Ending = "drop" | "cancel" | "abandon";
 
 /**
  * One drag for mouse, touch and pen (PROJ-1192), in place of HTML5 drag-and-drop,
@@ -50,7 +57,7 @@ export function usePointerDrag(config: PointerDragConfig) {
 	configRef.current = config;
 	const sessionRef = useRef<Session | null>(null);
 
-	useEffect(() => () => sessionRef.current?.stop(false), []);
+	useEffect(() => () => sessionRef.current?.stop("abandon"), []);
 
 	const begin = (e: PointerEvent, id: string) => {
 		const source = e.currentTarget as HTMLElement;
@@ -65,7 +72,7 @@ export function usePointerDrag(config: PointerDragConfig) {
 		let frame = 0;
 		let bodyStyle = { userSelect: "", cursor: "" };
 
-		const hit = () => document.elementFromPoint(at.x, at.y);
+		const hit = () => dropTargetAt(at.x, at.y);
 		const place = () => {
 			if (ghost) ghost.style.transform = `translate(${at.x - offset.x}px, ${at.y - offset.y}px)`;
 		};
@@ -91,6 +98,11 @@ export function usePointerDrag(config: PointerDragConfig) {
 
 		const onMove = (ev: PointerEvent) => {
 			if (ev.pointerId !== pointerId) return;
+			// The mouse came up where we didn't see it (another window, an OS dialog).
+			if (ev.pointerType === "mouse" && ev.buttons === 0) {
+				stop("abandon");
+				return;
+			}
 			at.x = ev.clientX;
 			at.y = ev.clientY;
 			if (session.active) {
@@ -100,7 +112,7 @@ export function usePointerDrag(config: PointerDragConfig) {
 			}
 			const moved = Math.hypot(at.x - start.x, at.y - start.y);
 			if (waitForPress) {
-				if (moved > LONG_PRESS_SLOP_PX) stop(false);
+				if (moved > LONG_PRESS_SLOP_PX) stop("abandon");
 			} else if (moved > DRAG_THRESHOLD_PX) {
 				activate();
 			}
@@ -109,22 +121,29 @@ export function usePointerDrag(config: PointerDragConfig) {
 			if (ev.pointerId !== pointerId) return;
 			at.x = ev.clientX;
 			at.y = ev.clientY;
-			stop(true);
+			stop("drop");
 		};
 		const onCancel = (ev: PointerEvent) => {
-			if (ev.pointerId === pointerId) stop(false);
+			if (ev.pointerId === pointerId) stop("abandon");
 		};
 		const onKey = (ev: KeyboardEvent) => {
 			if (ev.key !== "Escape" || !session.active) return;
 			ev.preventDefault();
-			stop(false);
+			stop("cancel");
 		};
+		const onBlur = () => stop("cancel");
+		const onVisibility = () => {
+			if (document.visibilityState === "hidden") stop("cancel");
+		};
+		// A finger that moved is a drag or a scroll, and the browser sends no click after it.
+		const clickFollows = () =>
+			!touch || Math.hypot(at.x - start.x, at.y - start.y) <= LONG_PRESS_SLOP_PX;
 		// A long press on a link opens the browser's link menu on touch screens.
 		const onContextMenu = (ev: Event) => {
 			if (touch) ev.preventDefault();
 		};
 
-		const stop = (drop: boolean) => {
+		const stop = (how: Ending) => {
 			clearTimeout(timer);
 			cancelAnimationFrame(frame);
 			window.removeEventListener("pointermove", onMove);
@@ -132,12 +151,19 @@ export function usePointerDrag(config: PointerDragConfig) {
 			window.removeEventListener("pointercancel", onCancel);
 			window.removeEventListener("keydown", onKey, true);
 			window.removeEventListener("contextmenu", onContextMenu, true);
+			window.removeEventListener("blur", onBlur);
+			document.removeEventListener("visibilitychange", onVisibility);
 			sessionRef.current = null;
 			if (!session.active) return;
 			ghost?.remove();
 			Object.assign(document.body.style, bodyStyle);
-			swallowNextClick();
-			if (drop) configRef.current.onDrop(id, hit());
+			if (how === "drop") {
+				if (clickFollows()) swallowNextClick();
+				configRef.current.onDrop(id, hit());
+			} else if (how === "cancel") {
+				// The button may still be down: the click comes with its release, however late.
+				swallowClickOnRelease(pointerId, clickFollows);
+			}
 			configRef.current.onEnd();
 			setDragId(null);
 		};
@@ -150,6 +176,8 @@ export function usePointerDrag(config: PointerDragConfig) {
 		window.addEventListener("pointercancel", onCancel);
 		window.addEventListener("keydown", onKey, true);
 		window.addEventListener("contextmenu", onContextMenu, true);
+		window.addEventListener("blur", onBlur);
+		document.addEventListener("visibilitychange", onVisibility);
 	};
 
 	const sourceProps = (id: string): DragSourceProps => ({
@@ -157,7 +185,8 @@ export function usePointerDrag(config: PointerDragConfig) {
 			if (sessionRef.current || !e.isPrimary) return;
 			if (e.pointerType === "mouse" && e.button !== 0) return;
 			const control = (e.target as Element).closest(CONTROLS);
-			if (control && (e.currentTarget as Element).contains(control)) return;
+			const source = e.currentTarget as Element;
+			if (control && control !== source && source.contains(control)) return;
 			begin(e, id);
 		},
 		// Once a drag is under way, keep the touch from scrolling the page. This has to
@@ -175,6 +204,12 @@ export function usePointerDrag(config: PointerDragConfig) {
 function liftCopy(item: HTMLElement, rect: DOMRect): HTMLElement {
 	const copy = item.cloneNode(true) as HTMLElement;
 	copy.removeAttribute("data-drag-id");
+	// The copy is decoration: it must not duplicate ids, test ids or ARIA references.
+	for (const el of [copy, ...copy.querySelectorAll("[id], [data-testid], [aria-controls]")]) {
+		el.removeAttribute("id");
+		el.removeAttribute("data-testid");
+		el.removeAttribute("aria-controls");
+	}
 	let ghost = copy;
 	if (item.tagName === "TR") {
 		// A row outside its table loses its column widths: give each cell its own back.
@@ -196,11 +231,37 @@ function liftCopy(item: HTMLElement, rect: DOMRect): HTMLElement {
 		width: `${rect.width}px`,
 		zIndex: "1000",
 		pointerEvents: "none",
+		// A card's own hover transition would make every move animate and trail the pointer.
+		transition: "none",
 		background: "var(--surface)",
 		boxShadow: "0 10px 28px rgb(0 0 0 / 0.22)",
 	});
 	document.body.appendChild(ghost);
 	return ghost;
+}
+
+/**
+ * The drop target under a point: the `[data-drag-id]` item there or, in the gaps and
+ * padding of a `[data-drag-list]`, its item nearest the point vertically (so a point
+ * below the last item means after it). Hidden items (no height) are skipped.
+ */
+export function dropTargetAt(x: number, y: number): Element | null {
+	const el = document.elementFromPoint(x, y);
+	if (!el || el.closest("[data-drag-id]")) return el;
+	const list = el.closest("[data-drag-list]");
+	if (!list) return el;
+	let nearest: Element | null = null;
+	let best = Number.POSITIVE_INFINITY;
+	for (const item of list.querySelectorAll("[data-drag-id]")) {
+		const r = item.getBoundingClientRect();
+		if (r.height === 0) continue;
+		const distance = y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0;
+		if (distance < best) {
+			best = distance;
+			nearest = item;
+		}
+	}
+	return nearest ?? el;
 }
 
 /** Scroll step for a pointer at `pos` between `start` and `end`: faster nearer the edge. */
@@ -258,5 +319,22 @@ function swallowNextClick() {
 	};
 	const timer = window.setTimeout(done, 500);
 	window.addEventListener("click", swallow, true);
+	window.addEventListener("pointerdown", done, true);
+}
+
+/** After a cancel with the button still down, swallow the click its release brings. */
+function swallowClickOnRelease(pointerId: number, clickFollows: () => boolean) {
+	const onUp = (ev: PointerEvent) => {
+		if (ev.pointerId !== pointerId) return;
+		done();
+		if (clickFollows()) swallowNextClick();
+	};
+	const done = () => {
+		window.removeEventListener("pointerup", onUp, true);
+		window.removeEventListener("pointercancel", done, true);
+		window.removeEventListener("pointerdown", done, true);
+	};
+	window.addEventListener("pointerup", onUp, true);
+	window.addEventListener("pointercancel", done, true);
 	window.addEventListener("pointerdown", done, true);
 }

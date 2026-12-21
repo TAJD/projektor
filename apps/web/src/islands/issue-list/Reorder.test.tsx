@@ -143,6 +143,20 @@ describe("rank placement helpers", () => {
 	});
 });
 
+/** Lay out a list's items top to bottom, 40px tall with 10px gaps (jsdom has no layout). */
+function stackRects(items: Element[]) {
+	items.forEach((item, i) => {
+		const top = i * 50;
+		item.getBoundingClientRect = () => ({ top, bottom: top + 40, height: 40 }) as DOMRect;
+	});
+}
+
+const liveRegion = () => document.querySelector("[aria-live]")?.textContent;
+
+function altKey(el: Element, key: "ArrowUp" | "ArrowDown") {
+	fireEvent.keyDown(el, { key, altKey: true });
+}
+
 describe("list view reorder", () => {
 	function renderList(issues: Issue[], r: Reorder | null) {
 		return render(
@@ -187,6 +201,40 @@ describe("list view reorder", () => {
 		expect(r.onMove).not.toHaveBeenCalled();
 	});
 
+	it("drops a row released in the gap below the last row after that row", () => {
+		const r = reorder();
+		const { container } = renderList([issue(1, 1), issue(2, 2), issue(3, 3)], r);
+		const list = container.querySelector("[data-drag-list]") as HTMLElement;
+		stackRects(Array.from(list.querySelectorAll("[data-drag-id]")));
+		// mouseDrag lets go at y=140: below the last row, which ends at 140 - 10.
+		mouseDrag(handleOf(1), list);
+		expect(r.onMove).toHaveBeenCalledWith("i1", { afterId: "i3" });
+	});
+
+	it("makes the handle a keyboard control: Alt+Arrow moves the row and says where", () => {
+		const r = reorder();
+		renderList([issue(1, 1), issue(2, 2), issue(3, 3)], r);
+		const handle = screen.getByRole("button", { name: "Reorder PROJ-2" });
+		expect(handle.getAttribute("aria-keyshortcuts")).toBe("Alt+ArrowUp Alt+ArrowDown");
+		altKey(handle, "ArrowUp");
+		expect(r.onMove).toHaveBeenLastCalledWith("i2", { beforeId: "i1" });
+		expect(liveRegion()).toBe("PROJ-2 moved to position 1 of 3");
+		altKey(handle, "ArrowDown");
+		expect(r.onMove).toHaveBeenLastCalledWith("i2", { afterId: "i3" });
+		expect(liveRegion()).toBe("PROJ-2 moved to position 3 of 3");
+	});
+
+	it("moves nothing past the ends, ignores arrows without Alt, and says why", () => {
+		const r = reorder();
+		renderList([issue(1, 1), issue(2, 2)], r);
+		altKey(screen.getByRole("button", { name: "Reorder PROJ-1" }), "ArrowUp");
+		expect(liveRegion()).toBe("PROJ-1 is already first");
+		altKey(screen.getByRole("button", { name: "Reorder PROJ-2" }), "ArrowDown");
+		expect(liveRegion()).toBe("PROJ-2 is already last");
+		fireEvent.keyDown(screen.getByRole("button", { name: "Reorder PROJ-2" }), { key: "ArrowUp" });
+		expect(r.onMove).not.toHaveBeenCalled();
+	});
+
 	it("has no arrow buttons, and no drag unless sorted by rank", () => {
 		renderList([issue(1, 1), issue(2, 2)], reorder());
 		expect(screen.queryByRole("button", { name: /Move PROJ-/ })).toBeNull();
@@ -209,6 +257,14 @@ describe("list view reorder", () => {
 		hitTest(screen.getByText("Issue 2"));
 		pointerMove(100, 160, "touch");
 		pointerUp(100, 160, "touch");
+		expect(r.onMove).toHaveBeenCalledWith("i1", { afterId: "i2" });
+	});
+
+	it("lets a phone card's handle reorder by keyboard too", () => {
+		stubPhoneWidth();
+		const r = reorder();
+		renderList([issue(1, 1), issue(2, 2)], r);
+		altKey(screen.getByRole("button", { name: "Reorder PROJ-1" }), "ArrowDown");
 		expect(r.onMove).toHaveBeenCalledWith("i1", { afterId: "i2" });
 	});
 });
@@ -253,6 +309,14 @@ describe("backlog view reorder", () => {
 		expect(r.onMove).not.toHaveBeenCalled();
 		mouseDrag(rowHandle("Sprint 1", 3), table("Sprint 1").getByText("Issue 1"));
 		expect(r.onMove).toHaveBeenCalledWith("i3", { beforeId: "i1" });
+	});
+
+	it("reorders a backlog row by keyboard against its own section only", () => {
+		const r = reorder();
+		renderBacklog(r);
+		altKey(table("Backlog").getByRole("button", { name: "Reorder PROJ-2" }), "ArrowDown");
+		expect(r.onMove).toHaveBeenCalledWith("i2", { afterId: "i4" });
+		expect(liveRegion()).toBe("PROJ-2 moved to position 2 of 2");
 	});
 
 	it("reorders the Backlog section by drag", () => {
@@ -316,12 +380,59 @@ describe("board view reorder within a column", () => {
 		expect(changeStatus).toHaveBeenCalledWith("i1", "st-doing");
 	});
 
-	it("changes nothing when a card is dropped on empty space in its own column", () => {
+	it("changes nothing when a card is dropped on its own column's header", () => {
 		const r = reorder();
 		const changeStatus = renderBoard(r);
 		mouseDrag(card(1), screen.getByRole("region", { name: "Todo column" }));
 		expect(r.onMove).not.toHaveBeenCalled();
 		expect(changeStatus).not.toHaveBeenCalled();
+	});
+
+	it("puts a card dropped below the last card of its column at the end", () => {
+		const r = reorder();
+		const changeStatus = renderBoard(r);
+		const cards = within(screen.getByRole("region", { name: "Todo column" }));
+		const list = cards.getByText("Issue 1").closest("[data-drag-list]") as HTMLElement;
+		stackRects(Array.from(list.querySelectorAll("[data-drag-id]")));
+		mouseDrag(card(1), list);
+		expect(r.onMove).toHaveBeenCalledWith("i1", { afterId: "i2" });
+		expect(changeStatus).not.toHaveBeenCalled();
+	});
+
+	it("changes no status for a card that vanished mid-drag (a refetch dropped it)", () => {
+		const r = reorder();
+		const changeStatus = vi.fn();
+		const props = {
+			projects: [],
+			statuses: STATUSES,
+			members: [],
+			changeStatus,
+			changeAssignees: () => {},
+			reorder: r,
+		};
+		const { rerender } = render(<BoardView {...props} issues={[issue(1, 1), issue(2, 2)]} />);
+		hitTest(card(1));
+		pointerDown(card(1), 100, 100);
+		pointerMove(100, 140);
+		rerender(<BoardView {...props} issues={[issue(2, 2)]} />);
+		hitTest(screen.getByRole("region", { name: "In Progress column" }));
+		pointerMove(100, 400);
+		pointerUp(100, 400);
+		fireEvent.click(document.body);
+		expect(changeStatus).not.toHaveBeenCalled();
+		expect(r.onMove).not.toHaveBeenCalled();
+	});
+
+	it("reorders a focused card's link with Alt+Arrow within its column", () => {
+		const r = reorder();
+		renderBoard(r);
+		const link = screen.getByText("Issue 1").closest("a") as HTMLElement;
+		expect(link.getAttribute("aria-keyshortcuts")).toBe("Alt+ArrowUp Alt+ArrowDown");
+		altKey(link, "ArrowDown");
+		expect(r.onMove).toHaveBeenCalledWith("i1", { afterId: "i2" });
+		expect(liveRegion()).toBe("PROJ-1 moved to position 2 of 2");
+		altKey(screen.getByText("Issue 3").closest("a") as HTMLElement, "ArrowUp");
+		expect(liveRegion()).toBe("PROJ-3 is already first");
 	});
 
 	it("has no arrow buttons on cards", () => {

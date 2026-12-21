@@ -1,3 +1,4 @@
+import type { JSX } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { issueUrl } from "../../utils/issue-url";
 import { projectColorForIssue, projectRefStyle } from "../../utils/project-color";
@@ -22,8 +23,10 @@ import {
 	AssigneeSelect,
 	dropEdgeShadow,
 	getStoryPoints,
+	KEY_SHORTCUTS,
 	priorityBadge,
 	type Reorder,
+	reorderByKey,
 	StatusSelect,
 	spBadge,
 } from "./issue-render-helpers";
@@ -38,6 +41,7 @@ function BoardCard({
 	dragging,
 	dropShadow,
 	dragProps,
+	linkProps,
 	changeStatus,
 	changeAssignees,
 }: {
@@ -45,6 +49,8 @@ function BoardCard({
 	dropShadow: string | undefined;
 	/** The whole card starts a drag: after a small move with a mouse, a long press on touch. */
 	dragProps: DragSourceProps;
+	/** Alt+ArrowUp / Alt+ArrowDown on the focused card's link moves it within its column. */
+	linkProps: Pick<JSX.HTMLAttributes<HTMLAnchorElement>, "onKeyDown" | "aria-keyshortcuts">;
 	issue: Issue;
 	/** Projects for the ref tint — a card's ref takes its project's colour. */
 	projects: ProjectMeta[];
@@ -77,6 +83,7 @@ function BoardCard({
 				href={issueUrl(issue.project_key, issue.number, issue.title, issue.id)}
 				class="block no-underline"
 				draggable={false}
+				{...linkProps}
 			>
 				<div
 					class="font-mono text-xs text-text-muted mb-1"
@@ -199,12 +206,13 @@ export default function BoardView({
 		longPress: true,
 		onOver: (dragId, el) => {
 			const { from, to, cardId } = locate(dragId, el);
-			setDragOverColumn(to && to !== from ? to.col.category : null);
+			setDragOverColumn(from && to && to !== from ? to.col.category : null);
 			setOverCardId(reorder ? cardId : null);
 		},
 		onDrop: (dragId, el) => {
 			const { from, to, cardId } = locate(dragId, el);
-			if (!to) return;
+			// No `from`: a refetch took the card off the board mid-drag. Leave it alone.
+			if (!from || !to) return;
 			if (to !== from) {
 				if (to.dropStatusId) changeStatus(dragId, to.dropStatusId);
 				return;
@@ -300,6 +308,7 @@ export default function BoardView({
 									"flex-1 rounded-b-md min-h-24 max-sm:max-h-[62vh] overflow-y-auto p-2 flex flex-col gap-2",
 									"transition-[border-color,background] duration-100",
 								].join(" ")}
+								data-drag-list=""
 								style={{
 									border: `1px solid ${isOver ? "var(--accent)" : "var(--border)"}`,
 									background: isOver ? "var(--dropzone-bg)" : "var(--bg)",
@@ -317,6 +326,15 @@ export default function BoardView({
 											dragging={drag.dragId === issue.id}
 											dropShadow={dropEdgeShadow(colIssues, drag.dragId, overCardId, issue.id)}
 											dragProps={drag.sourceProps(issue.id)}
+											linkProps={
+												reorder
+													? {
+															"aria-keyshortcuts": KEY_SHORTCUTS,
+															onKeyDown: (e: KeyboardEvent) =>
+																reorderByKey(e, colIssues, reorder, issue.id),
+														}
+													: {}
+											}
 											members={members}
 											changeStatus={changeStatus}
 											changeAssignees={changeAssignees}

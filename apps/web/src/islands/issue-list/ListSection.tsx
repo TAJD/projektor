@@ -120,7 +120,7 @@ function DesktopTable({
 						/>
 					</TableRow>
 				</TableHead>
-				<TableBody>
+				<TableBody data-drag-list="">
 					{issues.map((issue) => {
 						const pts = getStoryPoints(issue);
 						return (
@@ -135,7 +135,7 @@ function DesktopTable({
 							>
 								{reorder && (
 									<TableCell class="px-2 whitespace-nowrap">
-										<DragHandle {...drag.handleProps(issue.id)} />
+										<DragHandle {...drag.handleProps(issue)} />
 									</TableCell>
 								)}
 								<TableCell class="whitespace-nowrap">
@@ -206,7 +206,7 @@ function MobileCards({
 }: RowsProps) {
 	const drag = useReorderDrag(issues, reorder);
 	return (
-		<div class="hidden max-sm:flex max-sm:flex-col max-sm:gap-3">
+		<div class="hidden max-sm:flex max-sm:flex-col max-sm:gap-3" data-drag-list="">
 			{issues.map((issue) => (
 				<div
 					key={issue.id}
@@ -251,7 +251,7 @@ function MobileCards({
 						/>
 						{reorder && (
 							<span class="ml-auto inline-flex">
-								<DragHandle {...drag.handleProps(issue.id)} />
+								<DragHandle {...drag.handleProps(issue)} />
 							</span>
 						)}
 					</div>
