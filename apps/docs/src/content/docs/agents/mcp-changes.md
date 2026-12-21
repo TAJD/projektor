@@ -11,6 +11,15 @@ against an older release may rely on fields or errors that have since changed. T
 lists those changes, newest first. The REST API (`/api/*`) is not covered here: its rows
 keep the full shape.
 
+## Unreleased
+
+- **`get_issue` returns `feedback`** (PROJ-1176) when the issue was made from user
+  feedback: `{total, items}` with the newest 20 items, each with its rating, comment,
+  sender, app version, source and status. Comments are cut to 1,000 characters and marked
+  `bodyTruncated: true`. The key is left out when there is no feedback, or none in a
+  project you can see. `list_issues` and `get_issues` don't return it, and naming it in
+  `get_issues`' `fields` is a validation error.
+
 ## v0.16.0
 
 - **New tool: `rank_issue`** (PROJ-1188). Moves an issue in the manual order: `beforeId`
