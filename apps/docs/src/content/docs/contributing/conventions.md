@@ -110,7 +110,7 @@ Most docs may be generated or written by agents, but these paths are human-autho
 
 Agents must not edit these files, not even to fix a typo or a stale fact. When your work makes one of them inaccurate, add a comment to the current editorial issue (PROJ-914 or its successor) that quotes the affected line and states the fact that changed. Docs checks may still scan these files and report drift, but the fix goes to the editorial issue, never into an agent's diff. `.github/CODEOWNERS` requires @TAJD's review on both paths.
 
-## Architecture: the service-layer contract (most important)
+## Architecture: the service-layer contract
 
 There are **two surfaces** over the same data — a REST API and an MCP (JSON-RPC) server.
 They MUST behave identically. The mechanism that guarantees this:
@@ -199,7 +199,7 @@ or renamed entity leaves a stale value that will silently cause API 4xx errors.
    safe fallback, not localStorage.
 
 Mark safe usages with a `// safe-ls:` comment explaining why (cosmetic, no API dep,
-degrades gracefully). This is the convention established in PR #99.
+degrades gracefully).
 
 ## Frontend: islands and the API layer
 
@@ -291,8 +291,8 @@ remain available for finer control; the fleet-planning reference lists that sequ
 prompt needs a `## Coordination (required)` section and a **Finish** section; the
 fleet-planning reference has the rules, the serialized files and the merge order.
 
-Commits run a fast pre-commit hook (type-check plus lint on changed files). Use
-`git commit --no-verify` for intermediate commits, then run the full list above before
+Commits run a fast pre-commit hook (type-check plus lint on changed files). Tom permits
+`git commit --no-verify` for intermediate commits; run the full list above before
 opening a PR. There is deliberately no pre-push hook; CI is the gate.
 
 ## MCP tools
