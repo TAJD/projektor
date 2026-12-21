@@ -1,4 +1,5 @@
 import { env, SELF } from "cloudflare:test";
+import { ranksBetween } from "@projektor/types";
 
 export type JsonRpcResult<T = unknown> = { jsonrpc: "2.0"; id: unknown; result: T };
 export type JsonRpcError = {
@@ -233,6 +234,17 @@ export async function seedTaskStatus(
 	return { id, key, name: opts?.name ?? key };
 }
 
+// PROJ-1188: issues.rank is unique per workspace, so a raw seeded row takes a real key above
+// the current top, as createIssue does. n keys, ascending.
+export async function topRanks(workspaceId: string, n = 1): Promise<string[]> {
+	const row = await env.DB.prepare(
+		"SELECT MIN(rank) AS top FROM issues WHERE workspace_id = ? AND rank > ''"
+	)
+		.bind(workspaceId)
+		.first<{ top: string | null }>();
+	return ranksBetween(null, row?.top ?? null, n);
+}
+
 export async function seedIssue(
 	workspaceId: string,
 	projectId: string,
@@ -250,29 +262,43 @@ export async function seedIssue(
 ) {
 	const id = crypto.randomUUID();
 	const now = opts?.createdAt ?? Math.floor(Date.now() / 1000);
-	await env.DB.prepare(
-		`INSERT INTO issues (id, workspace_id, project_id, number, title, body, status, status_id, priority,
-       assignee_id, parent_id, type_id, created_by_id, created_at, updated_at)
-     SELECT ?, ?, ?, COALESCE(MAX(number), 0) + 1, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?
+	// Seeds run concurrently in some tests: a lost race on the top key re-reads it. Every
+	// round one of the racing seeds wins, so N concurrent seeds need at most N attempts.
+	for (let attempt = 0; ; attempt++) {
+		const [rank] = await topRanks(workspaceId);
+		try {
+			await insertSeededIssue(rank);
+			break;
+		} catch (err) {
+			if (attempt >= 20 || !String(err).includes("issues.rank")) throw err;
+		}
+	}
+	async function insertSeededIssue(rank: string) {
+		await env.DB.prepare(
+			`INSERT INTO issues (id, workspace_id, project_id, number, title, body, status, status_id, priority,
+       assignee_id, parent_id, type_id, created_by_id, created_at, updated_at, rank)
+     SELECT ?, ?, ?, COALESCE(MAX(number), 0) + 1, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
      FROM issues WHERE project_id = ?`
-	)
-		.bind(
-			id,
-			workspaceId,
-			projectId,
-			opts?.title ?? "Seeded issue",
-			opts?.status ?? "backlog",
-			opts?.statusId ?? null,
-			opts?.priority ?? "none",
-			opts?.assigneeId ?? null,
-			opts?.parentId ?? null,
-			opts?.typeId ?? null,
-			createdById,
-			now,
-			now,
-			projectId
 		)
-		.run();
+			.bind(
+				id,
+				workspaceId,
+				projectId,
+				opts?.title ?? "Seeded issue",
+				opts?.status ?? "backlog",
+				opts?.statusId ?? null,
+				opts?.priority ?? "none",
+				opts?.assigneeId ?? null,
+				opts?.parentId ?? null,
+				opts?.typeId ?? null,
+				createdById,
+				now,
+				now,
+				rank,
+				projectId
+			)
+			.run();
+	}
 	await env.DB.prepare(
 		`UPDATE issues SET status_category = COALESCE((SELECT category FROM task_statuses WHERE id = ?), '') WHERE id = ?`
 	)
@@ -302,12 +328,13 @@ export async function seedIssues(
 	rows: ReadonlyArray<Readonly<{ title: string; createdAt: number }>>
 ): Promise<string[]> {
 	const ids = rows.map(() => crypto.randomUUID());
+	const ranks = await topRanks(workspaceId, rows.length);
 	await env.DB.batch(
 		rows.map((row, i) =>
 			env.DB.prepare(
 				`INSERT INTO issues (id, workspace_id, project_id, number, title, body, status, status_id, priority,
-       assignee_id, parent_id, type_id, created_by_id, created_at, updated_at, status_category)
-     SELECT ?, ?, ?, COALESCE(MAX(number), 0) + 1, ?, '', 'backlog', NULL, 'none', NULL, NULL, NULL, ?, ?, ?, ''
+       assignee_id, parent_id, type_id, created_by_id, created_at, updated_at, status_category, rank)
+     SELECT ?, ?, ?, COALESCE(MAX(number), 0) + 1, ?, '', 'backlog', NULL, 'none', NULL, NULL, NULL, ?, ?, ?, '', ?
      FROM issues WHERE project_id = ?`
 			).bind(
 				ids[i],
@@ -317,6 +344,7 @@ export async function seedIssues(
 				createdById,
 				row.createdAt,
 				row.createdAt,
+				ranks[rows.length - 1 - i],
 				projectId
 			)
 		)

@@ -13,4 +13,14 @@ export type {
 	PluginContext,
 	Role,
 } from "./plugin";
+export type { ParsedRank } from "./rank";
+export {
+	compareRanks,
+	formatRank,
+	parseRank,
+	RANK_BUCKETS,
+	rankBetween,
+	ranksBetween,
+	ranksInBucket,
+} from "./rank";
 export { spaFallbackPage } from "./spa-fallback";

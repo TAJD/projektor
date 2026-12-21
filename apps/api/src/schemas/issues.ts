@@ -145,7 +145,10 @@ export const UpdateIssueSchema = z
 	);
 
 const CREATED_CURSOR = /^\d+(?::[A-Za-z0-9-]+)?$/;
-const RANK_CURSOR = /^(-?\d+(?:\.\d+)?(?:e[+-]?\d+)?):([A-Za-z0-9-]+)$/;
+// PROJ-1188: "<rank>:<id>" of the last row. The next page starts after that rank, or after
+// the row's current rank once a rebalance has moved it to another bucket; the id orders
+// unranked ('') rows.
+const RANK_CURSOR = /^((?:[012]\|[0-9A-Za-z]+)?):([A-Za-z0-9-]+)$/;
 
 export const IssueListCursorInput = z.union([
 	z.number().int().nonnegative(),
@@ -158,13 +161,13 @@ export type IssueListOrder = z.infer<typeof IssueListOrderEnum>;
 
 export type IssueListCursor =
 	| { kind: "created"; createdAt: number; id?: string }
-	| { kind: "rank"; rank: number; id: string };
+	| { kind: "rank"; rank: string; id: string };
 
 export function issueListCursor(
 	row: Record<string, unknown>,
 	orderBy: IssueListOrder = "created"
 ): string {
-	return `${orderBy === "rank" ? row.rank : row.created_at}:${row.id}`;
+	return orderBy === "rank" ? `${row.rank}:${row.id}` : `${row.created_at}:${row.id}`;
 }
 
 export function parseIssueListCursor(
@@ -172,8 +175,8 @@ export function parseIssueListCursor(
 	orderBy: IssueListOrder
 ): IssueListCursor | null {
 	if (orderBy === "rank") {
-		const m = typeof v === "string" ? v.match(RANK_CURSOR) : null;
-		return m ? { kind: "rank", rank: Number(m[1]), id: m[2] } : null;
+		const m = typeof v === "string" ? RANK_CURSOR.exec(v) : null;
+		return m ? { kind: "rank", rank: m[1], id: m[2] } : null;
 	}
 	if (typeof v === "number") return { kind: "created", createdAt: v };
 	if (!CREATED_CURSOR.test(v)) return null;

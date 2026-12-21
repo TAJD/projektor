@@ -10,7 +10,14 @@ import {
 import { useState } from "preact/hooks";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { apiFetch } from "../../utils/api-client";
-import { type Issue, localRank, rankTarget, sortIssues, type TaskStatus } from "../board-utils";
+import {
+	type Issue,
+	localRank,
+	rankTarget,
+	sortIssues,
+	type TaskStatus,
+	topRank,
+} from "../board-utils";
 import BacklogView from "./BacklogView";
 import BoardView from "./BoardView";
 import type { Reorder } from "./issue-render-helpers";
@@ -26,6 +33,9 @@ const STATUSES: TaskStatus[] = [
 	{ id: "st-doing", key: "in_progress", name: "Doing", category: "in_progress", color: null },
 ];
 
+const BASE62 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+
+/** rank n (< 62) is the bucket-0 integer key "a" + base62 digit n. */
 function issue(n: number, rank: number, overrides: Partial<Issue> = {}): Issue {
 	return {
 		id: `i${n}`,
@@ -48,7 +58,7 @@ function issue(n: number, rank: number, overrides: Partial<Issue> = {}): Issue {
 		sprint_id: null,
 		updated_at: 1000,
 		created_at: 1000,
-		rank,
+		rank: `0|a${BASE62[rank]}`,
 		...overrides,
 	};
 }
@@ -109,10 +119,33 @@ describe("rank placement helpers", () => {
 		expect(rankTarget(shown, "i2", "i1", "desc")).toEqual({ beforeId: "i1" });
 	});
 
-	it("estimates the server's midpoint, or one step past either end", () => {
-		expect(localRank(list, "i3", { beforeId: "i2" })).toBe(15);
-		expect(localRank(list, "i1", { afterId: "i3" })).toBe(30 + 1024);
-		expect(localRank(list, "i3", { beforeId: "i1" })).toBe(10 - 1024);
+	it("estimates the server's key with the same library: between, or past either end", () => {
+		// i1, i2, i3 hold 0|aA, 0|aK, 0|aU.
+		expect(localRank(list, "i3", { beforeId: "i2" })).toBe("0|aB");
+		expect(localRank(list, "i1", { afterId: "i3" })).toBe("0|aV");
+		expect(localRank(list, "i3", { beforeId: "i1" })).toBe("0|a9");
+		expect(localRank([issue(1, 1), issue(2, 2)], "i9", { afterId: "i1" })).toBe("0|a1V");
+		expect(localRank(list, "i1", { afterId: "missing" })).toBeUndefined();
+	});
+
+	it("puts a new issue's estimate above everything loaded", () => {
+		expect(topRank(list)).toBe("0|a9");
+		expect(topRank([])).toBe("0|a0");
+	});
+
+	it("skips the estimate instead of throwing when loaded keys leave no gap", () => {
+		// A stale optimistic key equal to a real one that a later page brought in.
+		const tied = [issue(1, 10), issue(2, 10), issue(3, 30)];
+		expect(() => localRank(tied, "i3", { beforeId: "i2" })).not.toThrow();
+		expect(localRank(tied, "i3", { afterId: "i1" })).toBeUndefined();
+		expect(localRank(tied, "i3", { beforeId: "i2" })).toBeUndefined();
+	});
+
+	it("ignores unranked issues (rank '') when estimating", () => {
+		const withUnranked = [issue(1, 10, { rank: "" }), issue(2, 20), issue(3, 30)];
+		expect(localRank(withUnranked, "i3", { beforeId: "i1" })).toBeUndefined();
+		expect(localRank(withUnranked, "i3", { beforeId: "i2" })).toBe("0|aJ");
+		expect(topRank(withUnranked)).toBe("0|aJ");
 	});
 });
 
@@ -315,14 +348,16 @@ describe("moveIssue", () => {
 	}
 
 	it("applies the move at once, posts it, and keeps the server's rank", async () => {
-		vi.mocked(apiFetch).mockResolvedValue({ id: "i3", rank: 1.5, renumbered: false } as never);
-		const { result } = setup([issue(1, 1), issue(2, 2), issue(3, 3)]);
+		vi.mocked(apiFetch).mockResolvedValue({ id: "i3", rank: "0|a1G" } as never);
+		const { result, fetchIssues } = setup([issue(1, 1), issue(2, 2), issue(3, 3)]);
 		let done: Promise<void> | undefined;
 		act(() => {
 			done = result.current.moveIssue("i3", { beforeId: "i2" });
 		});
-		expect(result.current.issues.find((i) => i.id === "i3")?.rank).toBe(1.5);
+		expect(result.current.issues.find((i) => i.id === "i3")?.rank).toBe("0|a1V");
 		await act(() => done);
+		expect(result.current.issues.find((i) => i.id === "i3")?.rank).toBe("0|a1G");
+		expect(fetchIssues).not.toHaveBeenCalled();
 		expect(apiFetch).toHaveBeenCalledWith("/api/issues/i3/rank", {
 			method: "POST",
 			workspaceSlug: "ws",
@@ -338,17 +373,10 @@ describe("moveIssue", () => {
 		act(() => {
 			done = result.current.moveIssue("i2", { beforeId: "i1" });
 		});
-		expect(result.current.issues.find((i) => i.id === "i2")?.rank).toBe(1 - 1024);
+		expect(result.current.issues.find((i) => i.id === "i2")?.rank).toBe("0|a0");
 		await act(() => done);
-		expect(result.current.issues.find((i) => i.id === "i2")?.rank).toBe(2);
+		expect(result.current.issues.find((i) => i.id === "i2")?.rank).toBe("0|a2");
 		expect(result.current.updateError).toContain("Reorder failed");
-	});
-
-	it("reloads the list when the server had to renumber", async () => {
-		vi.mocked(apiFetch).mockResolvedValue({ id: "i2", rank: 1024, renumbered: true } as never);
-		const { result, fetchIssues } = setup([issue(1, 0), issue(2, 0)]);
-		await act(() => result.current.moveIssue("i2", { beforeId: "i1" }));
-		expect(fetchIssues).toHaveBeenCalledTimes(1);
 	});
 
 	it("sends quick successive moves one after another", async () => {
@@ -356,7 +384,7 @@ describe("moveIssue", () => {
 		vi.mocked(apiFetch).mockImplementation(
 			() =>
 				new Promise((resolve) => {
-					resolvers.push(() => resolve({ rank: 0, renumbered: false } as never));
+					resolvers.push(() => resolve({ rank: "0|Zz" } as never));
 				}) as never
 		);
 		const { result } = setup([issue(1, 1), issue(2, 2), issue(3, 3)]);
@@ -378,29 +406,45 @@ describe("moveIssue", () => {
 	});
 });
 
+const RANK_FILTERS: Parameters<typeof useIssueFetching>[2] = {
+	filterStatuses: [],
+	filterPriorities: [],
+	filterProject: "",
+	filterType: "",
+	filterEpicId: "",
+	filterSprintId: "",
+	hideEpics: false,
+	filterDateField: "",
+	filterDateFrom: "",
+	filterDateTo: "",
+	orderBy: "rank",
+};
+
+describe("loading more of the rank order", () => {
+	it("skips an issue the next page repeats (one moved since the last page)", async () => {
+		vi.mocked(apiFetch)
+			.mockResolvedValueOnce({
+				items: [issue(1, 1), issue(2, 2)],
+				nextCursor: "c",
+				total: 3,
+			} as never)
+			.mockResolvedValueOnce({
+				items: [issue(2, 3), issue(3, 4)],
+				nextCursor: null,
+				total: null,
+			} as never);
+		const { result } = renderHook(() => useIssueFetching("ws", "list", RANK_FILTERS, [], []));
+		await waitFor(() => expect(result.current.issues).toHaveLength(2));
+		await act(async () => result.current.loadMore());
+		expect(result.current.issues.map((i) => i.id)).toEqual(["i1", "i2", "i3"]);
+	});
+});
+
 describe("sprint view request", () => {
 	it("asks for the sprint's issues in rank order", async () => {
 		vi.mocked(apiFetch).mockResolvedValue({ items: [], nextCursor: null, total: 0 } as never);
 		renderHook(() =>
-			useIssueFetching(
-				"ws",
-				"board",
-				{
-					filterStatuses: [],
-					filterPriorities: [],
-					filterProject: "",
-					filterType: "",
-					filterEpicId: "",
-					filterSprintId: "sprint-1",
-					hideEpics: false,
-					filterDateField: "",
-					filterDateFrom: "",
-					filterDateTo: "",
-					orderBy: "rank",
-				},
-				[],
-				[]
-			)
+			useIssueFetching("ws", "board", { ...RANK_FILTERS, filterSprintId: "sprint-1" }, [], [])
 		);
 		await waitFor(() => expect(apiFetch).toHaveBeenCalled());
 		for (const [path] of vi.mocked(apiFetch).mock.calls) {

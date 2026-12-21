@@ -83,7 +83,7 @@ function AssigneeSubmitHarness() {
 			<CreateIssueModal {...modal} projects={PROJECTS} taskTypes={[]} statuses={[]} />
 			<ul>
 				{issues.map((i) => (
-					<li key={i.id}>
+					<li key={i.id} data-rank={i.rank}>
 						{i.title} — {i.assignee_name ?? "none"}
 					</li>
 				))}
@@ -109,7 +109,7 @@ describe("useCreateIssueModal — assignees at creation", () => {
 				return Promise.resolve({
 					ok: true,
 					status: 201,
-					json: async () => ({ id: "i1", number: 7 }),
+					json: async () => ({ id: "i1", number: 7, rank: "0|Zz" }),
 				});
 			})
 		);
@@ -122,7 +122,9 @@ describe("useCreateIssueModal — assignees at creation", () => {
 		});
 		fireEvent.click(screen.getByRole("button", { name: /create issue/i }));
 
-		await screen.findByText("Fix the thing — Lakkitha");
+		const created = await screen.findByText("Fix the thing — Lakkitha");
+		// The server's key, not a local estimate: a later move is placed against it.
+		expect(created.getAttribute("data-rank")).toBe("0|Zz");
 		const post = calls.find((c) => String(c.url) === "/api/issues");
 		expect(post).toBeTruthy();
 		expect(JSON.parse(post?.init?.body ?? "{}")).toMatchObject({ assigneeIds: ["m1"] });

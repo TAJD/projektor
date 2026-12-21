@@ -184,7 +184,12 @@ export function useIssueFetching(
 			}>(`/api/issues?${qs.toString()}`, {
 				workspaceSlug,
 			});
-			setIssues((prev) => [...prev, ...data.items]);
+			// A page can repeat a loaded issue (one moved or created since the last page): keep
+			// the loaded copy, which carries any local edit.
+			setIssues((prev) => {
+				const loaded = new Set(prev.map((i) => i.id));
+				return [...prev, ...data.items.filter((i) => !loaded.has(i.id))];
+			});
 			setNextCursor(data.nextCursor ?? null);
 			// PROJ-857: later pages return total: null — keep the first page's count.
 			setTotal((prev) => data.total ?? prev);

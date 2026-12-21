@@ -2,7 +2,7 @@
 
 import { env, SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { authHeaders, seedIssueFixture } from "./helpers";
+import { authHeaders, seedIssueFixture, topRanks } from "./helpers";
 
 describe("PROJ-857: issue list cursor", () => {
 	it("pages through 35 issues created in the same second with no gaps or duplicates", async () => {
@@ -10,9 +10,10 @@ describe("PROJ-857: issue list cursor", () => {
 		// The fixture issue plus 34 more, all stamped with the same created_at.
 		const createdAt = Math.floor(Date.now() / 1000);
 		for (let n = 2; n <= 35; n++) {
+			const [rank] = await topRanks(f.workspaceId);
 			await env.DB.prepare(
-				`INSERT INTO issues (id, workspace_id, project_id, number, title, status, priority, created_by_id, created_at, updated_at)
-				 VALUES (?, ?, ?, ?, ?, 'todo', 'none', ?, ?, ?)`
+				`INSERT INTO issues (id, workspace_id, project_id, number, title, status, priority, created_by_id, created_at, updated_at, rank)
+				 VALUES (?, ?, ?, ?, ?, 'todo', 'none', ?, ?, ?, ?)`
 			)
 				.bind(
 					crypto.randomUUID(),
@@ -22,7 +23,8 @@ describe("PROJ-857: issue list cursor", () => {
 					`same-second ${n}`,
 					f.userId,
 					createdAt,
-					createdAt
+					createdAt,
+					rank
 				)
 				.run();
 		}

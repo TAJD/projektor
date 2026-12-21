@@ -573,7 +573,8 @@ export const issueOperations = [
 			"Move an issue in the manual order: pass beforeId to place it just above that issue, or " +
 			"afterId to place it just below. The order is workspace-wide, so every filtered view " +
 			'(project, sprint, board column) is a slice of it; list_issues with orderBy:"rank" reads it. ' +
-			"Returns {id, rank, renumbered}; renumbered:true means other issues' ranks changed too.",
+			"Only the moved issue changes. Returns {id, rank}; rank is an opaque string key, compared as plain " +
+			"(binary) strings, lower first.",
 		input: RankIssueSchema.safeExtend({
 			id: IssueIdOrRef,
 			beforeId: d(

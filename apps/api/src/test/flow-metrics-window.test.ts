@@ -14,7 +14,7 @@ import { env, SELF } from "cloudflare:test";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getFlowMetrics } from "../services/flow-metrics";
 import type { ServiceCtx } from "../services/types";
-import { authHeaders, seedProjectFixture } from "./helpers";
+import { authHeaders, seedProjectFixture, topRanks } from "./helpers";
 
 describe("PROJ-866: flow-metrics window validation", () => {
 	let token: string;
@@ -122,10 +122,11 @@ describe("PROJ-866: bucket-rewrite fidelity (snapshot on a representative fixtur
 			}>
 		): Promise<string> {
 			const id = crypto.randomUUID();
+			const [rank] = await topRanks(workspaceId);
 			await env.DB.prepare(
 				`INSERT INTO issues (id, workspace_id, project_id, number, title, body, status, priority,
-					created_by_id, created_at, updated_at, ready_at, claimed_at, in_review_at, done_at)
-				SELECT ?, ?, ?, COALESCE(MAX(number), 0) + 1, ?, '', 'backlog', 'none', ?, ?, ?, ?, ?, ?, ?
+					created_by_id, created_at, updated_at, ready_at, claimed_at, in_review_at, done_at, rank)
+				SELECT ?, ?, ?, COALESCE(MAX(number), 0) + 1, ?, '', 'backlog', 'none', ?, ?, ?, ?, ?, ?, ?, ?
 				FROM issues WHERE project_id = ?`
 			)
 				.bind(
@@ -140,6 +141,7 @@ describe("PROJ-866: bucket-rewrite fidelity (snapshot on a representative fixtur
 					stamps.claimedAt ?? null,
 					stamps.inReviewAt ?? null,
 					stamps.doneAt ?? null,
+					rank,
 					projectId
 				)
 				.run();
@@ -224,13 +226,14 @@ describe("PROJ-866: D1 query bound at scale", () => {
 				VALUES (?, ?, NULL, NULL, 'bulk', 'agent', 'ended', ?, ?, ?)`
 			).bind(agentSessionId, workspaceId, since, since, since),
 		];
+		const bulkRanks = await topRanks(workspaceId, 1000 + IN_WINDOW);
 		const insertIssue = (number: number, createdAt: number, claimedAt: number, doneAt: number) => {
 			const id = crypto.randomUUID();
 			statements.push(
 				env.DB.prepare(
 					`INSERT INTO issues (id, workspace_id, project_id, number, title, body, status, priority,
-						created_by_id, created_at, updated_at, claimed_at, done_at)
-					VALUES (?, ?, ?, ?, ?, '', 'done', 'none', ?, ?, ?, ?, ?)`
+						created_by_id, created_at, updated_at, claimed_at, done_at, rank)
+					VALUES (?, ?, ?, ?, ?, '', 'done', 'none', ?, ?, ?, ?, ?, ?)`
 				).bind(
 					id,
 					workspaceId,
@@ -241,7 +244,8 @@ describe("PROJ-866: D1 query bound at scale", () => {
 					createdAt,
 					createdAt,
 					claimedAt,
-					doneAt
+					doneAt,
+					bulkRanks[number - 1]
 				)
 			);
 			return id;
@@ -351,10 +355,11 @@ describe("PROJ-866 review: window defaults and aging WIP", () => {
 			stamps: Readonly<{ createdAt: number; claimedAt: number; doneAt: number | null }>
 		) => {
 			const id = crypto.randomUUID();
+			const [rank] = await topRanks(workspaceId);
 			await env.DB.prepare(
 				`INSERT INTO issues (id, workspace_id, project_id, number, title, body, status, priority,
-					created_by_id, created_at, updated_at, claimed_at, done_at)
-				SELECT ?, ?, ?, COALESCE(MAX(number), 0) + 1, ?, '', 'in_progress', 'none', ?, ?, ?, ?, ?
+					created_by_id, created_at, updated_at, claimed_at, done_at, rank)
+				SELECT ?, ?, ?, COALESCE(MAX(number), 0) + 1, ?, '', 'in_progress', 'none', ?, ?, ?, ?, ?, ?
 				FROM issues WHERE project_id = ?`
 			)
 				.bind(
@@ -367,6 +372,7 @@ describe("PROJ-866 review: window defaults and aging WIP", () => {
 					stamps.createdAt,
 					stamps.claimedAt,
 					stamps.doneAt,
+					rank,
 					projectId
 				)
 				.run();
