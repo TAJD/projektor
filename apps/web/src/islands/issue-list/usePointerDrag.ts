@@ -10,8 +10,14 @@ export const LONG_PRESS_SLOP_PX = 8;
 /** Auto-scroll starts this close to the edge of the window or a scroll container. */
 const EDGE_PX = 48;
 const MAX_SCROLL_STEP_PX = 16;
+/** How much a long press enlarges the lifted copy, so it shows from under a finger. */
+const LIFT_SCALE = 1.03;
+const LIFT_VIBRATE_MS = 10;
+/** What a browser starts by itself from a long press: its menu, a selection, a link drag. */
+const NATIVE_PRESS_EVENTS = ["contextmenu", "selectstart", "dragstart"];
 
-const CONTROLS = "button, input, select, textarea, [role='combobox'], [role='listbox']";
+const CONTROLS =
+	"button, input, select, textarea, [role='combobox'], [role='listbox'], .select-menu";
 
 export interface PointerDragConfig {
 	/**
@@ -59,22 +65,24 @@ export function usePointerDrag(config: PointerDragConfig) {
 
 	useEffect(() => () => sessionRef.current?.stop("abandon"), []);
 
-	const begin = (e: PointerEvent, id: string) => {
+	const begin = (e: PointerEvent, id: string, longPress: boolean) => {
 		const source = e.currentTarget as HTMLElement;
 		const item = source.closest<HTMLElement>("[data-drag-id]") ?? source;
 		const touch = e.pointerType !== "mouse";
-		const waitForPress = touch && !!configRef.current.longPress;
+		const waitForPress = touch && longPress;
 		const pointerId = e.pointerId;
 		const start = { x: e.clientX, y: e.clientY };
 		const at = { ...start };
 		const offset = { x: 0, y: 0 };
 		let ghost: HTMLElement | null = null;
 		let frame = 0;
-		let bodyStyle = { userSelect: "", cursor: "" };
+		let bodyStyle = { userSelect: "", webkitUserSelect: "", cursor: "" };
 
 		const hit = () => dropTargetAt(at.x, at.y);
 		const place = () => {
-			if (ghost) ghost.style.transform = `translate(${at.x - offset.x}px, ${at.y - offset.y}px)`;
+			if (!ghost) return;
+			const scale = waitForPress ? ` scale(${LIFT_SCALE})` : "";
+			ghost.style.transform = `translate(${at.x - offset.x}px, ${at.y - offset.y}px)${scale}`;
 		};
 		const tick = () => {
 			if (autoScroll(at.x, at.y)) configRef.current.onOver(id, hit());
@@ -87,10 +95,18 @@ export function usePointerDrag(config: PointerDragConfig) {
 			offset.x = start.x - rect.left;
 			offset.y = start.y - rect.top;
 			ghost = liftCopy(item, rect);
+			// Grow around the finger, not the middle of a wide row.
+			ghost.style.transformOrigin = `${offset.x}px ${offset.y}px`;
 			place();
-			const { userSelect, cursor } = document.body.style;
-			bodyStyle = { userSelect, cursor };
-			Object.assign(document.body.style, { userSelect: "none", cursor: "grabbing" });
+			const { userSelect, webkitUserSelect, cursor } = document.body.style;
+			bodyStyle = { userSelect, webkitUserSelect, cursor };
+			// Safari only knows the prefixed property.
+			Object.assign(document.body.style, {
+				userSelect: "none",
+				webkitUserSelect: "none",
+				cursor: "grabbing",
+			});
+			if (waitForPress) navigator.vibrate?.(LIFT_VIBRATE_MS);
 			setDragId(id);
 			configRef.current.onOver(id, hit());
 			frame = requestAnimationFrame(tick);
@@ -138,8 +154,7 @@ export function usePointerDrag(config: PointerDragConfig) {
 		// A finger that moved is a drag or a scroll, and the browser sends no click after it.
 		const clickFollows = () =>
 			!touch || Math.hypot(at.x - start.x, at.y - start.y) <= LONG_PRESS_SLOP_PX;
-		// A long press on a link opens the browser's link menu on touch screens.
-		const onContextMenu = (ev: Event) => {
+		const preventNative = (ev: Event) => {
 			if (touch) ev.preventDefault();
 		};
 
@@ -150,7 +165,9 @@ export function usePointerDrag(config: PointerDragConfig) {
 			window.removeEventListener("pointerup", onUp);
 			window.removeEventListener("pointercancel", onCancel);
 			window.removeEventListener("keydown", onKey, true);
-			window.removeEventListener("contextmenu", onContextMenu, true);
+			for (const type of NATIVE_PRESS_EVENTS) {
+				window.removeEventListener(type, preventNative, true);
+			}
 			window.removeEventListener("blur", onBlur);
 			document.removeEventListener("visibilitychange", onVisibility);
 			sessionRef.current = null;
@@ -175,19 +192,19 @@ export function usePointerDrag(config: PointerDragConfig) {
 		window.addEventListener("pointerup", onUp);
 		window.addEventListener("pointercancel", onCancel);
 		window.addEventListener("keydown", onKey, true);
-		window.addEventListener("contextmenu", onContextMenu, true);
+		for (const type of NATIVE_PRESS_EVENTS) window.addEventListener(type, preventNative, true);
 		window.addEventListener("blur", onBlur);
 		document.addEventListener("visibilitychange", onVisibility);
 	};
 
-	const sourceProps = (id: string): DragSourceProps => ({
+	const propsFor = (id: string, longPress: boolean, mouse: boolean): DragSourceProps => ({
 		onPointerDown: (e: PointerEvent) => {
 			if (sessionRef.current || !e.isPrimary) return;
-			if (e.pointerType === "mouse" && e.button !== 0) return;
+			if (e.pointerType === "mouse" && (!mouse || e.button !== 0)) return;
 			const control = (e.target as Element).closest(CONTROLS);
 			const source = e.currentTarget as Element;
 			if (control && control !== source && source.contains(control)) return;
-			begin(e, id);
+			begin(e, id, longPress);
 		},
 		// Once a drag is under way, keep the touch from scrolling the page. This has to
 		// be a listener on the touched element: one added on window after the touch
@@ -197,7 +214,12 @@ export function usePointerDrag(config: PointerDragConfig) {
 		},
 	});
 
-	return { dragId, sourceProps };
+	return {
+		dragId,
+		sourceProps: (id: string) => propsFor(id, !!config.longPress, true),
+		/** For a row with its own handle: a long press on touch lifts it, a mouse does nothing. */
+		pressProps: (id: string) => propsFor(id, true, false),
+	};
 }
 
 /** A copy of the dragged row or card that follows the pointer. */

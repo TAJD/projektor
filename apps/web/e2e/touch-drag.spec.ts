@@ -1,5 +1,6 @@
 /**
- * PROJ-1192: drag to reorder by touch and by mouse, in the list, backlog and board.
+ * PROJ-1192, PROJ-1194: drag to reorder by touch and by mouse, in the list, backlog and
+ * board. On touch, a long press lifts a row or card and never selects text.
  *
  * Touch tests drive real touch input through CDP `Input.dispatchTouchEvent` (not mouse
  * events) at 390×844 with touch emulation, so they need Chromium. Each test makes its own
@@ -113,6 +114,35 @@ async function touchDrag(page: Page, from: Point, to: Point, longPress = false) 
 	await cdp.detach();
 }
 
+function selectedText(page: Page): Promise<string> {
+	return page.evaluate(() => getSelection()?.toString() ?? "");
+}
+
+/**
+ * Whether the browser may start a selection on `el`. Headless Chromium never selects text
+ * on a long press, so an empty selection alone doesn't prove that a phone won't.
+ */
+function selectable(el: Locator): Promise<{ css: string; selectstart: boolean }> {
+	return el.evaluate((node) => ({
+		css: getComputedStyle(node).userSelect,
+		selectstart: node.dispatchEvent(
+			new Event("selectstart", { bubbles: true, cancelable: true })
+		),
+	}));
+}
+
+/** Count long-press menus the page let through, from now on. */
+async function countContextMenus(page: Page): Promise<() => Promise<number>> {
+	await page.evaluate(() => {
+		document.body.dataset.menus = "0";
+		window.addEventListener("contextmenu", (e) => {
+			if (!e.defaultPrevented)
+				document.body.dataset.menus = String(Number(document.body.dataset.menus) + 1);
+		});
+	});
+	return () => page.evaluate(() => Number(document.body.dataset.menus));
+}
+
 /** How far the page and every scroll container on it have scrolled, summed. */
 function scrolled(page: Page): Promise<number> {
 	return page.evaluate(() =>
@@ -172,6 +202,26 @@ test.describe("Touch drag to reorder (390×844)", { tag: "@mobile" }, () => {
 			await expect.poll(() => order(page)).toEqual(after);
 		});
 
+		test(`${view}: long-pressing a row's title lifts it, drags it and selects no text`, async ({
+			page,
+			request,
+		}) => {
+			const key = await seed(request, status, 3);
+			await open(page, view, key);
+			await items(page).last().scrollIntoViewIfNeeded();
+			const before = await order(page);
+			const last = item(page, Number(before[2].split(" ").pop()));
+			const first = item(page, Number(before[0].split(" ").pop()));
+
+			const saved = rankSaved(page);
+			await touchDrag(page, await center(last.getByText(before[2])), await center(first), true);
+			await saved;
+
+			await expect.poll(() => order(page)).toEqual([before[2], before[0], before[1]]);
+			expect(await selectedText(page)).toBe("");
+			await expect(page).toHaveURL(/\/issues\?/);
+		});
+
 		test(`${view}: a swipe that starts on a row scrolls and moves nothing`, async ({
 			page,
 			request,
@@ -198,6 +248,40 @@ test.describe("Touch drag to reorder (390×844)", { tag: "@mobile" }, () => {
 		});
 	}
 
+	for (const [view, status] of [
+		["list", "todo"],
+		["backlog", "backlog"],
+		["board", "todo"],
+	] as const) {
+		test(`${view}: a long hold lifts the item and opens no menu, selection or issue`, async ({
+			page,
+			request,
+		}) => {
+			const key = await seed(request, status, 1);
+			await open(page, view, key);
+			const menus = await countContextMenus(page);
+			const writes = recordWrites(page);
+			const held = await item(page, 1).boundingBox();
+			const cdp = await page.context().newCDPSession(page);
+			await touchStart(cdp, await center(item(page, 1).getByText("Drag item 1")));
+			const ghost = page.locator("[data-drag-ghost]");
+			await expect(ghost).toBeAttached();
+			expect((await ghost.boundingBox())?.width).toBeGreaterThan(held?.width ?? 9999);
+			const title = item(page, 1).getByText("Drag item 1");
+			expect(await selectable(title)).toEqual({ css: "none", selectstart: false });
+			// A browser's own long press fires at about 500ms: hold well past it.
+			await page.waitForTimeout(1000);
+			expect(await selectedText(page)).toBe("");
+			await touchEnd(cdp);
+			await cdp.detach();
+			await expect(ghost).toHaveCount(0);
+			expect(await selectedText(page)).toBe("");
+			expect(await menus()).toBe(0);
+			expect(writes).toEqual([]);
+			await expect(page).toHaveURL(/\/issues\?/);
+		});
+	}
+
 	test("board: long-press and drag within a column reorders it", async ({ page, request }) => {
 		const key = await seed(request, "todo", 3);
 		await open(page, "board", key);
@@ -212,6 +296,7 @@ test.describe("Touch drag to reorder (390×844)", { tag: "@mobile" }, () => {
 
 		const after = [before[2], before[0], before[1]];
 		await expect.poll(() => order(page)).toEqual(after);
+		expect(await selectedText(page)).toBe("");
 		expect(writes.every((url) => url.endsWith("/rank"))).toBe(true);
 		await page.reload();
 		await expect(items(page).first()).toBeVisible({ timeout: 15_000 });
@@ -322,6 +407,24 @@ test.describe("Mouse drag to reorder (1280px)", { tag: "@desktop" }, () => {
 			await expect.poll(() => order(page)).toEqual([before[1], before[2], before[0]]);
 		});
 	}
+
+	test("list: dragging the mouse over a row's text selects it and lifts nothing", async ({
+		page,
+		request,
+	}) => {
+		const key = await seed(request, "todo", 1);
+		await open(page, "list", key);
+		const title = await item(page, 1).getByText("Drag item 1").boundingBox();
+		if (!title) throw new Error("no bounding box");
+		// From the empty space after the title (a press on the link itself drags the link).
+		const y = title.y + title.height / 2;
+		await page.mouse.move(title.x + title.width + 20, y);
+		await page.mouse.down();
+		await page.mouse.move(title.x + 2, y, { steps: 10 });
+		await expect(page.locator("[data-drag-ghost]")).toHaveCount(0);
+		await page.mouse.up();
+		expect(await selectedText(page)).toContain("item 1");
+	});
 
 	test("board: dragging a card reorders its column and moves it across columns", async ({
 		page,

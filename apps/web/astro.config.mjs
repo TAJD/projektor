@@ -100,6 +100,9 @@ export default defineConfig({
     // deprecated and was the only thing pinning astro to 5 (PROJ-302).
     plugins: [tailwindcss(), collectLazyOnlyChunks(), devPrettyUrlFallback()],
     build: {
+      // Astro builds for `esnext`, which makes the CSS minifier drop every vendor prefix,
+      // and Safari still needs -webkit-user-select (PROJ-1194). These are Vite's defaults.
+      cssTarget: ['chrome111', 'edge111', 'firefox114', 'safari16.4', 'ios16.4'],
       rollupOptions: {
         output: {
           // PROJ-868: the actual culprit (confirmed via a one-off `moduleIds` dump of

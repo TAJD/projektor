@@ -76,7 +76,6 @@ function BoardCard({
 			style={{
 				opacity: dragging ? 0.4 : 1,
 				boxShadow: dropShadow,
-				WebkitTouchCallout: "none",
 			}}
 		>
 			<a
