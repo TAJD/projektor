@@ -195,6 +195,18 @@ describe("ProjectNav", () => {
 		expect(window.location.search).toBe("");
 	});
 
+	it("resolves the project from a sprint board's pretty path and leaves the tab title to the board (PROJ-1187)", async () => {
+		window.history.pushState({}, "", "/projects/PROJ/sprints/3/sprint-3");
+		document.title = "Sprint 3 — PROJ";
+		mockFetchProject(PROJECT);
+		render(<ProjectNav pageLabel="Issues" />);
+		expect(await screen.findByText("Projektor")).toBeTruthy();
+		expect(window.location.search).toBe("");
+		expect(screen.getByRole("link", { name: "Issues" }).getAttribute("aria-current")).toBe("page");
+		await new Promise((r) => setTimeout(r, 0));
+		expect(document.title).toBe("Sprint 3 — PROJ");
+	});
+
 	it("renders nothing — no sticky project, no error — on /issues/view?id=… with no project key yet", () => {
 		// The /issues/view?id=<issue-uuid> entry carries no project key in
 		// the URL (?id= is the issue id, not a project id). The header

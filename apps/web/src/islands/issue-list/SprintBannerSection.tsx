@@ -4,7 +4,7 @@ import { formatDate } from "../../lib/date";
 import { apiFetch } from "../../utils/api-client";
 import { dateInputToUnix, unixToDateInput } from "../../utils/date-input";
 import { sprintBoardUrl } from "../../utils/issue-url";
-import type { Issue } from "../board-utils";
+import type { BacklogSprint, Issue } from "../board-utils";
 import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
 import { CopyButton } from "../ui/CopyButton";
@@ -15,6 +15,7 @@ import { XMarkIcon } from "../ui/icons";
 
 export interface SprintDetail {
 	id: string;
+	number: number;
 	name: string;
 	status: "planned" | "active" | "completed";
 	startDate: number | null;
@@ -268,7 +269,7 @@ function SprintBannerView({
 					Edit
 				</Button>
 				<CopyButton
-					text={`${window.location.origin}${sprintBoardUrl(projectKey, sprintDetail.id)}`}
+					text={`${window.location.origin}${sprintBoardUrl(projectKey, sprintDetail)}`}
 					label={`Copy link to sprint ${sprintDetail.name}`}
 					idleText="Copy link"
 				/>
@@ -295,7 +296,7 @@ interface SprintBannerSectionProps {
 	projectKey: string;
 	sprintDetail: SprintDetail | null;
 	setSprintDetail: Dispatch<StateUpdater<SprintDetail | null>>;
-	setSprints: Dispatch<StateUpdater<Array<{ id: string; name: string; status: string }>>>;
+	setSprints: Dispatch<StateUpdater<BacklogSprint[]>>;
 	setFilterSprintId: Dispatch<StateUpdater<string>>;
 	workspaceSlug?: string;
 	issues: Issue[];

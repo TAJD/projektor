@@ -29,6 +29,9 @@ export const projects = sqliteTable(
 		// PROJ-962: close an epic automatically when its last child is done/cancelled
 		// (false = update_issue only returns a parentReadyToClose hint).
 		epicAutoClose: integer("epic_auto_close", { mode: "boolean" }).notNull().default(false),
+		// PROJ-1187: the last sprint number handed out in this project. Only ever goes up,
+		// so a deleted sprint's number (and its shared links) is never reused.
+		sprintSeq: integer("sprint_seq").notNull().default(0),
 		// Human-readable URL slug, e.g. "start-line" (PROJ-376). Nullable for
 		// pre-migration rows that failed backfill; unique per workspace, enforced
 		// by a partial index (see migrations/0035_project_slug.sql) so NULLs don't

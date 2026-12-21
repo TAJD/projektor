@@ -3,6 +3,7 @@ import { useEffect } from "preact/hooks";
 import { buildFilterUrlQueryString } from "../IssueList-helpers";
 import { cleanTagFilter, type TagsMode } from "../saved-views";
 import type { DateField } from "./FiltersPopover";
+import type { RouteSprint } from "./useIssueFilters";
 
 export function parseListParam(v: string | null): string[] {
 	return v ? v.split(",").filter(Boolean) : [];
@@ -45,6 +46,28 @@ interface UrlSyncState {
 	setFilterDateTo: Dispatch<StateUpdater<string>>;
 	filterTags: string[];
 	filterTagsMode: TagsMode;
+	routeSprint?: RouteSprint | null;
+}
+
+/**
+ * Where the filter state lives in the address bar. Normally the current path plus the
+ * query. On a sprint board's pretty path (PROJ-1187) the path already names the project
+ * and sprint, so they stay out of the query while that sprint is shown; pick another
+ * sprint (or none) and the board moves to /issues?project=KEY&… like any other filter.
+ */
+export function filterUrl(qs: string, pathname: string, routeSprint?: RouteSprint | null): string {
+	if (!routeSprint) return qs ? `?${qs}` : pathname;
+	const params = new URLSearchParams(qs);
+	const onRoute = params.get("sprintId") === routeSprint.sprintId;
+	if (onRoute) {
+		params.delete("sprintId");
+		params.delete("project");
+	} else {
+		params.set("project", routeSprint.projectKey);
+	}
+	const rest = params.toString();
+	const path = onRoute ? routeSprint.path : "/issues";
+	return rest ? `${path}?${rest}` : path;
 }
 
 /** Keeps the URL in sync with filter state (PROJ-60/211/212). */
@@ -60,6 +83,7 @@ export function useFilterUrlSync(state: UrlSyncState) {
 		filterDateTo,
 		filterTags,
 		filterTagsMode,
+		routeSprint,
 	} = state;
 
 	// PROJ-862: initial state is read from the URL synchronously (useIssueFilters'
@@ -82,7 +106,7 @@ export function useFilterUrlSync(state: UrlSyncState) {
 			filterTags,
 			filterTagsMode
 		);
-		history.replaceState(history.state, "", qs ? `?${qs}` : window.location.pathname);
+		history.replaceState(history.state, "", filterUrl(qs, window.location.pathname, routeSprint));
 	}, [
 		filterStatuses,
 		filterPriorities,
@@ -94,5 +118,6 @@ export function useFilterUrlSync(state: UrlSyncState) {
 		filterDateTo,
 		filterTags,
 		filterTagsMode,
+		routeSprint,
 	]);
 }

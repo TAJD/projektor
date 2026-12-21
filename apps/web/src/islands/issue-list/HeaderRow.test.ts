@@ -6,8 +6,8 @@ describe("countLabel — Backlog view", () => {
 	const issue = (id: string, sprint_id: string | null) => ({ id, sprint_id }) as Issue;
 	const issues = [issue("a", null), issue("b", "sp-open"), issue("c", "sp-done")];
 	const sprints = [
-		{ id: "sp-open", name: "Open", status: "active" },
-		{ id: "sp-done", name: "Done", status: "completed" },
+		{ id: "sp-open", number: 1, name: "Open", status: "active" },
+		{ id: "sp-done", number: 2, name: "Done", status: "completed" },
 	];
 
 	it("counts every issue the project's backlog shows, sprint sections included", () => {

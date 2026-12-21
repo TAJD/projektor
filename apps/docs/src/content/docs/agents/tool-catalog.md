@@ -201,7 +201,7 @@ running server.
 
 | Tool | Description | Kind |
 |------|-------------|------|
-| `get_link_preview` | Preview a link: title, description, image and site name. `url` is either an absolute http(s) URL (its OpenGraph / title-tag metadata is fetched and cached for 24h) or an app path to an issue or wiki page in this workspace (e.g. /projects/PROJ/issues/42 or /wiki/my-page), which also returns the issue's ref, status, type, priority and assignee (or, for a wiki link with a #fragment, the heading it points at). `title: null` means the page had nothing to preview. Private, loopback and non-http(s) URLs are refused. | read-only |
+| `get_link_preview` | Preview a link: title, description, image and site name. `url` is either an absolute http(s) URL (its OpenGraph / title-tag metadata is fetched and cached for 24h) or an app path to an issue, wiki page or sprint in this workspace (e.g. /projects/PROJ/issues/42, /wiki/my-page or /projects/PROJ/sprints/3), which also returns the issue's ref, status, type, priority and assignee (for a wiki link with a #fragment, the heading it points at; for a sprint, its ref, status, dates and issue count). `title: null` means the page had nothing to preview. Private, loopback and non-http(s) URLs are refused. | read-only |
 
 ### Task types (`task-types`)
 
@@ -235,7 +235,7 @@ running server.
 | Tool | Description | Kind |
 |------|-------------|------|
 | `list_sprints` | List sprints for a project, ordered by creation date. Omit projectId for a workspace-wide list across every project visible to the caller. | read-only |
-| `get_sprint` | Get a sprint by ID | read-only |
+| `get_sprint` | Get a sprint by UUID or by ref ("PROJ/sprint/12": project key plus the sprint's per-project number). Over REST, percent-encode the slashes in a ref. | read-only |
 | `create_sprint` | Create a new sprint in a project | write |
 | `update_sprint` | Update sprint fields — name, goal, status, start/end dates | write |
 | `complete_sprint` | Mark an active sprint as completed | write |

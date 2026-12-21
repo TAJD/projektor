@@ -1,6 +1,15 @@
 import { z } from "zod";
 import { IssueIdOrRefSchema } from "./common";
 
+/** PROJ-1187: a sprint ref is its project key plus its per-project number, e.g. "PROJ/sprint/12". */
+export const SPRINT_REF_PATTERN = /^([A-Z][A-Z0-9]*)\/sprint\/(\d{1,9})$/;
+
+export const SprintIdOrRefSchema = z
+	.string()
+	.refine((v) => z.string().uuid().safeParse(v).success || SPRINT_REF_PATTERN.test(v), {
+		message: 'must be a sprint UUID or a ref like "PROJ/sprint/12"',
+	});
+
 const SprintStatusEnum = z.enum(["planned", "active", "completed"]);
 
 export const ListSprintsSchema = z.object({

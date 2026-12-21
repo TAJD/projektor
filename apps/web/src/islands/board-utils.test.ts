@@ -482,9 +482,9 @@ describe("groupIssuesBySprint", () => {
 		expect(backlog.map((i) => i.id)).toEqual(["b"]);
 	});
 
-	const planned = { id: "sp-planned", name: "Planned", status: "planned" };
-	const active = { id: "sp-active", name: "Active", status: "active" };
-	const done = { id: "sp-done", name: "Done", status: "completed" };
+	const planned = { id: "sp-planned", number: 1, name: "Planned", status: "planned" };
+	const active = { id: "sp-active", number: 2, name: "Active", status: "active" };
+	const done = { id: "sp-done", number: 3, name: "Done", status: "completed" };
 
 	it("lists active sprints before planned ones and keeps issue order", () => {
 		const issues = [

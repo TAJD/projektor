@@ -1,7 +1,7 @@
 import { act, renderHook } from "@testing-library/preact";
 import { afterEach, describe, expect, it } from "vitest";
 import { parseSavedViews } from "../saved-views";
-import { parseDateField, parseTagParams, withTagParams } from "./useFilterUrlSync";
+import { filterUrl, parseDateField, parseTagParams, withTagParams } from "./useFilterUrlSync";
 import { useIssueFilters } from "./useIssueFilters";
 
 describe("parseDateField", () => {
@@ -96,5 +96,35 @@ describe("useIssueFilters tag state <-> URL (PROJ-1167)", () => {
 		expect(result.current.filterTags).toEqual([]);
 		expect(result.current.filterTagsMode).toBe("all");
 		expect(new URLSearchParams(window.location.search).has("tag")).toBe(false);
+	});
+});
+
+describe("filterUrl on a sprint board's pretty path (PROJ-1187)", () => {
+	const route = {
+		projectKey: "PROJ",
+		sprintId: "spr-1",
+		name: "Sprint 1",
+		path: "/projects/PROJ/sprints/3/sprint-1",
+	};
+
+	it("is just the query off a sprint path", () => {
+		expect(filterUrl("project=PROJ&status=a", "/issues", null)).toBe("?project=PROJ&status=a");
+		expect(filterUrl("", "/issues", null)).toBe("/issues");
+	});
+
+	it("stays on the pretty path, without project or sprint, while that sprint is shown", () => {
+		expect(filterUrl("sprintId=spr-1", "/projects/PROJ/sprints/3/sprint-1", route)).toBe(
+			"/projects/PROJ/sprints/3/sprint-1"
+		);
+		expect(filterUrl("status=a&sprintId=spr-1", "/issues", route)).toBe(
+			"/projects/PROJ/sprints/3/sprint-1?status=a"
+		);
+	});
+
+	it("moves to /issues with the project once another sprint, or none, is picked", () => {
+		expect(filterUrl("sprintId=spr-2", route.path, route)).toBe(
+			"/issues?sprintId=spr-2&project=PROJ"
+		);
+		expect(filterUrl("status=a", route.path, route)).toBe("/issues?status=a&project=PROJ");
 	});
 });

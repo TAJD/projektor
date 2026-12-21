@@ -4,6 +4,7 @@ import {
 	CreateSprintSchema,
 	ListSprintsSchema,
 	MoveIssuesToSprintSchema,
+	SprintIdOrRefSchema,
 	UpdateSprintFields,
 } from "../schemas/sprints";
 import {
@@ -43,8 +44,14 @@ export const sprintOperations = [
 		method: "GET",
 		path: "/api/sprints/:id",
 		tier: "read",
-		summary: "Get a sprint by ID",
-		input: SprintId,
+		summary:
+			'Get a sprint by UUID or by ref ("PROJ/sprint/12": project key plus the sprint\'s ' +
+			"per-project number). Over REST, percent-encode the slashes in a ref.",
+		input: z.object({
+			id: SprintIdOrRefSchema.meta({
+				description: 'Sprint UUID, or a ref like "PROJ/sprint/12"',
+			}),
+		}),
 		run: (ctx, { id }) => getSprint(ctx, id),
 	}),
 	defineOperation({

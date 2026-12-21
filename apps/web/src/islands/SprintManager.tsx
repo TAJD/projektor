@@ -24,6 +24,7 @@ import { PageHeader } from "./ui/PageHeader";
 
 export interface Sprint {
 	id: string;
+	number: number;
 	name: string;
 	goal: string | null;
 	status: "planned" | "active" | "completed";
@@ -810,11 +811,11 @@ function SprintRow({ sprint, projectKey, onStartComplete }: SprintRowProps) {
 			{sprint.goal && <p class="text-sm text-text-muted italic mb-2">{sprint.goal}</p>}
 			<SprintDates startDate={sprint.startDate} endDate={sprint.endDate} />
 			<div class="flex gap-2 items-center flex-wrap">
-				<Button as="a" href={sprintBoardUrl(projectKey, sprint.id)} variant="outline">
+				<Button as="a" href={sprintBoardUrl(projectKey, sprint)} variant="outline">
 					View issues <ArrowRightIcon className="h-4 w-4" aria-hidden="true" />
 				</Button>
 				<CopyButton
-					text={`${window.location.origin}${sprintBoardUrl(projectKey, sprint.id)}`}
+					text={`${window.location.origin}${sprintBoardUrl(projectKey, sprint)}`}
 					label={`Copy link to sprint ${sprint.name}`}
 					idleText="Copy link"
 				/>

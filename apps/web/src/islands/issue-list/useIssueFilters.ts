@@ -9,14 +9,27 @@ import {
 	useFilterUrlSync,
 } from "./useFilterUrlSync";
 
-function readInitialFilters() {
+/**
+ * PROJ-1187: the sprint a /projects/KEY/sprints/N/… board was opened at. Its project and
+ * sprint come from the path, not the query, and the address bar stays on that path while
+ * the board shows that sprint.
+ */
+export interface RouteSprint {
+	projectKey: string;
+	sprintId: string;
+	name: string;
+	/** The pretty pathname the board was opened at. */
+	path: string;
+}
+
+function readInitialFilters(routeSprint: RouteSprint | null) {
 	const params = new URLSearchParams(typeof window === "undefined" ? "" : window.location.search);
 	return {
 		statuses: parseListParam(params.get("status")),
 		priorities: parseListParam(params.get("priority")),
-		project: params.get("project") ?? "",
+		project: routeSprint?.projectKey ?? params.get("project") ?? "",
 		epic: params.get("epic") ?? "",
-		sprintId: params.get("sprintId") ?? "",
+		sprintId: routeSprint?.sprintId ?? params.get("sprintId") ?? "",
 		hideEpics: params.get("hideEpics") === "1",
 		dateField: parseDateField(params.get("dateField")),
 		dateFrom: params.get("dateFrom") ?? "",
@@ -27,10 +40,10 @@ function readInitialFilters() {
 }
 
 /** Owns all issue-list filter/sort state, plus URL <-> state sync (PROJ-60/211/212). */
-export function useIssueFilters() {
+export function useIssueFilters(routeSprint: RouteSprint | null = null) {
 	// PROJ-862: lazy initialisers read the URL on the first render, so the first
 	// issues request already carries the filters.
-	const [initial] = useState(readInitialFilters);
+	const [initial] = useState(() => readInitialFilters(routeSprint));
 	const [filterStatuses, setFilterStatuses] = useState<string[]>(initial.statuses);
 	const [filterPriorities, setFilterPriorities] = useState<string[]>(initial.priorities);
 	const [filterProject, setFilterProject] = useState(initial.project);
@@ -66,6 +79,7 @@ export function useIssueFilters() {
 		setFilterDateTo,
 		filterTags,
 		filterTagsMode,
+		routeSprint,
 	});
 
 	function handleHeaderClick(key: SortKey) {

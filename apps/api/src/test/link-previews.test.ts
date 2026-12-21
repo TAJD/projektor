@@ -475,3 +475,125 @@ describe("getLinkPreviewImage (PROJ-1037)", () => {
 		expect(res.status).toBe(404);
 	});
 });
+
+// ─── PROJ-1187: sprint previews ───────────────────────────────────────────────
+
+describe("sprint previews (PROJ-1187)", () => {
+	async function createSprint(token: string, slug: string, body: Record<string, unknown>) {
+		const res = await SELF.fetch("http://localhost/api/sprints", {
+			method: "POST",
+			headers: authHeaders(token, slug),
+			body: JSON.stringify(body),
+		});
+		expect(res.status).toBe(201);
+		return (await res.json()) as { id: string; number: number };
+	}
+
+	async function insertSprint(
+		workspaceId: string,
+		projectId: string,
+		number: number,
+		name: string
+	) {
+		const id = crypto.randomUUID();
+		await env.DB.prepare(
+			`INSERT INTO sprints (id, workspace_id, project_id, number, name, status, created_at, updated_at)
+			 VALUES (?, ?, ?, ?, ?, 'planned', 0, 0)`
+		)
+			.bind(id, workspaceId, projectId, number, name)
+			.run();
+		return id;
+	}
+
+	async function preview(token: string, slug: string, path: string) {
+		return SELF.fetch(previewUrl(path), { headers: authHeaders(token, slug) });
+	}
+
+	it("previews the pretty path with its ref, status, dates and issue count", async () => {
+		const { token, slug, workspaceId, userId, projectId } = await seedProjectFixture();
+		const sprint = await createSprint(token, slug, {
+			projectId,
+			name: "Polish week",
+			goal: "Make it **shine**",
+			startDate: 1_800_000_000,
+			endDate: 1_801_000_000,
+		});
+		for (const title of ["One", "Two"]) {
+			const issue = await seedIssue(workspaceId, projectId, userId, { title });
+			await env.DB.prepare("UPDATE issues SET sprint_id = ? WHERE id = ?")
+				.bind(sprint.id, issue.id)
+				.run();
+		}
+		await seedIssue(workspaceId, projectId, userId, { title: "Not in the sprint" });
+
+		const res = await preview(token, slug, `/projects/PROJ/sprints/${sprint.number}/polish-week`);
+		expect(res.status).toBe(200);
+		expect(await res.json()).toMatchObject({
+			kind: "sprint",
+			title: "Polish week",
+			description: "Make it shine",
+			ref: `PROJ/sprint/${sprint.number}`,
+			status: "planned",
+			startDate: 1_800_000_000,
+			endDate: 1_801_000_000,
+			issueCount: 2,
+		});
+
+		// No slug, lower-case key: still the same sprint.
+		const bare = await preview(token, slug, `/projects/proj/sprints/${sprint.number}`);
+		expect(((await bare.json()) as LinkPreview).title).toBe("Polish week");
+	});
+
+	it("previews the legacy /issues?sprintId= link", async () => {
+		const { token, slug, projectId } = await seedProjectFixture();
+		const sprint = await createSprint(token, slug, { projectId, name: "Legacy" });
+		const res = await preview(token, slug, `/issues?project=PROJ&sprintId=${sprint.id}`);
+		expect(res.status).toBe(200);
+		expect(await res.json()).toMatchObject({
+			kind: "sprint",
+			title: "Legacy",
+			ref: `PROJ/sprint/${sprint.number}`,
+			issueCount: 0,
+		});
+	});
+
+	it("keeps resolving a link whose slug predates a rename", async () => {
+		const { token, slug, projectId } = await seedProjectFixture();
+		const sprint = await createSprint(token, slug, { projectId, name: "Old name" });
+		await SELF.fetch(`http://localhost/api/sprints/${sprint.id}`, {
+			method: "PATCH",
+			headers: authHeaders(token, slug),
+			body: JSON.stringify({ name: "New name" }),
+		});
+		const res = await preview(token, slug, `/projects/PROJ/sprints/${sprint.number}/old-name`);
+		expect(((await res.json()) as LinkPreview).title).toBe("New name");
+	});
+
+	it("answers 404 for a sprint in a project the caller can't see", async () => {
+		const { workspace, token } = await seedFixture();
+		const hidden = await seedProject(workspace.id, "HID");
+		const id = await insertSprint(workspace.id, hidden.id, 1, "Secret sprint");
+		expect((await preview(token, workspace.slug, "/projects/HID/sprints/1")).status).toBe(404);
+		expect((await preview(token, workspace.slug, `/issues?sprintId=${id}`)).status).toBe(404);
+	});
+
+	it("never resolves another workspace's sprint, by ref or by id", async () => {
+		const mine = await seedProjectFixture();
+		const theirs = await seedProjectFixture();
+		const theirId = await insertSprint(theirs.workspaceId, theirs.projectId, 1, "Their sprint");
+		// Same key, same number, different workspace: not found from mine.
+		expect((await preview(mine.token, mine.slug, "/projects/PROJ/sprints/1")).status).toBe(404);
+		expect((await preview(mine.token, mine.slug, `/issues?sprintId=${theirId}`)).status).toBe(404);
+		const ok = await preview(theirs.token, theirs.slug, "/projects/PROJ/sprints/1");
+		expect(((await ok.json()) as LinkPreview).title).toBe("Their sprint");
+	});
+
+	it("returns the same shape over MCP as over REST", async () => {
+		const { token, slug, workspaceId, projectId } = await seedProjectFixture();
+		const sprint = await createSprint(token, slug, { projectId, name: "Parity sprint" });
+		const path = `/projects/PROJ/sprints/${sprint.number}/parity-sprint`;
+		const rest = await (await preview(token, slug, path)).json();
+		const mcp = await mcpCall(workspaceId, token, slug, { url: path });
+		expect(JSON.parse(mcp.result.content[0].text)).toEqual(rest);
+	});
+});

@@ -92,6 +92,7 @@ import m0087 from "../../../../packages/db/migrations/0087_wiki_templates_per_pr
 import m0088 from "../../../../packages/db/migrations/0088_project_tags.sql?raw";
 import m0089 from "../../../../packages/db/migrations/0089_wiki_project_sweep.sql?raw";
 import m0090 from "../../../../packages/db/migrations/0090_issue_rank.sql?raw";
+import m0091 from "../../../../packages/db/migrations/0091_sprint_number.sql?raw";
 
 export const MIGRATIONS = [
 	m0000,
@@ -186,4 +187,5 @@ export const MIGRATIONS = [
 	m0088,
 	m0089,
 	m0090,
+	m0091,
 ];

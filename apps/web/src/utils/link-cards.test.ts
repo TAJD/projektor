@@ -23,6 +23,9 @@ const external = {
 	assignee: null,
 	updatedAt: null,
 	section: null,
+	startDate: null,
+	endDate: null,
+	issueCount: null,
 };
 
 describe("previewRequestUrl", () => {
@@ -154,6 +157,35 @@ describe("hydrateLinkCards", () => {
 		expect(div.querySelector(".link-card__detail")?.textContent).toBe("Updated 2m ago");
 		expect(String(fetchMock.mock.calls[0][0])).toContain(
 			encodeURIComponent("/wiki/guide#install-steps")
+		);
+	});
+
+	it("shows a sprint card's ref, status, dates and issue count (PROJ-1187)", async () => {
+		fetchMock.mockResolvedValue(
+			jsonResponse({
+				...external,
+				kind: "sprint",
+				title: "Sprint 3",
+				image: null,
+				siteName: null,
+				ref: "PROJ/sprint/3",
+				status: "active",
+				startDate: Date.UTC(2026, 10, 3, 12) / 1000,
+				endDate: Date.UTC(2026, 10, 17, 12) / 1000,
+				issueCount: 1,
+			})
+		);
+		const div = mount(`${window.location.origin}/projects/PROJ/sprints/3/sprint-3`);
+		await hydrateLinkCards(div);
+		const card = div.querySelector(".link-card__link--sprint");
+		expect(card?.querySelector(".link-card__title")?.textContent).toBe("Sprint 3");
+		expect(card?.querySelector(".link-card__ref")?.textContent).toBe("PROJ/sprint/3");
+		expect(card?.querySelector(".link-card__status")?.textContent).toBe("active");
+		expect(
+			[...(card?.querySelectorAll(".link-card__detail") ?? [])].map((n) => n.textContent)
+		).toEqual(["Nov 3, 2026 – Nov 17, 2026", "1 issue"]);
+		expect(String(fetchMock.mock.calls[0][0])).toContain(
+			encodeURIComponent("/projects/PROJ/sprints/3/sprint-3")
 		);
 	});
 
