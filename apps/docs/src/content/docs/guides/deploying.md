@@ -385,6 +385,13 @@ Skipping step 2 can lose labels set during the upgrade's few minutes. Going stra
 the release that drops the column also makes issue creates and deletes fail until the
 new Worker is live.
 
+**v0.16.0 adds a manual issue order and sprint numbers.** Migration 0090 gives every
+issue a rank, newest first, so the order starts as the list looked before. Migration 0091
+numbers each project's existing sprints 1, 2, 3… in the order they were created. Neither
+needs a manual step. Issues the old Worker creates between the migrations and the new
+Worker going live have no rank yet. They sort at the top, and the next create or move in
+their workspace, or the nightly run, ranks them.
+
 ## Cutting a release (maintainers)
 
 Releases go through a version-bump PR; don't tag by hand. In the `projektor` repo:
@@ -446,7 +453,10 @@ commit, and push.
 
   Each run purges wiki pages that have been in the trash for over 30 days (permanently,
   with their attachments and history), expired OAuth data, and the retention tables
-  below, and runs any pending one-off index repairs. Without the trigger none of this runs.
+  below, and runs any pending one-off index repairs. It also shortens issue rank keys that
+  many moves have lengthened (at most 5,000 rows a run, shared fairly across workspaces).
+  Without the trigger none of this runs. The manual issue order stays correct without it;
+  only the keys keep growing.
 
 - **One-off index repairs after an upgrade:** migrations apply before the new Worker goes
   live, so for a few minutes the old Worker keeps writing issues without updating the
