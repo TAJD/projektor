@@ -1,14 +1,12 @@
-// BoardView — mobile viewport tests (PROJ-417).
-//
-// BoardView disables HTML5 drag-and-drop below 640px (native DnD doesn't work
-// on touch devices) by checking `window.innerWidth` directly in its drag
-// handlers. This exercises that branch with the shared viewport helper,
-// rather than relying on the `max-sm:` CSS classes alone.
+// BoardView tests. Drag uses pointer events (PROJ-1192), so a card moves the same way
+// at every width: a mouse drag on desktop, a long press then drag on a touch screen.
 import { act, fireEvent, render, screen } from "@testing-library/preact";
 import { describe, expect, it, vi } from "vitest";
+import { hitTest, mouseDrag, pointerDown, pointerMove, pointerUp } from "../../test/pointer";
 import { MOBILE_WIDTH, setViewportWidth } from "../../test/viewport";
 import type { Issue, TaskStatus } from "../board-utils";
 import BoardView from "./BoardView";
+import { LONG_PRESS_MS } from "./usePointerDrag";
 
 const TODO_ISSUE: Issue = {
 	id: "i1",
@@ -44,28 +42,11 @@ const STATUSES: TaskStatus[] = [
 
 const NO_ASSIGNEES = { members: [], changeAssignees: () => {} };
 
-function fakeDataTransfer() {
-	const store = new Map<string, string>();
-	return {
-		setData: (type: string, val: string) => store.set(type, val),
-		getData: (type: string) => store.get(type) ?? "",
-	};
-}
+const card = () => screen.getByText("Move me").closest("article") as HTMLElement;
 
-function dragStartCard() {
-	const card = screen.getByText("Move me").closest("a") as HTMLElement;
-	const dataTransfer = fakeDataTransfer();
-	fireEvent.dragStart(card, { dataTransfer });
-	return dataTransfer;
-}
-
-function dropOnInProgress(dataTransfer: ReturnType<typeof fakeDataTransfer>) {
-	const inProgressColumn = screen.getByRole("region", { name: "In Progress column" });
-	fireEvent.drop(inProgressColumn, { dataTransfer });
-}
-
-describe("BoardView — mobile viewport", () => {
-	it("blocks drag-and-drop status changes below 640px", () => {
+describe("BoardView — drag across columns", () => {
+	it("moves a card to another column by long press and drag at phone width", () => {
+		vi.useFakeTimers();
 		const changeStatus = vi.fn();
 		setViewportWidth(MOBILE_WIDTH);
 		render(
@@ -78,36 +59,20 @@ describe("BoardView — mobile viewport", () => {
 			/>
 		);
 
-		const dataTransfer = dragStartCard();
-		dropOnInProgress(dataTransfer);
-
-		expect(changeStatus).not.toHaveBeenCalled();
-	});
-
-	it("allows drag-and-drop status changes at desktop widths", () => {
-		const changeStatus = vi.fn();
-		setViewportWidth(1024);
-		render(
-			<BoardView
-				{...NO_ASSIGNEES}
-				issues={[TODO_ISSUE]}
-				projects={[]}
-				statuses={STATUSES}
-				changeStatus={changeStatus}
-			/>
-		);
-
-		const dataTransfer = dragStartCard();
-		dropOnInProgress(dataTransfer);
+		hitTest(card());
+		pointerDown(card(), 100, 100, "touch");
+		act(() => {
+			vi.advanceTimersByTime(LONG_PRESS_MS);
+		});
+		hitTest(screen.getByRole("region", { name: "In Progress column" }));
+		pointerMove(100, 400, "touch");
+		pointerUp(100, 400, "touch");
+		vi.useRealTimers();
 
 		expect(changeStatus).toHaveBeenCalledWith("i1", "st-in-progress");
 	});
 
-	it("blocks the drop itself below 640px, even with data already set", () => {
-		// onDragStart already blocks setData below 640px, so the desktop/mobile
-		// tests above can't tell whether the drop handler's own width guard does
-		// anything. Seed dataTransfer at desktop width, then drop at mobile width
-		// to isolate that guard.
+	it("moves a card to another column with a mouse at desktop widths", () => {
 		const changeStatus = vi.fn();
 		setViewportWidth(1024);
 		render(
@@ -120,10 +85,29 @@ describe("BoardView — mobile viewport", () => {
 			/>
 		);
 
-		const dataTransfer = dragStartCard();
+		mouseDrag(card(), screen.getByRole("region", { name: "In Progress column" }));
 
+		expect(changeStatus).toHaveBeenCalledWith("i1", "st-in-progress");
+	});
+
+	it("doesn't move a card that a touch swipes across without a long press", () => {
+		const changeStatus = vi.fn();
 		setViewportWidth(MOBILE_WIDTH);
-		dropOnInProgress(dataTransfer);
+		render(
+			<BoardView
+				{...NO_ASSIGNEES}
+				issues={[TODO_ISSUE]}
+				projects={[]}
+				statuses={STATUSES}
+				changeStatus={changeStatus}
+			/>
+		);
+
+		hitTest(card());
+		pointerDown(card(), 100, 100, "touch");
+		hitTest(screen.getByRole("region", { name: "In Progress column" }));
+		pointerMove(100, 400, "touch");
+		pointerUp(100, 400, "touch");
 
 		expect(changeStatus).not.toHaveBeenCalled();
 	});
@@ -165,7 +149,7 @@ describe("BoardView — mobile status menu (PROJ-416)", () => {
 	});
 
 	it("renders the status menu outside the card's link, not nested inside it", () => {
-		// The whole card body is a draggable <a> (desktop DnD target); nesting an
+		// The whole card body is a link (and the drag source); nesting an
 		// interactive Select inside it would be invalid HTML (no interactive
 		// descendants in an <a>) and would risk taps on the menu also triggering
 		// navigation. The status menu must be a sibling of the <a>, not a child.
@@ -285,8 +269,7 @@ describe("BoardView — In Review column", () => {
 			/>
 		);
 
-		const dataTransfer = dragStartCard();
-		fireEvent.drop(screen.getByRole("region", { name: "In Review column" }), { dataTransfer });
+		mouseDrag(card(), screen.getByRole("region", { name: "In Review column" }));
 
 		expect(changeStatus).toHaveBeenCalledWith("i1", "st-review");
 	});

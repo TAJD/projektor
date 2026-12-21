@@ -24,13 +24,13 @@ import {
 	getStoryPoints,
 	PrioritySelect,
 	type Reorder,
-	ReorderButtons,
 	SortableHeader,
 	StatusSelect,
 	spBadge,
 	useReorderDrag,
 } from "./issue-render-helpers";
 import type { ProjectMeta } from "./types";
+import type { DragSourceProps } from "./usePointerDrag";
 
 function BacklogTableHead({
 	sortBy,
@@ -106,11 +106,11 @@ interface EditProps {
 
 interface RowProps extends EditProps {
 	issue: Issue;
-	list: readonly Issue[];
 	reorder: Reorder | null;
 	isDragging: boolean;
 	dropShadow: string | undefined;
 	dragProps: DragItemProps;
+	handleProps: DragSourceProps;
 }
 
 function BacklogRow({
@@ -123,11 +123,11 @@ function BacklogRow({
 	changeStatus,
 	changePriority,
 	changeAssignees,
-	list,
 	reorder,
 	isDragging,
 	dropShadow,
 	dragProps,
+	handleProps,
 }: RowProps) {
 	const pts = getStoryPoints(issue);
 	return (
@@ -139,10 +139,7 @@ function BacklogRow({
 		>
 			{reorder && (
 				<TableCell class="px-2 whitespace-nowrap">
-					<span class="inline-flex items-center gap-1">
-						<DragHandle />
-						<ReorderButtons issue={issue} list={list} reorder={reorder} />
-					</span>
+					<DragHandle {...handleProps} />
 				</TableCell>
 			)}
 			<TableCell class="whitespace-nowrap">
@@ -202,11 +199,24 @@ function BacklogMobileCards({
 	changePriority,
 	changeAssignees,
 	reorder,
-}: EditProps & { issues: readonly Issue[]; reorder: Reorder | null }) {
+	drag,
+}: EditProps & {
+	issues: readonly Issue[];
+	reorder: Reorder | null;
+	drag: ReturnType<typeof useReorderDrag>;
+}) {
 	return (
 		<div class="hidden max-sm:flex max-sm:flex-col max-sm:gap-3">
 			{issues.map((issue) => (
-				<div key={issue.id} class="py-3 px-4 border border-border rounded-md bg-surface">
+				<div
+					key={issue.id}
+					class="py-3 px-4 border border-border rounded-md bg-surface"
+					{...drag.itemProps(issue.id)}
+					style={{
+						opacity: drag.dragId === issue.id ? 0.5 : 1,
+						boxShadow: drag.shadow(issue.id),
+					}}
+				>
 					<a
 						href={issueUrl(issue.project_key, issue.number, issue.title, issue.id)}
 						class="inline-block font-mono text-ui text-text-muted no-underline hover:underline focus:underline mb-1"
@@ -238,7 +248,9 @@ function BacklogMobileCards({
 							onChange={(a) => changeAssignees(issue.id, a)}
 						/>
 						{reorder && (
-							<ReorderButtons issue={issue} list={issues} reorder={reorder} class="ml-auto" />
+							<span class="ml-auto inline-flex">
+								<DragHandle {...drag.handleProps(issue.id)} />
+							</span>
 						)}
 					</div>
 				</div>
@@ -282,10 +294,10 @@ function BacklogSectionBody({
 							<BacklogRow
 								key={issue.id}
 								issue={issue}
-								list={issues}
 								reorder={reorder}
 								{...edit}
 								dragProps={drag.itemProps(issue.id)}
+								handleProps={drag.handleProps(issue.id)}
 								isDragging={drag.dragId === issue.id}
 								dropShadow={drag.shadow(issue.id)}
 							/>
@@ -294,7 +306,7 @@ function BacklogSectionBody({
 				</Table>
 			</div>
 
-			<BacklogMobileCards issues={issues} reorder={reorder} {...edit} />
+			<BacklogMobileCards issues={issues} reorder={reorder} drag={drag} {...edit} />
 		</>
 	);
 }

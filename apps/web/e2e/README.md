@@ -217,7 +217,7 @@ Wait for hydration, not visibility, before interacting with an island:
 |---|---|---|---|
 | `smoke` | any | The home page loads and the title matches `/Projektor/`. | Skipped unless `E2E_BASE_URL`, both CF Access vars and `PROJEKTOR_API_TOKEN` are set. PROJ-106. |
 | `auth` | any | `GET /auth/me` returns the user and lists the e2e workspace; `GET /auth/login?redirect_url=/my-issues` answers 302 to `/my-issues`. | API only. |
-| `board` | drag test: desktop. Two layout/drag tests: mobile only | Desktop: dragging a card from Todo to In Progress sends a `PATCH` with the In Progress status id and moves the card. Mobile: columns stack and dragging sends no `PATCH`. | Each test creates its own Todo issues. PROJ-61. |
+| `board` | drag test: desktop. Layout test: mobile only | Desktop: dragging a card from Todo to In Progress sends a `PATCH` with the In Progress status id and moves the card. Mobile: columns stack. | Each test creates its own Todo issues. PROJ-61. Touch drag is in `touch-drag`. |
 | `create-issue` | any | The "New issue" modal creates an issue that shows in the list and on its detail page with a status control. Typing "hello" in the description does not insert `**` markers. | Second test guards PROJ-566 / CD-294. |
 | `editor-freeze` | desktop only | The wiki page editor and the issue description editor stay responsive through sustained typing. | `@long`, 10 minute timeout each. PROJ-310. See below. |
 | `epics` | main test: any. Two mobile tests: mobile only | Create an epic, see it in the table, filter it out with priority "urgent", clear the filter. Mobile: list shows cards not the table; epic detail has no horizontal scroll. | PROJ-422 for the mobile tests. |
@@ -231,15 +231,17 @@ Wait for hydration, not visibility, before interacting with an island:
 | `settings-tokens` | any | On `/settings/tokens`: create a token, see the one-time reveal and table row, revoke it. | |
 | `share` | any | A shared issue shows title, priority and project in a fresh unauthenticated context; an unknown token shows "Link not found or expired". | Share link created through the API. |
 | `sprint` | lifecycle: any. Layout test: mobile only | Create a sprint, follow "View issues", see the sprint banner, activate it via the banner's Edit form, complete it on `/sprints` and see the summary. Mobile: header and cards fit without horizontal scroll. | PROJ-164, PROJ-421. |
+| `touch-drag` | touch tests: mobile, Chromium only. Mouse tests: desktop | At 390×844 with real touch input: dragging a list or backlog row by its handle reorders it and the order survives a reload; long-pressing a board card and dragging reorders its column, or moves it to In Progress; a swipe that starts on a row or card scrolls and writes nothing; tapping a card opens it. At 1280px with a mouse: list, backlog and board drags, including across board columns. | PROJ-1192. Each test makes its own project. See below. |
 | `wiki-flow` | create/edit: any. First mobile test: mobile only. PROJ-664 tests: any | Create a wiki page, see it in the tree and rendered, edit and save. Mobile: editor fits and has the Edit/Preview toggle. PROJ-664: at 375px and 390px the reader has no horizontal scroll and the h1 is visible, the action row is Edit plus a "More page actions" menu, and the "Pages" drawer opens and closes. | PROJ-423, PROJ-664. The PROJ-664 tests call `setViewportSize` themselves. |
 
 ### Notes on specific specs
 
-**Drag (`board`).** The desktop test uses Playwright `dragTo` (HTML5 drag events) and waits
-for the `PATCH /api/issues/<id>`. The mobile test relies on `BoardView.tsx`: `onDragStart`
-calls `preventDefault()` when `window.innerWidth < 640`, and the drop handler checks
-`>= 640`. It records `PATCH /api/issues/**` through `page.route` and expects none and an
-unchanged Todo column.
+**Drag (`board`, `touch-drag`).** Drag uses pointer events (`usePointerDrag`, PROJ-1192), so
+a mouse drag is a press, a move past a few pixels, and a release; `board` does it with
+`dragTo` and waits for the `PATCH /api/issues/<id>`. `touch-drag` sends touch input through
+CDP `Input.dispatchTouchEvent` rather than mouse events, which is why its touch tests skip
+outside Chromium. A board card lifts only after a long press, so the test holds the touch
+until the lifted copy (`[data-drag-ghost]`) appears instead of waiting a fixed time.
 
 **`editor-freeze` (`@long`).** 150 bursts of `b<N>-word ` typed at 10 ms per key. After each
 burst the editor must show the chunk within 2 s, then `Home`/`End` are pressed and the test
@@ -278,5 +280,5 @@ dev`, with `astro dev` in front for the Windows run), not against a deployment.
   dev user belongs to all of them.
 - **No hardcoded ports**: `E2E_BASE_URL` is the base URL for every page navigation and for
   the API calls `globalSetup` makes with `fetch`.
-- **Mobile drag guard**: the `board` mobile test checks `window.innerWidth < 640` and that no
-  `PATCH` fires, matching the guard in `BoardView.tsx`.
+- **Touch drag**: there is no width guard any more. `touch-drag` drives touch at phone width,
+  and its swipe tests check that a swipe starting on a row or card scrolls and writes nothing.

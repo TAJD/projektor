@@ -1,5 +1,6 @@
 import {
 	act,
+	cleanup,
 	fireEvent,
 	render,
 	renderHook,
@@ -9,6 +10,7 @@ import {
 } from "@testing-library/preact";
 import { useState } from "preact/hooks";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { hitTest, mouseDrag, pointerDown, pointerMove, pointerUp } from "../../test/pointer";
 import { apiFetch } from "../../utils/api-client";
 import {
 	type Issue,
@@ -76,14 +78,6 @@ const EDIT = {
 
 function reorder(sortDir: "asc" | "desc" = "asc") {
 	return { sortDir, onMove: vi.fn<Reorder["onMove"]>() };
-}
-
-function fakeDataTransfer() {
-	const store = new Map<string, string>();
-	return {
-		setData: (type: string, val: string) => store.set(type, val),
-		getData: (type: string) => store.get(type) ?? "",
-	};
 }
 
 function stubPhoneWidth() {
@@ -166,47 +160,55 @@ describe("list view reorder", () => {
 		);
 	}
 
-	it("moves a row with its buttons and disables them at the ends", () => {
-		const r = reorder();
-		renderList([issue(1, 1), issue(2, 2), issue(3, 3)], r);
-		expect(screen.getByRole("button", { name: "Move PROJ-1 up" })).toHaveProperty("disabled", true);
-		expect(screen.getByRole("button", { name: "Move PROJ-3 down" })).toHaveProperty(
-			"disabled",
-			true
+	const handleOf = (n: number) =>
+		within(screen.getByText(`Issue ${n}`).closest("[data-drag-id]") as HTMLElement).getByTestId(
+			"drag-handle"
 		);
-		fireEvent.click(screen.getByRole("button", { name: "Move PROJ-2 up" }));
-		fireEvent.click(screen.getByRole("button", { name: "Move PROJ-2 down" }));
-		expect(r.onMove.mock.calls).toEqual([
-			["i2", { beforeId: "i1" }],
-			["i2", { afterId: "i3" }],
-		]);
-	});
 
-	it("drops a dragged row below the row it lands on when moving down", () => {
+	it("drops a row dragged by its handle below the row it lands on when moving down", () => {
 		const r = reorder();
 		renderList([issue(1, 1), issue(2, 2), issue(3, 3)], r);
-		const row = (n: number) => screen.getByText(`Issue ${n}`).closest("tr") as HTMLElement;
-		const dataTransfer = fakeDataTransfer();
-		fireEvent.dragStart(row(1), { dataTransfer });
-		fireEvent.dragOver(row(3), { dataTransfer });
-		fireEvent.drop(row(3), { dataTransfer });
+		mouseDrag(handleOf(1), screen.getByText("Issue 3"));
 		expect(r.onMove).toHaveBeenCalledWith("i1", { afterId: "i3" });
 	});
 
-	it("shows no reorder controls unless sorted by rank", () => {
-		renderList([issue(1, 1), issue(2, 2)], null);
-		expect(screen.queryByRole("button", { name: /Move PROJ-/ })).toBeNull();
-		expect(screen.getByText("Issue 1").closest("tr")?.getAttribute("draggable")).toBeNull();
+	it("drops a row above the row it lands on when moving up", () => {
+		const r = reorder();
+		renderList([issue(1, 1), issue(2, 2), issue(3, 3)], r);
+		mouseDrag(handleOf(3), screen.getByText("Issue 2"));
+		expect(r.onMove).toHaveBeenCalledWith("i3", { beforeId: "i2" });
 	});
 
-	it("gives phone cards Move up / Move down buttons", () => {
+	it("drops nothing on the row it started from or off the list", () => {
+		const r = reorder();
+		renderList([issue(1, 1), issue(2, 2)], r);
+		mouseDrag(handleOf(1), screen.getByText("Issue 1"));
+		mouseDrag(handleOf(1), document.body);
+		expect(r.onMove).not.toHaveBeenCalled();
+	});
+
+	it("has no arrow buttons, and no drag unless sorted by rank", () => {
+		renderList([issue(1, 1), issue(2, 2)], reorder());
+		expect(screen.queryByRole("button", { name: /Move PROJ-/ })).toBeNull();
+		cleanup();
+		renderList([issue(1, 1), issue(2, 2)], null);
+		expect(screen.queryAllByTestId("drag-handle")).toHaveLength(0);
+		expect(screen.getByText("Issue 1").closest("[data-drag-id]")).toBeNull();
+	});
+
+	it("gives phone cards a touch drag handle", () => {
 		stubPhoneWidth();
 		const r = reorder();
 		renderList([issue(1, 1), issue(2, 2)], r);
 		expect(screen.queryByRole("table")).toBeNull();
-		const down = screen.getByRole("button", { name: "Move PROJ-1 down" });
-		expect(down.className).toContain("btn-icon");
-		fireEvent.click(down);
+		const handle = handleOf(1);
+		expect(handle.className).toContain("touch-none");
+		expect(handle.className).toContain("pointer-coarse:min-h-11");
+		hitTest(handle);
+		pointerDown(handle, 100, 100, "touch");
+		hitTest(screen.getByText("Issue 2"));
+		pointerMove(100, 160, "touch");
+		pointerUp(100, 160, "touch");
 		expect(r.onMove).toHaveBeenCalledWith("i1", { afterId: "i2" });
 	});
 });
@@ -236,49 +238,39 @@ describe("backlog view reorder", () => {
 		);
 	}
 
-	it("reorders inside a sprint section against that section's neighbours only", () => {
+	const table = (section: string) =>
+		within(within(screen.getByRole("region", { name: section })).getByRole("table"));
+	const rowHandle = (section: string, n: number) =>
+		within(table(section).getByText(`Issue ${n}`).closest("tr") as HTMLElement).getByTestId(
+			"drag-handle"
+		);
+
+	it("reorders inside a sprint section against that section's rows only", () => {
 		const r = reorder();
 		renderBacklog(r);
 		fireEvent.click(screen.getByRole("button", { name: "Sprint 1" }));
-		const sprint = within(
-			within(screen.getByRole("region", { name: "Sprint 1" })).getByRole("table")
-		);
-		expect(sprint.getByRole("button", { name: "Move PROJ-3 down" })).toHaveProperty(
-			"disabled",
-			true
-		);
-		fireEvent.click(sprint.getByRole("button", { name: "Move PROJ-3 up" }));
+		mouseDrag(rowHandle("Sprint 1", 3), table("Backlog").getByText("Issue 2"));
+		expect(r.onMove).not.toHaveBeenCalled();
+		mouseDrag(rowHandle("Sprint 1", 3), table("Sprint 1").getByText("Issue 1"));
 		expect(r.onMove).toHaveBeenCalledWith("i3", { beforeId: "i1" });
 	});
 
-	it("reorders the Backlog section by button and by drag", () => {
+	it("reorders the Backlog section by drag", () => {
 		const r = reorder();
 		renderBacklog(r);
-		const backlog = within(
-			within(screen.getByRole("region", { name: "Backlog" })).getByRole("table")
-		);
-		fireEvent.click(backlog.getByRole("button", { name: "Move PROJ-2 down" }));
-		expect(r.onMove).toHaveBeenLastCalledWith("i2", { afterId: "i4" });
-
-		const row = (n: number) => backlog.getByText(`Issue ${n}`).closest("tr") as HTMLElement;
-		const dataTransfer = fakeDataTransfer();
-		fireEvent.dragStart(row(4), { dataTransfer });
-		fireEvent.dragOver(row(2), { dataTransfer });
-		fireEvent.drop(row(2), { dataTransfer });
+		mouseDrag(rowHandle("Backlog", 4), table("Backlog").getByText("Issue 2"));
 		expect(r.onMove).toHaveBeenLastCalledWith("i4", { beforeId: "i2" });
 	});
 
-	it("gives phone cards in every section the buttons", () => {
+	it("gives phone cards in every section a drag handle and no arrow buttons", () => {
 		const { container } = renderBacklog(reorder());
 		fireEvent.click(screen.getByRole("button", { name: "Sprint 1" }));
 		const cardLists = container.querySelectorAll(".max-sm\\:flex-col");
 		expect(cardLists).toHaveLength(2);
 		for (const cards of cardLists) {
-			const labels = within(cards as HTMLElement)
-				.getAllByRole("button", { name: /^Move PROJ-\d+ (up|down)$/ })
-				.map((b) => b.getAttribute("aria-label"));
-			expect(labels).toHaveLength(4);
+			expect(within(cards as HTMLElement).getAllByTestId("drag-handle")).toHaveLength(2);
 		}
+		expect(screen.queryByRole("button", { name: /^Move PROJ-/ })).toBeNull();
 	});
 });
 
@@ -306,22 +298,12 @@ describe("board view reorder within a column", () => {
 		return changeStatus;
 	}
 
-	it("moves a card with its buttons using the column's neighbours", () => {
-		const r = reorder();
-		renderBoard(r);
-		expect(screen.getByRole("button", { name: "Move PROJ-3 up" })).toHaveProperty("disabled", true);
-		fireEvent.click(screen.getByRole("button", { name: "Move PROJ-1 down" }));
-		expect(r.onMove).toHaveBeenCalledWith("i1", { afterId: "i2" });
-	});
+	const card = (n: number) => screen.getByText(`Issue ${n}`).closest("article") as HTMLElement;
 
 	it("ranks a card dropped on a card in its own column without changing its status", () => {
 		const r = reorder();
 		const changeStatus = renderBoard(r);
-		const dataTransfer = fakeDataTransfer();
-		fireEvent.dragStart(screen.getByText("Issue 2").closest("a") as HTMLElement, { dataTransfer });
-		const target = screen.getByText("Issue 1").closest("article") as HTMLElement;
-		fireEvent.dragOver(target, { dataTransfer });
-		fireEvent.drop(target, { dataTransfer });
+		mouseDrag(card(2), screen.getByText("Issue 1"));
 		expect(r.onMove).toHaveBeenCalledWith("i2", { beforeId: "i1" });
 		expect(changeStatus).not.toHaveBeenCalled();
 	});
@@ -329,11 +311,22 @@ describe("board view reorder within a column", () => {
 	it("still changes status when a card is dropped on a card in another column", () => {
 		const r = reorder();
 		const changeStatus = renderBoard(r);
-		const dataTransfer = fakeDataTransfer();
-		fireEvent.dragStart(screen.getByText("Issue 1").closest("a") as HTMLElement, { dataTransfer });
-		fireEvent.drop(screen.getByText("Issue 3").closest("article") as HTMLElement, { dataTransfer });
+		mouseDrag(card(1), screen.getByText("Issue 3"));
 		expect(r.onMove).not.toHaveBeenCalled();
 		expect(changeStatus).toHaveBeenCalledWith("i1", "st-doing");
+	});
+
+	it("changes nothing when a card is dropped on empty space in its own column", () => {
+		const r = reorder();
+		const changeStatus = renderBoard(r);
+		mouseDrag(card(1), screen.getByRole("region", { name: "Todo column" }));
+		expect(r.onMove).not.toHaveBeenCalled();
+		expect(changeStatus).not.toHaveBeenCalled();
+	});
+
+	it("has no arrow buttons on cards", () => {
+		renderBoard(reorder());
+		expect(screen.queryByRole("button", { name: /^Move PROJ-/ })).toBeNull();
 	});
 });
 

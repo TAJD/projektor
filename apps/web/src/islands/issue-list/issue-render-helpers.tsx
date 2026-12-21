@@ -1,4 +1,3 @@
-import type { JSX } from "preact";
 import { useState } from "preact/hooks";
 import { formatIssueRef } from "../../lib/issue-ref";
 import { statusDisplayName } from "../../lib/status";
@@ -17,11 +16,11 @@ import {
 } from "../board-utils";
 import type { Member } from "../issue-detail-helpers";
 import { Badge } from "../ui/Badge";
-import { Button } from "../ui/Button";
 import { ArrowDownIcon, ArrowUpIcon } from "../ui/icons";
 import MultiSelect from "../ui/MultiSelect";
 import Select from "../ui/Select";
 import { TableHeaderCell } from "../ui/Table";
+import { type DragSourceProps, usePointerDrag } from "./usePointerDrag";
 
 export function getStoryPoints(issue: Issue): string | null {
 	const field = (issue.customFields ?? []).find((f) => f.key === "story_points");
@@ -212,54 +211,20 @@ export interface Reorder {
 function moveNextTo(list: readonly Issue[], reorder: Reorder, issueId: string, toId: string) {
 	const target = rankTarget(list, issueId, toId, reorder.sortDir);
 	if (target) reorder.onMove(issueId, target);
-	return target !== null;
 }
 
-export function ReorderButtons({
-	issue,
-	list,
-	reorder,
-	class: extraClass,
-}: {
-	issue: Issue;
-	list: readonly Issue[];
-	reorder: Reorder;
-	class?: string;
-}) {
-	const at = list.findIndex((i) => i.id === issue.id);
-	const ref = formatIssueRef(issue.project_key, issue.number);
-	const above = list[at - 1];
-	const below = list[at + 1];
-	return (
-		<span class={["inline-flex items-center gap-0.5", extraClass ?? ""].join(" ").trim()}>
-			<Button
-				variant="ghost"
-				size="icon"
-				aria-label={`Move ${ref} up`}
-				title="Move up"
-				disabled={!above}
-				onClick={() => above && moveNextTo(list, reorder, issue.id, above.id)}
-			>
-				<ArrowUpIcon className="h-4 w-4" aria-hidden="true" />
-			</Button>
-			<Button
-				variant="ghost"
-				size="icon"
-				aria-label={`Move ${ref} down`}
-				title="Move down"
-				disabled={!below}
-				onClick={() => below && moveNextTo(list, reorder, issue.id, below.id)}
-			>
-				<ArrowDownIcon className="h-4 w-4" aria-hidden="true" />
-			</Button>
-		</span>
-	);
-}
-
-export function DragHandle() {
+/**
+ * Starts a row's drag. `touch-none` lets a touch on it drag instead of scrolling (the rest
+ * of the row still scrolls), and on a touch screen it is a full 44px target.
+ */
+export function DragHandle(props: DragSourceProps) {
 	return (
 		<span
-			class="text-text-muted select-none text-base leading-none cursor-grab"
+			{...props}
+			class={[
+				"inline-flex items-center justify-center text-text-muted select-none text-base leading-none",
+				"cursor-grab touch-none pointer-coarse:min-w-11 pointer-coarse:min-h-11",
+			].join(" ")}
 			aria-hidden="true"
 			data-testid="drag-handle"
 		>
@@ -281,43 +246,28 @@ export function dropEdgeShadow(
 	return to < from ? "inset 0 2px 0 0 var(--accent)" : "inset 0 -2px 0 0 var(--accent)";
 }
 
-export type DragItemProps = Pick<
-	JSX.HTMLAttributes<HTMLElement>,
-	"draggable" | "onDragStart" | "onDragOver" | "onDrop" | "onDragEnd"
->;
+export type DragItemProps = { "data-drag-id"?: string };
 
+/** Drag-to-reorder for one list: rows carry `itemProps`, their handle `handleProps`. */
 export function useReorderDrag(list: readonly Issue[], reorder: Reorder | null) {
-	const [dragId, setDragId] = useState<string | null>(null);
 	const [overId, setOverId] = useState<string | null>(null);
-	const end = () => {
-		setDragId(null);
-		setOverId(null);
+	const listedId = (el: Element | null) => {
+		const id = el?.closest("[data-drag-id]")?.getAttribute("data-drag-id");
+		return id && list.some((i) => i.id === id) ? id : null;
 	};
-	const itemProps = (issueId: string): DragItemProps =>
-		reorder
-			? {
-					draggable: true,
-					onDragStart: (e: DragEvent) => {
-						e.dataTransfer?.setData("text/plain", issueId);
-						setDragId(issueId);
-					},
-					onDragOver: (e: DragEvent) => {
-						if (!dragId || !list.some((i) => i.id === dragId)) return;
-						e.preventDefault();
-						setOverId(issueId);
-					},
-					onDrop: (e: DragEvent) => {
-						const from = e.dataTransfer?.getData("text/plain");
-						if (from && moveNextTo(list, reorder, from, issueId)) e.preventDefault();
-						end();
-					},
-					onDragEnd: end,
-				}
-			: {};
+	const drag = usePointerDrag({
+		onOver: (_dragId, el) => setOverId(listedId(el)),
+		onDrop: (dragId, el) => {
+			const to = listedId(el);
+			if (reorder && to) moveNextTo(list, reorder, dragId, to);
+		},
+		onEnd: () => setOverId(null),
+	});
 	return {
-		dragId,
+		dragId: drag.dragId,
 		overId,
-		itemProps,
-		shadow: (id: string) => dropEdgeShadow(list, dragId, overId, id),
+		itemProps: (issueId: string): DragItemProps => (reorder ? { "data-drag-id": issueId } : {}),
+		handleProps: (issueId: string): DragSourceProps => (reorder ? drag.sourceProps(issueId) : {}),
+		shadow: (id: string) => dropEdgeShadow(list, drag.dragId, overId, id),
 	};
 }

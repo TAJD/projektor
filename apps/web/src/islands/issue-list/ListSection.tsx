@@ -15,7 +15,6 @@ import {
 	getStoryPoints,
 	PrioritySelect,
 	type Reorder,
-	ReorderButtons,
 	SortableHeader,
 	StatusSelect,
 	spBadge,
@@ -136,10 +135,7 @@ function DesktopTable({
 							>
 								{reorder && (
 									<TableCell class="px-2 whitespace-nowrap">
-										<span class="inline-flex items-center gap-1">
-											<DragHandle />
-											<ReorderButtons issue={issue} list={issues} reorder={reorder} />
-										</span>
+										<DragHandle {...drag.handleProps(issue.id)} />
 									</TableCell>
 								)}
 								<TableCell class="whitespace-nowrap">
@@ -208,10 +204,19 @@ function MobileCards({
 	changeAssignees,
 	reorder,
 }: RowsProps) {
+	const drag = useReorderDrag(issues, reorder);
 	return (
 		<div class="hidden max-sm:flex max-sm:flex-col max-sm:gap-3">
 			{issues.map((issue) => (
-				<div key={issue.id} class="py-3 px-4 border border-border rounded-md bg-surface">
+				<div
+					key={issue.id}
+					class="py-3 px-4 border border-border rounded-md bg-surface"
+					{...drag.itemProps(issue.id)}
+					style={{
+						opacity: drag.dragId === issue.id ? 0.5 : 1,
+						boxShadow: drag.shadow(issue.id),
+					}}
+				>
 					<a
 						href={issueUrl(issue.project_key, issue.number, issue.title, issue.id)}
 						class="block no-underline mb-2 group"
@@ -245,7 +250,9 @@ function MobileCards({
 							onChange={(a) => changeAssignees(issue.id, a)}
 						/>
 						{reorder && (
-							<ReorderButtons issue={issue} list={issues} reorder={reorder} class="ml-auto" />
+							<span class="ml-auto inline-flex">
+								<DragHandle {...drag.handleProps(issue.id)} />
+							</span>
 						)}
 					</div>
 				</div>

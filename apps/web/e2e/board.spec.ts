@@ -5,9 +5,10 @@
  *   - Asserts the card appears in In Progress (optimistic update).
  *   - Asserts a PATCH request to /api/issues/:id was fired.
  *
- * Test 2 (mobile, 375×812): layout and drag-suppression.
- *   - Asserts the columns stack vertically.
- *   - Asserts dragging a card does NOT fire a PATCH (guard: window.innerWidth < 640).
+ * Test 2 (mobile, 375×812): the columns stack vertically.
+ *
+ * Touch drag on the board (long-press, reorder, cross-column) is in touch-drag.spec.ts
+ * (PROJ-1192), which replaced the old "drag is suppressed below 640px" test.
  *
  * Prerequisites: globalSetup must have written e2e/.e2e-ctx.json.
  * Target: E2E_BASE_URL pointing at a dev deployment (ENVIRONMENT=development,
@@ -17,7 +18,7 @@
 import { type APIRequestContext, type Page } from "@playwright/test";
 import { expect, readCtx, test } from "./fixtures";
 
-const CARD = 'a[draggable="true"]';
+const CARD = "article[data-drag-id]";
 
 async function createTodoIssue(request: APIRequestContext, title: string): Promise<string> {
 	const ctx = readCtx();
@@ -105,7 +106,7 @@ test.describe("Board – desktop drag", () => {
 	});
 });
 
-test.describe("Board – mobile layout + drag suppression", { tag: "@mobile" }, () => {
+test.describe("Board – mobile layout", { tag: "@mobile" }, () => {
 	test("columns stack vertically at 375 px", async ({ page }) => {
 		test.skip(
 			!process.env.E2E_BASE_URL,
@@ -114,7 +115,7 @@ test.describe("Board – mobile layout + drag suppression", { tag: "@mobile" }, 
 
 		await openBoard(page);
 
-		// Verify the guard condition holds: the browser's innerWidth is sub-640.
+		// The stacked phone layout applies below 640px.
 		const innerWidth = await page.evaluate(() => window.innerWidth);
 		expect(innerWidth).toBeLessThan(640);
 
@@ -126,39 +127,5 @@ test.describe("Board – mobile layout + drag suppression", { tag: "@mobile" }, 
 		expect(inProgress.y).toBeGreaterThanOrEqual(todo.y + todo.height);
 		expect(Math.abs(inProgress.x - todo.x)).toBeLessThanOrEqual(1);
 		expect(todo.x + todo.width).toBeLessThanOrEqual(innerWidth + 1);
-	});
-
-	test("drag is suppressed (no PATCH) at 375 px", async ({ page, request }) => {
-		test.skip(
-			!process.env.E2E_BASE_URL,
-			"E2E_BASE_URL not set — skipping live deployment test",
-		);
-
-		const titles = [uniqueTitle("E2E mobile todo A"), uniqueTitle("E2E mobile todo B")];
-		for (const title of titles) await createTodoIssue(request, title);
-
-		await openBoard(page);
-
-		// Count PATCH requests during the drag attempt.
-		const patches: string[] = [];
-		await page.route("**/api/issues/**", async (route, request) => {
-			if (request.method() === "PATCH") patches.push(request.url());
-			await route.continue();
-		});
-
-		const todoColumn = page.locator('[aria-label="Todo column"]');
-		const firstCard = todoColumn.locator(CARD, { hasText: titles[0] });
-		await expect(firstCard).toBeVisible({ timeout: 10_000 });
-
-		const inProgressColumn = page.locator('[aria-label="In Progress column"]');
-		// Attempt drag — onDragStart calls e.preventDefault() when innerWidth < 640.
-		await firstCard.dragTo(inProgressColumn);
-
-		for (const title of titles) {
-			await expect(todoColumn.locator(CARD, { hasText: title })).toHaveCount(1, { timeout: 5_000 });
-		}
-
-		// No PATCH should have been fired.
-		expect(patches).toHaveLength(0);
 	});
 });
