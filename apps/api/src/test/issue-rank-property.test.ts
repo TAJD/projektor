@@ -78,8 +78,13 @@ function applyToRef(ref: string[], id: string, anchor: string, side: "above" | "
 	ref.splice(ref.indexOf(anchor) + (side === "below" ? 1 : 0), 0, id);
 }
 
+// Each seed is a short run, so no one test does much work: the batches are large enough
+// that a seed still rotates through every bucket within its steps.
+const SEEDS = [1, 7, 42, 99, 123, 2024];
+const STEPS = 60;
+
 describe("issue rank property test", () => {
-	for (const seed of [1, 7, 42]) {
+	for (const seed of SEEDS) {
 		it(`matches a reference array through random operations (seed ${seed})`, async () => {
 			const rand = mulberry32(seed);
 			const pick = <T>(xs: readonly T[]) => xs[Math.floor(rand() * xs.length)];
@@ -102,7 +107,7 @@ describe("issue rank property test", () => {
 			for (let i = 0; i < 6; i++) await create();
 
 			const buckets = new Set<number>();
-			for (let step = 0; step < 150; step++) {
+			for (let step = 0; step < STEPS; step++) {
 				const r = rand();
 				const id = pick(ref);
 				const anchor = pick(ref.filter((x) => x !== id));
@@ -151,7 +156,7 @@ describe("issue rank property test", () => {
 				} else {
 					const state = await currentState(f.workspaceId);
 					buckets.add(state.to_bucket);
-					await batch(state, 1 + Math.floor(rand() * 4));
+					await batch(state, 1 + Math.floor(rand() * 8));
 				}
 				expect(await dbOrder(f.workspaceId), `step ${step}`).toEqual(ref);
 			}
