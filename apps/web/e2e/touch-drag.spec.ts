@@ -16,6 +16,9 @@ import { expect, test } from "./fixtures";
 type View = "list" | "backlog" | "board";
 type Point = { x: number; y: number };
 
+/** EDGE_PX in usePointerDrag.ts: a drag this close to the screen edge scrolls the page. */
+const SCROLL_EDGE_PX = 48;
+
 async function makeProject(request: APIRequestContext) {
 	const key = `D${Array.from({ length: 8 }, () => String.fromCharCode(65 + Math.floor(Math.random() * 26))).join("")}`;
 	const res = await request.post("/api/projects", { data: { name: `Drag ${key}`, key } });
@@ -65,6 +68,10 @@ function item(page: Page, n: number): Locator {
 	return items(page).filter({ hasText: new RegExp(`Drag item ${n}(?!\\d)`) });
 }
 
+function scrollToMiddle(locator: Locator): Promise<void> {
+	return locator.evaluate((el) => el.scrollIntoView({ block: "center", behavior: "instant" }));
+}
+
 async function center(locator: Locator): Promise<Point> {
 	const box = await locator.boundingBox();
 	if (!box) throw new Error("no bounding box");
@@ -102,8 +109,15 @@ async function touchEnd(cdp: CDPSession) {
 /**
  * Drag by touch from one point to another. With `longPress`, the finger holds still
  * until the card lifts (the drag ghost appears) before it moves, as a person does.
+ * Both points must be clear of the screen edges: there a drag scrolls the page, and `to`
+ * would no longer be where it was measured.
  */
 async function touchDrag(page: Page, from: Point, to: Point, longPress = false) {
+	const height = page.viewportSize()?.height ?? 0;
+	for (const { y } of [from, to]) {
+		expect(y).toBeGreaterThan(SCROLL_EDGE_PX);
+		expect(y).toBeLessThan(height - SCROLL_EDGE_PX);
+	}
 	const cdp = await page.context().newCDPSession(page);
 	await touchStart(cdp, from);
 	if (longPress) await expect(page.locator("[data-drag-ghost]")).toBeAttached();
@@ -172,7 +186,7 @@ test.describe("Touch drag to reorder (390×844)", { tag: "@mobile" }, () => {
 		}) => {
 			const key = await seed(request, status, 3);
 			await open(page, view, key);
-			await items(page).last().scrollIntoViewIfNeeded();
+			await scrollToMiddle(items(page).last());
 			const before = await order(page);
 			const last = before[2];
 			const first = before[0];
@@ -201,7 +215,7 @@ test.describe("Touch drag to reorder (390×844)", { tag: "@mobile" }, () => {
 		}) => {
 			const key = await seed(request, status, 3);
 			await open(page, view, key);
-			await items(page).last().scrollIntoViewIfNeeded();
+			await scrollToMiddle(items(page).last());
 			const before = await order(page);
 			const last = item(page, Number(before[2].split(" ").pop()));
 			const first = item(page, Number(before[0].split(" ").pop()));
@@ -282,6 +296,7 @@ test.describe("Touch drag to reorder (390×844)", { tag: "@mobile" }, () => {
 		const last = Number(before[2].split(" ").pop());
 		const first = Number(before[0].split(" ").pop());
 		const writes = recordWrites(page);
+		await scrollToMiddle(item(page, last));
 
 		const saved = rankSaved(page);
 		await touchDrag(page, await center(item(page, last)), await center(item(page, first)), true);

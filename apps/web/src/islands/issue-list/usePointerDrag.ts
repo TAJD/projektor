@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 /** A handle drag, and any mouse drag, starts once the pointer has moved this far. */
 export const DRAG_THRESHOLD_PX = 4;
 /** A touch on a long-press source becomes a drag after this long held still… */
-export const LONG_PRESS_MS = 300;
+export const LONG_PRESS_MS = 500;
 /** …within this much movement. Moving further first is a scroll, not a drag. */
 export const LONG_PRESS_SLOP_PX = 8;
 /** Auto-scroll starts this close to the edge of the window or a scroll container. */
