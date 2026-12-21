@@ -54,8 +54,9 @@ async function minRank(db: D1Database, ws: string, ranked: boolean): Promise<str
 
 /**
  * Guards a batch that writes keys above the top of the order: it fails unless the top is
- * still in `bucket`. Writers that read the same top may land in either order, but a 2→0 wrap
- * batch that moved the top into bucket 0 meanwhile would leave keys in bucket 2 at the bottom.
+ * still in `bucket`. Writers that read the same top all land above it, in no guaranteed
+ * relative order. A 2→0 wrap batch that moved the top into bucket 0 meanwhile would instead
+ * leave keys in bucket 2 at the bottom.
  */
 export function topBucketGuard(db: D1Database, ws: string, bucket: number): D1PreparedStatement {
 	return db
@@ -73,14 +74,17 @@ export async function healUnrankedIssues(
 	ws: string,
 	limit = UNRANKED_HEAL_LIMIT
 ): Promise<number> {
-	const { results: rows } = await db
+	// Oldest first, so with more rows than the limit each later batch (newer issues) lands
+	// above the earlier ones; inside a batch the newest goes on top.
+	const { results: oldest } = await db
 		.prepare(
 			`SELECT id FROM issues WHERE workspace_id = ? AND rank = ''
-			 ORDER BY created_at DESC, id DESC LIMIT ?`
+			 ORDER BY created_at, id LIMIT ?`
 		)
 		.bind(ws, limit)
 		.all<{ id: string }>();
-	if (rows.length === 0) return 0;
+	if (oldest.length === 0) return 0;
+	const rows = oldest.reverse();
 	for (let attempt = 0; attempt < RANK_WRITE_ATTEMPTS; attempt++) {
 		if (attempt > 0) await rankBackoff(attempt);
 		const ranks = ranksBetween(null, await minRank(db, ws, true), rows.length, attempt > 0);

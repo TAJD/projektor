@@ -187,8 +187,8 @@ describe("issue ranking", () => {
 		it("lands a move in a gap another issue entered between its read and its write", async () => {
 			const [a, b, c, d] = await seedRanked(f, ["0|a0", "0|a1", "0|a5", "0|a6"]);
 			// d lands in the gap under a different key than the move picked ("0|a0V"). Both
-			// neighbours still hold their keys, so the move needs no retry: the two were placed
-			// at the same moment and either order between them is right.
+			// neighbours still hold their keys, so the move needs no retry: both land inside the
+			// gap, and their relative order is not guaranteed.
 			const race = beforeNextRankWrite(() => setRank(d, "0|a0G"));
 			try {
 				await rankIssue(ctx, c, { afterId: a });
@@ -338,6 +338,24 @@ describe("issue ranking", () => {
 		expect(seen).toEqual(expected);
 		expect(pages).toBe(3);
 	});
+
+	for (const [where, move] of [
+		["to the top", (ids: string[]) => ({ beforeId: ids[0] })],
+		["to the bottom", (ids: string[]) => ({ afterId: ids[5] })],
+	] as const) {
+		it(`continues after the cursor's own key when its row was moved ${where} between pages`, async () => {
+			const ids = await seedRanked(f, ["0|a0", "0|a1", "0|a2", "0|a3", "0|a4", "0|a5"]);
+			const page1 = await listIssues(ctx, { orderBy: "rank", limit: 3 });
+			expect(page1.items.map((i) => i.id)).toEqual(ids.slice(0, 3));
+			await rankIssue(ctx, ids[2], move(ids));
+			const page2 = await listIssues(ctx, {
+				orderBy: "rank",
+				limit: 3,
+				cursor: page1.nextCursor as string,
+			});
+			expect(page2.items.map((i) => i.id)).toEqual(ids.slice(3));
+		});
+	}
 
 	it("rejects a cursor that belongs to the other order", async () => {
 		const err = await rejection(listIssues(ctx, { orderBy: "rank", cursor: "1800000000" }));

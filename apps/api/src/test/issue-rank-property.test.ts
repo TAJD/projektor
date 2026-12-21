@@ -9,7 +9,7 @@ import { beforeNextRankWrite } from "./rank-helpers";
 // PROJ-1188: random sequences of creates, moves, moves interleaved with a rebalance batch
 // (between its reads and its write), rebalance batches across every bucket rotation, and
 // bursts of concurrent creates or concurrent moves into one gap, checked against a reference
-// array after every step. Concurrent writers may land in either order among themselves, so
+// array after every step. Concurrent writers land inside their gap in no guaranteed order, so
 // a burst is checked for where its issues landed as a group, then the reference adopts it.
 
 function mulberry32(seed: number): () => number {

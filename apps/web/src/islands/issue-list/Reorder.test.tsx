@@ -406,29 +406,45 @@ describe("moveIssue", () => {
 	});
 });
 
+const RANK_FILTERS: Parameters<typeof useIssueFetching>[2] = {
+	filterStatuses: [],
+	filterPriorities: [],
+	filterProject: "",
+	filterType: "",
+	filterEpicId: "",
+	filterSprintId: "",
+	hideEpics: false,
+	filterDateField: "",
+	filterDateFrom: "",
+	filterDateTo: "",
+	orderBy: "rank",
+};
+
+describe("loading more of the rank order", () => {
+	it("skips an issue the next page repeats (one moved since the last page)", async () => {
+		vi.mocked(apiFetch)
+			.mockResolvedValueOnce({
+				items: [issue(1, 1), issue(2, 2)],
+				nextCursor: "c",
+				total: 3,
+			} as never)
+			.mockResolvedValueOnce({
+				items: [issue(2, 3), issue(3, 4)],
+				nextCursor: null,
+				total: null,
+			} as never);
+		const { result } = renderHook(() => useIssueFetching("ws", "list", RANK_FILTERS, [], []));
+		await waitFor(() => expect(result.current.issues).toHaveLength(2));
+		await act(async () => result.current.loadMore());
+		expect(result.current.issues.map((i) => i.id)).toEqual(["i1", "i2", "i3"]);
+	});
+});
+
 describe("sprint view request", () => {
 	it("asks for the sprint's issues in rank order", async () => {
 		vi.mocked(apiFetch).mockResolvedValue({ items: [], nextCursor: null, total: 0 } as never);
 		renderHook(() =>
-			useIssueFetching(
-				"ws",
-				"board",
-				{
-					filterStatuses: [],
-					filterPriorities: [],
-					filterProject: "",
-					filterType: "",
-					filterEpicId: "",
-					filterSprintId: "sprint-1",
-					hideEpics: false,
-					filterDateField: "",
-					filterDateFrom: "",
-					filterDateTo: "",
-					orderBy: "rank",
-				},
-				[],
-				[]
-			)
+			useIssueFetching("ws", "board", { ...RANK_FILTERS, filterSprintId: "sprint-1" }, [], [])
 		);
 		await waitFor(() => expect(apiFetch).toHaveBeenCalled());
 		for (const [path] of vi.mocked(apiFetch).mock.calls) {

@@ -3,6 +3,7 @@ import { compareRanks, parseRank } from "@projektor/types";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createIssue, listIssues, rankIssue } from "../services/issues";
 import {
+	healUnrankedIssues,
 	LONG_RANK_WORKSPACES_SQL,
 	RANK_REBALANCE_MAX_LENGTH,
 	rebalanceBatch,
@@ -122,6 +123,23 @@ describe("rank rebalance", () => {
 		expect(tick.healed).toBe(2);
 		expect(await order(f.workspaceId)).toEqual([newer, older, top]);
 		for (const r of await ranks(f.workspaceId)) expect(parseRank(r).bucket).toBe(0);
+	});
+
+	it("heals more unranked issues than one batch takes newest first overall", async () => {
+		const f = await seedProjectFixture();
+		const [top] = await seedWithRanks(f, ["0|a0"]);
+		const unranked: string[] = [];
+		for (let n = 0; n < 5; n++) {
+			unranked.push(
+				await insertWithoutRank(f.workspaceId, f.projectId, f.userId, 1_800_000_000 + n)
+			);
+		}
+
+		const healed: number[] = [];
+		for (let n = 0; n < 4; n++) healed.push(await healUnrankedIssues(env.DB, f.workspaceId, 2));
+
+		expect(healed).toEqual([2, 2, 1, 0]);
+		expect(await order(f.workspaceId)).toEqual([...unranked].reverse().concat(top));
 	});
 
 	it("serves workspaces round-robin, least recently served first", async () => {

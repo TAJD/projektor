@@ -397,7 +397,12 @@ async function buildListIssuesConditions(
 
 function cursorConditions(cursor: IssueListCursor, workspaceId: string): Condition[] {
 	if (cursor.kind === "rank") {
-		const from = sql`COALESCE((SELECT c.rank FROM issues AS c WHERE c.id = ${cursor.id} AND c.workspace_id = ${workspaceId}), ${cursor.rank})`;
+		// Start after the cursor row's current rank only when a rebalance has moved it to
+		// another bucket. A rebalance migrates rows in order from one end, so until it reaches
+		// the cursor row every migrated row stays on the same side of it, and the stored rank
+		// still splits the order correctly. Following a row the user moved would repeat or
+		// skip rows.
+		const from = sql`COALESCE((SELECT c.rank FROM issues AS c WHERE c.id = ${cursor.id} AND c.workspace_id = ${workspaceId} AND substr(c.rank, 1, 1) <> substr(${cursor.rank}, 1, 1)), ${cursor.rank})`;
 		return [sql`(${schema.issues.rank}, ${schema.issues.id}) > (${from}, ${cursor.id})`];
 	}
 	if (cursor.id === undefined) return [sql`${schema.issues.createdAt} < ${cursor.createdAt}`];
@@ -2889,7 +2894,8 @@ async function planRankMove(
 /**
  * The single-row compare-and-set write of a planned move: it applies only if both neighbours
  * still hold the keys that were read, so the key is still between them. Another issue landing
- * in the same gap meanwhile is fine: the two were placed at the same moment, in either order.
+ * in the same gap meanwhile is accepted: both land inside the gap, but their relative order is
+ * not guaranteed to match any one-at-a-time order of the two moves.
  * Returns false when it lost a race (nothing was written).
  */
 async function applyRankMove(ctx: ServiceCtx, plan: RankMovePlan): Promise<boolean> {

@@ -145,8 +145,9 @@ export const UpdateIssueSchema = z
 	);
 
 const CREATED_CURSOR = /^\d+(?::[A-Za-z0-9-]+)?$/;
-// PROJ-1188: "<rank>:<id>" of the last row. The next page starts after that row's current
-// rank (a rebalance may have rewritten it since), and the id orders unranked ('') rows.
+// PROJ-1188: "<rank>:<id>" of the last row. The next page starts after that rank, or after
+// the row's current rank once a rebalance has moved it to another bucket; the id orders
+// unranked ('') rows.
 const RANK_CURSOR = /^((?:[012]\|[0-9A-Za-z]+)?):([A-Za-z0-9-]+)$/;
 
 export const IssueListCursorInput = z.union([
