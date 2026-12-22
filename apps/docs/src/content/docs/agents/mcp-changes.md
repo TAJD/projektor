@@ -11,7 +11,7 @@ against an older release may rely on fields or errors that have since changed. T
 lists those changes, newest first. The REST API (`/api/*`) is not covered here: its rows
 keep the full shape.
 
-## Unreleased
+## v0.16.4
 
 - **`invite_member` limits the role to what the caller may grant** (PROJ-1199). An admin
   can invite only a `member` or `viewer`; inviting an `admin` or `owner` now returns a
