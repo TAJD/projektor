@@ -2,6 +2,7 @@ import type { Env, HonoEnv } from "@projektor/types";
 import type { Context, Next } from "hono";
 import { z } from "zod";
 import { unauthorizedChallenge } from "../auth/challenge";
+import { PUBLIC_VIEWER_READ_ONLY } from "../auth/public-viewer";
 import type { Capability } from "../auth/scopes";
 import {
 	capabilityForMethod,
@@ -39,6 +40,18 @@ export function requireInteractiveHuman(c: Context<HonoEnv>, message: string): R
 		return c.json({ error: message }, 403);
 	}
 	return null;
+}
+
+// PROJ-1210: refused by default, so a new hand-written route can't forget the check.
+// /mcp/ is always POST (operations/define.ts guards its tools), and /auth and /oauth refuse
+// the viewer themselves. Two exceptions: a realtime socket is a GET that holds a Durable
+// Object connection open, and a project view is a no-op for the viewer (recordProjectView)
+// that the web app sends from every project page.
+function refusedForPublicViewer(method: string, path: string): boolean {
+	if (!path.startsWith("/api/")) return false;
+	if (/^\/api\/(workspaces\/[^/]+\/)?realtime$/.test(path)) return true;
+	if (method === "GET" || method === "HEAD") return false;
+	return !/^\/api\/projects\/[^/]+\/view$/.test(path);
 }
 
 // Matches the truthy-string convention used by WORKSPACE_SUBDOMAIN_ROUTING (PROJ-296).
@@ -329,6 +342,9 @@ async function tryDevBypassAuth(c: Context<HonoEnv>): Promise<AuthOutcome> {
 // 4. Public read-only viewer (PROJ-373) — opt-in fallback, only when nothing else matched
 async function tryPublicViewerAuth(c: Context<HonoEnv>): Promise<AuthOutcome> {
 	if (!isTruthy(c.env.PUBLIC_READ_ONLY)) return { kind: "skip" };
+	if (refusedForPublicViewer(c.req.method, c.req.path)) {
+		return { kind: "deny", response: c.json({ error: PUBLIC_VIEWER_READ_ONLY }, 403) };
+	}
 
 	const user = await upsertUserByEmail(PUBLIC_VIEWER_EMAIL, c.env.DB, c.env.KV);
 	await provisionPublicViewer(c.env, user);
