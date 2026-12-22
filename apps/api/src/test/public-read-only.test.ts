@@ -151,6 +151,13 @@ describe.each(["viewer", "owner"] as const)("anonymous visitor whose row says %s
 			["PATCH", `/api/issues/${issueId}`, { title: "Defaced" }],
 			["DELETE", `/api/issues/${issueId}`, undefined],
 			["POST", `/api/workspaces/${slug}/members`, { email: "x@example.com", role: "owner" }],
+			["POST", `/api/issues/${issueId}/comments`, { body: "Defaced" }],
+			[
+				"POST",
+				"/api/files/links",
+				{ kind: "url", entityType: "issue", entityId: issueId, url: "https://example.com" },
+			],
+			["DELETE", "/api/files/some-id", undefined],
 		];
 		for (const [method, path, body] of writes) {
 			const res = await anon(path, { method, body });
@@ -166,6 +173,12 @@ describe.each(["viewer", "owner"] as const)("anonymous visitor whose row says %s
 			["update_issue", { id: issueId, title: "Defaced" }],
 			["delete_issue", { id: issueId }],
 			["invite_member", { email: "x@example.com", role: "owner" }],
+			["add_comment", { issueId, body: "Defaced" }],
+			[
+				"create_link_attachment",
+				{ kind: "url", entityType: "issue", entityId: issueId, url: "https://example.com" },
+			],
+			["delete_attachment", { id: "some-id" }],
 		];
 		for (const [name, args] of writes) {
 			expect(toolError(await anonTool(name, args)), name).toMatchObject({

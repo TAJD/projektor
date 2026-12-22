@@ -11,6 +11,26 @@ against an older release may rely on fields or errors that have since changed. T
 lists those changes, newest first. The REST API (`/api/*`) is not covered here: its rows
 keep the full shape.
 
+## Unreleased
+
+- **A credential confined to one workspace stays in it** (PROJ-1214). For a
+  workspace-scoped API token or a connected app, `list_workspaces` returns only that
+  workspace and `create_workspace` returns a `forbidden` error. To work across
+  workspaces or create one, use a personal access token minted without a workspace, or the
+  web app. The REST routes behave the same way.
+- **Writing comments needs edit access to the project** (PROJ-1213). `add_comment`,
+  `update_comment` and `delete_comment` return a `forbidden` error to a caller with only a
+  viewer grant on the issue's project, their own comments included.
+- **`delete_attachment` needs write access to the owning project** (PROJ-1227). It returns
+  a `forbidden` error with only a viewer grant, and to anyone but an owner or admin for an
+  attachment on a wiki page that belongs to no project.
+- **`invite_member` starts with no group memberships** (PROJ-1226). `remove_member` now
+  removes the person from the workspace's groups, so add them again after re-inviting them.
+- **A project `member` grant now includes commenting and attaching files, also for a
+  workspace `viewer`** (PROJ-1229). `add_comment`, `create_link_attachment`,
+  `delete_attachment` and the REST file upload follow the same rule as `update_issue`. With
+  only a viewer grant, or none, they stay refused.
+
 ## v0.16.5
 
 - **Agent-coordination writes need edit access** (PROJ-1211). `post_message`,

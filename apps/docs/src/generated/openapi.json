@@ -1647,7 +1647,6 @@
 					}
 				},
 				"x-tier": "write",
-				"x-min-role": "member",
 				"x-keywords": [
 					"attachment",
 					"upload",
@@ -1701,7 +1700,6 @@
 					}
 				},
 				"x-tier": "destructive",
-				"x-min-role": "member",
 				"x-keywords": [
 					"attachment",
 					"upload",
@@ -4282,7 +4280,6 @@
 					}
 				},
 				"x-tier": "write",
-				"x-min-role": "member",
 				"x-keywords": [
 					"discussion",
 					"note",
@@ -10186,7 +10183,7 @@
 					"workspaces"
 				],
 				"summary": "List all workspaces the authenticated user belongs to, with their role in each",
-				"description": "List all workspaces the authenticated user belongs to, with their role in each",
+				"description": "List all workspaces the authenticated user belongs to, with their role in each. A token or connected app confined to one workspace sees only that one",
 				"responses": {
 					"200": {
 						"description": "OK",
@@ -10229,7 +10226,7 @@
 					"workspaces"
 				],
 				"summary": "Create a new workspace and add the caller as owner",
-				"description": "Create a new workspace and add the caller as owner. Seeds default task types, statuses, and custom fields.",
+				"description": "Create a new workspace and add the caller as owner. Seeds default task types, statuses, and custom fields. Refused for a token or connected app confined to one workspace.",
 				"requestBody": {
 					"required": true,
 					"content": {

@@ -17,6 +17,7 @@ import {
 	seedFixture,
 	seedMember,
 	seedToken,
+	seedUserToken,
 	seedWorkspace,
 	seedWorkspaceRoles,
 	toolError,
@@ -1161,12 +1162,14 @@ describe("PROJ-79: DELETE /auth/tokens/:id", () => {
 describe("PROJ-79: MCP error contract — serviceErr → tool error codes", () => {
 	let workspaceId: string;
 	let slug: string;
+	let userId: string;
 	let ownerHeaders: Record<string, string>;
 
 	beforeEach(async () => {
 		const fixture = await seedFixture({ role: "owner" });
 		workspaceId = fixture.workspace.id;
 		slug = fixture.workspace.slug;
+		userId = fixture.user.id;
 		ownerHeaders = authHeaders(fixture.token, slug);
 	});
 
@@ -1224,10 +1227,12 @@ describe("PROJ-79: MCP error contract — serviceErr → tool error codes", () =
 
 	// ConflictError (duplicate workspace slug)
 	it("ConflictError (duplicate workspace slug) maps to a conflict tool error", async () => {
+		// A workspace-confined token may not create workspaces (PROJ-1214).
+		const headers = authHeaders(await seedUserToken(userId), slug);
 		// Create workspace with a slug
-		await mcp("create_workspace", { slug: "conflict-slug", name: "First" });
+		await mcp("create_workspace", { slug: "conflict-slug", name: "First" }, headers);
 		// Create again with same slug → ConflictError
-		const resp = await mcp("create_workspace", { slug: "conflict-slug", name: "Second" });
+		const resp = await mcp("create_workspace", { slug: "conflict-slug", name: "Second" }, headers);
 		const err = expectToolError(resp, "conflict");
 		expect(err?.message).toMatch(/slug already taken/i);
 	});

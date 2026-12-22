@@ -26,6 +26,7 @@ export function ctxFromHono(c: Context<HonoEnv>): ServiceCtx {
 		role,
 		authKind,
 		auth,
+		tokenWorkspaceId: c.get("tokenWorkspaceId") ?? undefined,
 		workspaceHub: c.env.WORKSPACE_HUB,
 		waitUntil: c.executionCtx?.waitUntil ? (p) => c.executionCtx.waitUntil(p) : undefined,
 		// PROJ-928 fix-up: parsed once here (never the raw env — see PluginContext.config's

@@ -1278,3 +1278,232 @@ describe("Attachment project visibility", () => {
 		expect(toolError(res)?.code).toBe("not_found");
 	});
 });
+
+describe("PROJ-1227: deleting an attachment needs write access to its project", () => {
+	async function setup(grant: string, owner: "issue" | "wiki_page" | "none") {
+		const fixture = await seedFixture();
+		const { id: workspaceId, slug } = fixture.workspace;
+		const project = await seedProject(workspaceId);
+		await seedGroupGrant(workspaceId, fixture.user.id, project.id, grant);
+		const now = Math.floor(Date.now() / 1000);
+
+		let entityId: string = crypto.randomUUID();
+		if (owner === "issue") {
+			entityId = (await seedIssue(workspaceId, project.id, fixture.user.id)).id;
+		} else if (owner === "wiki_page") {
+			await env.DB.prepare(
+				"INSERT INTO wiki_pages (id, workspace_id, project_id, slug, title, content, created_by_id, updated_by_id, created_at, updated_at) VALUES (?, ?, ?, ?, 'Page', '', ?, ?, ?, ?)"
+			)
+				.bind(
+					entityId,
+					workspaceId,
+					project.id,
+					entityId,
+					fixture.user.id,
+					fixture.user.id,
+					now,
+					now
+				)
+				.run();
+		}
+
+		const id = crypto.randomUUID();
+		const r2Key = `${workspaceId}/${id}`;
+		await env.R2.put(r2Key, "bytes");
+		await env.DB.prepare(
+			"INSERT INTO attachments (id, workspace_id, kind, r2_key, filename, content_type, size, entity_type, entity_id, created_by_id, created_at) VALUES (?, ?, 'file', ?, 'a.txt', 'text/plain', 5, ?, ?, ?, ?)"
+		)
+			.bind(
+				id,
+				workspaceId,
+				r2Key,
+				owner === "wiki_page" ? "wiki_page" : "issue",
+				entityId,
+				fixture.user.id,
+				now
+			)
+			.run();
+
+		return { id, r2Key, workspaceId, headers: authHeaders(fixture.token, slug) };
+	}
+
+	/** "ok" or "forbidden", whichever surface was used. */
+	async function remove(surface: "REST" | "MCP", s: Awaited<ReturnType<typeof setup>>) {
+		if (surface === "REST") {
+			const res = await SELF.fetch(`http://localhost/api/files/${s.id}`, {
+				method: "DELETE",
+				headers: s.headers,
+			});
+			if (res.status === 403) return "forbidden";
+			return res.ok ? "ok" : String(res.status);
+		}
+		const res = await mcpCall(
+			s.workspaceId,
+			"tools/call",
+			{ name: "delete_attachment", arguments: { id: s.id } },
+			s.headers
+		);
+		return toolError(res)?.code ?? ("error" in res ? "protocol error" : "ok");
+	}
+
+	const exists = async (id: string) =>
+		(await env.DB.prepare("SELECT 1 FROM attachments WHERE id = ?").bind(id).first()) !== null;
+
+	const cases = (["REST", "MCP"] as const).flatMap((surface) =>
+		(["issue", "wiki_page"] as const).map((owner) => [surface, owner] as const)
+	);
+
+	it.each(cases)("%s: a viewer grant cannot delete from a %s", async (surface, owner) => {
+		const s = await setup("viewer", owner);
+		expect(await remove(surface, s)).toBe("forbidden");
+		expect(await exists(s.id)).toBe(true);
+		const object = await env.R2.get(s.r2Key);
+		expect(await object?.text()).toBe("bytes");
+	});
+
+	it.each(cases)("%s: a member grant can delete from a %s", async (surface, owner) => {
+		const s = await setup("member", owner);
+		expect(await remove(surface, s)).toBe("ok");
+		expect(await exists(s.id)).toBe(false);
+		expect(await env.R2.head(s.r2Key)).toBeNull();
+	});
+
+	it.each(["REST", "MCP"] as const)(
+		"%s: an attachment with no owning row stays workspace-scoped",
+		async (surface) => {
+			const s = await setup("viewer", "none");
+			expect(await remove(surface, s)).toBe("ok");
+		}
+	);
+});
+
+// PROJ-1229: the project grant decides, not the workspace role.
+describe("PROJ-1229: a workspace viewer attaches files where the project grant allows", () => {
+	async function setup(grant: "member" | "viewer" | "none") {
+		const fixture = await seedFixture({ role: "viewer" });
+		const { id: workspaceId, slug } = fixture.workspace;
+		const project = await seedProject(workspaceId);
+		if (grant !== "none") {
+			await seedGroupGrant(workspaceId, fixture.user.id, project.id, grant);
+		}
+		const issueId = (await seedIssue(workspaceId, project.id, fixture.user.id)).id;
+		const headers = authHeaders(fixture.token, slug);
+		return { workspaceId, slug, token: fixture.token, userId: fixture.user.id, issueId, headers };
+	}
+	type Setup = Awaited<ReturnType<typeof setup>>;
+
+	async function seedUrlAttachment(s: Setup, entityId: string) {
+		const id = crypto.randomUUID();
+		await env.DB.prepare(
+			"INSERT INTO attachments (id, workspace_id, kind, r2_key, filename, content_type, size, url, entity_type, entity_id, created_by_id, created_at) VALUES (?, ?, 'url', '', '', '', 0, 'https://example.com', 'issue', ?, ?, 0)"
+		)
+			.bind(id, s.workspaceId, entityId, s.userId)
+			.run();
+		return id;
+	}
+
+	const count = async (s: Setup) =>
+		(
+			await env.DB.prepare("SELECT COUNT(*) AS n FROM attachments WHERE workspace_id = ?")
+				.bind(s.workspaceId)
+				.first<{ n: number }>()
+		)?.n;
+
+	/** "ok", "forbidden" or "not_found", whichever surface was used. */
+	async function call(
+		surface: "REST" | "MCP",
+		op: "link" | "delete",
+		s: Setup,
+		entityId: string,
+		attachmentId = ""
+	) {
+		const link = { kind: "url", entityType: "issue", entityId, url: "https://example.com" };
+		if (surface === "REST") {
+			const res =
+				op === "link"
+					? await SELF.fetch("http://localhost/api/files/links", {
+							method: "POST",
+							headers: s.headers,
+							body: JSON.stringify(link),
+						})
+					: await SELF.fetch(`http://localhost/api/files/${attachmentId}`, {
+							method: "DELETE",
+							headers: s.headers,
+						});
+			if (res.status === 403) return "forbidden";
+			if (res.status === 404) return "not_found";
+			return res.ok ? "ok" : String(res.status);
+		}
+		const res = await mcpCall(
+			s.workspaceId,
+			"tools/call",
+			op === "link"
+				? { name: "create_link_attachment", arguments: link }
+				: { name: "delete_attachment", arguments: { id: attachmentId } },
+			s.headers
+		);
+		return toolError(res)?.code ?? ("error" in res ? "protocol error" : "ok");
+	}
+
+	async function upload(s: Setup, entityId: string) {
+		const form = new FormData();
+		form.append("file", new File(["hi"], "a.txt", { type: "text/plain" }));
+		form.append("entityType", "issue");
+		form.append("entityId", entityId);
+		const res = await SELF.fetch("http://localhost/api/files", {
+			method: "POST",
+			headers: { Authorization: `Bearer ${s.token}`, "X-Workspace-Slug": s.slug },
+			body: form,
+		});
+		return res.status;
+	}
+
+	it.each(["REST", "MCP"] as const)("%s: a member grant can link and delete", async (surface) => {
+		const s = await setup("member");
+		expect(await call(surface, "link", s, s.issueId)).toBe("ok");
+		const id = await seedUrlAttachment(s, s.issueId);
+		expect(await call(surface, "delete", s, s.issueId, id)).toBe("ok");
+		expect(await count(s)).toBe(1);
+	});
+
+	it("a member grant can upload over REST", async () => {
+		const s = await setup("member");
+		expect(await upload(s, s.issueId)).toBe(201);
+		expect(await count(s)).toBe(1);
+	});
+
+	const refused = [
+		["viewer", "forbidden", 403],
+		["none", "not_found", 404],
+	] as const;
+
+	it.each(
+		(["REST", "MCP"] as const).flatMap((surface) =>
+			refused.map(([grant, code]) => [surface, grant, code] as const)
+		)
+	)("%s: a %s grant can neither link nor delete", async (surface, grant, code) => {
+		const s = await setup(grant);
+		const id = await seedUrlAttachment(s, s.issueId);
+		expect(await call(surface, "link", s, s.issueId)).toBe(code);
+		expect(await call(surface, "delete", s, s.issueId, id)).toBe(code);
+		expect(await count(s)).toBe(1);
+	});
+
+	it.each(refused)("a %s grant cannot upload over REST", async (grant, _code, status) => {
+		const s = await setup(grant);
+		expect(await upload(s, s.issueId)).toBe(status);
+		expect(await count(s)).toBe(0);
+	});
+
+	it.each(["REST", "MCP"] as const)(
+		"%s: an attachment with no owning row stays refused",
+		async (surface) => {
+			const s = await setup("member");
+			const orphan = crypto.randomUUID();
+			const id = await seedUrlAttachment(s, orphan);
+			expect(await call(surface, "link", s, orphan)).toBe("forbidden");
+			expect(await call(surface, "delete", s, orphan, id)).toBe("forbidden");
+			expect(await count(s)).toBe(1);
+		}
+	);
+});

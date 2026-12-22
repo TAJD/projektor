@@ -70,6 +70,8 @@ export interface PluginContext {
 	// JWT / dev bypass, "agent" = Bearer API token or OAuth grant).
 	authKind?: "human" | "agent";
 	auth?: AuthInfo;
+	// Set when the credential (API token or OAuth grant) is confined to one workspace.
+	tokenWorkspaceId?: string;
 	workspaceHub?: DurableObjectNamespace;
 	waitUntil?: (promise: Promise<unknown>) => void;
 	// PROJ-928: parsed, narrowly-typed config tunables a service may need — never the raw

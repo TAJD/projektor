@@ -1,14 +1,20 @@
 import { env, SELF } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
+import { ConflictError } from "../services/errors";
+import type { ServiceCtx } from "../services/types";
+import { removeMember } from "../services/workspaces";
 import {
 	authHeaders,
 	type JsonRpcError,
 	type JsonRpcResult,
+	postAsHuman,
 	seedFixture,
+	seedGroupGrant,
 	seedMember,
 	seedProject,
 	seedToken,
 	seedUser,
+	seedUserToken,
 	seedWorkspace,
 	toolError,
 } from "./helpers";
@@ -48,7 +54,7 @@ describe("Workspaces MCP", () => {
 		workspaceId = fixture.workspace.id;
 		slug = fixture.workspace.slug;
 		userId = fixture.user.id;
-		userToken = fixture.token;
+		userToken = await seedUserToken(userId);
 		userHeaders = authHeaders(userToken, slug);
 	});
 
@@ -329,6 +335,191 @@ describe("Workspaces MCP", () => {
 	it("update_workspace returns error when name missing (PROJ-246)", async () => {
 		const res = await mcpCall(workspaceId, "update_workspace", {}, userHeaders);
 		expect(toolError(res)?.code).toBe("validation");
+	});
+});
+
+describe("PROJ-1226: group memberships end with workspace membership", () => {
+	async function setup() {
+		const fixture = await seedFixture({ role: "owner" });
+		const { id: workspaceId, slug } = fixture.workspace;
+		const project = await seedProject(workspaceId);
+		const user = await seedUser(`m-1226-${crypto.randomUUID().slice(0, 8)}@example.com`);
+		const headers = authHeaders(fixture.token, slug);
+		return { ...fixture, workspaceId, slug, projectId: project.id, member: user, headers };
+	}
+
+	async function groupWorkspaces(userId: string) {
+		const rows = await env.DB.prepare(
+			"SELECT g.workspace_id AS id FROM user_group_members m JOIN user_groups g ON g.id = m.group_id WHERE m.user_id = ?"
+		)
+			.bind(userId)
+			.all<{ id: string }>();
+		return rows.results.map((r) => r.id);
+	}
+
+	async function seesProject(userId: string, s: Awaited<ReturnType<typeof setup>>) {
+		const token = await seedToken(s.workspaceId, userId);
+		const res = await SELF.fetch(`http://localhost/api/projects/${s.projectId}`, {
+			headers: authHeaders(token, s.slug),
+		});
+		return res.status === 200;
+	}
+
+	type Setup = Awaited<ReturnType<typeof setup>>;
+	const surfaces = {
+		REST: {
+			remove: async (s: Setup) => {
+				const res = await SELF.fetch(
+					`http://localhost/api/workspaces/${s.slug}/members/${s.member.id}`,
+					{ method: "DELETE", headers: s.headers }
+				);
+				expect(res.status).toBe(200);
+			},
+			invite: async (s: Setup) => {
+				const res = await SELF.fetch(`http://localhost/api/workspaces/${s.slug}/members`, {
+					method: "POST",
+					headers: s.headers,
+					body: JSON.stringify({ email: s.member.email, role: "viewer" }),
+				});
+				expect(res.status).toBe(201);
+			},
+		},
+		MCP: {
+			remove: async (s: Setup) => {
+				const res = await mcpCall(
+					s.workspaceId,
+					"remove_member",
+					{ userId: s.member.id },
+					s.headers
+				);
+				expect(toolError(res)).toBeUndefined();
+			},
+			invite: async (s: Setup) => {
+				const res = await mcpCall(
+					s.workspaceId,
+					"invite_member",
+					{ email: s.member.email, role: "viewer" },
+					s.headers
+				);
+				expect(toolError(res)).toBeUndefined();
+			},
+		},
+	};
+
+	it.each(["REST", "MCP"] as const)(
+		"%s: remove then re-invite gives no project access",
+		async (surface) => {
+			const s = await setup();
+			const elsewhere = await seedWorkspace(`ws-1226-${crypto.randomUUID().slice(0, 8)}`);
+			const otherProject = await seedProject(elsewhere.id);
+			await seedMember(s.workspaceId, s.member.id, "member");
+			await seedMember(elsewhere.id, s.member.id, "member");
+			await seedGroupGrant(s.workspaceId, s.member.id, s.projectId);
+			await seedGroupGrant(elsewhere.id, s.member.id, otherProject.id);
+			expect(await seesProject(s.member.id, s)).toBe(true);
+
+			await surfaces[surface].remove(s);
+			expect(await groupWorkspaces(s.member.id)).toEqual([elsewhere.id]);
+
+			await surfaces[surface].invite(s);
+			expect(await seesProject(s.member.id, s)).toBe(false);
+		}
+	);
+
+	it.each(["REST", "MCP"] as const)(
+		"%s: inviting clears group rows left by an earlier removal",
+		async (surface) => {
+			const s = await setup();
+			await seedGroupGrant(s.workspaceId, s.member.id, s.projectId);
+
+			await surfaces[surface].invite(s);
+
+			expect(await groupWorkspaces(s.member.id)).toEqual([]);
+			expect(await seesProject(s.member.id, s)).toBe(false);
+		}
+	);
+
+	it("a refused removal of the last owner keeps their group memberships", async () => {
+		const s = await setup();
+		await seedGroupGrant(s.workspaceId, s.user.id, s.projectId);
+		// A second owner demoted after authenticating still carries the owner role.
+		const ctx = {
+			db: env.DB,
+			workspaceId: s.workspaceId,
+			userId: s.member.id,
+			role: "owner",
+		} as ServiceCtx;
+
+		await expect(removeMember(ctx, s.user.id)).rejects.toBeInstanceOf(ConflictError);
+
+		expect(await groupWorkspaces(s.user.id)).toEqual([s.workspaceId]);
+	});
+});
+
+describe("PROJ-1214: a workspace-confined credential stays in its workspace", () => {
+	async function setup() {
+		const fixture = await seedFixture({ role: "owner" });
+		const other = await seedWorkspace(`ws-1214-${crypto.randomUUID().slice(0, 8)}`);
+		await seedMember(other.id, fixture.user.id, "owner");
+		return { ...fixture, other };
+	}
+
+	const newWorkspace = () => ({ name: "New", slug: `new-1214-${crypto.randomUUID().slice(0, 8)}` });
+
+	const exists = async (slug: string) =>
+		(await env.DB.prepare("SELECT 1 FROM workspaces WHERE slug = ?").bind(slug).first()) !== null;
+
+	const ids = (rows: unknown) => (rows as Array<{ id: string }>).map((w) => w.id).sort();
+
+	it("REST lists only its own workspace and gets 403 on create", async () => {
+		const { token, workspace } = await setup();
+		const headers = authHeaders(token, workspace.slug);
+		const listed = await SELF.fetch("http://localhost/api/workspaces", { headers });
+		expect(ids(await listed.json())).toEqual([workspace.id]);
+
+		const body = newWorkspace();
+		const created = await SELF.fetch("http://localhost/api/workspaces", {
+			method: "POST",
+			headers,
+			body: JSON.stringify(body),
+		});
+		expect(created.status).toBe(403);
+		expect(await exists(body.slug)).toBe(false);
+	});
+
+	it("MCP lists only its own workspace and refuses create", async () => {
+		const { token, workspace } = await setup();
+		const headers = authHeaders(token, workspace.slug);
+		const listed = (await mcpCall<{ content: Array<{ text: string }> }>(
+			workspace.id,
+			"list_workspaces",
+			{},
+			headers
+		)) as JsonRpcResult<{ content: Array<{ text: string }> }>;
+		expect(ids(JSON.parse(listed.result.content[0].text))).toEqual([workspace.id]);
+
+		const body = newWorkspace();
+		const created = await mcpCall(workspace.id, "create_workspace", body, headers);
+		expect(toolError(created)?.code).toBe("forbidden");
+		expect(await exists(body.slug)).toBe(false);
+	});
+
+	it("a browser session still lists every workspace and can create one", async () => {
+		const { user, workspace, other } = await setup();
+		env.DEV_USER_EMAIL = user.email;
+		try {
+			const listed = await SELF.fetch("http://localhost/api/workspaces");
+			expect(ids(await listed.json())).toEqual([workspace.id, other.id].sort());
+		} finally {
+			env.DEV_USER_EMAIL = "";
+		}
+		const created = await postAsHuman(
+			"/api/workspaces",
+			user.email,
+			workspace.slug,
+			newWorkspace()
+		);
+		expect(created.status).toBe(201);
 	});
 });
 

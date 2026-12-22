@@ -115,7 +115,8 @@ CF_ACCESS_AUDIENCE   = "REPLACE_WITH_YOUR_CF_ACCESS_AUDIENCE_TAG"
 # ─── Login provisioning (services/provisioning.ts) ─────────────
 # Cloudflare Access gates who can log in; these decide what they get inside.
 # ADMIN_EMAILS → owners (the first to log in creates the default workspace).
-# Everyone else CF admits joins as AUTO_JOIN_ROLE (viewer|member|admin|owner|none).
+# Everyone else CF admits joins as AUTO_JOIN_ROLE (viewer|member|none). owner and admin
+# are never granted by automatic joining: either value becomes viewer.
 ADMIN_EMAILS = "REPLACE_WITH_YOUR_ADMIN_EMAILS_COMMA_SEPARATED"
 DEFAULT_WORKSPACE_SLUG = "projektor"
 DEFAULT_WORKSPACE_NAME = "Projektor"
