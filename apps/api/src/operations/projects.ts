@@ -1,5 +1,9 @@
 import { z } from "zod";
-import { CreateProjectSchema, UpdateProjectSchema } from "../schemas/projects";
+import {
+	CreateProjectSchema,
+	ProjectOrderBySchema,
+	UpdateProjectSchema,
+} from "../schemas/projects";
 import {
 	createProject,
 	deleteProject,
@@ -33,6 +37,10 @@ export const projectOperations = [
 			writable: z.boolean().optional().meta({
 				description:
 					"Only projects you can write to (default false). Each row then carries your role there: member or admin",
+			}),
+			orderBy: ProjectOrderBySchema.optional().meta({
+				description:
+					"name (default), or recent: the projects you last opened in the web app first, then the rest by name",
 			}),
 		}),
 		run: (ctx, input) => listProjects(ctx, input),

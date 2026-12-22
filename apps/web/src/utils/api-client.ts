@@ -86,6 +86,10 @@ function clearReauthMarker(): void {
 	} catch {}
 }
 
+// Every reader of the project list requests this one path, because apiFetch only shares
+// concurrent requests whose paths are identical.
+export const PROJECTS_PATH = "/api/projects?orderBy=recent";
+
 // PROJ-443: dedupe concurrent identical GETs so e.g. several islands mounting at once
 // don't each fire the same request. Not a cache — no TTL, no stored responses; an entry
 // only exists while its request is in flight, and every joiner shares the outcome

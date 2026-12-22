@@ -1,6 +1,7 @@
 import { useEffect, useState } from "preact/hooks";
 import { apiFetch } from "../../utils/api-client";
 import { fetchAllIssues } from "../../utils/paginate";
+import { fetchProjects } from "../../utils/resolve-project-id";
 import type { BacklogSprint, Issue, TaskStatus } from "../board-utils";
 import type { SprintDetail } from "./SprintBannerSection";
 import type { ProjectMeta } from "./types";
@@ -31,9 +32,7 @@ function useSprintLookups(
 				if (fallbackProjectId) {
 					projectId = fallbackProjectId;
 				} else {
-					const allProjects = await apiFetch<Array<{ id: string; key: string }>>("/api/projects", {
-						workspaceSlug,
-					});
+					const allProjects = await fetchProjects<ProjectMeta>(workspaceSlug);
 					const proj = allProjects.find((p) => p.key === filterProject);
 					if (!proj) return;
 					projectId = proj.id;
@@ -141,8 +140,7 @@ export function useIssueLookups(
 	useEffect(() => {
 		(async () => {
 			try {
-				const data = await apiFetch<ProjectMeta[]>("/api/projects", { workspaceSlug });
-				if (Array.isArray(data)) setProjects(data);
+				setProjects(await fetchProjects<ProjectMeta>(workspaceSlug));
 			} catch {
 				// non-fatal
 			} finally {

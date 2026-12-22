@@ -19,7 +19,7 @@ function mockFetchProject(project: typeof PROJECT | null) {
 	vi.stubGlobal(
 		"fetch",
 		vi.fn().mockImplementation((url: string) => {
-			if (String(url).endsWith("/api/projects")) {
+			if (String(url).endsWith("/api/projects?orderBy=recent")) {
 				return Promise.resolve({
 					ok: true,
 					json: () => Promise.resolve(project ? [project] : []),
@@ -133,7 +133,7 @@ describe("ProjectNav", () => {
 		vi.stubGlobal(
 			"fetch",
 			vi.fn().mockImplementation((url: string) => {
-				if (String(url).endsWith("/api/projects")) {
+				if (String(url).endsWith("/api/projects?orderBy=recent")) {
 					return Promise.resolve({ ok: true, json: () => Promise.resolve([ATLAS, VODA]) });
 				}
 				return Promise.resolve({ ok: true, json: () => Promise.resolve(ATLAS) });
@@ -170,7 +170,7 @@ describe("ProjectNav", () => {
 		vi.stubGlobal(
 			"fetch",
 			vi.fn().mockImplementation((url: string) => {
-				if (String(url).endsWith("/api/projects")) {
+				if (String(url).endsWith("/api/projects?orderBy=recent")) {
 					return Promise.resolve({ ok: true, json: () => Promise.resolve([ATLAS, VODA]) });
 				}
 				return Promise.resolve({ ok: true, json: () => Promise.resolve(ATLAS) });
@@ -384,7 +384,7 @@ describe("ProjectNav", () => {
 			"fetch",
 			vi.fn().mockImplementation((url: string) => {
 				const project = { id: "p1", key: "PROJ", name: "Proj", slug: null };
-				if (String(url).endsWith("/api/projects")) {
+				if (String(url).endsWith("/api/projects?orderBy=recent")) {
 					return Promise.resolve({ ok: true, json: () => Promise.resolve([project]) });
 				}
 				if (String(url).includes("/api/projects/")) {
@@ -437,7 +437,7 @@ describe("ProjectNav — Priority+ overflow menu", () => {
 		currentProject.value = { ...PROJECT };
 		projectsList.value = [{ ...PROJECT }];
 		projectReady.value = true;
-		const fetchMock = vi.fn();
+		const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 204 });
 		vi.stubGlobal("fetch", fetchMock);
 		window.history.pushState({}, "", "/sprints?projectId=p1");
 		stubNavMeasurements(340, 90);
@@ -446,7 +446,7 @@ describe("ProjectNav — Priority+ overflow menu", () => {
 
 		expect(await screen.findByRole("button", { name: /more/i })).toBeTruthy();
 		expect(screen.queryByRole("link", { name: "Feedback" })).toBeNull();
-		expect(fetchMock).not.toHaveBeenCalled();
+		expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(["/api/projects/p1/view"]);
 	});
 
 	it("highlights the More trigger when the active tab has overflowed into the menu", async () => {
@@ -528,5 +528,74 @@ describe("ProjectNav — Priority+ overflow menu", () => {
 		expect(firstFrame("/issues")).toBe(bare);
 		expect(firstFrame("/projects/WEB/issues/3/x")).toBe(bare);
 		expect(bare).toBe("");
+	});
+});
+
+describe("ProjectNav — recording the view (PROJ-1197)", () => {
+	const OTHER = { ...PROJECT, id: "p2", key: "OTHR", name: "Other", slug: "other" };
+
+	function mockFetch(viewResponse: () => Promise<unknown>) {
+		const mock = vi.fn().mockImplementation((url: string) => {
+			if (String(url).endsWith("/view")) return viewResponse();
+			return Promise.resolve({ ok: true, json: () => Promise.resolve([PROJECT, OTHER]) });
+		});
+		vi.stubGlobal("fetch", mock);
+		return () =>
+			mock.mock.calls.filter(([, init]) => init?.method === "POST").map(([url]) => String(url));
+	}
+
+	async function open(path: string, name: string) {
+		window.history.pushState({}, "", path);
+		const view = render(<ProjectNav />);
+		await screen.findByText(name);
+		view.unmount();
+	}
+
+	it.each([
+		["/projects/view/projektor"],
+		["/issues?project=PROJ"],
+		["/projects/PROJ/sprints/3/name"],
+		["/projects/PROJ/issues/7/title"],
+		["/wiki?projectId=p1"],
+	])("records the project opened at %s", async (path) => {
+		const posts = mockFetch(() => Promise.resolve({ ok: true, status: 204 }));
+		await open(path, "Projektor");
+		expect(posts()).toEqual(["/api/projects/p1/view"]);
+	});
+
+	it("records once per project while moving between its pages, and again after a switch", async () => {
+		const posts = mockFetch(() => Promise.resolve({ ok: true, status: 204 }));
+		await open("/issues?project=PROJ", "Projektor");
+		await open("/sprints?projectId=p1", "Projektor");
+		await open("/issues?project=OTHR", "Other");
+		await open("/issues?project=PROJ", "Projektor");
+		expect(posts()).toEqual([
+			"/api/projects/p1/view",
+			"/api/projects/p2/view",
+			"/api/projects/p1/view",
+		]);
+	});
+
+	it("tries again on the next page after a failed recording", async () => {
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		const posts = mockFetch(() =>
+			Promise.resolve({ ok: false, status: 500, json: () => Promise.resolve({}) })
+		);
+		await open("/issues?project=PROJ", "Projektor");
+		await waitFor(() => expect(warn).toHaveBeenCalledTimes(1));
+		await open("/sprints?projectId=p1", "Projektor");
+		expect(posts()).toEqual(["/api/projects/p1/view", "/api/projects/p1/view"]);
+		await waitFor(() => expect(warn).toHaveBeenCalledTimes(2));
+		warn.mockRestore();
+	});
+
+	it("still renders, and logs, when recording fails", async () => {
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		mockFetch(() => Promise.resolve({ ok: false, status: 500, json: () => Promise.resolve({}) }));
+		window.history.pushState({}, "", "/issues?project=PROJ");
+		render(<ProjectNav />);
+		expect(await screen.findByText("Projektor")).toBeTruthy();
+		await waitFor(() => expect(warn).toHaveBeenCalled());
+		warn.mockRestore();
 	});
 });

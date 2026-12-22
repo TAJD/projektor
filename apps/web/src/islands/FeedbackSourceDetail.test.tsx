@@ -95,7 +95,7 @@ describe("FeedbackSourceDetail — a bare /feedback/<id> link (PROJ-1155)", () =
 			vi
 				.fn()
 				.mockImplementation((url: string) =>
-					String(url).endsWith("/api/projects")
+					String(url).endsWith("/api/projects?orderBy=recent")
 						? Promise.resolve({ ok: true, json: () => Promise.resolve(projects) })
 						: sourceFetch(url)
 				)

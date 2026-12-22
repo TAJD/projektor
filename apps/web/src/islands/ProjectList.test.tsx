@@ -95,13 +95,33 @@ describe("ProjectList", () => {
 	});
 });
 
+describe("ProjectList — order (PROJ-1197)", () => {
+	it("asks for the most recently viewed first and keeps the order it gets", async () => {
+		const named = (name: string) => ({ ...PROJECT, id: name, name, key: name.toUpperCase() });
+		const fetchMock = vi.fn().mockResolvedValue({
+			ok: true,
+			json: () => Promise.resolve([named("Mike"), named("Alpha"), named("Zulu")]),
+		});
+		vi.stubGlobal("fetch", fetchMock);
+		render(<ProjectList />);
+		await screen.findByText("Mike");
+		expect(screen.getAllByRole("link").map((a) => a.querySelector("span")?.textContent)).toEqual([
+			"Mike",
+			"Alpha",
+			"Zulu",
+		]);
+		const lists = fetchMock.mock.calls.filter(([u]) => String(u).startsWith("/api/projects"));
+		expect(lists.map(([u]) => u)).toEqual(["/api/projects?orderBy=recent"]);
+	});
+});
+
 describe("ProjectList — archived projects (PROJ-649)", () => {
 	it("does not request archived projects by default", async () => {
 		const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve([]) });
 		vi.stubGlobal("fetch", fetchMock);
 		render(<ProjectList />);
 		await screen.findByText(/No projects yet/i);
-		expect(fetchMock).toHaveBeenCalledWith("/api/projects", expect.anything());
+		expect(fetchMock).toHaveBeenCalledWith("/api/projects?orderBy=recent", expect.anything());
 	});
 
 	it("refetches with includeArchived when the toggle is checked", async () => {
@@ -113,7 +133,10 @@ describe("ProjectList — archived projects (PROJ-649)", () => {
 		fireEvent.click(screen.getByLabelText(/Show archived/i));
 
 		await screen.findByText(/No projects yet/i);
-		expect(fetchMock).toHaveBeenCalledWith("/api/projects?includeArchived=true", expect.anything());
+		expect(fetchMock).toHaveBeenCalledWith(
+			"/api/projects?orderBy=recent&includeArchived=true",
+			expect.anything()
+		);
 	});
 
 	it("shows an Archived badge for an archived project", async () => {

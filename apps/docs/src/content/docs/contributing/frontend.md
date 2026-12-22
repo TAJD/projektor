@@ -53,6 +53,12 @@ switch. `?id=` is reserved for a page's own entity (an issue on `/issues/view`, 
 is never used for project identity in newly-written links — the resolver still accepts it (along
 with `?project=`) on read, for backward compatibility with existing shared URLs.
 
+## Recently viewed projects
+
+`ProjectNav` records that the user opened its project, through `useRecordProjectView`, which
+feeds `orderBy=recent` on the project lists (PROJ-1197). A project page without `ProjectNav`,
+such as a wiki page, must call the hook itself.
+
 ## Active tab
 
 `ProjectNav` marks the tab whose path matches `window.location.pathname`, ignoring a

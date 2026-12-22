@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { useAccessGate } from "../utils/access-gate";
-import { apiFetch } from "../utils/api-client";
+import { apiFetch, PROJECTS_PATH } from "../utils/api-client";
 import { projectBadgeStyle } from "../utils/project-color";
 import { usePublicViewer } from "../utils/public-viewer";
 import AccessPending from "./AccessPending";
@@ -302,7 +302,7 @@ export default function ProjectList({ workspaceSlug }: { workspaceSlug?: string 
 		setLoading(true);
 		setError(null);
 
-		const path = showArchived ? "/api/projects?includeArchived=true" : "/api/projects";
+		const path = showArchived ? `${PROJECTS_PATH}&includeArchived=true` : PROJECTS_PATH;
 		apiFetch<Project[]>(path, { workspaceSlug })
 			.then((data) => setProjects(Array.isArray(data) ? data : []))
 			.catch((e) => setError(String(e)))

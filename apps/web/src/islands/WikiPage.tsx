@@ -5,11 +5,12 @@ import {
 	ensureProjectResolved,
 	resolvedProjectId,
 	useProjectPickerRedirect,
+	useRecordProjectView,
 } from "../lib/project-context";
 import { slugify } from "../lib/slugify";
 import { safeDecodeURIComponent } from "../lib/urls";
 import { useAccessGate } from "../utils/access-gate";
-import { ApiError, apiFetch, undeleteWikiPage } from "../utils/api-client";
+import { ApiError, apiFetch, PROJECTS_PATH, undeleteWikiPage } from "../utils/api-client";
 import { getBrandName } from "../utils/brand";
 import { formatUnixDate } from "../utils/date-input";
 import { hydrateLinkCards } from "../utils/link-cards";
@@ -707,7 +708,7 @@ function useProjects(workspaceSlug: string | undefined) {
 	const [projects, setProjects] = useState<ProjectOption[]>([]);
 
 	useEffect(() => {
-		apiFetch<ProjectOption[]>("/api/projects", { workspaceSlug })
+		apiFetch<ProjectOption[]>(PROJECTS_PATH, { workspaceSlug })
 			.then((list) => setProjects(Array.isArray(list) ? list : []))
 			.catch(() => {});
 	}, [workspaceSlug]);
@@ -4329,6 +4330,7 @@ function useWikiPageState(
 		slug
 	);
 	const projectId = scope ?? "";
+	useRecordProjectView(workspaceSlug, projectId);
 	// PROJ-807: the "moved to trash" Undo toast shown after a delete.
 	const [undoToast, setUndoToast] = useState<UndoToast | null>(null);
 	const { pageTree, pageMap, treeLoading, fetchTree } = useWikiTree(workspaceSlug, scope);

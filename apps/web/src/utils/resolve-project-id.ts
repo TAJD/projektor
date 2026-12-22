@@ -1,7 +1,8 @@
-import { apiFetch } from "./api-client";
+import { apiFetch, PROJECTS_PATH } from "./api-client";
 
 export interface ProjectIdCandidate {
 	id: string;
+	name?: string;
 }
 
 export interface ResolveProjectIdResult<T extends ProjectIdCandidate> {
@@ -25,11 +26,14 @@ export function persistProjectId(id: string, updateUrl = true): void {
 	}
 }
 
+/** The project list by name, for pickers and lookups. */
 export async function fetchProjects<T extends ProjectIdCandidate>(
 	workspaceSlug: string | undefined
 ): Promise<T[]> {
-	const list = await apiFetch<T[]>("/api/projects", { workspaceSlug });
-	return Array.isArray(list) ? list : [];
+	const list = await apiFetch<T[]>(PROJECTS_PATH, { workspaceSlug });
+	return Array.isArray(list)
+		? [...list].sort((a, b) => (a.name ?? "").localeCompare(b.name ?? ""))
+		: [];
 }
 
 export function matchProjectId<T extends ProjectIdCandidate>(

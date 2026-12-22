@@ -10,6 +10,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/pre
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { __resetProjectStoreForTests, currentProject, projectReady } from "../lib/project-context";
 import * as markdownUtils from "../utils/markdown";
+import ProjectNav from "./ProjectNav";
 import WikiPage, { assignHeadingIds, type ServerDraft, type WikiPageData } from "./WikiPage";
 
 vi.mock("./LazyMarkdownEditor", async () => {
@@ -558,6 +559,53 @@ describe("WikiPage — project scope control (PROJ-352, PROJ-742)", () => {
 		fireEvent.click(scope);
 		expect(await screen.findByRole("option", { name: /PROJ — Projektor/i })).toBeTruthy();
 		expect(screen.queryByRole("option", { name: /Workspace/i })).toBeNull();
+	});
+
+	it("lists the scope options most recently viewed first, as the API orders them (PROJ-1197)", async () => {
+		const byName = [
+			{ id: "p1", key: "PROJ", name: "Projektor" },
+			{ id: "p2", key: "ZULU", name: "Zulu" },
+		];
+		vi.stubGlobal(
+			"fetch",
+			vi.fn().mockImplementation((url: string) => {
+				const u = String(url);
+				let body: unknown = PAGE;
+				if (u === "/api/projects?orderBy=recent") body = [...byName].reverse();
+				else if (u.includes("/revisions") || u.includes("/tree")) body = [];
+				return Promise.resolve({ ok: true, json: () => Promise.resolve(body) });
+			})
+		);
+		history.replaceState(null, "", "?projectId=p1");
+		render(<WikiPage slug="my-page" />);
+		const scope = await screen.findByRole("combobox", { name: "Wiki project scope" });
+		await waitFor(() => expect(scope.textContent).toMatch(/PROJ — Projektor/i));
+		fireEvent.click(scope);
+		await screen.findByRole("option", { name: /ZULU/ });
+		expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual([
+			"ZULU — Zulu",
+			"PROJ — Projektor",
+		]);
+	});
+
+	it("shares one project-list request between the header, the gate and the switcher (PROJ-1197)", async () => {
+		history.replaceState(null, "", "/wiki?projectId=p1");
+		mockFetchWikiWithProjects(PAGE);
+		render(
+			<>
+				<ProjectNav />
+				<WikiPage />
+			</>
+		);
+		const scope = await screen.findByRole("combobox", { name: "Wiki project scope" });
+		await waitFor(() => expect(scope.textContent).toMatch(/PROJ — Projektor/i));
+		expect(requestedUrls.filter((u) => /\/api\/projects(\?|$)/.test(u))).toHaveLength(1);
+	});
+
+	it("records the page's project as viewed: a wiki page has no ProjectNav (PROJ-1197)", async () => {
+		mockFetchWikiWithProjects({ ...PAGE, project_id: "p1" });
+		render(<WikiPage slug="my-page" />);
+		await waitFor(() => expect(requestedUrls).toContain("/api/projects/p1/view"));
 	});
 
 	it("never fetches the tree unscoped before the project resolves", async () => {

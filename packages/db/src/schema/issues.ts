@@ -1,3 +1,4 @@
+import { desc } from "drizzle-orm";
 import {
 	index,
 	integer,
@@ -41,6 +42,31 @@ export const projects = sqliteTable(
 	(t) => ({
 		wsIdx: index("projects_workspace_idx").on(t.workspaceId),
 		slugIdx: index("projects_workspace_slug_idx").on(t.workspaceId, t.slug),
+	})
+);
+
+// PROJ-1197: when each user last opened each project, for orderBy "recent".
+export const projectViews = sqliteTable(
+	"project_views",
+	{
+		userId: text("user_id")
+			.notNull()
+			.references(() => users.id, { onDelete: "cascade" }),
+		projectId: text("project_id")
+			.notNull()
+			.references(() => projects.id, { onDelete: "cascade" }),
+		workspaceId: text("workspace_id")
+			.notNull()
+			.references(() => workspaces.id, { onDelete: "cascade" }),
+		viewedAt: integer("viewed_at").notNull(),
+	},
+	(t) => ({
+		pk: primaryKey({ columns: [t.userId, t.projectId] }),
+		userWsViewedIdx: index("project_views_user_ws_viewed_idx").on(
+			t.userId,
+			t.workspaceId,
+			desc(t.viewedAt)
+		),
 	})
 );
 

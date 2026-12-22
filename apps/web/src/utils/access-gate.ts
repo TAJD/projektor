@@ -1,5 +1,5 @@
 import { useEffect, useState } from "preact/hooks";
-import { apiFetch } from "./api-client";
+import { apiFetch, PROJECTS_PATH } from "./api-client";
 import { resolveWorkspaceSlug } from "./workspace";
 
 // PROJ-315: a non-admin member with no group grants sees an empty list on every
@@ -21,7 +21,7 @@ export function useAccessGate(workspaceSlug?: string): AccessGate {
 		const slug = resolveWorkspaceSlug(workspaceSlug);
 
 		Promise.all([
-			apiFetch<unknown[]>("/api/projects", { workspaceSlug }),
+			apiFetch<unknown[]>(PROJECTS_PATH, { workspaceSlug }),
 			slug
 				? apiFetch<{ currentUserRole?: string }>(`/api/workspaces/${slug}`, {
 						workspaceSlug: slug,

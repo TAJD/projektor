@@ -1,7 +1,7 @@
 import { drizzle, schema } from "@projektor/db";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { IdSchema } from "../schemas/common";
-import { CreateProjectSchema, UpdateProjectSchema } from "../schemas/projects";
+import { CreateProjectSchema, type ProjectOrderBy, UpdateProjectSchema } from "../schemas/projects";
 import {
 	effectiveProjectRole,
 	isWorkspaceAdmin,
@@ -27,7 +27,59 @@ async function invalidateProjectsCache(ctx: ServiceCtx) {
 
 export async function listProjects(
 	ctx: ServiceCtx,
-	opts: { includeArchived?: boolean; writable?: boolean } = {}
+	opts: { includeArchived?: boolean; writable?: boolean; orderBy?: ProjectOrderBy } = {}
+) {
+	const rows = (await listProjectsByName(ctx, opts)) as Array<{ id: string }>;
+	return opts.orderBy === "recent" ? sortByRecentView(ctx, rows) : rows;
+}
+
+// Applied after the by-name read: owner/admin rows come from a cache the whole workspace
+// shares, so a per-user order must never be written back into it.
+async function sortByRecentView<T extends { id: string }>(ctx: ServiceCtx, rows: readonly T[]) {
+	const views = await drizzle(ctx.db, { schema })
+		.select({
+			projectId: schema.projectViews.projectId,
+			viewedAt: schema.projectViews.viewedAt,
+		})
+		.from(schema.projectViews)
+		.where(
+			and(
+				eq(schema.projectViews.userId, ctx.userId),
+				eq(schema.projectViews.workspaceId, ctx.workspaceId)
+			)
+		);
+	const viewedAt = new Map(views.map((v) => [v.projectId, Number(v.viewedAt)]));
+	const at = (row: T) => viewedAt.get(row.id) ?? 0;
+	// The sort is stable, so ties and unviewed projects keep the by-name order.
+	return [...rows].sort((a, b) => at(b) - at(a));
+}
+
+const PROJECT_VIEW_THROTTLE_SECONDS = 300;
+
+export async function recordProjectView(ctx: ServiceCtx, id: string): Promise<void> {
+	// An agent's calls must not reorder its user's list, and every anonymous visitor is the
+	// same user, so there is no personal order to keep.
+	if (ctx.authKind !== "human" || ctx.auth?.method === "public") return;
+	await getProject(ctx, id);
+	const now = Math.floor(Date.now() / 1000);
+	await ctx.db
+		.prepare(
+			`INSERT INTO project_views (user_id, project_id, workspace_id, viewed_at)
+			 VALUES (?1, ?2, ?3, ?4)
+			 ON CONFLICT (user_id, project_id) DO UPDATE SET viewed_at = excluded.viewed_at
+			 WHERE project_views.viewed_at <= ?4 - ${PROJECT_VIEW_THROTTLE_SECONDS}
+			    -- Switching back to a project must put it first again, however soon.
+			    OR project_views.viewed_at < (
+			         SELECT MAX(v.viewed_at) FROM project_views v
+			         WHERE v.user_id = ?1 AND v.workspace_id = ?3)`
+		)
+		.bind(ctx.userId, id, ctx.workspaceId, now)
+		.run();
+}
+
+async function listProjectsByName(
+	ctx: ServiceCtx,
+	opts: { includeArchived?: boolean; writable?: boolean }
 ) {
 	const orm = drizzle(ctx.db, { schema });
 	const includeArchived = opts.includeArchived ?? false;
@@ -116,7 +168,8 @@ export async function listProjectsAcrossWorkspaces(
 	userId: string,
 	db: D1Database,
 	includeArchived = false,
-	workspaceId?: string
+	workspaceId?: string,
+	orderBy: ProjectOrderBy = "name"
 ): Promise<ProjectSummary[]> {
 	const rows = await db
 		.prepare(
@@ -155,7 +208,11 @@ export async function listProjectsAcrossWorkspaces(
         ${workspaceId ? "AND p.workspace_id = ?" : ""}
       GROUP BY p.id, p.name, p.key, p.slug, p.description, p.color, p.archived_at, p.created_at, p.updated_at,
                w.id, w.name, w.slug
-      ORDER BY w.slug, p.name`
+      ORDER BY ${
+				orderBy === "recent"
+					? "(SELECT pv.viewed_at FROM project_views pv WHERE pv.user_id = wm.user_id AND pv.project_id = p.id) DESC, p.name, w.slug"
+					: "w.slug, p.name"
+			}`
 		)
 		.bind(...(workspaceId ? [userId, userId, workspaceId] : [userId, userId]))
 		.all<ProjectSummary>();
@@ -412,6 +469,7 @@ const PROJECT_CLEANUP_SQL: readonly string[] = [
 	// Project-level rows.
 	"DELETE FROM sprints WHERE project_id = ?1 AND workspace_id = ?2",
 	"DELETE FROM group_project_grants WHERE project_id = ?1",
+	"DELETE FROM project_views WHERE project_id = ?1 AND workspace_id = ?2",
 	"DELETE FROM feedback WHERE project_id = ?1 AND workspace_id = ?2",
 	"DELETE FROM feedback_sources WHERE project_id = ?1 AND workspace_id = ?2",
 	"DELETE FROM custom_field_definitions WHERE project_id = ?1 AND workspace_id = ?2",

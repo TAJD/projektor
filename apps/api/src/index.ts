@@ -62,8 +62,9 @@ import { toolUsageRouter } from "./routes/tool-usage";
 import { wikiRouter } from "./routes/wiki";
 import { workflowRouter } from "./routes/workflow";
 import { workspaceRootRouter, workspacesRouter } from "./routes/workspaces";
+import { ProjectOrderBySchema } from "./schemas/projects";
 import { seedDefaultCustomFields } from "./services/custom-fields";
-import { ServiceError } from "./services/errors";
+import { ServiceError, ValidationError } from "./services/errors";
 import { listProjectsAcrossWorkspaces } from "./services/projects";
 import { runRankRebalance } from "./services/rank-rebalance";
 import { seedDefaultTaskStatuses } from "./services/task-statuses";
@@ -259,11 +260,24 @@ app.use("/api/workspaces/:slug/*", authMiddleware, workspaceMiddleware, pathWork
 app.get("/api/projects", authMiddleware, etagMiddleware, optionalWorkspaceMiddleware, async (c) => {
 	const user = c.get("user") as { id: string };
 	const includeArchived = c.req.query("includeArchived") === "true";
+	const orderBy = ProjectOrderBySchema.optional().safeParse(c.req.query("orderBy") || undefined);
 	const workspace = c.get("workspace") as { id: string } | undefined;
 	const workspaceId = workspace?.id ?? c.get("tokenWorkspaceId") ?? undefined;
 	try {
+		if (!orderBy.success) {
+			throw new ValidationError({
+				formErrors: [],
+				fieldErrors: { orderBy: orderBy.error.flatten().formErrors },
+			});
+		}
 		return c.json(
-			await listProjectsAcrossWorkspaces(user.id, c.env.DB, includeArchived, workspaceId)
+			await listProjectsAcrossWorkspaces(
+				user.id,
+				c.env.DB,
+				includeArchived,
+				workspaceId,
+				orderBy.data
+			)
 		);
 	} catch (e) {
 		return serviceErrToResponse(c, e);

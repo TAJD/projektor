@@ -94,6 +94,8 @@ const REST_ONLY: Record<string, string> = {
 		"PROJ-1188: daily cron maintenance called from scheduled() in index.ts, not an operation a client invokes",
 	"projects.ts:listProjectsAcrossWorkspaces":
 		"cross-workspace summary for the browser's project switcher; MCP is scoped to one workspace per endpoint",
+	"projects.ts:recordProjectView":
+		"records that a person opened a project page (PROJ-1197); an agent call would reorder its user's list",
 	"wiki-export.ts:exportWiki": "file download response, not a JSON operation",
 	"workspaces.ts:uploadWorkspaceLogo": "second half of the multipart logo-upload handshake",
 	"workspaces.ts:deleteWorkspaceLogo": "browser settings-UI action",

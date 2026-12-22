@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { readUrlProjectId, resolveProjectId } from "./resolve-project-id";
+import { fetchProjects, readUrlProjectId, resolveProjectId } from "./resolve-project-id";
 
 const PROJECTS = [
 	{ id: "p1", key: "PROJ", name: "Projektor" },
@@ -33,6 +33,13 @@ describe("readUrlProjectId", () => {
 
 	it("returns null when neither param is present", () => {
 		expect(readUrlProjectId()).toBeNull();
+	});
+});
+
+describe("fetchProjects", () => {
+	it("returns the projects by name, whatever order the API sent", async () => {
+		mockProjects();
+		expect((await fetchProjects(undefined)).map((p) => p.name)).toEqual(["Other", "Projektor"]);
 	});
 });
 
