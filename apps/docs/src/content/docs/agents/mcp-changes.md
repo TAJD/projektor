@@ -11,7 +11,7 @@ against an older release may rely on fields or errors that have since changed. T
 lists those changes, newest first. The REST API (`/api/*`) is not covered here: its rows
 keep the full shape.
 
-## Unreleased
+## v0.16.5
 
 - **Agent-coordination writes need edit access** (PROJ-1211). `post_message`,
   `register_agent`, `start_work`, `finish_work`, `heartbeat_agent`, `end_agent`,
