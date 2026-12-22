@@ -19,7 +19,9 @@ type Outcome = { status: "ok" | "forbidden" | "other"; value: Record<string, unk
 
 const PATH = "src/held.ts";
 
-const REST: Record<string, (a: Args) => [string, Args]> = {
+const REST: Record<string, (a: Args) => [string, Args, "PATCH"?]> = {
+	create_issue: (a) => ["/api/issues", a],
+	update_issue: ({ id, ...a }) => [`/api/issues/${id}`, a, "PATCH"],
 	post_message: (a) => ["/api/agent-messages", a],
 	register_agent: (a) => ["/api/agents", a],
 	start_work: (a) => ["/api/agents/start-work", a],
@@ -52,9 +54,9 @@ describe.each(["REST", "MCP"] as const)("PROJ-1211: coordination writes over %s"
 
 	async function call(token: string, op: string, args: Args): Promise<Outcome> {
 		if (transport === "REST") {
-			const [path, body] = REST[op](args);
+			const [path, body, method = "POST"] = REST[op](args);
 			const res = await SELF.fetch(`http://localhost${path}`, {
-				method: "POST",
+				method,
 				headers: authHeaders(token, ws.workspace.slug),
 				body: JSON.stringify(body),
 			});
@@ -101,9 +103,20 @@ describe.each(["REST", "MCP"] as const)("PROJ-1211: coordination writes over %s"
 		["register_agent", { name: "x", issueId }],
 		["register_agent", { name: "x" }],
 		["start_work", { name: "x", issue: startIssueId }],
-		["claim_issue", { issueId: freeIssueId, agentId: sessionId }],
 		["claim_files", { issueId, paths: ["src/new.ts"] }],
 		["claim_files", { issueId: freeIssueId, paths: [PATH], force: true }],
+		...asSession(),
+		...control(),
+	];
+
+	// Writes made in the session's name.
+	const asSession = (): Array<[string, Args]> => [
+		["post_message", { body: "hi", agentId: sessionId }],
+		["claim_issue", { issueId: freeIssueId, agentId: sessionId }],
+		["claim_files", { issueId, paths: ["src/named.ts"], agentId: sessionId }],
+	];
+
+	const control = (): Array<[string, Args]> => [
 		["heartbeat_agent", { id: sessionId }],
 		["end_agent", { id: sessionId }],
 		["finish_work", { sessionId, issue: issueId }],
@@ -112,8 +125,6 @@ describe.each(["REST", "MCP"] as const)("PROJ-1211: coordination writes over %s"
 		["release_files", { issueId }],
 		["release_files", { agentId: sessionId }],
 	];
-
-	const control = (): Array<[string, Args]> => writes().slice(9);
 
 	beforeEach(async () => {
 		ws = await seedWorkspaceRoles();
@@ -168,16 +179,17 @@ describe.each(["REST", "MCP"] as const)("PROJ-1211: coordination writes over %s"
 			const r = await call(ws.member.token, op, args);
 			expect(r.status, `${op} ${JSON.stringify(args)} ${JSON.stringify(r.value)}`).toBe("ok");
 		};
-		for (const [op, args] of writes().slice(0, 10)) await ok(op, args);
+		for (const [op, args] of writes().slice(0, -control().length)) await ok(op, args);
+		await ok("heartbeat_agent", { id: sessionId });
 		await ok("release_issue", { issueId });
 		await ok("release_files", { paths: [PATH] });
 		await ok("end_agent", { id: sessionId });
 		await ok("finish_work", { sessionId, issue: issueId });
 	});
 
-	it("another member cannot heartbeat, end or release the session, lease or claims", async () => {
+	it("another member cannot act as, heartbeat, end or release the session and what it holds", async () => {
 		const before = await state();
-		for (const [op, args] of control()) {
+		for (const [op, args] of [...asSession(), ...control()]) {
 			// By issueId alone, release_files only ever takes the caller's own claims.
 			const ownOnly = op === "release_files" && "issueId" in args;
 			const { status } = await call(other, op, args);
@@ -203,19 +215,60 @@ describe.each(["REST", "MCP"] as const)("PROJ-1211: coordination writes over %s"
 		}
 	});
 
-	it("naming another user's session on a write does not heartbeat it", async () => {
+	it("only the session's user can move its heartbeat through update_issue or create_issue", async () => {
 		const stale = Math.floor(Date.now() / 1000) - 60;
-		await env.DB.prepare("UPDATE agent_sessions SET last_heartbeat_at = ? WHERE id = ?")
-			.bind(stale, sessionId)
-			.run();
-		await call(other, "post_message", { body: "hi", agentId: sessionId });
-		await call(other, "claim_files", { issueId, paths: ["src/b.ts"], agentId: sessionId });
-		const row = await env.DB.prepare(
-			"SELECT last_heartbeat_at AS at FROM agent_sessions WHERE id = ?"
-		)
+		const heartbeatAfter = async (token: string, op: string, args: Args) => {
+			await env.DB.prepare("UPDATE agent_sessions SET last_heartbeat_at = ? WHERE id = ?")
+				.bind(stale, sessionId)
+				.run();
+			const r = await call(token, op, { ...args, agentSessionId: sessionId });
+			expect(r.status, `${op} ${JSON.stringify(r.value)}`).toBe("ok");
+			const row = await env.DB.prepare(
+				"SELECT last_heartbeat_at AS at FROM agent_sessions WHERE id = ?"
+			)
+				.bind(sessionId)
+				.first<{ at: number }>();
+			return row?.at;
+		};
+		for (const [op, args] of [
+			["update_issue", { id: issueId, priority: "high" }],
+			["create_issue", { projectId, title: "t" }],
+		] as const) {
+			expect(await heartbeatAfter(other, op, args), op).toBe(stale);
+			expect(await heartbeatAfter(ws.member.token, op, args), op).toBeGreaterThan(stale);
+		}
+	});
+
+	it("a session with no recorded user belongs to the credential that registered it", async () => {
+		await env.DB.prepare("UPDATE agent_sessions SET user_id = NULL WHERE id = ?")
 			.bind(sessionId)
-			.first<{ at: number }>();
-		expect(row?.at).toBe(stale);
+			.run();
+		const sameUser = await seedToken(ws.workspace.id, ws.member.user.id);
+		for (const token of [sameUser, other]) {
+			expect((await call(token, "heartbeat_agent", { id: sessionId })).status).toBe("forbidden");
+		}
+		expect((await call(ws.member.token, "heartbeat_agent", { id: sessionId })).status).toBe("ok");
+
+		await env.DB.prepare("UPDATE agent_sessions SET credential_id = NULL WHERE id = ?")
+			.bind(sessionId)
+			.run();
+		expect((await call(ws.member.token, "heartbeat_agent", { id: sessionId })).status).toBe(
+			"forbidden"
+		);
+	});
+
+	it("claim_files force cannot override a claim in a project the caller only views", async () => {
+		const readOnly = (await seedProject(ws.workspace.id, "RO")).id;
+		await seedGroupGrant(ws.workspace.id, ws.member.user.id, readOnly, "viewer");
+		const held = (await seedIssue(ws.workspace.id, readOnly, ws.owner.user.id)).id;
+		const args = { paths: ["src/theirs.ts"] };
+		expect((await call(admin, "claim_files", { issueId: held, ...args })).status).toBe("ok");
+		const before = await state();
+
+		const forced = await call(ws.member.token, "claim_files", { issueId, ...args, force: true });
+
+		expect(forced.status).not.toBe("ok");
+		expect(await state()).toEqual(before);
 	});
 
 	it("claim_files force takes over another user's claim and leaves a record", async () => {

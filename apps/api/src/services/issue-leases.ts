@@ -76,7 +76,12 @@ interface ClaimReadState {
 		claimedAt: number;
 		live: boolean;
 	} | null;
-	session: { status: string; heartbeat: number; credential_id: string | null } | null;
+	session: {
+		status: string;
+		heartbeat: number;
+		credential_id: string | null;
+		user_id: string | null;
+	} | null;
 }
 
 function visibleIssueClause(ctx: ServiceCtx, column: string): { sql: string; params: unknown[] } {
@@ -117,7 +122,7 @@ export async function readLeaseClaimState(
 		statements.push(
 			ctx.db
 				.prepare(
-					"SELECT status, last_heartbeat_at AS heartbeat, credential_id FROM agent_sessions WHERE id = ? AND workspace_id = ?"
+					"SELECT status, last_heartbeat_at AS heartbeat, credential_id, user_id FROM agent_sessions WHERE id = ? AND workspace_id = ?"
 				)
 				.bind(agentId, ctx.workspaceId)
 		);
@@ -162,6 +167,10 @@ export function assertSessionUsable(
 ): { revived: boolean } {
 	const session = state.session;
 	if (!session) throw new NotFoundError("Agent session not found");
+	assertControlsSession(ctx, {
+		userId: session.user_id,
+		credentialId: session.credential_id,
+	});
 	if (session.status !== "active") {
 		throw new ValidationError({
 			formErrors: ["Agent session has ended — start a new one with start_work or register_agent"],
@@ -414,14 +423,18 @@ export async function releaseIssue(ctx: ServiceCtx, raw: unknown) {
 	if (agentId) conditions.push(eq(schema.issueLeases.agentSessionId, agentId));
 
 	const active = await orm
-		.select({ id: schema.issueLeases.id, userId: schema.agentSessions.userId })
+		.select({
+			id: schema.issueLeases.id,
+			userId: schema.agentSessions.userId,
+			credentialId: schema.agentSessions.credentialId,
+		})
 		.from(schema.issueLeases)
 		.innerJoin(schema.agentSessions, eq(schema.issueLeases.agentSessionId, schema.agentSessions.id))
 		.where(and(...conditions))
 		.get();
 	if (!active) throw new NotFoundError("No active lease on this issue");
 
-	assertControlsSession(ctx, active.userId);
+	assertControlsSession(ctx, active);
 
 	await orm
 		.update(schema.issueLeases)

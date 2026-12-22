@@ -228,7 +228,11 @@ async function assertSessionControl(ctx: ServiceCtx, id: string): Promise<void> 
 	// Admins control every session; the write that follows 404s an unknown one.
 	if (isWorkspaceAdmin(ctx.role)) return;
 	const session = await drizzle(ctx.db, { schema })
-		.select({ userId: schema.agentSessions.userId, projectId: schema.issues.projectId })
+		.select({
+			userId: schema.agentSessions.userId,
+			credentialId: schema.agentSessions.credentialId,
+			projectId: schema.issues.projectId,
+		})
 		.from(schema.agentSessions)
 		.leftJoin(
 			schema.issues,
@@ -250,7 +254,7 @@ async function assertSessionControl(ctx: ServiceCtx, id: string): Promise<void> 
 	} else {
 		assertWorkspaceWrite(ctx);
 	}
-	assertControlsSession(ctx, session.userId);
+	assertControlsSession(ctx, session);
 }
 
 export async function heartbeatAgent(ctx: ServiceCtx, raw: unknown) {

@@ -22,14 +22,17 @@ keep the full shape.
 - **A session, its lease and its claims belong to the user who registered it**
   (PROJ-1211). Only that user, with any of their tokens or connected apps, or a workspace
   owner or admin can call `heartbeat_agent`, `end_agent`, `finish_work`, `release_issue`
-  or `release_files` against them. Naming another user's session on `post_message`,
-  `claim_issue` or `claim_files` no longer refreshes its heartbeat. To take over a stuck
-  agent's files, use `claim_files` with `force: true`, which needs edit access to the
-  project and is recorded on both issues' channels.
-- **Some sessions that were open during the upgrade need re-registering** (PROJ-1211).
-  A session registered through a connected app (OAuth) or a browser has no recorded
-  user, so only an owner or admin can control it. Call `register_agent` or `start_work`
-  again.
+  or `release_files` against them, or name the session as `agentId` on `post_message`,
+  `claim_issue` or `claim_files`. To take over a stuck agent's files, use `claim_files`
+  with `force: true`. It needs edit access to both your issue's project and the holder's,
+  and is recorded on both issues' channels.
+- **`agentSessionId` on `create_issue` and `update_issue` only refreshes your own
+  session's heartbeat** (PROJ-1211). Another user's session is still accepted for
+  attribution.
+- **Browser-registered sessions that were open during the upgrade need re-registering**
+  (PROJ-1211). They have no recorded user, so only an owner or admin can control them.
+  A session registered through a connected app (OAuth) before the upgrade stays usable
+  through that same connection.
 - **Anonymous visitors to a `PUBLIC_READ_ONLY` instance can only read** (PROJ-1210). Every
   tool that isn't a read, `create_workspace` and `compose_playbook` included, returns a
   `forbidden` error for them, whatever role or grant the shared public viewer holds.

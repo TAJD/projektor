@@ -2,7 +2,7 @@ import { drizzle, schema } from "@projektor/db";
 import { and, asc, desc, eq, gte, type SQL, sql } from "drizzle-orm";
 import { ListMessagesSchema, PostMessageSchema } from "../schemas/agent-messages";
 import { assertProjectAccess, isWorkspaceAdmin } from "./access";
-import { assertWorkspaceWrite } from "./agent-identity";
+import { assertControlsSessionId, assertWorkspaceWrite } from "./agent-identity";
 import { NotFoundError, ValidationError } from "./errors";
 import { buildTouchAgentHeartbeatStatement } from "./issue-leases";
 import { assertIssueEditAccess, resolveMessageScope } from "./issue-ref";
@@ -93,6 +93,7 @@ export async function postMessage(ctx: ServiceCtx, raw: unknown) {
 	const { agentId, body } = result.data;
 	const scope = await resolveMessageScope(ctx, result.data);
 	await assertScopeWrite(ctx, scope);
+	if (agentId) await assertControlsSessionId(ctx, agentId);
 
 	const guard = agentId
 		? {
