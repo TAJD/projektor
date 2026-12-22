@@ -1024,7 +1024,7 @@ export async function getIssue(ctx: ServiceCtx, raw: unknown) {
 			buildIssueFeedbackStatement(ctx, issueId),
 		]);
 
-	const feedback = mapIssueFeedback(feedbackResult.results);
+	const feedback = mapIssueFeedback(ctx, feedbackResult.results);
 
 	return {
 		...issueRecord,

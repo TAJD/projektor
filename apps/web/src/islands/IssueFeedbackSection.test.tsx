@@ -4,6 +4,7 @@ import { IssueFeedbackSection } from "./IssueFeedbackSection";
 
 const item = (n: number, over: Record<string, unknown> = {}) => ({
 	id: `f${n}`,
+	projectId: "p 1",
 	rating: 4,
 	ratingScale: "five_star",
 	body: `Comment ${n}`,
@@ -17,14 +18,12 @@ const item = (n: number, over: Record<string, unknown> = {}) => ({
 
 describe("IssueFeedbackSection", () => {
 	it("renders nothing without feedback", () => {
-		const { container } = render(<IssueFeedbackSection feedback={undefined} projectId="p1" />);
+		const { container } = render(<IssueFeedbackSection feedback={undefined} />);
 		expect(container.innerHTML).toBe("");
 	});
 
 	it("renders the heading, items and a link to the inbox", () => {
-		render(
-			<IssueFeedbackSection feedback={{ total: 2, items: [item(1), item(2)] }} projectId="p 1" />
-		);
+		render(<IssueFeedbackSection feedback={{ total: 2, items: [item(1), item(2)] }} />);
 		expect(screen.getByText("Feedback (2)")).toBeTruthy();
 		expect(screen.getByText("Comment 1")).toBeTruthy();
 		expect(screen.getAllByText(/alice@example\.com · v1\.2\.0 · Widget/)).toHaveLength(2);
@@ -35,7 +34,7 @@ describe("IssueFeedbackSection", () => {
 
 	it("says when only the newest items are shown", () => {
 		const items = Array.from({ length: 20 }, (_, i) => item(i));
-		render(<IssueFeedbackSection feedback={{ total: 25, items }} projectId="p1" />);
+		render(<IssueFeedbackSection feedback={{ total: 25, items }} />);
 		expect(screen.getByText("Showing the newest 20 of 25")).toBeTruthy();
 	});
 
@@ -47,6 +46,5 @@ describe("IssueFeedbackSection", () => {
 		expect(screen.getByText(html)).toBeTruthy();
 		expect(container.querySelector("img")).toBeNull();
 		expect(container.querySelector("strong")).toBeNull();
-		expect(screen.queryByRole("link")).toBeNull();
 	});
 });

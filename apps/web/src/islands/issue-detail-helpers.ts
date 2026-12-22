@@ -59,11 +59,12 @@ export interface IssueData {
 
 export interface IssueFeedbackItem {
 	id: string;
+	projectId: string;
 	rating: number | null;
 	ratingScale: string | null;
 	body: string | null;
 	bodyTruncated?: true;
-	submitterLabel: string | null;
+	submitterLabel?: string | null;
 	appVersion: string | null;
 	sourceName: string | null;
 	status: string;

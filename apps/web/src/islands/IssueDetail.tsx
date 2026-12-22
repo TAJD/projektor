@@ -884,7 +884,7 @@ function IssueDetailView(
 						fetchIssue={props.fetchIssue}
 					/>
 
-					<IssueFeedbackSection feedback={issue.feedback} projectId={issue.project_id} />
+					<IssueFeedbackSection feedback={issue.feedback} />
 
 					<ChildIssuesSection issue={issue} childIssues={props.childIssues} />
 

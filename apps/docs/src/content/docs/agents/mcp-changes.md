@@ -14,11 +14,12 @@ keep the full shape.
 ## Unreleased
 
 - **`get_issue` returns `feedback`** (PROJ-1176) when the issue was made from user
-  feedback: `{total, items}` with the newest 20 items, each with its rating, comment,
-  sender, app version, source and status. Comments are cut to 1,000 characters and marked
-  `bodyTruncated: true`. The key is left out when there is no feedback, or none in a
+  feedback: `{total, items}` with the newest 20 items, each with its `projectId`,
+  rating, comment, sender, app version, source and status. Comments are cut to 1,000
+  characters and marked `bodyTruncated: true`. The key is left out when there is no feedback, or none in a
   project you can see. `list_issues` and `get_issues` don't return it, and naming it in
-  `get_issues`' `fields` is a validation error.
+  `get_issues`' `fields` is a validation error. `start_work` leaves it out of the issue it
+  returns: call `get_issue` for it.
 
 ## v0.16.0
 

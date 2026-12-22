@@ -4,10 +4,9 @@ import type { IssueFeedbackData } from "./issue-detail-helpers";
 
 interface Props {
 	feedback: IssueFeedbackData | undefined;
-	projectId?: string | null;
 }
 
-export function IssueFeedbackSection({ feedback, projectId }: Readonly<Props>) {
+export function IssueFeedbackSection({ feedback }: Readonly<Props>) {
 	if (!feedback) return null;
 	const { total, items } = feedback;
 	return (
@@ -45,14 +44,12 @@ export function IssueFeedbackSection({ feedback, projectId }: Readonly<Props>) {
 					Showing the newest {items.length} of {total}
 				</p>
 			)}
-			{projectId && (
-				<a
-					class="inline-block mt-2 text-sm text-accent"
-					href={`/feedback?projectId=${encodeURIComponent(projectId)}`}
-				>
-					Open the feedback inbox
-				</a>
-			)}
+			<a
+				class="inline-block mt-2 text-sm text-accent"
+				href={`/feedback?projectId=${encodeURIComponent(items[0].projectId)}`}
+			>
+				Open the feedback inbox
+			</a>
 		</section>
 	);
 }

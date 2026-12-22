@@ -88,8 +88,11 @@ async function restIssue(f: Fixture, issueId: string): Promise<Record<string, un
 	return (await res.json()) as Record<string, unknown>;
 }
 
-async function mcpIssue(
+const mcpIssue = (f: Fixture, args: Record<string, unknown>) => mcpCall(f, "get_issue", args);
+
+async function mcpCall(
 	f: Fixture,
+	name: string,
 	args: Record<string, unknown>
 ): Promise<Record<string, unknown>> {
 	await resetRateLimits();
@@ -100,7 +103,7 @@ async function mcpIssue(
 			jsonrpc: "2.0",
 			id: 1,
 			method: "tools/call",
-			params: { name: "get_issue", arguments: args },
+			params: { name, arguments: args },
 		}),
 	});
 	const body = (await res.json()) as { result?: { content?: Array<{ text: string }> } };
@@ -124,6 +127,7 @@ describe("PROJ-1176: feedback on getIssue", () => {
 			items: [
 				{
 					id: fbId,
+					projectId: f.projectId,
 					rating: 4,
 					ratingScale: "five_star",
 					body: "Great",
@@ -211,6 +215,48 @@ describe("PROJ-1176: feedback on getIssue", () => {
 		expect(asOwner.total).toBe(1);
 	});
 
+	it("hides the submitter from the anonymous public viewer only", async () => {
+		const { f, base, issueId } = await setup();
+		await seedFeedback(base, { linkedIssueId: issueId, label: "bob-secret@example.com" });
+		const viewer = await seedUser(`p-${crypto.randomUUID().slice(0, 8)}@example.com`);
+		await seedMember(f.workspaceId, viewer.id, "viewer");
+		await seedGroupGrant(f.workspaceId, viewer.id, f.projectId, "viewer");
+		const read = async (method: "public" | "access") => {
+			const ctx = {
+				...ctxFor(f, "viewer"),
+				userId: viewer.id,
+				auth: { kind: "human", method },
+			} as ServiceCtx;
+			return (await getIssue(ctx, { id: issueId })).feedback as FeedbackBlock;
+		};
+
+		const anonymous = await read("public");
+		expect(anonymous.items[0].body).toBe("Great");
+		expect(anonymous.items[0]).not.toHaveProperty("submitterLabel");
+		expect((await read("access")).items[0].submitterLabel).toBe("bob-secret@example.com");
+	});
+
+	it("start_work leaves the feedback to get_issue, over REST and MCP", async () => {
+		const { f, base, issueId } = await setup();
+		await seedFeedback(base, { linkedIssueId: issueId });
+		const second = await seedIssue(f.workspaceId, f.projectId, f.userId, { title: "Second" });
+		await seedFeedback(base, { linkedIssueId: second.id });
+
+		const viaMcp = await mcpCall(f, "start_work", { issue: issueId, name: "w1" });
+		expect(viaMcp.issue).toMatchObject({ title: "From feedback" });
+		expect(viaMcp.issue).not.toHaveProperty("feedback");
+
+		const res = await SELF.fetch("http://localhost/api/agents/start-work", {
+			method: "POST",
+			headers: authHeaders(f.token, f.slug),
+			body: JSON.stringify({ issue: second.id, name: "w2" }),
+		});
+		expect(res.status).toBe(201);
+		const viaRest = (await res.json()) as { issue: Record<string, unknown> };
+		expect(viaRest.issue).toMatchObject({ title: "Second" });
+		expect(viaRest.issue).not.toHaveProperty("feedback");
+	});
+
 	it("the shared issue carries no feedback or submitter", async () => {
 		const { f, base, issueId } = await setup();
 		await seedFeedback(base, { linkedIssueId: issueId, label: "bob-secret@example.com" });
@@ -228,6 +274,16 @@ describe("PROJ-1176: feedback on getIssue", () => {
 
 	it("reads the feedback through the linked_issue index", async () => {
 		const { f, base, issueId } = await setup();
+		// Stats gathered while no feedback is linked are what make the planner drop the index.
+		await env.DB.prepare("UPDATE feedback SET linked_issue_id = NULL").run();
+		await env.DB.prepare(
+			`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 500)
+			 INSERT INTO feedback (id, source_id, workspace_id, project_id, body, status, created_at)
+			 SELECT 'unlinked-' || i, ?, ?, ?, 'x', 'new', i FROM n`
+		)
+			.bind(base.sourceId, f.workspaceId, f.projectId)
+			.run();
+		await env.DB.prepare("ANALYZE").run();
 		await seedFeedback(base, { linkedIssueId: issueId });
 		let captured: { sql: string; args: unknown[] } | null = null;
 		const origPrepare = env.DB.prepare.bind(env.DB);

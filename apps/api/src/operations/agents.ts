@@ -65,8 +65,8 @@ export const agentOperations = [
 			"compensating cleanup: on any conflict (same errors as claim_issue/claim_files) the session is " +
 			"ended and nothing is left claimed. If the process crashes mid-call, the same claims become " +
 			"reclaimable once the session's heartbeat goes stale (120s). Returns {sessionId, leaseId, " +
-			"paths, issue}, with issue in get_issue's default shape, so no separate get_issue is needed; " +
-			"verbose:true returns the raw rows.",
+			"paths, issue}, with issue in get_issue's default shape minus feedback, so no separate get_issue is " +
+			"needed; verbose:true returns the raw rows.",
 		input: StartWorkSchema.extend({ verbose }),
 		run: async (ctx, { verbose, ...input }) => {
 			if (verbose) return startWork(ctx, input);
@@ -78,9 +78,10 @@ export const agentOperations = [
 				getIssue(ctx, issueKey),
 			]);
 			if (started.status === "rejected") throw started.reason;
-			return issue.status === "fulfilled"
-				? { ...started.value, issue: issue.value }
-				: started.value;
+			if (issue.status === "rejected") return started.value;
+			// PROJ-1176: a converted issue's body already carries the feedback text.
+			const { feedback: _, ...rest } = issue.value;
+			return { ...started.value, issue: rest };
 		},
 		mcpResult: (result, { verbose }) => {
 			if (verbose) return result;
