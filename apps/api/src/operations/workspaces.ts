@@ -106,7 +106,7 @@ export const workspaceOperations = [
 		minRole: "admin",
 		status: 201,
 		summary:
-			"Invite a user to the workspace by email. Admin+ only. Creates the user record if they do not exist yet.",
+			"Invite a user to the workspace by email. Admin+ only: an admin can invite only a member or viewer, an owner any role. Creates the user record if they do not exist yet.",
 		input: InviteMemberSchema,
 		run: (ctx, input) => inviteMember(ctx, input),
 	}),
@@ -130,7 +130,7 @@ export const workspaceOperations = [
 		tier: "write",
 		annotations: DESTRUCTIVE,
 		minRole: "owner",
-		summary: "Change a workspace member's role. Owner only.",
+		summary: "Change a workspace member's role. Owner only. The last owner can't be demoted.",
 		input: UpdateRoleSchema.extend({
 			userId: z.string().min(1).meta({ description: "ID of the user whose role to change" }),
 		}),

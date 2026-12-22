@@ -409,6 +409,7 @@ describe("PROJ-78: Workspace routes – non-owner blocked, owner allowed", () =>
 	let ownerHeaders: Record<string, string>;
 	let memberHeaders: Record<string, string>;
 	let viewerHeaders: Record<string, string>;
+	let ownerId: string;
 	let ownerEmail: string;
 	let memberEmail: string;
 
@@ -416,6 +417,7 @@ describe("PROJ-78: Workspace routes – non-owner blocked, owner allowed", () =>
 		const roles = await seedWorkspaceRoles();
 		workspaceId = roles.workspace.id;
 		slug = roles.workspace.slug;
+		ownerId = roles.owner.user.id;
 		ownerEmail = roles.owner.user.email;
 		memberEmail = roles.member.user.email;
 		ownerToken = roles.owner.token;
@@ -455,7 +457,7 @@ describe("PROJ-78: Workspace routes – non-owner blocked, owner allowed", () =>
 		expect(res.status).toBe(200);
 	});
 
-	// POST /:slug/members — owner-only invite
+	// POST /:slug/members — admin+ invite; an admin may invite only member or viewer
 
 	it("member cannot POST /api/workspaces/:slug/members (invite)", async () => {
 		const res = await SELF.fetch(`http://localhost/api/workspaces/${slug}/members`, {
@@ -473,6 +475,84 @@ describe("PROJ-78: Workspace routes – non-owner blocked, owner allowed", () =>
 			body: JSON.stringify({ email: "newbie@example.com", role: "viewer" }),
 		});
 		expect(res.status).toBe(201);
+	});
+
+	const invite = (headers: Record<string, string>, email: string, role: string) =>
+		SELF.fetch(`http://localhost/api/workspaces/${slug}/members`, {
+			method: "POST",
+			headers,
+			body: JSON.stringify({ email, role }),
+		});
+	const changeRole = (userId: string, role: string) =>
+		SELF.fetch(`http://localhost/api/workspaces/${slug}/members/${userId}`, {
+			method: "PATCH",
+			headers: ownerHeaders,
+			body: JSON.stringify({ role }),
+		});
+	const roleOf = async (email: string) =>
+		(
+			await env.DB.prepare(
+				"SELECT m.role FROM workspace_members m JOIN users u ON u.id = m.user_id WHERE m.workspace_id = ? AND u.email = ?"
+			)
+				.bind(workspaceId, email)
+				.first<{ role: string }>()
+		)?.role;
+	const seedAdminHeaders = async () => {
+		const admin = await seedUser(`admin-${crypto.randomUUID().slice(0, 8)}@example.com`);
+		await seedMember(workspaceId, admin.id, "admin");
+		return authHeaders(await seedToken(workspaceId, admin.id), slug);
+	};
+
+	it.each(["owner", "admin"])("admin cannot invite an %s (PROJ-1199)", async (role) => {
+		const res = await invite(await seedAdminHeaders(), "newbie@example.com", role);
+		expect(res.status).toBe(403);
+		expect(await roleOf("newbie@example.com")).toBeUndefined();
+	});
+
+	it("admin cannot invite an owner over MCP (PROJ-1199)", async () => {
+		const res = await mcpCall(
+			workspaceId,
+			"invite_member",
+			{ email: "newbie@example.com", role: "owner" },
+			await seedAdminHeaders()
+		);
+		expect(toolError(res)?.code).toBe("forbidden");
+		expect(await roleOf("newbie@example.com")).toBeUndefined();
+	});
+
+	it.each(["member", "viewer"])("admin CAN invite a %s (PROJ-1199)", async (role) => {
+		const res = await invite(await seedAdminHeaders(), "newbie@example.com", role);
+		expect(res.status).toBe(201);
+		expect(await roleOf("newbie@example.com")).toBe(role);
+	});
+
+	it.each(["owner", "admin"])("owner CAN invite an %s (PROJ-1199)", async (role) => {
+		const res = await invite(ownerHeaders, "newbie@example.com", role);
+		expect(res.status).toBe(201);
+		expect(await roleOf("newbie@example.com")).toBe(role);
+	});
+
+	it("admin re-invite of a removed owner is capped (PROJ-1199)", async () => {
+		const adminHeaders = await seedAdminHeaders();
+		const removed = await seedUser("removed@example.com");
+		await seedMember(workspaceId, removed.id, "owner");
+		const del = await SELF.fetch(`http://localhost/api/workspaces/${slug}/members/${removed.id}`, {
+			method: "DELETE",
+			headers: ownerHeaders,
+		});
+		expect(del.status).toBe(200);
+
+		expect((await invite(adminHeaders, removed.email, "owner")).status).toBe(403);
+		expect(await roleOf(removed.email)).toBeUndefined();
+		const tombstone = await env.DB.prepare(
+			"SELECT user_id FROM provisioning_removals WHERE workspace_id = ? AND user_id = ?"
+		)
+			.bind(workspaceId, removed.id)
+			.first();
+		expect(tombstone).not.toBeNull();
+
+		expect((await invite(adminHeaders, removed.email, "member")).status).toBe(201);
+		expect(await roleOf(removed.email)).toBe("member");
 	});
 
 	// DELETE /:slug/members/:userId — owner-only remove
@@ -549,6 +629,26 @@ describe("PROJ-78: Workspace routes – non-owner blocked, owner allowed", () =>
 			}
 		);
 		expect(res.status).toBe(200);
+	});
+
+	it("sole owner cannot demote themselves (PROJ-1199)", async () => {
+		// An owner of another workspace must not count towards this one.
+		const other = await seedWorkspaceRoles();
+		await seedMember(workspaceId, other.owner.user.id, "admin");
+
+		const res = await changeRole(ownerId, "admin");
+		expect(res.status).toBe(409);
+		expect(await roleOf(ownerEmail)).toBe("owner");
+	});
+
+	it("one of two owners CAN demote themselves (PROJ-1199)", async () => {
+		const second = await seedUser("second-owner@example.com");
+		await seedMember(workspaceId, second.id, "owner");
+
+		const res = await changeRole(ownerId, "member");
+		expect(res.status).toBe(200);
+		expect(await roleOf(ownerEmail)).toBe("member");
+		expect(await roleOf(second.email)).toBe("owner");
 	});
 
 	// GET /:slug/tokens — admin/owner only

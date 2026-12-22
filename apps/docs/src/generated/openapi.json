@@ -11195,7 +11195,7 @@
 					"workspaces"
 				],
 				"summary": "Invite a user to the workspace by email",
-				"description": "Invite a user to the workspace by email. Admin+ only. Creates the user record if they do not exist yet.",
+				"description": "Invite a user to the workspace by email. Admin+ only: an admin can invite only a member or viewer, an owner any role. Creates the user record if they do not exist yet.",
 				"parameters": [
 					{
 						"name": "slug",
@@ -11345,7 +11345,7 @@
 					"workspaces"
 				],
 				"summary": "Change a workspace member's role",
-				"description": "Change a workspace member's role. Owner only.",
+				"description": "Change a workspace member's role. Owner only. The last owner can't be demoted.",
 				"parameters": [
 					{
 						"name": "slug",
