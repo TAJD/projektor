@@ -15,7 +15,7 @@ don't run in CI.
 
 | Requirement | Detail |
 |---|---|
-| Node ≥ 22.12 | Repo engine requirement (`package.json`) |
+| Node ≥ 22.19 | Repo engine requirement (`package.json`) |
 | Playwright browsers | `pnpm --filter @projektor/web exec playwright install --with-deps chromium webkit` |
 | Dev deployment | `ENVIRONMENT=development`, `DEV_USER_EMAIL` set on the Worker |
 | Docker (Windows only) | For `mobile-webkit`, which runs in the official Playwright Linux image (see [Projects](#projects)) |

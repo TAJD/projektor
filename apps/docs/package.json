@@ -12,10 +12,10 @@
   "dependencies": {
     "@astrojs/sitemap": "^3.7.3",
     "@astrojs/starlight": "^0.41.7",
-    "astro": "^7.2.1",
+    "astro": "~7.3.8",
     "astro-mermaid": "^2.1.0",
     "mermaid": "^11.16.1",
-    "sharp": "^0.35.3"
+    "sharp": "^0.35.6"
   },
   "devDependencies": {
     "starlight-links-validator": "^0.25.3"
