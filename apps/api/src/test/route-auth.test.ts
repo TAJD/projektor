@@ -29,14 +29,19 @@ const PUBLIC_ROUTES: Record<string, string> = {
 };
 
 // Middleware takes (c, next); a terminal handler takes (c) alone.
-const routes = new Map(
-	app.routes
-		.filter((r) => r.method !== "ALL" || r.handler.length < 2)
-		.map((r) => [`${r.method} ${r.path}`, r])
-);
+// Every registration is kept: a later one for the same key must not hide an earlier one.
+const routes = app.routes
+	.filter((r) => r.handler !== authMiddleware && (r.method !== "ALL" || r.handler.length < 2))
+	.map((r) => [`${r.method} ${r.path}`, r] as const);
 
 function fill(path: string, value: string): string {
 	return path.replace(/:\w+(\{[^}]*\})?\??|\*/g, value);
+}
+
+// No rate limiter binding, so a request per route or tool reaches auth instead of a 429.
+function anonymous(path: string, init: RequestInit) {
+	const unlimited = { ...env, RATE_LIMITER: undefined };
+	return app.request(path, init, unlimited, createExecutionContext());
 }
 
 function chain(method: string, path: string): unknown[] {
@@ -51,15 +56,37 @@ function authRunsBefore(handlers: unknown[], handler: unknown): boolean {
 
 describe("every route requires authentication unless listed as public", () => {
 	it("has no unauthenticated route outside PUBLIC_ROUTES, and no stale entry in it", () => {
-		const open = [...routes]
+		const open = routes
 			.filter(([, r]) => !authRunsBefore(chain(r.method, fill(r.path, "x")), r.handler))
 			.map(([key]) => key);
-		expect(open.sort()).toEqual(Object.keys(PUBLIC_ROUTES).sort());
+		expect([...new Set(open)].sort()).toEqual(Object.keys(PUBLIC_ROUTES).sort());
+	});
+
+	// Catches what the static check cannot see: middleware that answers, or ends the chain.
+	it("answers 401 to an anonymous request for every registration not listed as public", async () => {
+		const target = (r: (typeof app.routes)[number]) =>
+			`${r.method === "ALL" ? "GET" : r.method} ${r.path}`;
+		const open = new Set(
+			app.routes.filter((r) => `${r.method} ${r.path}` in PUBLIC_ROUTES).map(target)
+		);
+		const answered: string[] = [];
+		for (const key of new Set(app.routes.map(target))) {
+			if (open.has(key)) continue;
+			const [method, path] = key.split(" ");
+			const res = await anonymous(fill(path, "x"), { method });
+			if (res.status !== 401) answered.push(`${res.status} ${key}`);
+		}
+		// Middleware-only prefixes with no handler behind them.
+		expect(answered.sort()).toEqual([
+			"404 GET /.well-known/*",
+			"404 GET /api/*",
+			"404 GET /api/feedback/*",
+		]);
 	});
 
 	it.each(["%0A", "%0D%0A"])("keeps auth on paths carrying an encoded %s", (br) => {
 		let reached = 0;
-		const bypassed = [...routes]
+		const bypassed = routes
 			.filter(([key, r]) => !(key in PUBLIC_ROUTES) && fill(r.path, "") !== r.path)
 			.filter(([, r]) => {
 				const url = `http://localhost${fill(r.path, `x${br}x`)}`;
@@ -88,26 +115,18 @@ describe("every route requires authentication unless listed as public", () => {
 
 describe("MCP without credentials", () => {
 	it("has a single entry point for every tool", () => {
-		expect([...routes.keys()].filter((k) => k.includes(" /mcp"))).toEqual([
-			"POST /mcp/:workspaceId",
-		]);
+		const mcp = routes.map(([key]) => key).filter((k) => k.includes(" /mcp"));
+		expect([...new Set(mcp)]).toEqual(["POST /mcp/:workspaceId"]);
 	});
 
 	it("refuses tools/call for every tool", async () => {
-		// No rate limiter binding, so one request per tool reaches auth instead of a 429.
-		const unlimited = { ...env, RATE_LIMITER: undefined };
 		const accepted: string[] = [];
 		for (const { name } of coreMCPTools) {
-			const res = await app.request(
-				"/mcp/x",
-				{
-					method: "POST",
-					headers: { "Content-Type": "application/json" },
-					body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name } }),
-				},
-				unlimited,
-				createExecutionContext()
-			);
+			const res = await anonymous("/mcp/x", {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name } }),
+			});
 			if (res.status !== 401) accepted.push(name);
 		}
 		expect(accepted).toEqual([]);
