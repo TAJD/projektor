@@ -11,6 +11,7 @@ import {
 import { recordActivity } from "./activity";
 import * as cache from "./cache";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "./errors";
+import { revalidateRealtimeAccess } from "./realtime";
 import type { ServiceCtx } from "./types";
 import { defaultWikiTemplateStatements } from "./wiki";
 
@@ -519,6 +520,7 @@ export async function deleteProject(ctx: ServiceCtx, id: string) {
 				: ctx.db.prepare(sql).bind(id)
 		)
 	);
+	await revalidateRealtimeAccess(ctx);
 
 	for (let i = 0; i < r2Keys.length; i += 1000) {
 		try {

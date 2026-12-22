@@ -20,6 +20,7 @@ import {
 	UnsupportedMediaTypeError,
 	ValidationError,
 } from "./errors";
+import { revalidateRealtimeAccess } from "./realtime";
 import { seedDefaultTaskStatuses } from "./task-statuses";
 import { seedDefaultTaskTypes } from "./task-types";
 import type { ServiceCtx } from "./types";
@@ -199,6 +200,7 @@ export async function removeMember(ctx: ServiceCtx, targetUserId: string) {
 	if (result.meta.changes === 0 && (await orm.$count(schema.workspaceMembers, target)) > 0) {
 		throw new ConflictError(LAST_OWNER);
 	}
+	await revalidateRealtimeAccess(ctx);
 	// PROJ-436: tombstone the removal so ensureUserProvisioned (ADMIN_EMAILS / AUTO_JOIN_ROLE /
 	// WORKSPACE_DOMAIN_MAP) doesn't silently re-add this user once their provisioning cache
 	// expires. Cleared when an owner re-invites them (inviteMember above).
@@ -233,6 +235,7 @@ export async function updateMemberRole(ctx: ServiceCtx, targetUserId: string, in
 		}
 		throw new ConflictError(LAST_OWNER);
 	}
+	await revalidateRealtimeAccess(ctx);
 	return { ok: true };
 }
 
@@ -406,6 +409,7 @@ export async function deleteWorkspace(
 			.all<{ k: string }>()
 	).results.map((r) => r.k);
 	await ctx.db.batch(WORKSPACE_CLEANUP_SQL.map((sql) => ctx.db.prepare(sql).bind(ctx.workspaceId)));
+	await revalidateRealtimeAccess(ctx);
 	for (let i = 0; i < r2Keys.length; i += 1000) {
 		try {
 			await ctx.r2.delete(r2Keys.slice(i, i + 1000));

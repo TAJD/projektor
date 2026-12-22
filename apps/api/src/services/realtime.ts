@@ -4,31 +4,17 @@ import type { ServiceCtx } from "./types";
 export type EventInput = Omit<RealtimeEvent, "workspaceId" | "timestamp">;
 
 /**
- * Dispatches a realtime event to the workspace's Durable Object hub.
- *
- * If WORKSPACE_HUB is not configured (e.g. 1-click or free-tier deployments),
- * this function is a no-op and completes immediately.
+ * Sends a request to the workspace's Durable Object hub. A no-op without WORKSPACE_HUB
+ * (e.g. 1-click or free-tier deployments), and a hub failure never fails the caller.
  */
-export async function broadcastWorkspaceEvent(ctx: ServiceCtx, event: EventInput): Promise<void> {
+async function postToHub(ctx: ServiceCtx, path: string, init: RequestInit): Promise<void> {
 	if (!ctx.workspaceHub) return;
-
-	const fullEvent: RealtimeEvent = {
-		...event,
-		workspaceId: ctx.workspaceId,
-		timestamp: Math.floor(Date.now() / 1000),
-	};
 
 	try {
 		const stub = ctx.workspaceHub.get(ctx.workspaceHub.idFromName(ctx.workspaceId));
-		const sendPromise = stub
-			.fetch("http://do/broadcast", {
-				method: "POST",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify(fullEvent),
-			})
-			.catch(() => {
-				// Prevent broadcast errors from affecting the calling service
-			});
+		const sendPromise = stub.fetch(`http://do${path}`, init).catch(() => {
+			// Prevent hub errors from affecting the calling service
+		});
 
 		if (ctx.waitUntil) {
 			ctx.waitUntil(sendPromise);
@@ -38,4 +24,23 @@ export async function broadcastWorkspaceEvent(ctx: ServiceCtx, event: EventInput
 	} catch {
 		// Durable Object dispatch failed or unavailable; swallow silently to preserve DB write integrity
 	}
+}
+
+/** Dispatches a realtime event to the workspace's hub. */
+export async function broadcastWorkspaceEvent(ctx: ServiceCtx, event: EventInput): Promise<void> {
+	const fullEvent: RealtimeEvent = {
+		...event,
+		workspaceId: ctx.workspaceId,
+		timestamp: Math.floor(Date.now() / 1000),
+	};
+	await postToHub(ctx, "/broadcast", {
+		method: "POST",
+		headers: { "Content-Type": "application/json" },
+		body: JSON.stringify(fullEvent),
+	});
+}
+
+/** Call after any write that can reduce someone's access, so open sockets re-read it. */
+export async function revalidateRealtimeAccess(ctx: ServiceCtx): Promise<void> {
+	await postToHub(ctx, "/revalidate", { method: "POST" });
 }

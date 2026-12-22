@@ -9,6 +9,7 @@ import {
 import { isWorkspaceAdmin } from "./access";
 import { recordActivity } from "./activity";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "./errors";
+import { revalidateRealtimeAccess } from "./realtime";
 import type { ServiceCtx } from "./types";
 
 function requireAdmin(ctx: ServiceCtx): void {
@@ -260,6 +261,7 @@ export async function deleteGroup(ctx: ServiceCtx, groupId: string) {
 			.prepare("DELETE FROM user_groups WHERE id = ? AND workspace_id = ?")
 			.bind(groupId, ctx.workspaceId),
 	]);
+	await revalidateRealtimeAccess(ctx);
 
 	await recordActivity(ctx, { entityType: "group", entityId: groupId, action: "deleted" });
 	return { ok: true };
@@ -311,6 +313,7 @@ export async function removeGroupMember(ctx: ServiceCtx, groupId: string, userId
 		.where(
 			and(eq(schema.userGroupMembers.groupId, groupId), eq(schema.userGroupMembers.userId, userId))
 		);
+	await revalidateRealtimeAccess(ctx);
 
 	await recordActivity(ctx, {
 		entityType: "group",
@@ -345,6 +348,7 @@ export async function setGroupGrant(ctx: ServiceCtx, groupId: string, input: unk
 			target: [schema.groupProjectGrants.groupId, schema.groupProjectGrants.projectId],
 			set: { role },
 		});
+	await revalidateRealtimeAccess(ctx);
 
 	await recordActivity(ctx, {
 		entityType: "group",
@@ -368,6 +372,7 @@ export async function removeGroupGrant(ctx: ServiceCtx, groupId: string, project
 				eq(schema.groupProjectGrants.projectId, projectId)
 			)
 		);
+	await revalidateRealtimeAccess(ctx);
 
 	await recordActivity(ctx, {
 		entityType: "group",
