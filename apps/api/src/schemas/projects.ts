@@ -1,5 +1,8 @@
 import { z } from "zod";
 
+export const ProjectOrderBySchema = z.enum(["name", "recent"]);
+export type ProjectOrderBy = z.infer<typeof ProjectOrderBySchema>;
+
 export const CreateProjectSchema = z.object({
 	name: z.string().min(1).max(100).meta({ description: "Project name, max 100 characters" }),
 	key: z

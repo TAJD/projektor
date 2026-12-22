@@ -1,5 +1,6 @@
 import { signal } from "@preact/signals";
 import { useEffect } from "preact/hooks";
+import { apiFetch } from "../utils/api-client";
 import {
 	fetchProjects,
 	matchProjectId,
@@ -64,6 +65,25 @@ export async function ensureProjectResolved(
 	projectReady.value = true;
 }
 
+const VIEW_REPEAT_MS = 5 * 60_000;
+let lastView: { projectId: string; at: number } | null = null;
+
+export function useRecordProjectView(
+	workspaceSlug: string | undefined,
+	projectId: string | null | undefined
+): void {
+	useEffect(() => {
+		if (!projectId) return;
+		if (lastView?.projectId === projectId && Date.now() - lastView.at < VIEW_REPEAT_MS) return;
+		lastView = { projectId, at: Date.now() };
+		apiFetch(`/api/projects/${encodeURIComponent(projectId)}/view`, {
+			method: "POST",
+			workspaceSlug,
+			on401: "throw",
+		}).catch((e) => console.warn("Couldn't record the project view", e));
+	}, [workspaceSlug, projectId]);
+}
+
 function projectMatchesHint(project: ProjectSummary, hint: string): boolean {
 	return project.id === hint || project.key === hint || project.slug === hint;
 }
@@ -101,6 +121,7 @@ export function __resetProjectStoreForTests(): void {
 	projectReady.value = false;
 	projectsPromise = null;
 	resolvedForHint.value = null;
+	lastView = null;
 }
 
 export function useCurrentProject(

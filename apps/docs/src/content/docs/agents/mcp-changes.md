@@ -20,6 +20,10 @@ keep the full shape.
   project you can see. `list_issues` and `get_issues` don't return it, and naming it in
   `get_issues`' `fields` is a validation error. `start_work` leaves it out of the issue it
   returns: call `get_issue` for it.
+- **`list_projects` takes `orderBy`** (PROJ-1197). `"name"`, the default, is alphabetical
+  as before. `"recent"` puts the projects you opened most recently in the web app first,
+  then the rest by name. The order is personal: it follows the user the token belongs to.
+  Calling MCP tools doesn't count as opening a project.
 
 ## v0.16.0
 

@@ -49,6 +49,7 @@ const HAND_WRITTEN: Record<string, string> = {
 	"POST /api/feedback/submit": "public feedback: ingest keyed by a source token",
 	"OPTIONS /api/feedback/submit": "public feedback: CORS preflight",
 	"GET /api/projects": "browser: cross-workspace project list for the workspace switcher",
+	"POST /api/projects/:id/view": "browser: records that a person opened a project page",
 	"GET /api/issues/:id/leases": "issue leases: per-issue alias of list_issue_leases",
 	"GET /api/projects/:id/feedback/summary": "browser: human triage dashboard (PROJ-634)",
 	"POST /api/projects/:id/feedback/bulk-mark-reviewed": "browser: human triage (PROJ-634)",

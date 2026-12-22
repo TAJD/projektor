@@ -13,7 +13,8 @@ export interface AccessGate {
 	pending: boolean;
 }
 
-export function useAccessGate(workspaceSlug?: string): AccessGate {
+// projectsPath: pass the list the page itself loads, so the two requests are shared.
+export function useAccessGate(workspaceSlug?: string, projectsPath = "/api/projects"): AccessGate {
 	const [state, setState] = useState<AccessGate>({ loading: true, pending: false });
 
 	useEffect(() => {
@@ -21,7 +22,7 @@ export function useAccessGate(workspaceSlug?: string): AccessGate {
 		const slug = resolveWorkspaceSlug(workspaceSlug);
 
 		Promise.all([
-			apiFetch<unknown[]>("/api/projects", { workspaceSlug }),
+			apiFetch<unknown[]>(projectsPath, { workspaceSlug }),
 			slug
 				? apiFetch<{ currentUserRole?: string }>(`/api/workspaces/${slug}`, {
 						workspaceSlug: slug,
@@ -45,7 +46,7 @@ export function useAccessGate(workspaceSlug?: string): AccessGate {
 		return () => {
 			cancelled = true;
 		};
-	}, [workspaceSlug]);
+	}, [workspaceSlug, projectsPath]);
 
 	return state;
 }

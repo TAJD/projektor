@@ -5,6 +5,7 @@ import {
 	type ProjectSummary,
 	resolvedProjectError,
 	URL_CANONICALISED,
+	useRecordProjectView,
 } from "../lib/project-context";
 import { projectBadgeStyle } from "../utils/project-color";
 import { Badge } from "./ui/Badge";
@@ -184,6 +185,7 @@ export default function ProjectNav({ workspaceSlug, pageLabel }: Props) {
 		!(isIssueDetail && !hint) &&
 		!(hint && project && !matchesHint(project, hint));
 	const navKey = project && navShown ? project.id : null;
+	useRecordProjectView(workspaceSlug, navKey);
 
 	useLayoutEffect(() => {
 		if (!navKey) return;

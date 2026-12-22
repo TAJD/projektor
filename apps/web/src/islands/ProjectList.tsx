@@ -292,6 +292,8 @@ function ProjectGrid({ projects }: { projects: Project[] }) {
 	);
 }
 
+const PROJECTS_PATH = "/api/projects?orderBy=recent";
+
 export default function ProjectList({ workspaceSlug }: { workspaceSlug?: string }) {
 	const [projects, setProjects] = useState<Project[]>([]);
 	const [loading, setLoading] = useState(true);
@@ -302,14 +304,14 @@ export default function ProjectList({ workspaceSlug }: { workspaceSlug?: string 
 		setLoading(true);
 		setError(null);
 
-		const path = showArchived ? "/api/projects?includeArchived=true" : "/api/projects";
+		const path = showArchived ? `${PROJECTS_PATH}&includeArchived=true` : PROJECTS_PATH;
 		apiFetch<Project[]>(path, { workspaceSlug })
 			.then((data) => setProjects(Array.isArray(data) ? data : []))
 			.catch((e) => setError(String(e)))
 			.finally(() => setLoading(false));
 	}, [workspaceSlug, showArchived]);
 
-	const gate = useAccessGate(workspaceSlug);
+	const gate = useAccessGate(workspaceSlug, PROJECTS_PATH);
 	const isPublicViewer = usePublicViewer(workspaceSlug);
 
 	const createForm = useProjectCreateForm(workspaceSlug, (p) =>

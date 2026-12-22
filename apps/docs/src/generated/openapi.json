@@ -11463,6 +11463,19 @@
 						"schema": {
 							"type": "boolean"
 						}
+					},
+					{
+						"name": "orderBy",
+						"in": "query",
+						"required": false,
+						"description": "name (default), or recent: the projects you last opened in the web app first, then the rest by name",
+						"schema": {
+							"type": "string",
+							"enum": [
+								"name",
+								"recent"
+							]
+						}
 					}
 				],
 				"responses": {
