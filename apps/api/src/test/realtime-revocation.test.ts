@@ -75,18 +75,25 @@ function deferred() {
 	return { promise, resolve };
 }
 
-/** A DB whose first query result is held back until `release()`. */
-function gatedDb() {
+/** A DB whose nth query result is held back until `release()`. */
+function gatedDb(nth = 1) {
 	const reached = deferred();
 	const gate = deferred();
-	let first = true;
+	let queries = 0;
 	const db = watchedDb(async () => {
-		if (!first) return;
-		first = false;
+		if (++queries !== nth) return;
 		reached.resolve();
 		await gate.promise;
 	});
 	return { db, reached: reached.promise, release: () => gate.resolve() };
+}
+
+/**
+ * Sequential D1 round trips, more than a competing hub task needs. A hub that let it run
+ * beside the held read would finish it in this time; a correct one leaves it queued.
+ */
+async function letCompetingTaskRun() {
+	for (let i = 0; i < 10; i++) await env.DB.prepare("SELECT 1").first();
 }
 
 function namespace(fetch: (request: Request) => Promise<Response>) {
@@ -266,6 +273,20 @@ describe("realtime access revocation (PROJ-1212)", () => {
 		expect(fresh.received).toEqual(["during", "after"]);
 	});
 
+	it("closes only the socket whose attachment cannot be stored", async () => {
+		const broken = memberSocket({ snapshotAt: 0 });
+		broken.serializeAttachment = () => {
+			throw new Error("attachment too large");
+		};
+		const healthy = memberSocket({ snapshotAt: 0 });
+		const hub = makeHub([broken, healthy]);
+
+		await emit(hub, "one", a);
+
+		expect(broken.closedWith).toBe(1011);
+		expect(healthy.received).toEqual(["one"]);
+	});
+
 	it("withholds events when the push cannot re-read access", async () => {
 		const ws = memberSocket();
 		const hub = makeHub(
@@ -292,6 +313,7 @@ describe("realtime access revocation (PROJ-1212)", () => {
 			ws as unknown as WebSocket,
 			JSON.stringify({ action: "subscribe", projects: [b] })
 		);
+		await letCompetingTaskRun();
 		release();
 		await Promise.all([broadcast, subscribe]);
 
@@ -300,7 +322,8 @@ describe("realtime access revocation (PROJ-1212)", () => {
 
 	it("does not let an older read restore access revoked while it was in flight", async () => {
 		const ws = memberSocket({ snapshotAt: 0 });
-		const { db, reached, release } = gatedDb();
+		// Hold the grants read, so the older refresh has the pre-revocation answer in hand.
+		const { db, reached, release } = gatedDb(2);
 		const hub = makeHub([ws], db);
 		const pushed = deferred();
 		const ctx = {
@@ -314,12 +337,13 @@ describe("realtime access revocation (PROJ-1212)", () => {
 
 		const first = emit(hub, "first", a);
 		await Promise.race([reached, first]);
-		const removal = removeMember(ctx, memberId);
-		await pushed.promise;
+		const removal = removeGroupGrant(ctx, groupA, a);
+		await Promise.race([pushed.promise, removal]);
+		await letCompetingTaskRun();
 		release();
 		await Promise.all([first, removal]);
 
-		expect(ws.closedWith).toBe(1008);
+		expect(ws.attachment().visibleProjectIds).toEqual([b]);
 		expect((await emit(hub, "after", a)).recipientCount).toBe(0);
 	});
 

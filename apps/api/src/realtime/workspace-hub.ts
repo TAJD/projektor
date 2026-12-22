@@ -138,20 +138,25 @@ export class WorkspaceHub {
 			const current = access.get(attachment.userId);
 			const visible = new Set(current?.projectIds);
 			const filters = attachment.filters;
-			ws.serializeAttachment({
-				...attachment,
-				role: current?.role,
-				visibleProjectIds: [...visible],
-				snapshotAt,
-				filters: filters?.projects
-					? { ...filters, projects: filters.projects.filter((id) => visible.has(id)) }
-					: filters,
-			});
-			if (current) continue;
 			try {
-				ws.close(1008, "Access revoked");
-			} catch {
-				// Already closing
+				ws.serializeAttachment({
+					...attachment,
+					role: current?.role,
+					visibleProjectIds: [...visible],
+					snapshotAt,
+					filters: filters?.projects
+						? { ...filters, projects: filters.projects.filter((id) => visible.has(id)) }
+						: filters,
+				});
+				if (!current) ws.close(1008, "Access revoked");
+			} catch (err) {
+				// An attachment over the size limit throws; it must not stop the other sockets.
+				console.error("[realtime] could not update a socket; closing it", err);
+				try {
+					ws.close(current ? 1011 : 1008, "Access refresh failed");
+				} catch {
+					// Already closing
+				}
 			}
 		}
 	}
