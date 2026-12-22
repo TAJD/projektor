@@ -11,7 +11,7 @@ against an older release may rely on fields or errors that have since changed. T
 lists those changes, newest first. The REST API (`/api/*`) is not covered here: its rows
 keep the full shape.
 
-## Unreleased
+## v0.16.3
 
 - **`get_issue` returns `feedback`** (PROJ-1176) when the issue was made from user
   feedback: `{total, items}` with the newest 20 items, each with its `projectId`,
