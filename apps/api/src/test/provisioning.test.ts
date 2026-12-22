@@ -229,6 +229,65 @@ describe("login provisioning", () => {
 	});
 });
 
+describe("PROJ-1201: automatic joining never grants owner or admin", () => {
+	async function join(slug: string, email: string, config: Partial<Env>) {
+		const ws = await seedWorkspace(slug);
+		const user = await seedUser(email);
+		await ensureUserProvisioned(
+			envWith({ ADMIN_EMAILS: "boss@example.com", DEFAULT_WORKSPACE_SLUG: slug, ...config }),
+			user
+		);
+		return memberRole(ws.id, user.id);
+	}
+
+	const viaDomain = (slug: string, role: string) => ({
+		WORKSPACE_DOMAIN_MAP: JSON.stringify({ "example.com": { slug, role } }),
+	});
+
+	it.each([
+		["owner", "viewer"],
+		["admin", "viewer"],
+		["member", "member"],
+		["viewer", "viewer"],
+	])("AUTO_JOIN_ROLE=%s joins as %s", async (configured, granted) => {
+		const role = await join(`prov-1201-auto-${configured}`, `auto-${configured}@example.com`, {
+			AUTO_JOIN_ROLE: configured,
+		});
+		expect(role).toBe(granted);
+	});
+
+	it.each([
+		["owner", "viewer"],
+		[" Admin ", "viewer"],
+		["member", "member"],
+		["viewer", "viewer"],
+	])("a domain mapping with role %j joins as %s", async (configured, granted) => {
+		const name = configured.trim().toLowerCase();
+		const slug = `prov-1201-domain-${name}`;
+		const role = await join(slug, `domain-${name}@example.com`, viaDomain(slug, configured));
+		expect(role).toBe(granted);
+	});
+
+	it("logs each refused setting once, naming it", async () => {
+		const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+		try {
+			for (const n of [1, 2]) {
+				await join(`prov-1201-log-auto-${n}`, `log-auto-${n}@example.org`, {
+					AUTO_JOIN_ROLE: "owner",
+				});
+				const slug = `prov-1201-log-domain-${n}`;
+				await join(slug, `log-domain-${n}@example.com`, viaDomain(slug, "admin"));
+			}
+			expect(errors.mock.calls.map(([message]) => String(message).split(" ")[1])).toEqual([
+				"AUTO_JOIN_ROLE",
+				"WORKSPACE_DOMAIN_MAP",
+			]);
+		} finally {
+			errors.mockRestore();
+		}
+	});
+});
+
 // PROJ-436: removeMember tombstones the removal (provisioning_removals); provisioning must
 // respect it across all three re-add paths, without affecting workspaces the user wasn't
 // removed from.

@@ -443,6 +443,11 @@ commit, and push.
   | `FILE_CLAIM_TTL_SECONDS` | How long a file claim with no agent session is held before the next claimer can take it | `86400` (24 hours) |
   | `WORKSPACE_DOMAIN_MAP` | JSON mapping an email domain to the workspace and role its non-admin users get, for example `{"example.com": {"slug": "example-team", "role": "member"}}` | unset: everyone uses the default workspace |
 
+  Automatic joining (`AUTO_JOIN_ROLE` and `WORKSPACE_DOMAIN_MAP`) never grants `owner` or
+  `admin`: either value becomes `viewer` and is logged as an error. Make owners with
+  `ADMIN_EMAILS`, and admins from the app as an owner. Memberships already granted keep
+  their role.
+
 - **Nightly cron:** the Worker's `scheduled` handler only runs if `wrangler.toml` has a
   trigger. `wrangler.example.toml` ships one; keep it if you write your own config:
 

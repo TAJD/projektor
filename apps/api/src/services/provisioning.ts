@@ -29,6 +29,20 @@ async function isRemovalTombstoned(
 const VALID_ROLES = ["owner", "admin", "member", "viewer"] as const;
 type Role = (typeof VALID_ROLES)[number];
 
+const refusedSettings = new Set<string>();
+
+// PROJ-1201: owner comes only from ADMIN_EMAILS or the app, admin only from an owner.
+function capAutomaticRole(role: Role, setting: string): Role {
+	if (role !== "owner" && role !== "admin") return role;
+	if (!refusedSettings.has(setting)) {
+		refusedSettings.add(setting);
+		console.error(
+			`[provisioning] ${setting} asks for "${role}", which automatic joining never grants; using "viewer"`
+		);
+	}
+	return "viewer";
+}
+
 export function parseEmailSet(raw?: string): Set<string> {
 	return new Set(
 		(raw ?? "")
@@ -46,7 +60,9 @@ function resolveAutoJoinRole(raw?: string): Role | null {
 	// the default workspace.
 	const v = (raw ?? "none").trim().toLowerCase();
 	if (v === "none") return null;
-	return (VALID_ROLES as readonly string[]).includes(v) ? (v as Role) : "viewer";
+	return (VALID_ROLES as readonly string[]).includes(v)
+		? capAutomaticRole(v as Role, "AUTO_JOIN_ROLE")
+		: "viewer";
 }
 
 /**
@@ -66,7 +82,7 @@ function parseDomainMapValue(v: unknown): { slug: string; role: Role } | null {
 			: "member";
 	const role = (VALID_ROLES as readonly string[]).includes(roleRaw) ? (roleRaw as Role) : "member";
 	if (!slug) return null;
-	return { slug, role };
+	return { slug, role: capAutomaticRole(role, "WORKSPACE_DOMAIN_MAP") };
 }
 
 function parseDomainMapJson(raw: string): unknown {
@@ -232,6 +248,7 @@ async function markProvisioned(env: Env, userId: string): Promise<void> {
  */
 export function resetProvisioningCacheForTests(): void {
 	inMemoryProvisionedCache.clear();
+	refusedSettings.clear();
 }
 
 /**
