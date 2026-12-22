@@ -18,6 +18,14 @@ keep the full shape.
   workspace and `create_workspace` returns a `forbidden` error. To work across
   workspaces or create one, use a personal access token minted without a workspace, or the
   web app. The REST routes behave the same way.
+- **Writing comments needs edit access to the project** (PROJ-1213). `add_comment`,
+  `update_comment` and `delete_comment` return a `forbidden` error to a caller with only a
+  viewer grant on the issue's project, their own comments included.
+- **`delete_attachment` needs write access to the owning project** (PROJ-1227). It returns
+  a `forbidden` error with only a viewer grant, and to anyone but an owner or admin for an
+  attachment on a wiki page that belongs to no project.
+- **`invite_member` starts with no group memberships** (PROJ-1226). `remove_member` now
+  removes the person from the workspace's groups, so add them again after re-inviting them.
 
 ## v0.16.5
 
