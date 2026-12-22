@@ -302,6 +302,72 @@ export async function visibleProjectIds(ctx: ServiceCtx): Promise<string[]> {
 }
 
 /**
+ * `visibleProjectIds` for many users at once, with their current workspace role, in at most
+ * three queries per 90 users. A user who is no longer a member is absent from the result.
+ */
+export async function projectAccessByUser(
+	ctx: Pick<ServiceCtx, "db" | "workspaceId">,
+	userIds: readonly string[]
+): Promise<Map<string, { role: Role; projectIds: string[] }>> {
+	const orm = drizzle(ctx.db, { schema });
+	const members = await inChunks([...new Set(userIds)], (chunk) =>
+		orm
+			.select({ userId: schema.workspaceMembers.userId, role: schema.workspaceMembers.role })
+			.from(schema.workspaceMembers)
+			.where(
+				and(
+					eq(schema.workspaceMembers.workspaceId, ctx.workspaceId),
+					inArray(schema.workspaceMembers.userId, chunk)
+				)
+			)
+	);
+	const allProjects = members.some((m) => isWorkspaceAdmin(m.role))
+		? (
+				await orm
+					.select({ id: schema.projects.id })
+					.from(schema.projects)
+					.where(eq(schema.projects.workspaceId, ctx.workspaceId))
+					.all()
+			).map((p) => p.id)
+		: [];
+	const grants = await inChunks(
+		members.filter((m) => !isWorkspaceAdmin(m.role)).map((m) => m.userId),
+		(chunk) =>
+			orm
+				.selectDistinct({
+					userId: schema.userGroupMembers.userId,
+					projectId: schema.groupProjectGrants.projectId,
+				})
+				.from(schema.groupProjectGrants)
+				.innerJoin(
+					schema.userGroupMembers,
+					eq(schema.userGroupMembers.groupId, schema.groupProjectGrants.groupId)
+				)
+				.innerJoin(schema.userGroups, eq(schema.userGroups.id, schema.groupProjectGrants.groupId))
+				.innerJoin(schema.projects, eq(schema.projects.id, schema.groupProjectGrants.projectId))
+				.where(
+					and(
+						inArray(schema.userGroupMembers.userId, chunk),
+						eq(schema.userGroups.workspaceId, ctx.workspaceId),
+						eq(schema.projects.workspaceId, ctx.workspaceId)
+					)
+				)
+	);
+
+	const access = new Map(
+		members.map((m) => [
+			m.userId,
+			{
+				role: m.role as Role,
+				projectIds: isWorkspaceAdmin(m.role) ? allProjects : ([] as string[]),
+			},
+		])
+	);
+	for (const g of grants) access.get(g.userId)?.projectIds.push(g.projectId);
+	return access;
+}
+
+/**
  * PROJ-785: throw ValidationError unless `userId` is a member of `ctx.workspaceId`.
  * Call this whenever a caller-supplied user id (assignee, owner, …) is about to be
  * stamped onto a workspace-scoped row, so we never persist a dangling or

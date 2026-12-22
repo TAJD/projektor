@@ -106,7 +106,7 @@ describe("Realtime WebSockets (Opt-In)", () => {
 				role: "owner",
 				visibleProjectIds: [projectId],
 				subscribedAt: 12345,
-				snapshotAt: 12345,
+				snapshotAt: Math.floor(Date.now() / 1000),
 			}),
 			close: vi.fn(),
 		};
@@ -144,7 +144,7 @@ describe("Realtime WebSockets (Opt-In)", () => {
 				role: "member",
 				visibleProjectIds: [projectId],
 				subscribedAt: 12345,
-				snapshotAt: 12345,
+				snapshotAt: Math.floor(Date.now() / 1000),
 			}),
 			close: vi.fn(),
 		};
@@ -186,7 +186,7 @@ describe("Realtime WebSockets (Opt-In)", () => {
 				workspaceId,
 				role: "member",
 				visibleProjectIds: [projectId],
-				snapshotAt: 12345,
+				snapshotAt: Math.floor(Date.now() / 1000),
 				filters: {
 					projects: [projectId],
 					eventTypes: ["issue.*"],
@@ -201,7 +201,7 @@ describe("Realtime WebSockets (Opt-In)", () => {
 				workspaceId,
 				role: "member",
 				visibleProjectIds: ["other-project-id"],
-				snapshotAt: 12345,
+				snapshotAt: Math.floor(Date.now() / 1000),
 				filters: {
 					projects: ["other-project-id"],
 					eventTypes: ["issue.*"],
@@ -216,7 +216,7 @@ describe("Realtime WebSockets (Opt-In)", () => {
 				workspaceId,
 				role: "member",
 				visibleProjectIds: [projectId],
-				snapshotAt: 12345,
+				snapshotAt: Math.floor(Date.now() / 1000),
 				filters: {
 					projects: [projectId],
 					eventTypes: ["comment.*"],
@@ -253,7 +253,7 @@ describe("Realtime WebSockets (Opt-In)", () => {
 				workspaceId,
 				role: "member",
 				visibleProjectIds: [projectId],
-				snapshotAt: 12345,
+				snapshotAt: Math.floor(Date.now() / 1000),
 				filters: {},
 			}),
 		};
@@ -265,7 +265,7 @@ describe("Realtime WebSockets (Opt-In)", () => {
 				workspaceId,
 				role: "member",
 				visibleProjectIds: ["allowed-but-other"],
-				snapshotAt: 12345,
+				snapshotAt: Math.floor(Date.now() / 1000),
 				filters: {},
 			}),
 		};
@@ -277,7 +277,7 @@ describe("Realtime WebSockets (Opt-In)", () => {
 				workspaceId,
 				role: "owner",
 				visibleProjectIds: [projectId],
-				snapshotAt: 12345,
+				snapshotAt: Math.floor(Date.now() / 1000),
 				filters: {},
 			}),
 		};
@@ -311,7 +311,7 @@ describe("Realtime WebSockets (Opt-In)", () => {
 				workspaceId,
 				role: "member",
 				visibleProjectIds: ["some-other-project"],
-				snapshotAt: 12345,
+				snapshotAt: Math.floor(Date.now() / 1000),
 				filters: {
 					projects: [projectId],
 				},
@@ -345,7 +345,7 @@ describe("Realtime WebSockets (Opt-In)", () => {
 				workspaceId,
 				role: "member",
 				visibleProjectIds: [projectId],
-				snapshotAt: 12345,
+				snapshotAt: Math.floor(Date.now() / 1000),
 				filters: {},
 			}),
 		};
@@ -357,7 +357,7 @@ describe("Realtime WebSockets (Opt-In)", () => {
 				workspaceId,
 				role: "owner",
 				visibleProjectIds: [projectId],
-				snapshotAt: 12345,
+				snapshotAt: Math.floor(Date.now() / 1000),
 				filters: {},
 			}),
 		};

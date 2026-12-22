@@ -6,7 +6,6 @@ import { workspaceMiddleware } from "../middleware/workspace";
 
 const INTERNAL_USER_ID_HEADER = "X-Internal-User-Id";
 const INTERNAL_WORKSPACE_ID_HEADER = "X-Internal-Workspace-Id";
-const INTERNAL_ROLE_HEADER = "X-Internal-Role";
 
 /**
  * Build the request forwarded to the Durable Object stub.
@@ -20,15 +19,12 @@ function buildHubRequest(c: Context<HonoEnv>): Request {
 	const headers = new Headers(c.req.raw.headers);
 	headers.delete(INTERNAL_USER_ID_HEADER);
 	headers.delete(INTERNAL_WORKSPACE_ID_HEADER);
-	headers.delete(INTERNAL_ROLE_HEADER);
 
 	const user = c.get("user");
 	const workspace = c.get("workspace");
-	const role = c.get("role");
 
 	headers.set(INTERNAL_USER_ID_HEADER, user.id);
 	headers.set(INTERNAL_WORKSPACE_ID_HEADER, workspace.id);
-	if (role) headers.set(INTERNAL_ROLE_HEADER, role);
 
 	return new Request(c.req.raw.url, {
 		method: c.req.raw.method,

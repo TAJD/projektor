@@ -1,8 +1,5 @@
-import { drizzle, schema } from "@projektor/db";
 import type { Env, RealtimeEvent, Role } from "@projektor/types";
-import { and, eq } from "drizzle-orm";
-import { visibleProjectIds } from "../services/access";
-import type { ServiceCtx } from "../services/types";
+import { projectAccessByUser } from "../services/access";
 
 export interface SubscriptionFilters {
 	projects?: string[];
@@ -21,7 +18,6 @@ export interface SocketAttachment {
 
 const INTERNAL_USER_ID_HEADER = "X-Internal-User-Id";
 const INTERNAL_WORKSPACE_ID_HEADER = "X-Internal-Workspace-Id";
-const INTERNAL_ROLE_HEADER = "X-Internal-Role";
 
 // How long a visibility/role snapshot is trusted on a hibernated socket before
 // it is refreshed from D1. Bounds stale access after admin demotion or removal.
@@ -34,10 +30,19 @@ function isWorkspaceAdmin(role: Role | undefined): boolean {
 export class WorkspaceHub {
 	ctx: DurableObjectState;
 	env: Env;
+	private queue: Promise<unknown> = Promise.resolve();
 
 	constructor(ctx: DurableObjectState, env: Env) {
 		this.ctx = ctx;
 		this.env = env;
+	}
+
+	// D1 awaits let the object interleave events. Running one task at a time means a slow
+	// read can never overwrite a later subscribe or restore access revoked after it.
+	private serialize<T>(task: () => Promise<T>): Promise<T> {
+		const result = this.queue.then(task);
+		this.queue = result.catch(() => {});
+		return result;
 	}
 
 	async fetch(request: Request): Promise<Response> {
@@ -57,6 +62,12 @@ export class WorkspaceHub {
 			}
 		}
 
+		// Only services hold the stub: the public realtime routes forward a GET on /api/….
+		if (url.pathname === "/revalidate" && request.method === "POST") {
+			await this.serialize(() => this.revalidate());
+			return new Response(null, { status: 204 });
+		}
+
 		const upgradeHeader = request.headers.get("Upgrade");
 		if (upgradeHeader !== "websocket") {
 			return new Response("Expected Upgrade: websocket", { status: 426 });
@@ -67,7 +78,17 @@ export class WorkspaceHub {
 			return new Response("Unauthorized", { status: 401 });
 		}
 
-		const visibleIds = await this.loadVisibleProjectIds(identity);
+		return this.serialize(() => this.accept(identity));
+	}
+
+	private async accept(identity: { userId: string; workspaceId: string }): Promise<Response> {
+		// The role the Worker saw may have been revoked while this upgrade was queued.
+		const access = (
+			await projectAccessByUser({ db: this.env.DB, workspaceId: identity.workspaceId }, [
+				identity.userId,
+			])
+		).get(identity.userId);
+		if (!access) return new Response("Forbidden", { status: 403 });
 
 		const pair = new WebSocketPair();
 		const [client, server] = Object.values(pair);
@@ -78,8 +99,8 @@ export class WorkspaceHub {
 		const initialAttachment: SocketAttachment = {
 			userId: identity.userId,
 			workspaceId: identity.workspaceId,
-			role: identity.role,
-			visibleProjectIds: visibleIds,
+			role: access.role,
+			visibleProjectIds: access.projectIds,
 			subscribedAt: now,
 			snapshotAt: now,
 		};
@@ -91,74 +112,74 @@ export class WorkspaceHub {
 		});
 	}
 
-	private resolveIdentity(
-		request: Request
-	): { userId: string; workspaceId: string; role: Role } | null {
+	private resolveIdentity(request: Request): { userId: string; workspaceId: string } | null {
 		const userId = request.headers.get(INTERNAL_USER_ID_HEADER);
 		const workspaceId = request.headers.get(INTERNAL_WORKSPACE_ID_HEADER);
-		const role = request.headers.get(INTERNAL_ROLE_HEADER) as Role | null;
-		if (!userId || !workspaceId || !role) return null;
-		return { userId, workspaceId, role };
+		if (!userId || !workspaceId) return null;
+		return { userId, workspaceId };
 	}
 
-	private buildServiceCtx(identity: {
-		userId: string;
-		workspaceId: string;
-		role?: Role;
-	}): ServiceCtx {
-		return {
-			db: this.env.DB,
-			kv: this.env.KV,
-			r2: this.env.R2,
-			workspaceId: identity.workspaceId,
-			userId: identity.userId,
-			role: identity.role,
-		};
+	// Re-reads access once per user for the given sockets. Throws without touching any
+	// socket if D1 does, so their snapshots stay stale and nothing is delivered to them.
+	private async refresh(sockets: WebSocket[]): Promise<void> {
+		const held = sockets.flatMap((ws) => {
+			const attachment = ws.deserializeAttachment() as SocketAttachment | null;
+			return attachment ? [{ ws, attachment }] : [];
+		});
+		if (held.length === 0) return;
+
+		const access = await projectAccessByUser(
+			{ db: this.env.DB, workspaceId: held[0].attachment.workspaceId },
+			held.map(({ attachment }) => attachment.userId)
+		);
+		const snapshotAt = Math.floor(Date.now() / 1000);
+
+		for (const { ws, attachment } of held) {
+			const current = access.get(attachment.userId);
+			const visible = new Set(current?.projectIds);
+			const filters = attachment.filters;
+			try {
+				ws.serializeAttachment({
+					...attachment,
+					role: current?.role,
+					visibleProjectIds: [...visible],
+					snapshotAt,
+					filters: filters?.projects
+						? { ...filters, projects: filters.projects.filter((id) => visible.has(id)) }
+						: filters,
+				});
+				if (!current) ws.close(1008, "Access revoked");
+			} catch (err) {
+				// An attachment over the size limit throws; it must not stop the other sockets.
+				console.error("[realtime] could not update a socket; closing it", err);
+				try {
+					ws.close(current ? 1011 : 1008, "Access refresh failed");
+				} catch {
+					// Already closing
+				}
+			}
+		}
 	}
 
-	private async loadVisibleProjectIds(identity: {
-		userId: string;
-		workspaceId: string;
-		role?: Role;
-	}): Promise<string[]> {
-		return visibleProjectIds(this.buildServiceCtx(identity));
-	}
-
-	private async refreshSnapshot(attachment: SocketAttachment): Promise<SocketAttachment> {
-		const orm = drizzle(this.env.DB, { schema });
-		const membership = await orm
-			.select({ role: schema.workspaceMembers.role })
-			.from(schema.workspaceMembers)
-			.where(
-				and(
-					eq(schema.workspaceMembers.workspaceId, attachment.workspaceId),
-					eq(schema.workspaceMembers.userId, attachment.userId)
-				)
-			)
-			.get();
-
-		const role = membership ? (membership.role as Role) : undefined;
-		const visibleProjectIds = membership
-			? await this.loadVisibleProjectIds({
-					userId: attachment.userId,
-					workspaceId: attachment.workspaceId,
-					role,
-				})
-			: [];
-
-		return {
-			...attachment,
-			role,
-			visibleProjectIds,
-			snapshotAt: Math.floor(Date.now() / 1000),
-		};
+	private async revalidate(): Promise<void> {
+		const sockets = this.ctx.getWebSockets();
+		// Mark stale first: if the read fails, broadcast must not trust the old snapshot.
+		for (const ws of sockets) {
+			const attachment = ws.deserializeAttachment() as SocketAttachment | null;
+			if (attachment) ws.serializeAttachment({ ...attachment, snapshotAt: 0 });
+		}
+		await this.refresh(sockets);
 	}
 
 	private isSnapshotStale(attachment: SocketAttachment): boolean {
 		return Math.floor(Date.now() / 1000) - attachment.snapshotAt > SNAPSHOT_TTL_SECONDS;
 	}
 
-	async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
+	webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
+		return this.serialize(() => this.handleMessage(ws, message));
+	}
+
+	private async handleMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
 		if (typeof message !== "string") return;
 
 		try {
@@ -172,8 +193,9 @@ export class WorkspaceHub {
 			if (!attachment) return;
 
 			if (this.isSnapshotStale(attachment)) {
-				attachment = await this.refreshSnapshot(attachment);
-				ws.serializeAttachment(attachment);
+				await this.refresh([ws]);
+				attachment = ws.deserializeAttachment() as SocketAttachment;
+				if (!attachment.role) return;
 			}
 
 			if (data.action === "ping") {
@@ -185,17 +207,13 @@ export class WorkspaceHub {
 				const allowedProjects = new Set(attachment.visibleProjectIds);
 				const requestedProjects = Array.isArray(data.projects)
 					? data.projects.filter((id): id is string => typeof id === "string")
-					: undefined;
-
-				let effectiveProjects: string[] | undefined;
-				if (requestedProjects) {
-					// Intersect the client-supplied list with the server-side visible set.
-					effectiveProjects = requestedProjects.filter((id) => allowedProjects.has(id));
-				} else if (!isWorkspaceAdmin(attachment.role)) {
-					// Non-admin with no explicit filter defaults to their visible set,
-					// never "every project in the workspace".
-					effectiveProjects = attachment.visibleProjectIds;
-				}
+					: [];
+				// Intersect the client-supplied list with the server-side visible set. No list
+				// means no filter: broadcast checks visibility itself.
+				const effectiveProjects =
+					requestedProjects.length > 0
+						? requestedProjects.filter((id) => allowedProjects.has(id))
+						: undefined;
 
 				const filters: SubscriptionFilters = {
 					projects: effectiveProjects,
@@ -235,15 +253,28 @@ export class WorkspaceHub {
 		ws.close(1011, "Internal error");
 	}
 
-	async broadcast(event: RealtimeEvent): Promise<{ recipientCount: number }> {
+	broadcast(event: RealtimeEvent): Promise<{ recipientCount: number }> {
+		return this.serialize(() => this.deliver(event));
+	}
+
+	private async deliver(event: RealtimeEvent): Promise<{ recipientCount: number }> {
 		const sockets = this.ctx.getWebSockets();
+		const stale = sockets.filter((ws) => {
+			const attachment = ws.deserializeAttachment() as SocketAttachment | null;
+			return attachment !== null && this.isSnapshotStale(attachment);
+		});
+		try {
+			await this.refresh(stale);
+		} catch (err) {
+			console.error("[realtime] access refresh failed; withholding from stale sockets", err);
+		}
 		let recipientCount = 0;
 		const payload = JSON.stringify(event);
 
 		for (const ws of sockets) {
 			try {
 				const attachment = ws.deserializeAttachment() as SocketAttachment | null;
-				if (!attachment) continue;
+				if (!attachment || this.isSnapshotStale(attachment)) continue;
 
 				// Server-side project visibility check: non-admins must receive only
 				// events scoped to a project they can see. Missing projectId is treated
@@ -258,9 +289,9 @@ export class WorkspaceHub {
 
 				const filters = attachment.filters;
 
-				// Apply the client-requested project filter (already intersected with
-				// visibility at subscribe time, but re-checking is cheap and robust).
-				if (filters?.projects && filters.projects.length > 0 && event.projectId) {
+				// Apply the client-requested project filter. An empty list matches no project:
+				// it is what's left when every requested project is out of reach.
+				if (filters?.projects && event.projectId) {
 					if (!filters.projects.includes(event.projectId)) {
 						continue;
 					}
