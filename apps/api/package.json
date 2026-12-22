@@ -23,7 +23,7 @@
     "@projektor/types": "workspace:*",
     "drizzle-orm": "^0.45.2",
     "fflate": "^0.8.2",
-    "hono": "^4.13.2",
+    "hono": "^4.13.26",
     "yaml": "^2.9.0",
     "zod": "^4.6.7"
   },
