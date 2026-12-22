@@ -11,13 +11,15 @@ import { hashWorkflowContent } from "../services/workflow";
 
 export type Tier = "read" | "write" | "destructive" | "admin";
 
+export type MinRole = "owner" | "admin" | "member" | "viewer";
+
 export interface Operation<S extends z.ZodObject = z.ZodObject> {
 	id: string;
 	method: "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
 	path: string;
 	domain: string;
 	tier: Tier;
-	minRole?: "owner" | "admin" | "member";
+	minRole?: MinRole;
 	summary: string;
 	keywords: string[];
 	input: S;
@@ -33,11 +35,23 @@ export interface Operation<S extends z.ZodObject = z.ZodObject> {
 	mcpResult?: (result: unknown, input: z.output<S>, ctx: ServiceCtx) => unknown;
 }
 
-export function defineOperation<S extends z.ZodObject>(op: Operation<S>): Operation {
-	if (op.workspace === false && op.minRole) {
-		throw new Error(`${op.id}: a workspace-less op has no role to check`);
+// "viewer" means any member may call this at the workspace level; the service does the finer check.
+type RoleDeclaration =
+	| { tier: "read" }
+	| { tier: Exclude<Tier, "read">; workspace?: undefined; minRole: MinRole }
+	| { tier: Exclude<Tier, "read">; workspace: false };
+
+export function defineOperation<S extends z.ZodObject>(
+	op: Operation<S> & RoleDeclaration
+): Operation {
+	const declared = op as unknown as Operation;
+	if (declared.workspace === false && declared.minRole) {
+		throw new Error(`${declared.id}: a workspace-less op has no role to check`);
 	}
-	return op as unknown as Operation;
+	if (declared.workspace !== false && declared.tier !== "read" && !declared.minRole) {
+		throw new Error(`${declared.id}: a ${declared.tier} op must declare minRole`);
+	}
+	return declared;
 }
 
 const ROLE_RANK = { viewer: 0, member: 1, admin: 2, owner: 3 } as const;

@@ -40,6 +40,7 @@ export const fileClaimOperations = [
 		method: "POST",
 		path: "/api/file-claims",
 		tier: "write",
+		minRole: "viewer",
 		annotations: IDEMPOTENT_WRITE,
 		status: 201,
 		summary:
@@ -65,6 +66,7 @@ export const fileClaimOperations = [
 		method: "POST",
 		path: "/api/file-claims/release",
 		tier: "destructive",
+		minRole: "viewer",
 		summary:
 			"Release file claims. With paths: releases those paths (optionally only those held by an " +
 			"issue). Without paths it releases everything held by agentId; else, with only issueId, the " +

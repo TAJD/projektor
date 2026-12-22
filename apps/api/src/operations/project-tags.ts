@@ -36,6 +36,7 @@ export const projectTagOperations = [
 		method: "POST",
 		path: "/api/projects/:projectId/tags",
 		tier: "write",
+		minRole: "viewer",
 		status: 201,
 		summary:
 			"Create a tag in a project (project admin). Names are unique per project, ignoring case. " +
@@ -49,6 +50,7 @@ export const projectTagOperations = [
 		method: "PATCH",
 		path: "/api/projects/:projectId/tags/:tagId",
 		tier: "write",
+		minRole: "viewer",
 		summary:
 			"Rename or recolour a project tag (project admin); its issues show the change at once. " +
 			"Renaming onto another tag's name merges this tag into that one and returns it with `mergedFrom`.",
@@ -61,6 +63,7 @@ export const projectTagOperations = [
 		method: "DELETE",
 		path: "/api/projects/:projectId/tags/:tagId",
 		tier: "destructive",
+		minRole: "viewer",
 		summary:
 			"Delete a project tag and remove it from every issue that carries it (project admin). " +
 			"Returns how many issues it was removed from as `removedFromIssues`.",

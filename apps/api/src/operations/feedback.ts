@@ -37,6 +37,7 @@ export const feedbackOperations = [
 		method: "POST",
 		path: SOURCES,
 		tier: "write",
+		minRole: "admin",
 		status: 201,
 		summary:
 			"Create a feedback source for a project. A source is a named, independently-credentialed " +
@@ -97,6 +98,7 @@ export const feedbackOperations = [
 		method: "PATCH",
 		path: `${SOURCES}/:sourceId`,
 		tier: "write",
+		minRole: "admin",
 		summary:
 			"Update a feedback source's name, description, allowed origins, or active state. " +
 			"allowedOrigins replaces the whole list; null or [] removes the restriction. Setting isActive to false " +
@@ -112,6 +114,7 @@ export const feedbackOperations = [
 		method: "POST",
 		path: `${SOURCES}/:sourceId/rotate`,
 		tier: "destructive",
+		minRole: "admin",
 		summary:
 			"Generate a new token for a feedback source. Returns the new raw token once; the old token " +
 			"stops working immediately. The source's identity (id), name, description, and all its " +
@@ -126,6 +129,7 @@ export const feedbackOperations = [
 		method: "DELETE",
 		path: `${SOURCES}/:sourceId`,
 		tier: "destructive",
+		minRole: "admin",
 		summary:
 			"Permanently revoke a feedback source. Its token stops working for good and it can never " +
 			"accept another submission (its historical feedback is retained for reference). To replace " +
@@ -154,6 +158,7 @@ export const feedbackOperations = [
 		method: "PATCH",
 		path: `${FEEDBACK}/:feedbackId`,
 		tier: "write",
+		minRole: "viewer",
 		summary:
 			"Update a feedback item's triage status ('new'/'reviewed'/'actioned'). Member+ (not viewer).",
 		input: UpdateFeedbackSchema,
@@ -165,6 +170,7 @@ export const feedbackOperations = [
 		method: "POST",
 		path: `${FEEDBACK}/:feedbackId/convert-to-issue`,
 		tier: "write",
+		minRole: "viewer",
 		annotations: PLAIN_WRITE,
 		status: 201,
 		summary:

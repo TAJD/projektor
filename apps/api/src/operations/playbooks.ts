@@ -42,6 +42,7 @@ export const playbookOperations = [
 		method: "POST",
 		path: "/api/playbooks/:name/compose",
 		tier: "write",
+		minRole: "viewer",
 		annotations: PLAIN_WRITE,
 		bodyKey: "params",
 		summary:

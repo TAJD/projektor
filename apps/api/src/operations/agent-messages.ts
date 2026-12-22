@@ -22,6 +22,7 @@ export const agentMessageOperations = [
 		method: "POST",
 		path: "/api/agent-messages",
 		tier: "write",
+		minRole: "viewer",
 		annotations: PLAIN_WRITE,
 		status: 201,
 		summary:

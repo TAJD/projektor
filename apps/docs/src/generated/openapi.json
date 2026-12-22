@@ -1647,6 +1647,7 @@
 					}
 				},
 				"x-tier": "write",
+				"x-min-role": "member",
 				"x-keywords": [
 					"attachment",
 					"upload",
@@ -1700,6 +1701,7 @@
 					}
 				},
 				"x-tier": "destructive",
+				"x-min-role": "member",
 				"x-keywords": [
 					"attachment",
 					"upload",
@@ -4280,6 +4282,7 @@
 					}
 				},
 				"x-tier": "write",
+				"x-min-role": "member",
 				"x-keywords": [
 					"discussion",
 					"note",
@@ -5302,6 +5305,7 @@
 					}
 				},
 				"x-tier": "destructive",
+				"x-min-role": "owner",
 				"x-keywords": [
 					"project",
 					"board",
@@ -5654,6 +5658,7 @@
 					}
 				},
 				"x-tier": "write",
+				"x-min-role": "admin",
 				"x-keywords": [
 					"feedback",
 					"survey",
@@ -5818,6 +5823,7 @@
 					}
 				},
 				"x-tier": "write",
+				"x-min-role": "admin",
 				"x-keywords": [
 					"feedback",
 					"survey",
@@ -5884,6 +5890,7 @@
 					}
 				},
 				"x-tier": "destructive",
+				"x-min-role": "admin",
 				"x-keywords": [
 					"feedback",
 					"survey",
@@ -5963,6 +5970,7 @@
 					}
 				},
 				"x-tier": "destructive",
+				"x-min-role": "admin",
 				"x-keywords": [
 					"feedback",
 					"survey",
@@ -8473,6 +8481,7 @@
 					}
 				},
 				"x-tier": "destructive",
+				"x-min-role": "admin",
 				"x-keywords": [
 					"wiki",
 					"page",
@@ -11329,6 +11338,7 @@
 					}
 				},
 				"x-tier": "destructive",
+				"x-min-role": "owner",
 				"x-keywords": [
 					"workspace",
 					"organisation",
@@ -11559,6 +11569,7 @@
 					}
 				},
 				"x-tier": "destructive",
+				"x-min-role": "owner",
 				"x-keywords": [
 					"workspace",
 					"organisation",
