@@ -24,6 +24,7 @@ export const issueLeaseOperations = [
 		method: "POST",
 		path: "/api/issues/:issueId/claim",
 		tier: "write",
+		minRole: "viewer",
 		annotations: IDEMPOTENT_WRITE,
 		status: 201,
 		summary:
@@ -43,6 +44,7 @@ export const issueLeaseOperations = [
 		method: "POST",
 		path: "/api/issues/:issueId/release",
 		tier: "destructive",
+		minRole: "viewer",
 		summary:
 			"Release the active lease on an issue, optionally only if held by a given agent session",
 		input: ReleaseIssueSchema,

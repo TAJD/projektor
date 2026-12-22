@@ -51,6 +51,7 @@ export const fileOperations = [
 		method: "POST",
 		path: "/api/files/links",
 		tier: "write",
+		minRole: "member",
 		status: 201,
 		summary: "Attach a wiki-page reference or an external URL to an issue or wiki page",
 		input: z.object({
@@ -72,6 +73,7 @@ export const fileOperations = [
 		method: "DELETE",
 		path: "/api/files/:id",
 		tier: "destructive",
+		minRole: "member",
 		status: 204,
 		summary: "Delete an attachment by id",
 		input: DeleteAttachmentSchema,

@@ -57,6 +57,7 @@ export const agentOperations = [
 		method: "POST",
 		path: "/api/agents/start-work",
 		tier: "write",
+		minRole: "viewer",
 		annotations: PLAIN_WRITE,
 		status: 201,
 		summary:
@@ -100,6 +101,7 @@ export const agentOperations = [
 		method: "POST",
 		path: "/api/agents/finish-work",
 		tier: "write",
+		minRole: "viewer",
 		annotations: PLAIN_WRITE,
 		summary:
 			"Optionally transition an issue (completion-report rules apply, same as update_issue), then " +
@@ -138,6 +140,7 @@ export const agentOperations = [
 		method: "POST",
 		path: "/api/agents",
 		tier: "write",
+		minRole: "viewer",
 		annotations: PLAIN_WRITE,
 		status: 201,
 		summary:
@@ -156,6 +159,7 @@ export const agentOperations = [
 		method: "POST",
 		path: "/api/agents/:id/heartbeat",
 		tier: "write",
+		minRole: "viewer",
 		annotations: PLAIN_WRITE,
 		summary: "Send a heartbeat to keep an agent session active",
 		input: SessionRef,
@@ -167,6 +171,7 @@ export const agentOperations = [
 		method: "POST",
 		path: "/api/agents/:id/end",
 		tier: "write",
+		minRole: "viewer",
 		annotations: PLAIN_WRITE,
 		summary: "End an agent session",
 		input: SessionRef,

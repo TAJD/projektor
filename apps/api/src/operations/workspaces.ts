@@ -71,6 +71,7 @@ export const workspaceOperations = [
 		method: "DELETE",
 		path: "/api/workspaces/:workspaceSlug",
 		tier: "destructive",
+		minRole: "owner",
 		summary:
 			"Permanently delete a workspace. Owner-only. The default workspace cannot be deleted. " +
 			"All projects must be removed first.",
@@ -120,6 +121,7 @@ export const workspaceOperations = [
 		method: "DELETE",
 		path: `${WS}/members/:userId`,
 		tier: "destructive",
+		minRole: "owner",
 		summary:
 			"Remove a member from the workspace. Owner only. Cannot remove yourself or the last owner.",
 		input: z.object({

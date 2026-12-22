@@ -477,6 +477,7 @@ export const issueOperations = [
 		method: "POST",
 		path: "/api/issues",
 		tier: "write",
+		minRole: "viewer",
 		status: 201,
 		summary:
 			"Create a new issue in a project. For an issue an agent should be able to pick up " +
@@ -496,6 +497,7 @@ export const issueOperations = [
 		method: "POST",
 		path: "/api/issues/bulk",
 		tier: "write",
+		minRole: "viewer",
 		summary:
 			"Create up to 50 issues in one project in one call. Each item takes create_issue's fields " +
 			"(including completionReport, comment and links). Returns `results` in item order: " +
@@ -520,6 +522,7 @@ export const issueOperations = [
 		method: "PATCH",
 		path: "/api/issues/:id",
 		tier: "write",
+		minRole: "viewer",
 		summary:
 			"Update an issue — status, priority, title, body, assignee, or labels. Review gating: " +
 			"moving an issue that holds a live agent lease into in_review requires completionReport. " +
@@ -571,6 +574,7 @@ export const issueOperations = [
 		method: "POST",
 		path: "/api/issues/:id/rank",
 		tier: "write",
+		minRole: "viewer",
 		summary:
 			"Move an issue in the manual order: pass beforeId to place it just above that issue, or " +
 			"afterId to place it just below. The order is workspace-wide, so every filtered view " +
@@ -596,6 +600,7 @@ export const issueOperations = [
 		method: "DELETE",
 		path: "/api/issues/:id",
 		tier: "destructive",
+		minRole: "viewer",
 		summary: "Delete an issue by ID or ref (e.g. PROJ-42)",
 		input: z.object({ id: IssueIdOrRef }),
 		run: (ctx, { id }) => deleteIssue(ctx, id),

@@ -86,6 +86,7 @@ export const projectOperations = [
 		method: "DELETE",
 		path: "/api/projects/:id",
 		tier: "destructive",
+		minRole: "owner",
 		summary: "Delete a project and all its issues (owner only)",
 		input: z.object({ id: z.string().min(1).meta({ description: "Project ID" }) }),
 		run: (ctx, { id }) => deleteProject(ctx, id),

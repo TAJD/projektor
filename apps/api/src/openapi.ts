@@ -166,7 +166,7 @@ function operationObject(op: Operation, specNames: string[]) {
 			"409": errorResponse,
 		},
 		"x-tier": op.tier,
-		...(op.minRole ? { "x-min-role": op.minRole } : {}),
+		...(op.minRole && op.minRole !== "viewer" ? { "x-min-role": op.minRole } : {}),
 		"x-keywords": op.keywords,
 	};
 }

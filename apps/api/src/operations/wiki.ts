@@ -318,6 +318,7 @@ export const wikiOperations = [
 		method: "POST",
 		path: `${WIKI}/notifications/read`,
 		tier: "write",
+		minRole: "viewer",
 		annotations: PLAIN_WRITE,
 		summary: "Mark wiki notifications as read, by id, or all: true for every unread one.",
 		input: z.object({
@@ -360,6 +361,7 @@ export const wikiOperations = [
 		method: "POST",
 		path: `${WIKI}/trash/:id/undelete`,
 		tier: "write",
+		minRole: "viewer",
 		annotations: PLAIN_WRITE,
 		summary:
 			"Restore a trashed wiki page by ID (not slug — trashed pages can share a " +
@@ -381,6 +383,7 @@ export const wikiOperations = [
 		method: "POST",
 		path: `${WIKI}/purge-trash`,
 		tier: "destructive",
+		minRole: "admin",
 		summary:
 			"Permanently remove every wiki page in the workspace that's been trashed for at " +
 			"least 30 days — deletes R2 attachment objects, wiki_revisions/wiki_links/" +
@@ -458,6 +461,7 @@ export const wikiOperations = [
 		method: "POST",
 		path: WIKI,
 		tier: "write",
+		minRole: "viewer",
 		status: 201,
 		summary:
 			"Create a new wiki page. `content` may start with an optional YAML frontmatter block " +
@@ -639,6 +643,7 @@ export const wikiOperations = [
 		method: "PUT",
 		path: PAGE,
 		tier: "write",
+		minRole: "viewer",
 		annotations: PLAIN_WRITE,
 		restAliases: { slug: "newSlug" },
 		summary:
@@ -702,6 +707,7 @@ export const wikiOperations = [
 		method: "PATCH",
 		path: PAGE,
 		tier: "write",
+		minRole: "viewer",
 		annotations: PLAIN_WRITE,
 		summary:
 			"Section-addressed patch operations on a wiki page's markdown, by id or slug. " +
@@ -786,6 +792,7 @@ export const wikiOperations = [
 		method: "DELETE",
 		path: PAGE,
 		tier: "destructive",
+		minRole: "viewer",
 		summary:
 			"Delete a wiki page by slug (not allowed for viewers). By default any child pages are " +
 			"promoted to the deleted page's parent; pass cascade=true to delete the whole subtree instead.",
@@ -803,6 +810,7 @@ export const wikiOperations = [
 		method: "POST",
 		path: `${PAGE}/verify`,
 		tier: "write",
+		minRole: "viewer",
 		annotations: PLAIN_WRITE,
 		summary:
 			"Stamp a wiki page as freshly verified — sets its frontmatter verified_at to now and " +
@@ -819,6 +827,7 @@ export const wikiOperations = [
 		method: "POST",
 		path: `${PAGE}/watch`,
 		tier: "write",
+		minRole: "viewer",
 		annotations: PLAIN_WRITE,
 		summary:
 			"Watch a wiki page by id or slug — its changes (create is n/a here since the page " +
@@ -843,6 +852,7 @@ export const wikiOperations = [
 		method: "DELETE",
 		path: `${PAGE}/watch`,
 		tier: "write",
+		minRole: "viewer",
 		annotations: PLAIN_WRITE,
 		summary: "Stop watching a wiki page by id or slug (a no-op if not currently watched).",
 		input: z.object({ slug: PageRef }),
@@ -871,6 +881,7 @@ export const wikiOperations = [
 		method: "PUT",
 		path: `${PAGE}/draft`,
 		tier: "write",
+		minRole: "viewer",
 		annotations: PLAIN_WRITE,
 		summary:
 			"Save (upsert) the calling user's draft for a wiki page by id or slug. One draft " +
@@ -900,6 +911,7 @@ export const wikiOperations = [
 		method: "DELETE",
 		path: `${PAGE}/draft`,
 		tier: "destructive",
+		minRole: "viewer",
 		summary:
 			"Delete the calling user's draft for a wiki page by id or slug (a no-op if there " +
 			"is none). Call this after a successful publish, or whenever the user explicitly " +
