@@ -406,8 +406,8 @@ describe("File Claims API", () => {
 			await env.DB.prepare(
 				`INSERT INTO agent_sessions
 	         (id, workspace_id, issue_id, token_id, name, kind, status, started_at,
-	          last_heartbeat_at, ended_at)
-	       VALUES (?, ?, NULL, NULL, ?, 'agent', ?, ?, ?, NULL)`
+	          last_heartbeat_at, ended_at, user_id)
+	       VALUES (?, ?, NULL, NULL, ?, 'agent', ?, ?, ?, NULL, ?)`
 			)
 				.bind(
 					id,
@@ -415,7 +415,8 @@ describe("File Claims API", () => {
 					opts.name ?? "crashed-agent",
 					opts.status ?? "active",
 					now,
-					now - (opts.heartbeatAgeSecs ?? 0)
+					now - (opts.heartbeatAgeSecs ?? 0),
+					userId
 				)
 				.run();
 			return id;

@@ -13,6 +13,23 @@ keep the full shape.
 
 ## Unreleased
 
+- **Agent-coordination writes need edit access** (PROJ-1211). `post_message`,
+  `register_agent`, `start_work`, `finish_work`, `heartbeat_agent`, `end_agent`,
+  `claim_issue`, `release_issue`, `claim_files` and `release_files` return a `forbidden`
+  error to a caller with only viewer access to the issue's or project's grant. A workspace
+  `viewer` can also no longer post to the workspace channel or register a session that
+  has no issue.
+- **A session, its lease and its claims belong to the user who registered it**
+  (PROJ-1211). Only that user, with any of their tokens or connected apps, or a workspace
+  owner or admin can call `heartbeat_agent`, `end_agent`, `finish_work`, `release_issue`
+  or `release_files` against them. Naming another user's session on `post_message`,
+  `claim_issue` or `claim_files` no longer refreshes its heartbeat. To take over a stuck
+  agent's files, use `claim_files` with `force: true`, which needs edit access to the
+  project and is recorded on both issues' channels.
+- **Some sessions that were open during the upgrade need re-registering** (PROJ-1211).
+  A session registered through a connected app (OAuth) or a browser has no recorded
+  user, so only an owner or admin can control it. Call `register_agent` or `start_work`
+  again.
 - **Anonymous visitors to a `PUBLIC_READ_ONLY` instance can only read** (PROJ-1210). Every
   tool that isn't a read, `create_workspace` and `compose_playbook` included, returns a
   `forbidden` error for them, whatever role or grant the shared public viewer holds.

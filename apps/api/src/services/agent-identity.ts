@@ -1,6 +1,7 @@
 import { drizzle, schema } from "@projektor/db";
 import { and, desc, eq, gt, or, type SQL } from "drizzle-orm";
-import { ValidationError } from "./errors";
+import { isWorkspaceAdmin } from "./access";
+import { ForbiddenError, ValidationError } from "./errors";
 import type { ServiceCtx } from "./types";
 
 export const SESSION_TTL_SECONDS = 120;
@@ -10,8 +11,21 @@ export function touchableSession(ctx: ServiceCtx, cutoff: number): SQL {
 	const credentialId = ctx.auth?.credentialId;
 	return and(
 		eq(schema.agentSessions.status, "active"),
+		isWorkspaceAdmin(ctx.role) ? undefined : eq(schema.agentSessions.userId, ctx.userId),
 		credentialId ? or(live, eq(schema.agentSessions.credentialId, credentialId)) : live
 	) as SQL;
+}
+
+export function assertControlsSession(ctx: ServiceCtx, sessionUserId: string | null): void {
+	if (isWorkspaceAdmin(ctx.role) || sessionUserId === ctx.userId) return;
+	throw new ForbiddenError(
+		"Only the user who registered the agent session, or a workspace admin, can do that"
+	);
+}
+
+/** For coordination writes tied to no project, where there is no grant to check. */
+export function assertWorkspaceWrite(ctx: ServiceCtx): void {
+	if (ctx.role === "viewer") throw new ForbiddenError("Insufficient permissions");
 }
 
 export function canReviveSession(

@@ -9,8 +9,13 @@ import {
 	StartWorkSchema,
 } from "../schemas/agents";
 import { ISSUE_REF_PATTERN } from "../schemas/common";
-import { visibleProjectPredicate } from "./access";
-import { resolveAgentSessionId, SESSION_TTL_SECONDS } from "./agent-identity";
+import { assertProjectAccess, isWorkspaceAdmin, visibleProjectPredicate } from "./access";
+import {
+	assertControlsSession,
+	assertWorkspaceWrite,
+	resolveAgentSessionId,
+	SESSION_TTL_SECONDS,
+} from "./agent-identity";
 import { buildGuardedMessageInsert } from "./agent-messages";
 import { flattenWithPaths, NotFoundError, ValidationError } from "./errors";
 import { buildReleaseClaimsForAgentStatement, claimFilesResolved } from "./file-claims";
@@ -21,7 +26,11 @@ import {
 	readLeaseClaimState,
 	settleLeaseClaim,
 } from "./issue-leases";
-import { resolveOptionalIssueId, resolveVisibleIssueIdParam } from "./issue-ref";
+import {
+	assertIssueEditAccess,
+	resolveOptionalIssueId,
+	resolveVisibleIssueIdParam,
+} from "./issue-ref";
 import { updateIssue } from "./issues";
 import { resolveVisibleProjectIdParam } from "./projects";
 import type { ServiceCtx } from "./types";
@@ -53,6 +62,8 @@ export async function registerAgent(ctx: ServiceCtx, raw: unknown) {
 	const { name } = result.data;
 	const issueId = await resolveOptionalIssueId(ctx, result.data.issueId);
 	if (issueId?.startsWith("unresolved:")) throw new NotFoundError("Issue not found");
+	if (!issueId) assertWorkspaceWrite(ctx);
+	else if (!isWorkspaceAdmin(ctx.role)) await assertIssueEditAccess(ctx, issueId);
 
 	const { statement, row } = buildSessionInsert(ctx, {
 		id: crypto.randomUUID(),
@@ -99,6 +110,7 @@ function buildSessionInsert(
 			...row,
 			authMethod: ctx.auth?.method ?? null,
 			credentialId: ctx.auth?.credentialId ?? null,
+			userId: ctx.userId,
 		})
 		.toSQL();
 	return { statement: ctx.db.prepare(query.sql).bind(...query.params), row };
@@ -145,6 +157,7 @@ export async function startWork(ctx: ServiceCtx, raw: unknown) {
 	const now = Math.floor(Date.now() / 1000);
 	const cutoff = now - SESSION_TTL_SECONDS;
 	const state = await readLeaseClaimState(ctx, { issueId, agentId: null, cutoff });
+	await assertProjectAccess(ctx, state.projectId, "edit", { projectLoadedFromWorkspaceRow: true });
 	if (state.holder?.live) throw leaseHeldError(state, now);
 
 	const sessionId = crypto.randomUUID();
@@ -211,12 +224,42 @@ function sessionVisibleSql(ctx: ServiceCtx, issueIdExpr: Column | SQL): SQL {
 	return vis ? (or(isNull(issueIdExpr), vis) ?? vis) : sql`1 = 1`;
 }
 
+async function assertSessionControl(ctx: ServiceCtx, id: string): Promise<void> {
+	// Admins control every session; the write that follows 404s an unknown one.
+	if (isWorkspaceAdmin(ctx.role)) return;
+	const session = await drizzle(ctx.db, { schema })
+		.select({ userId: schema.agentSessions.userId, projectId: schema.issues.projectId })
+		.from(schema.agentSessions)
+		.leftJoin(
+			schema.issues,
+			and(
+				eq(schema.agentSessions.issueId, schema.issues.id),
+				eq(schema.issues.workspaceId, ctx.workspaceId)
+			)
+		)
+		.where(
+			and(eq(schema.agentSessions.id, id), eq(schema.agentSessions.workspaceId, ctx.workspaceId))
+		)
+		.get();
+	if (!session) throw new NotFoundError("Agent session not found");
+	if (session.projectId) {
+		await assertProjectAccess(ctx, session.projectId, "edit", {
+			projectLoadedFromWorkspaceRow: true,
+			notFoundMessage: "Agent session not found",
+		});
+	} else {
+		assertWorkspaceWrite(ctx);
+	}
+	assertControlsSession(ctx, session.userId);
+}
+
 export async function heartbeatAgent(ctx: ServiceCtx, raw: unknown) {
 	const result = HeartbeatAgentSchema.safeParse(raw);
 	if (!result.success) throw new ValidationError(result.error.flatten());
 	// PROJ-894: heartbeat resolves against still-active sessions (not only live ones) —
 	// this call is what revives a session that just went stale.
 	const id = await resolveAgentSessionId(ctx, result.data.id, { includeStale: true });
+	await assertSessionControl(ctx, id);
 
 	const row = await drizzle(ctx.db, { schema })
 		.update(schema.agentSessions)
@@ -239,6 +282,7 @@ export async function endAgent(ctx: ServiceCtx, raw: unknown) {
 	const result = EndAgentSchema.safeParse(raw);
 	if (!result.success) throw new ValidationError(result.error.flatten());
 	const id = await resolveAgentSessionId(ctx, result.data.id, { includeStale: true });
+	await assertSessionControl(ctx, id);
 	return endSessionById(ctx, id);
 }
 
@@ -300,6 +344,7 @@ export async function finishWork(ctx: ServiceCtx, raw: unknown) {
 	const result = FinishWorkSchema.safeParse(raw);
 	if (!result.success) throw new ValidationError(flattenWithPaths(result.error));
 	const { sessionId, completionReport, status } = result.data;
+	await assertSessionControl(ctx, sessionId);
 
 	let extra: Record<string, unknown> = {};
 	if (status !== undefined || completionReport !== undefined) {

@@ -376,7 +376,7 @@ describe("Agent Messages API", () => {
 	}
 
 	it("post_message refreshes a live agentId's heartbeat, but never revives a stale one", async () => {
-		const { agentSessionId: live } = await seedAgentLease(workspaceId, issueId);
+		const { agentSessionId: live } = await seedAgentLease(workspaceId, issueId, { userId });
 		const backdated = Math.floor(Date.now() / 1000) - 10;
 		await env.DB.prepare("UPDATE agent_sessions SET last_heartbeat_at = ? WHERE id = ?")
 			.bind(backdated, live)
@@ -386,7 +386,10 @@ describe("Agent Messages API", () => {
 		expect(res.status).toBe(201);
 		expect(await heartbeatOf(live)).toBeGreaterThan(backdated);
 
-		const { agentSessionId: dead } = await seedAgentLease(workspaceId, issueId, { live: false });
+		const { agentSessionId: dead } = await seedAgentLease(workspaceId, issueId, {
+			live: false,
+			userId,
+		});
 		const deadBefore = await heartbeatOf(dead);
 
 		const res2 = await postMessage({

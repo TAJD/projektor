@@ -3,8 +3,9 @@ import { and, eq, inArray, isNull, or, type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
 import { PostMessageSchema } from "../schemas/agent-messages";
 import { ClaimFilesSchema, ListFileClaimsSchema, ReleaseFilesSchema } from "../schemas/file-claims";
-import { visibleProjectPredicate } from "./access";
+import { assertProjectAccess, isWorkspaceAdmin, visibleProjectPredicate } from "./access";
 import {
+	assertControlsSession,
 	resolveAgentSessionByName,
 	resolveAgentSessionId,
 	SESSION_TTL_SECONDS,
@@ -12,25 +13,15 @@ import {
 } from "./agent-identity";
 import { buildPostMessageStatements } from "./agent-messages";
 import { ConflictError, NotFoundError, ValidationError } from "./errors";
-import { resolveOptionalIssueId, resolveVisibleIssueIdParam } from "./issue-ref";
+import {
+	assertIssueEditAccess,
+	resolveOptionalIssueId,
+	resolveVisibleIssueIdParam,
+} from "./issue-ref";
 import { resolveVisibleProjectIdParam } from "./projects";
 import { broadcastWorkspaceEvent } from "./realtime";
 import { inChunks } from "./sql";
 import type { ServiceCtx } from "./types";
-
-async function assertIssueInWorkspace(
-	orm: ReturnType<typeof drizzle>,
-	workspaceId: string,
-	issueId: string
-): Promise<string> {
-	const issue = await orm
-		.select({ projectId: schema.issues.projectId })
-		.from(schema.issues)
-		.where(and(eq(schema.issues.id, issueId), eq(schema.issues.workspaceId, workspaceId)))
-		.get();
-	if (!issue) throw new NotFoundError("Issue not found");
-	return issue.projectId;
-}
 
 async function assertAgentInWorkspace(
 	orm: ReturnType<typeof drizzle>,
@@ -275,7 +266,7 @@ export async function claimFiles(ctx: ServiceCtx, raw: unknown) {
 
 	const orm = drizzle(ctx.db, { schema });
 
-	const projectId = await assertIssueInWorkspace(orm, ctx.workspaceId, issueId);
+	const projectId = await assertIssueEditAccess(ctx, issueId);
 	if (!agentId) return claimFilesResolved(ctx, { issueId, projectId, agentId, force, paths });
 	await assertAgentInWorkspace(orm, ctx.workspaceId, agentId);
 	const cutoff = liveCutoff();
@@ -500,6 +491,20 @@ async function heldByCaller(
 	return eq(heldBy, sessionId);
 }
 
+// An agentless claim belongs to no session, so edit access to its project is enough.
+async function assertMayRelease(
+	ctx: ServiceCtx,
+	claims: readonly { agentId: string | null; sessionUserId: string | null; projectId: string }[]
+) {
+	if (isWorkspaceAdmin(ctx.role)) return;
+	for (const projectId of new Set(claims.map((c) => c.projectId))) {
+		await assertProjectAccess(ctx, projectId, "edit", { projectLoadedFromWorkspaceRow: true });
+	}
+	for (const claim of claims) {
+		if (claim.agentId) assertControlsSession(ctx, claim.sessionUserId);
+	}
+}
+
 export async function releaseFiles(ctx: ServiceCtx, raw: unknown) {
 	const result = ReleaseFilesSchema.safeParse(raw);
 	if (!result.success) throw new ValidationError(result.error.flatten());
@@ -536,16 +541,21 @@ export async function releaseFiles(ctx: ServiceCtx, raw: unknown) {
 				releasedAt: schema.issueFileClaims.releasedAt,
 				releaseReason: schema.issueFileClaims.releaseReason,
 				projectId: schema.issues.projectId,
+				sessionUserId: schema.agentSessions.userId,
 			})
 			.from(schema.issueFileClaims)
 			.innerJoin(schema.issues, eq(schema.issueFileClaims.issueId, schema.issues.id))
+			.leftJoin(schema.agentSessions, eq(schema.issueFileClaims.agentId, schema.agentSessions.id))
 			.where(and(...conditions));
 	};
 	const toRelease = paths ? await inChunks(paths, selectClaims) : await selectClaims();
 
 	if (toRelease.length === 0) {
+		if (issueId && !issueId.startsWith("unresolved:")) await assertIssueEditAccess(ctx, issueId);
 		return { released: [], count: 0 };
 	}
+
+	await assertMayRelease(ctx, toRelease);
 
 	const releaseIds = toRelease.map((r) => r.id);
 	const releaseStatements = buildReleaseByIdsStatements(ctx, orm, releaseIds, now, "released");
@@ -559,7 +569,7 @@ export async function releaseFiles(ctx: ServiceCtx, raw: unknown) {
 	if (releasedRows.length === 0) {
 		return { released: [], count: 0 };
 	}
-	const released = releasedRows.map(({ projectId: _projectId, ...r }) => ({
+	const released = releasedRows.map(({ projectId: _projectId, sessionUserId: _userId, ...r }) => ({
 		...r,
 		releasedAt: now,
 		releaseReason: "released",
