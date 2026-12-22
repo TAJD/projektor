@@ -9,8 +9,11 @@ import {
 	seedFixture,
 	seedGroupGrant,
 	seedIssue,
+	seedMember,
 	seedProject,
 	seedProjectFixture,
+	seedToken,
+	seedUser,
 	seedWorkspaceRoles,
 	toolError,
 } from "./helpers";
@@ -265,6 +268,87 @@ describe("Comments MCP cross-workspace security", () => {
 
 		expect(res.error).toBeUndefined();
 		expect(toolError(res)?.code).toBe("not_found");
+	});
+});
+
+describe("PROJ-1213: writing comments needs edit access to the project", () => {
+	type Surface = "REST" | "MCP";
+	type Op = "add" | "update" | "delete";
+
+	async function setup(workspaceRole: string, grant: string) {
+		const fixture = await seedFixture({ role: workspaceRole });
+		const { id: workspaceId, slug } = fixture.workspace;
+		const project = await seedProject(workspaceId);
+		await seedGroupGrant(workspaceId, fixture.user.id, project.id, grant);
+		const issueId = (await seedIssue(workspaceId, project.id, fixture.user.id)).id;
+		const own = await seedComment(issueId, fixture.user.id, "own");
+		return { workspaceId, slug, token: fixture.token, issueId, commentId: own.id };
+	}
+
+	/** "ok" or "forbidden", whichever surface was used. */
+	async function write(surface: Surface, op: Op, s: Awaited<ReturnType<typeof setup>>) {
+		const { issueId, commentId, token, slug, workspaceId } = s;
+		if (surface === "REST") {
+			const base = `http://localhost/api/issues/${issueId}/comments`;
+			const res = await SELF.fetch(op === "add" ? base : `${base}/${commentId}`, {
+				method: { add: "POST", update: "PATCH", delete: "DELETE" }[op],
+				headers: authHeaders(token, slug),
+				body: op === "delete" ? undefined : JSON.stringify({ body: "changed" }),
+			});
+			if (res.status === 403) return "forbidden";
+			return res.ok ? "ok" : String(res.status);
+		}
+		const args = {
+			add: { issueId, body: "changed" },
+			update: { issueId, commentId, body: "changed" },
+			delete: { issueId, commentId },
+		}[op];
+		const res = await mcpCall(
+			workspaceId,
+			"tools/call",
+			{ name: `${op}_comment`, arguments: args },
+			authHeaders(token, slug)
+		);
+		return toolError(res)?.code ?? ("error" in res ? "protocol error" : "ok");
+	}
+
+	async function bodies(issueId: string) {
+		const rows = await env.DB.prepare("SELECT body FROM issue_comments WHERE issue_id = ?")
+			.bind(issueId)
+			.all<{ body: string }>();
+		return rows.results.map((r) => r.body);
+	}
+
+	const cases = (["REST", "MCP"] as const).flatMap((surface) =>
+		(["add", "update", "delete"] as const).map((op) => [surface, op] as const)
+	);
+
+	it.each(cases)("%s %s is refused with a viewer grant", async (surface, op) => {
+		const s = await setup("member", "viewer");
+		expect(await write(surface, op, s)).toBe("forbidden");
+		expect(await bodies(s.issueId)).toEqual(["own"]);
+	});
+
+	it.each(cases)("%s %s is allowed with a member grant", async (surface, op) => {
+		const s = await setup("member", "member");
+		expect(await write(surface, op, s)).toBe("ok");
+	});
+
+	it.each(["REST", "MCP"] as const)(
+		"%s add stays refused for a workspace viewer",
+		async (surface) => {
+			const s = await setup("viewer", "member");
+			expect(await write(surface, "add", s)).toBe("forbidden");
+		}
+	);
+
+	it.each(["owner", "admin"])("a workspace %s can delete anyone's comment", async (role) => {
+		const s = await setup("member", "member");
+		const other = await seedUser(`${role}-${crypto.randomUUID().slice(0, 8)}@example.com`);
+		await seedMember(s.workspaceId, other.id, role);
+		const token = await seedToken(s.workspaceId, other.id);
+		expect(await write("REST", "delete", { ...s, token })).toBe("ok");
+		expect(await bodies(s.issueId)).toEqual([]);
 	});
 });
 

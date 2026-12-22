@@ -6,7 +6,7 @@ import {
 	ListCommentsSchema,
 	UpdateCommentSchema,
 } from "../schemas/comments";
-import { effectiveProjectRole, isWorkspaceAdmin } from "./access";
+import { type AccessMode, assertProjectAccess } from "./access";
 import { ForbiddenError, NotFoundError, ValidationError } from "./errors";
 import { resolveIssueIdParam } from "./issue-ref";
 import { broadcastWorkspaceEvent } from "./realtime";
@@ -28,7 +28,11 @@ interface CommentRow {
 // PROJ-311: a comment is reachable only if its issue's project is visible to the
 // user (owner/admin bypass). Throw the issue-not-found error to avoid leaking that
 // an issue exists in a project the user was never granted.
-async function assertIssueVisible(ctx: ServiceCtx, issueId: string): Promise<string> {
+async function assertIssueAccess(
+	ctx: ServiceCtx,
+	issueId: string,
+	mode: AccessMode
+): Promise<string> {
 	const orm = drizzle(ctx.db, { schema });
 	const issue = await orm
 		.select({ projectId: schema.issues.projectId })
@@ -36,9 +40,10 @@ async function assertIssueVisible(ctx: ServiceCtx, issueId: string): Promise<str
 		.where(and(eq(schema.issues.id, issueId), eq(schema.issues.workspaceId, ctx.workspaceId)))
 		.get();
 	if (!issue) throw new NotFoundError("Issue not found");
-	if (!isWorkspaceAdmin(ctx.role) && (await effectiveProjectRole(ctx, issue.projectId)) === null) {
-		throw new NotFoundError("Issue not found");
-	}
+	await assertProjectAccess(ctx, issue.projectId, mode, {
+		notFoundMessage: "Issue not found",
+		projectLoadedFromWorkspaceRow: true,
+	});
 	return issue.projectId;
 }
 
@@ -47,7 +52,7 @@ export async function listComments(ctx: ServiceCtx, input: unknown): Promise<Com
 	if (!parsed.success) throw new ValidationError(parsed.error.flatten());
 	const issueId = await resolveIssueIdParam(ctx, parsed.data.issueId);
 
-	await assertIssueVisible(ctx, issueId);
+	await assertIssueAccess(ctx, issueId, "read");
 
 	const orm = drizzle(ctx.db, { schema });
 	const rows = await orm
@@ -88,7 +93,7 @@ export async function addComment(ctx: ServiceCtx, input: unknown): Promise<{ id:
 	const { body } = parsed.data;
 	const issueId = await resolveIssueIdParam(ctx, parsed.data.issueId);
 
-	const projectId = await assertIssueVisible(ctx, issueId);
+	const projectId = await assertIssueAccess(ctx, issueId, "edit");
 	if (ctx.role === "viewer") throw new ForbiddenError("Insufficient permissions");
 
 	const id = crypto.randomUUID();
@@ -109,7 +114,7 @@ export async function addComment(ctx: ServiceCtx, input: unknown): Promise<{ id:
 // PROJ-870: build (without executing) the comment INSERT, for a caller that has already
 // validated issue visibility/permissions itself (e.g. updateIssue, recording a completion
 // report) and wants to fold this insert into its own ctx.db.batch() instead of paying for
-// addComment's separate assertIssueVisible re-check and its own round trip. addComment
+// addComment's separate assertIssueAccess re-check and its own round trip. addComment
 // runs the same statement, so the row shape (incl. authorKind) has one source of truth.
 export function buildAddCommentInsertStatement(
 	ctx: ServiceCtx,
@@ -151,7 +156,7 @@ export async function updateComment(ctx: ServiceCtx, input: unknown): Promise<{ 
 	const { commentId, body } = parsed.data;
 	const issueId = await resolveIssueIdParam(ctx, parsed.data.issueId);
 
-	const projectId = await assertIssueVisible(ctx, issueId);
+	const projectId = await assertIssueAccess(ctx, issueId, "edit");
 
 	const orm = drizzle(ctx.db, { schema });
 	const comment = await orm
@@ -183,7 +188,7 @@ export async function deleteComment(ctx: ServiceCtx, input: unknown): Promise<{ 
 	const { commentId } = parsed.data;
 	const issueId = await resolveIssueIdParam(ctx, parsed.data.issueId);
 
-	const projectId = await assertIssueVisible(ctx, issueId);
+	const projectId = await assertIssueAccess(ctx, issueId, "edit");
 
 	const orm = drizzle(ctx.db, { schema });
 	const comment = await orm
