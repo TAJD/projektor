@@ -2,6 +2,7 @@ import type { AuthInfo, HonoEnv, PluginContext, Role } from "@projektor/types";
 import type { Context } from "hono";
 import { mcpUsageQuery } from "../lib/usage";
 import { parseFileClaimTtlSeconds } from "./file-claims";
+import { revokeWorkspaceGrants } from "./oauth";
 import { parseEmailSet } from "./provisioning";
 
 // PROJ-889: one context type for REST and MCP — defined in @projektor/types as
@@ -29,6 +30,12 @@ export function ctxFromHono(c: Context<HonoEnv>): ServiceCtx {
 		tokenWorkspaceId: c.get("tokenWorkspaceId") ?? undefined,
 		workspaceHub: c.env.WORKSPACE_HUB,
 		waitUntil: c.executionCtx?.waitUntil ? (p) => c.executionCtx.waitUntil(p) : undefined,
+		// Imported on use: the OAuth library needs cloudflare:workers, which the Node doc
+		// generators that load this module don't have.
+		revokeUserConnectors: async (userId) => {
+			const { oauthApi } = await import("../oauth/provider");
+			await revokeWorkspaceGrants(oauthApi(c.env), userId, workspace.id);
+		},
 		// PROJ-928 fix-up: parsed once here (never the raw env — see PluginContext.config's
 		// doc comment for why) so REST and MCP (both build their ctx via ctxFromHono) agree.
 		config: {

@@ -207,6 +207,20 @@ function deleteGroupRowsOfNonMember(ctx: ServiceCtx, userId: string) {
 		.bind(userId, ctx.workspaceId);
 }
 
+// Workspace-scoped tokens only: a user-scoped token may serve other workspaces.
+function deleteTokensOfNonMember(ctx: ServiceCtx, userId: string) {
+	const theirs = `SELECT id FROM api_tokens
+		 WHERE user_id = ?1 AND workspace_id = ?2
+		   AND NOT EXISTS (SELECT 1 FROM workspace_members WHERE workspace_id = ?2 AND user_id = ?1)`;
+	return [
+		`UPDATE agent_sessions SET token_id = NULL WHERE token_id IN (${theirs})`,
+		`DELETE FROM api_tokens WHERE id IN (${theirs})`,
+	].map((statement) => ctx.db.prepare(statement).bind(userId, ctx.workspaceId));
+}
+
+const CONNECTORS_NOT_REVOKED =
+	"The member was removed, but their connected apps for this workspace could not be disconnected. Remove them again to retry.";
+
 export async function removeMember(ctx: ServiceCtx, targetUserId: string) {
 	const idCheck = IdSchema.safeParse(targetUserId);
 	if (!idCheck.success)
@@ -224,6 +238,7 @@ export async function removeMember(ctx: ServiceCtx, targetUserId: string) {
 	const [result] = await ctx.db.batch([
 		ctx.db.prepare(removal.sql).bind(...removal.params),
 		deleteGroupRowsOfNonMember(ctx, targetUserId),
+		...deleteTokensOfNonMember(ctx, targetUserId),
 	]);
 	if (result.meta.changes === 0 && (await orm.$count(schema.workspaceMembers, target)) > 0) {
 		throw new ConflictError(LAST_OWNER);
@@ -243,6 +258,12 @@ export async function removeMember(ctx: ServiceCtx, targetUserId: string) {
 			target: [schema.provisioningRemovals.workspaceId, schema.provisioningRemovals.userId],
 			set: { removedAt: Math.floor(Date.now() / 1000) },
 		});
+	try {
+		await ctx.revokeUserConnectors?.(targetUserId);
+	} catch (err) {
+		console.error("removeMember: revoking OAuth grants failed", { err: String(err) });
+		throw new ConflictError(CONNECTORS_NOT_REVOKED);
+	}
 	return { ok: true };
 }
 

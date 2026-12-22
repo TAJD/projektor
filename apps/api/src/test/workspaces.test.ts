@@ -1026,3 +1026,97 @@ describe("Workspace brand R2 cleanup (review finding 5)", () => {
 		expect(await env.R2.get(r2Key as string)).toBeNull();
 	});
 });
+
+describe("PROJ-1232: removing a member revokes their credentials for the workspace", () => {
+	async function setup() {
+		const fixture = await seedFixture({ role: "owner" });
+		const { id: workspaceId, slug } = fixture.workspace;
+		const elsewhere = await seedWorkspace(`ws-1232-${crypto.randomUUID().slice(0, 8)}`);
+		const member = await seedUser(`m-1232-${crypto.randomUUID().slice(0, 8)}@example.com`);
+		await seedMember(workspaceId, member.id, "member");
+		await seedMember(elsewhere.id, member.id, "member");
+		const ctx = {
+			db: env.DB,
+			workspaceId,
+			userId: fixture.user.id,
+			role: "owner",
+		} as ServiceCtx;
+		return { ...fixture, workspaceId, slug, elsewhere, member, ctx };
+	}
+
+	async function tokenScopes(userId: string) {
+		const rows = await env.DB.prepare("SELECT workspace_id AS id FROM api_tokens WHERE user_id = ?")
+			.bind(userId)
+			.all<{ id: string | null }>();
+		return rows.results.map((r) => r.id);
+	}
+
+	it("deletes their tokens for this workspace only, and they stay dead after a re-invite", async () => {
+		const s = await setup();
+		const here = await seedToken(s.workspaceId, s.member.id);
+		await seedToken(s.elsewhere.id, s.member.id);
+		await seedUserToken(s.member.id);
+		const headers = authHeaders(s.token, s.slug);
+
+		const removed = await SELF.fetch(
+			`http://localhost/api/workspaces/${s.slug}/members/${s.member.id}`,
+			{ method: "DELETE", headers }
+		);
+		expect(removed.status).toBe(200);
+		await seedMember(s.workspaceId, s.member.id, "member");
+
+		const res = await SELF.fetch("http://localhost/api/projects", {
+			headers: authHeaders(here, s.slug),
+		});
+		expect(res.status).toBe(401);
+		expect((await tokenScopes(s.member.id)).sort()).toEqual([s.elsewhere.id, null].sort());
+		expect(await tokenScopes(s.user.id)).toEqual([s.workspaceId]);
+	});
+
+	it("a refused removal of the last owner revokes nothing", async () => {
+		const s = await setup();
+		let revoked = 0;
+		const ctx = {
+			...s.ctx,
+			userId: s.member.id,
+			revokeUserConnectors: async () => {
+				revoked++;
+			},
+		};
+
+		await expect(removeMember(ctx, s.user.id)).rejects.toBeInstanceOf(ConflictError);
+
+		expect(await tokenScopes(s.user.id)).toEqual([s.workspaceId]);
+		expect(revoked).toBe(0);
+	});
+
+	it("reports a failed grant revocation, and removing again retries it", async () => {
+		const s = await setup();
+		const revoked: string[] = [];
+		const failing = {
+			...s.ctx,
+			revokeUserConnectors: async () => {
+				throw new Error("KV unavailable");
+			},
+		};
+
+		await expect(removeMember(failing, s.member.id)).rejects.toThrow("Remove them again");
+		const membership = await env.DB.prepare(
+			"SELECT 1 FROM workspace_members WHERE workspace_id = ? AND user_id = ?"
+		)
+			.bind(s.workspaceId, s.member.id)
+			.first();
+		expect(membership).toBeNull();
+
+		await removeMember(
+			{
+				...s.ctx,
+				revokeUserConnectors: async (userId) => {
+					revoked.push(userId);
+				},
+			},
+			s.member.id
+		);
+		expect(revoked).toEqual([s.member.id]);
+	});
+});

@@ -1220,3 +1220,76 @@ describe("existing credentials are untouched by the provider", () => {
 		);
 	});
 });
+
+describe("PROJ-1232: removing a member revokes their grants for that workspace", () => {
+	it("keeps them dead after a re-invite, including an unredeemed code, and leaves others", async () => {
+		const workspace = await seedWorkspace(`oauth-1232-${crypto.randomUUID().slice(0, 8)}`);
+		const other = await seedWorkspace(`oauth-1232-${crypto.randomUUID().slice(0, 8)}`);
+		const owner = await seedUser(`owner-1232-${crypto.randomUUID().slice(0, 8)}@example.com`);
+		const user = await seedUser(`grant-1232-${crypto.randomUUID().slice(0, 8)}@example.com`);
+		await seedMember(workspace.id, owner.id, "owner");
+		await seedMember(workspace.id, user.id, "member");
+		await seedMember(other.id, user.id, "member");
+
+		// RATE_LIMIT_AUTH_MAX is 3, so each authorization flow needs its own IP.
+		clientIp = "203.0.113.221";
+		const gone = await connect({ email: user.email, workspaceId: workspace.id });
+		clientIp = "203.0.113.222";
+		const kept = await connect({ email: user.email, workspaceId: other.id });
+
+		clientIp = "203.0.113.223";
+		const jwt = await accessJwt(user.email);
+		const { clientId } = await seedOAuthClient();
+		const { verifier, challenge } = await pkce();
+		const resource = `${HOST}/mcp/${workspace.id}`;
+		const consent = await SELF.fetch(authorizeUrl({ clientId, resource, challenge }), {
+			headers: browserHeaders({ "Cf-Access-Jwt-Assertion": jwt }),
+		});
+		const approved = await postConsent(consentTokenFrom(await consent.text()), "approve", jwt);
+		const code = new URL(approved.headers.get("Location") as string).searchParams.get(
+			"code"
+		) as string;
+
+		const headers = {
+			Authorization: `Bearer ${await seedToken(workspace.id, owner.id)}`,
+			"X-Workspace-Slug": workspace.slug,
+			"Content-Type": "application/json",
+		};
+		const removed = await SELF.fetch(
+			`${HOST}/api/workspaces/${workspace.slug}/members/${user.id}`,
+			{
+				method: "DELETE",
+				headers,
+			}
+		);
+		expect(removed.status).toBe(200);
+		const invited = await SELF.fetch(`${HOST}/api/workspaces/${workspace.slug}/members`, {
+			method: "POST",
+			headers,
+			body: JSON.stringify({ email: user.email, role: "member" }),
+		});
+		expect(invited.status).toBe(201);
+
+		clientIp = "203.0.113.224";
+		const call = await mcpCall(workspace.id, gone.tokens.access_token, "list_projects");
+		expect(call.status).toBe(401);
+		const refreshed = await exchange({
+			grant_type: "refresh_token",
+			refresh_token: gone.tokens.refresh_token,
+			client_id: gone.clientId,
+			resource: gone.resource,
+		});
+		expect(refreshed.status).toBe(400);
+		const redeemed = await exchange({
+			grant_type: "authorization_code",
+			code,
+			redirect_uri: CLIENT_REDIRECT,
+			client_id: clientId,
+			code_verifier: verifier,
+			resource,
+		});
+		expect(redeemed.status).toBe(400);
+
+		expect((await mcpCall(other.id, kept.tokens.access_token, "list_projects")).status).toBe(200);
+	});
+});
