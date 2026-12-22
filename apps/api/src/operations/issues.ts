@@ -105,7 +105,7 @@ function withBodyPreview(item: Record<string, unknown>, bodyChars = 0) {
 		: item;
 }
 
-const BATCH_UNRETURNABLE_FIELDS = ["rollup", "links", "assignee_name"];
+const BATCH_UNRETURNABLE_FIELDS = ["rollup", "links", "assignee_name", "feedback"];
 
 function rejectUnreturnableBatchFields(input: Shaping) {
 	const bad = (splitShapeOpts(input).fields ?? []).filter((f) =>
@@ -114,7 +114,7 @@ function rejectUnreturnableBatchFields(input: Shaping) {
 	if (bad.length > 0)
 		throw new ValidationError({
 			formErrors: [
-				`get_issues cannot return ${bad.join(", ")} (batch items carry no rollup, links or assignee_name); use get_issue for those`,
+				`get_issues cannot return ${bad.join(", ")} (batch items carry no rollup, links, assignee_name or feedback); use get_issue for those`,
 			],
 			fieldErrors: {},
 		});
@@ -413,7 +413,7 @@ export const issueOperations = [
 		mcpDefaults: { bodyChars: 0 },
 		summary:
 			"Fetch up to 50 issues in one call, by ref (e.g. PROJ-42) and/or id. Cheaper than " +
-			"repeated get_issue calls for triage. Items carry customFields but no rollup/links/" +
+			"repeated get_issue calls for triage. Items carry customFields but no rollup/links/feedback/" +
 			"assignee_name (naming one of those in `fields` is a validation error), and omit `body` " +
 			'unless includeBody:true or `fields` names `body`; with `fields:["body"]` each body is ' +
 			"cut to 1000 chars with `bodyTruncated:true` (includeBody:true returns whole bodies). A null " +
@@ -457,6 +457,8 @@ export const issueOperations = [
 			`\`bodyTotalChars\` and \`next\` — pass \`next\` back as \`cursor\` for the rest. ` +
 			"Each of `links` is {type, ref, title, status?} (raw objects under verbose or fields); " +
 			"list_issue_links returns link ids. " +
+			"`feedback` ({total, items}, newest 20) is the user feedback this issue was made from; " +
+			"it is absent when there is none. " +
 			OMISSION_NOTE,
 		input: z.object({
 			id: IssueIdOrRef,

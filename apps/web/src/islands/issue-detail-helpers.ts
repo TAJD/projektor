@@ -54,6 +54,26 @@ export interface IssueData {
 	rollup?: { total: number; done: number; remaining: number; byStatus: Record<string, number> };
 	labels?: string[];
 	tags?: IssueTagRef[];
+	feedback?: IssueFeedbackData;
+}
+
+export interface IssueFeedbackItem {
+	id: string;
+	projectId: string;
+	rating: number | null;
+	ratingScale: string | null;
+	body: string | null;
+	bodyTruncated?: true;
+	submitterLabel?: string | null;
+	appVersion: string | null;
+	sourceName: string | null;
+	status: string;
+	createdAt: number;
+}
+
+export interface IssueFeedbackData {
+	total: number;
+	items: IssueFeedbackItem[];
 }
 
 export interface IssueTagRef {

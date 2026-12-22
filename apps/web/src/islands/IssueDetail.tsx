@@ -22,6 +22,7 @@ import {
 	SidebarPanel,
 	TitleSection,
 } from "./IssueDetailParts";
+import { IssueFeedbackSection } from "./IssueFeedbackSection";
 import type {
 	Attachment,
 	Comment,
@@ -882,6 +883,8 @@ function IssueDetailView(
 						workspaceSlug={workspaceSlug}
 						fetchIssue={props.fetchIssue}
 					/>
+
+					<IssueFeedbackSection feedback={issue.feedback} />
 
 					<ChildIssuesSection issue={issue} childIssues={props.childIssues} />
 

@@ -3461,7 +3461,7 @@ describe("PROJ-931 — compact MCP responses", () => {
 
 	it("PROJ-1108: get_issues rejects fields it can never return", async () => {
 		const a = await seedIssue(workspaceId, projectId, userId, { title: "Unreturnable" });
-		for (const field of ["rollup", "links", "assignee_name"]) {
+		for (const field of ["rollup", "links", "assignee_name", "feedback"]) {
 			const res = await mcpCall({
 				name: "get_issues",
 				arguments: { ids: [a.id], fields: ["title", field] },
