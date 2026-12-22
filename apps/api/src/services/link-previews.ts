@@ -1,5 +1,6 @@
 import { drizzle, schema } from "@projektor/db";
 import { and, eq, sql } from "drizzle-orm";
+import { refusePublicCaller } from "../auth/public-viewer";
 import { GetLinkPreviewSchema } from "../schemas/link-previews";
 import { get as cacheGet, set as cacheSet } from "./cache";
 import { NotFoundError, ValidationError } from "./errors";
@@ -79,6 +80,9 @@ export async function getLinkPreview(
 	const { url } = result.data;
 
 	if (url.startsWith("/") && !url.startsWith("//")) return internalPreview(ctx, url);
+
+	// PROJ-1210: an external preview makes the Worker fetch a URL and cache it in KV.
+	refusePublicCaller(ctx);
 
 	const target = parseExternalUrl(url);
 	const key = CACHE_PREFIX + (await sha256hex(target.href));

@@ -11,6 +11,15 @@ against an older release may rely on fields or errors that have since changed. T
 lists those changes, newest first. The REST API (`/api/*`) is not covered here: its rows
 keep the full shape.
 
+## Unreleased
+
+- **Anonymous visitors to a `PUBLIC_READ_ONLY` instance can only read** (PROJ-1210). Every
+  tool that isn't a read, `create_workspace` and `compose_playbook` included, returns a
+  `forbidden` error for them, whatever role or grant the shared public viewer holds.
+  `get_link_preview` refuses external URLs for them and still previews links to published
+  issues, wiki pages and sprints. Signed-in users, API tokens and connected apps are not
+  affected.
+
 ## v0.16.4
 
 - **`invite_member` limits the role to what the caller may grant** (PROJ-1199). An admin

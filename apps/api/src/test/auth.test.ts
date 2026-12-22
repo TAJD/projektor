@@ -930,11 +930,26 @@ describe("PROJ-373: PUBLIC_READ_ONLY anonymous viewer", () => {
 		expect(body.user.email).toBe(email);
 	});
 
-	it("anonymous viewer is blocked from writes (403), same as any viewer-role member", async () => {
+	it("anonymous viewer is blocked from writes (403) as read-only, not as a non-member", async () => {
 		const slug = `proj-373-write-${crypto.randomUUID().slice(0, 8)}`;
-		await seedWorkspace(slug);
+		const { id: workspaceId } = await seedWorkspace(slug);
 		env.DEFAULT_WORKSPACE_SLUG = slug;
 		env.PUBLIC_READ_ONLY = "true";
+
+		// Provisioning is cached after this file's first anonymous request, so the viewer may
+		// not have joined this workspace, and a non-member's 403 would hide a missing check.
+		const me = (await (await SELF.fetch("http://localhost/auth/me")).json()) as {
+			user: { id: string };
+		};
+		await env.DB.prepare(
+			"INSERT OR IGNORE INTO workspace_members (workspace_id, user_id, role, joined_at) VALUES (?, ?, 'viewer', 0)"
+		)
+			.bind(workspaceId, me.user.id)
+			.run();
+		const read = await SELF.fetch("http://localhost/api/issues", {
+			headers: { "X-Workspace-Slug": slug },
+		});
+		expect(read.status).toBe(200);
 
 		const res = await SELF.fetch("http://localhost/api/projects", {
 			method: "POST",
@@ -942,6 +957,7 @@ describe("PROJ-373: PUBLIC_READ_ONLY anonymous viewer", () => {
 			body: JSON.stringify({ name: "Blocked", key: "BLK" }),
 		});
 		expect(res.status).toBe(403);
+		expect(await res.json()).toEqual({ error: "Anonymous visitors have read-only access" });
 	});
 });
 

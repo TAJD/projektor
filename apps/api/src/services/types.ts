@@ -11,7 +11,9 @@ export type ServiceCtx = PluginContext;
 export function ctxFromHono(c: Context<HonoEnv>): ServiceCtx {
 	const workspace = c.get("workspace") as { id: string; name: string; slug: string };
 	const user = c.get("user") as { id: string; email?: string };
-	const role = c.get("role") as Role | undefined;
+	const auth = c.get("auth") as AuthInfo | undefined;
+	// PROJ-1210: services check ctx.role directly, so clamp it here as well as in access.ts.
+	const role = auth?.method === "public" ? "viewer" : (c.get("role") as Role | undefined);
 	const authKind = c.get("authKind") as "human" | "agent" | undefined;
 	return {
 		db: c.env.DB,
@@ -23,7 +25,7 @@ export function ctxFromHono(c: Context<HonoEnv>): ServiceCtx {
 		userId: user.id,
 		role,
 		authKind,
-		auth: c.get("auth") as AuthInfo | undefined,
+		auth,
 		workspaceHub: c.env.WORKSPACE_HUB,
 		waitUntil: c.executionCtx?.waitUntil ? (p) => c.executionCtx.waitUntil(p) : undefined,
 		// PROJ-928 fix-up: parsed once here (never the raw env — see PluginContext.config's

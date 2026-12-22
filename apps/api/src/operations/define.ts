@@ -1,6 +1,7 @@
 import type { HonoEnv, MCPTool, MCPToolAnnotations } from "@projektor/types";
 import { Hono } from "hono";
 import { z } from "zod";
+import { refusePublicCaller } from "../auth/public-viewer";
 import { jsonBody } from "../http/body";
 import { serviceErrToResponse } from "../http/error-adapter";
 import { CREATE, DESTRUCTIVE, IDEMPOTENT_WRITE, READ } from "../mcp/annotations";
@@ -42,6 +43,7 @@ export function defineOperation<S extends z.ZodObject>(op: Operation<S>): Operat
 const ROLE_RANK = { viewer: 0, member: 1, admin: 2, owner: 3 } as const;
 
 function requireRole(op: Operation, ctx: ServiceCtx) {
+	if (op.tier !== "read") refusePublicCaller(ctx);
 	if (op.minRole && ctx.role && ROLE_RANK[ctx.role] < ROLE_RANK[op.minRole]) {
 		throw new ForbiddenError();
 	}
@@ -208,6 +210,7 @@ export function operationsRouter(base: string, ops: Operation[]) {
 						? ({
 								db: c.env.DB,
 								userId: (c.get("user") as { id: string } | undefined)?.id,
+								auth: c.get("auth"),
 							} as ServiceCtx)
 						: ctxFromHono(c);
 				requireRole(op, ctx);

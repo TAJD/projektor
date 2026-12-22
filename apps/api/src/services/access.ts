@@ -1,6 +1,7 @@
 import { drizzle, schema } from "@projektor/db";
 import type { Role } from "@projektor/types";
 import { and, type Column, eq, inArray, type SQL, sql } from "drizzle-orm";
+import { isPublicCaller } from "../auth/public-viewer";
 import { ForbiddenError, NotFoundError, ValidationError } from "./errors";
 import { inChunks } from "./sql";
 import type { ServiceCtx } from "./types";
@@ -19,6 +20,10 @@ import type { ServiceCtx } from "./types";
 
 export function isWorkspaceAdmin(role: Role | undefined): boolean {
 	return role === "owner" || role === "admin";
+}
+
+function bypassesGroups(ctx: ServiceCtx): boolean {
+	return !isPublicCaller(ctx) && isWorkspaceAdmin(ctx.role);
 }
 
 // Grant roles, weakest → strongest. A user in several groups with grants on the
@@ -49,7 +54,7 @@ export async function effectiveProjectRole(
 	ctx: ServiceCtx,
 	projectId: string
 ): Promise<Role | null> {
-	if (isWorkspaceAdmin(ctx.role)) return ctx.role ?? null;
+	if (bypassesGroups(ctx)) return ctx.role ?? null;
 
 	const orm = drizzle(ctx.db, { schema });
 	const rows = await orm
@@ -70,7 +75,7 @@ export async function effectiveProjectRole(
 	// PROJ-581: the anonymous PUBLIC_READ_ONLY viewer is read-only everywhere, whatever
 	// role a group grant carries — publishing a project to the "Public viewers" group with
 	// the grant picker's default (`member`) must never let the internet write to it.
-	if (ctx.auth?.method === "public") return "viewer";
+	if (isPublicCaller(ctx)) return "viewer";
 	return strongestGrant(rows.map((r) => r.role));
 }
 
@@ -176,7 +181,7 @@ export async function hasProjectAccess(
 	projectId: string,
 	mode: AccessMode = "read"
 ): Promise<boolean> {
-	if (isWorkspaceAdmin(ctx.role)) return true;
+	if (bypassesGroups(ctx)) return true;
 	const role = await effectiveProjectRole(ctx, projectId);
 	if (role === null) return false;
 	return mode === "read" || canWriteProject(role);
@@ -206,7 +211,7 @@ export function visibleProjectPredicate(
 	ctx: ServiceCtx,
 	projectColumn: Column | SQL
 ): SQL | undefined {
-	if (isWorkspaceAdmin(ctx.role)) return undefined;
+	if (bypassesGroups(ctx)) return undefined;
 	return sql`EXISTS (
 		SELECT 1 FROM user_group_members ugm
 		JOIN group_project_grants gpg ON gpg.group_id = ugm.group_id
@@ -218,8 +223,8 @@ export function writableProjectPredicate(
 	ctx: ServiceCtx,
 	projectColumn: Column | SQL
 ): SQL | undefined {
-	if (isWorkspaceAdmin(ctx.role)) return undefined;
-	if (ctx.auth?.method === "public") return sql`0`;
+	if (isPublicCaller(ctx)) return sql`0`;
+	if (bypassesGroups(ctx)) return undefined;
 	return sql`EXISTS (
 		SELECT 1 FROM user_group_members ugm
 		JOIN group_project_grants gpg ON gpg.group_id = ugm.group_id
@@ -249,7 +254,7 @@ export function visibleProjectSqlFragment(
 			`visibleProjectSqlFragment: projectColExpr must be a column identifier, got ${JSON.stringify(projectColExpr)}`
 		);
 	}
-	if (isWorkspaceAdmin(ctx.role)) return null;
+	if (bypassesGroups(ctx)) return null;
 	return {
 		sql: `EXISTS (SELECT 1 FROM user_group_members ugm
 			JOIN group_project_grants gpg ON gpg.group_id = ugm.group_id
@@ -267,7 +272,7 @@ export function visibleProjectSqlFragment(
 export async function visibleProjectIds(ctx: ServiceCtx): Promise<string[]> {
 	const orm = drizzle(ctx.db, { schema });
 
-	if (isWorkspaceAdmin(ctx.role)) {
+	if (bypassesGroups(ctx)) {
 		const rows = await orm
 			.select({ id: schema.projects.id })
 			.from(schema.projects)

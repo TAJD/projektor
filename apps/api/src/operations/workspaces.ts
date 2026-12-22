@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { refusePublicCaller } from "../auth/public-viewer";
 import { DESTRUCTIVE, PLAIN_WRITE } from "../mcp/annotations";
 import {
 	CreateWorkspaceSchema,
@@ -59,7 +60,10 @@ export const workspaceOperations = [
 		summary:
 			"Create a new workspace and add the caller as owner. Seeds default task types, statuses, and custom fields.",
 		input: CreateWorkspaceSchema,
-		run: (ctx, input) => createWorkspace(ctx.db, ctx.userId, input),
+		run: async (ctx, input) => {
+			refusePublicCaller(ctx);
+			return createWorkspace(ctx.db, ctx.userId, input);
+		},
 	}),
 	defineOperation({
 		...base,
