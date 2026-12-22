@@ -1,17 +1,72 @@
 import { drizzle, schema } from "@projektor/db";
-import { and, desc, eq, gt, or, type SQL } from "drizzle-orm";
-import { ValidationError } from "./errors";
+import { and, desc, eq, gt, isNull, or, type SQL } from "drizzle-orm";
+import { isWorkspaceAdmin } from "./access";
+import { ForbiddenError, NotFoundError, ValidationError } from "./errors";
 import type { ServiceCtx } from "./types";
 
 export const SESSION_TTL_SECONDS = 120;
+
+interface SessionOwner {
+	userId: string | null;
+	credentialId: string | null;
+}
+
+// PROJ-1211: whose a session is, as a WHERE clause and as a check on a loaded row; keep the
+// two in step. A session with no recorded user (registered before migration 0094 had run
+// and the new code was live) is its credential's: a pk/pat token id or OAuth grant id is
+// only ever issued to one user.
+function callersSession(ctx: ServiceCtx): SQL {
+	const sameUser = eq(schema.agentSessions.userId, ctx.userId);
+	const credentialId = ctx.auth?.credentialId;
+	if (!credentialId) return sameUser;
+	return or(
+		sameUser,
+		and(isNull(schema.agentSessions.userId), eq(schema.agentSessions.credentialId, credentialId))
+	) as SQL;
+}
+
+function isCallersSession(ctx: ServiceCtx, session: SessionOwner): boolean {
+	if (session.userId !== null) return session.userId === ctx.userId;
+	return session.credentialId !== null && session.credentialId === ctx.auth?.credentialId;
+}
 
 export function touchableSession(ctx: ServiceCtx, cutoff: number): SQL {
 	const live = gt(schema.agentSessions.lastHeartbeatAt, cutoff);
 	const credentialId = ctx.auth?.credentialId;
 	return and(
 		eq(schema.agentSessions.status, "active"),
+		isWorkspaceAdmin(ctx.role) ? undefined : callersSession(ctx),
 		credentialId ? or(live, eq(schema.agentSessions.credentialId, credentialId)) : live
 	) as SQL;
+}
+
+export function assertControlsSession(ctx: ServiceCtx, session: SessionOwner): void {
+	if (isWorkspaceAdmin(ctx.role) || isCallersSession(ctx, session)) return;
+	throw new ForbiddenError(
+		"Only the user who registered the agent session, or a workspace admin, can do that"
+	);
+}
+
+/** {@link assertControlsSession} for a caller-named session id. */
+export async function assertControlsSessionId(ctx: ServiceCtx, id: string): Promise<void> {
+	if (isWorkspaceAdmin(ctx.role)) return;
+	const session = await drizzle(ctx.db, { schema })
+		.select({
+			userId: schema.agentSessions.userId,
+			credentialId: schema.agentSessions.credentialId,
+		})
+		.from(schema.agentSessions)
+		.where(
+			and(eq(schema.agentSessions.id, id), eq(schema.agentSessions.workspaceId, ctx.workspaceId))
+		)
+		.get();
+	if (!session) throw new NotFoundError("Agent session not found");
+	assertControlsSession(ctx, session);
+}
+
+/** For coordination writes tied to no project, where there is no grant to check. */
+export function assertWorkspaceWrite(ctx: ServiceCtx): void {
+	if (ctx.role === "viewer") throw new ForbiddenError("Insufficient permissions");
 }
 
 export function canReviveSession(

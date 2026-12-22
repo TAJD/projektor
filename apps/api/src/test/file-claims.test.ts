@@ -406,8 +406,8 @@ describe("File Claims API", () => {
 			await env.DB.prepare(
 				`INSERT INTO agent_sessions
 	         (id, workspace_id, issue_id, token_id, name, kind, status, started_at,
-	          last_heartbeat_at, ended_at)
-	       VALUES (?, ?, NULL, NULL, ?, 'agent', ?, ?, ?, NULL)`
+	          last_heartbeat_at, ended_at, user_id)
+	       VALUES (?, ?, NULL, NULL, ?, 'agent', ?, ?, ?, NULL, ?)`
 			)
 				.bind(
 					id,
@@ -415,7 +415,8 @@ describe("File Claims API", () => {
 					opts.name ?? "crashed-agent",
 					opts.status ?? "active",
 					now,
-					now - (opts.heartbeatAgeSecs ?? 0)
+					now - (opts.heartbeatAgeSecs ?? 0),
+					userId
 				)
 				.run();
 			return id;
@@ -766,10 +767,10 @@ describe("File Claims API", () => {
 			const now = Math.floor(Date.now() / 1000);
 			await env.DB.prepare(
 				`INSERT INTO agent_sessions
-				   (id, workspace_id, issue_id, token_id, name, kind, status, started_at, last_heartbeat_at, ended_at)
-				 VALUES (?, ?, NULL, NULL, ?, 'agent', 'active', ?, ?, NULL)`
+				   (id, workspace_id, issue_id, token_id, name, kind, status, started_at, last_heartbeat_at, ended_at, user_id)
+				 VALUES (?, ?, NULL, NULL, ?, 'agent', 'active', ?, ?, NULL, ?)`
 			)
-				.bind(id, workspaceId, "stale-session-932", now, now - 200) // 200s > the 120s TTL
+				.bind(id, workspaceId, "stale-session-932", now, now - 200, userId) // 200s > the 120s TTL
 				.run();
 			return id;
 		}

@@ -1,9 +1,11 @@
 import { drizzle, schema } from "@projektor/db";
 import { and, asc, desc, eq, gte, type SQL, sql } from "drizzle-orm";
 import { ListMessagesSchema, PostMessageSchema } from "../schemas/agent-messages";
+import { assertProjectAccess, isWorkspaceAdmin } from "./access";
+import { assertControlsSessionId, assertWorkspaceWrite } from "./agent-identity";
 import { NotFoundError, ValidationError } from "./errors";
 import { buildTouchAgentHeartbeatStatement } from "./issue-leases";
-import { resolveMessageScope } from "./issue-ref";
+import { assertIssueEditAccess, resolveMessageScope } from "./issue-ref";
 import type { ServiceCtx } from "./types";
 
 function toD1Statement(
@@ -77,11 +79,21 @@ export function buildGuardedMessageInsert(
 	return { statement, row };
 }
 
+async function assertScopeWrite(ctx: ServiceCtx, scope: string): Promise<void> {
+	const [kind, id] = scope.split(":");
+	if (kind === "workspace") assertWorkspaceWrite(ctx);
+	else if (isWorkspaceAdmin(ctx.role)) return;
+	else if (kind === "issue") await assertIssueEditAccess(ctx, id);
+	else await assertProjectAccess(ctx, id, "edit", { projectLoadedFromWorkspaceRow: true });
+}
+
 export async function postMessage(ctx: ServiceCtx, raw: unknown) {
 	const result = PostMessageSchema.safeParse(raw);
 	if (!result.success) throw new ValidationError(result.error.flatten());
 	const { agentId, body } = result.data;
 	const scope = await resolveMessageScope(ctx, result.data);
+	await assertScopeWrite(ctx, scope);
+	if (agentId) await assertControlsSessionId(ctx, agentId);
 
 	const guard = agentId
 		? {

@@ -6,15 +6,20 @@ import {
 	ListIssueLeasesSchema,
 	ReleaseIssueSchema,
 } from "../schemas/issue-leases";
-import { visibleProjectPredicate, visibleProjectSqlFragment } from "./access";
+import { assertProjectAccess, visibleProjectPredicate, visibleProjectSqlFragment } from "./access";
 import {
+	assertControlsSession,
 	canReviveSession,
 	resolveAgentSessionId,
 	SESSION_TTL_SECONDS,
 	touchableSession,
 } from "./agent-identity";
 import { ConflictError, NotFoundError, ValidationError } from "./errors";
-import { resolveOptionalIssueId, resolveVisibleIssueIdParam } from "./issue-ref";
+import {
+	assertIssueEditAccess,
+	resolveOptionalIssueId,
+	resolveVisibleIssueIdParam,
+} from "./issue-ref";
 import { resolveVisibleProjectIdParam } from "./projects";
 import { broadcastWorkspaceEvent } from "./realtime";
 import type { ServiceCtx } from "./types";
@@ -71,7 +76,12 @@ interface ClaimReadState {
 		claimedAt: number;
 		live: boolean;
 	} | null;
-	session: { status: string; heartbeat: number; credential_id: string | null } | null;
+	session: {
+		status: string;
+		heartbeat: number;
+		credential_id: string | null;
+		user_id: string | null;
+	} | null;
 }
 
 function visibleIssueClause(ctx: ServiceCtx, column: string): { sql: string; params: unknown[] } {
@@ -112,7 +122,7 @@ export async function readLeaseClaimState(
 		statements.push(
 			ctx.db
 				.prepare(
-					"SELECT status, last_heartbeat_at AS heartbeat, credential_id FROM agent_sessions WHERE id = ? AND workspace_id = ?"
+					"SELECT status, last_heartbeat_at AS heartbeat, credential_id, user_id FROM agent_sessions WHERE id = ? AND workspace_id = ?"
 				)
 				.bind(agentId, ctx.workspaceId)
 		);
@@ -157,6 +167,10 @@ export function assertSessionUsable(
 ): { revived: boolean } {
 	const session = state.session;
 	if (!session) throw new NotFoundError("Agent session not found");
+	assertControlsSession(ctx, {
+		userId: session.user_id,
+		credentialId: session.credential_id,
+	});
 	if (session.status !== "active") {
 		throw new ValidationError({
 			formErrors: ["Agent session has ended — start a new one with start_work or register_agent"],
@@ -369,6 +383,7 @@ export async function claimIssue(ctx: ServiceCtx, raw: unknown) {
 	const cutoff = liveCutoff();
 	const now = Math.floor(Date.now() / 1000);
 	const state = await readLeaseClaimState(ctx, { issueId, agentId, cutoff });
+	await assertProjectAccess(ctx, state.projectId, "edit", { projectLoadedFromWorkspaceRow: true });
 	const { revived } = assertSessionUsable(ctx, state, cutoff);
 
 	if (state.holder?.live || (revived && state.holder?.agentSessionId === agentId)) {
@@ -395,6 +410,7 @@ export async function releaseIssue(ctx: ServiceCtx, raw: unknown) {
 	if (!result.success) throw new ValidationError(result.error.flatten());
 	const { agentId } = result.data;
 	const issueId = await resolveVisibleIssueIdParam(ctx, result.data.issueId);
+	const projectId = await assertIssueEditAccess(ctx, issueId);
 
 	const orm = drizzle(ctx.db, { schema });
 	const now = Math.floor(Date.now() / 1000);
@@ -407,18 +423,18 @@ export async function releaseIssue(ctx: ServiceCtx, raw: unknown) {
 	if (agentId) conditions.push(eq(schema.issueLeases.agentSessionId, agentId));
 
 	const active = await orm
-		.select({ id: schema.issueLeases.id })
+		.select({
+			id: schema.issueLeases.id,
+			userId: schema.agentSessions.userId,
+			credentialId: schema.agentSessions.credentialId,
+		})
 		.from(schema.issueLeases)
+		.innerJoin(schema.agentSessions, eq(schema.issueLeases.agentSessionId, schema.agentSessions.id))
 		.where(and(...conditions))
 		.get();
 	if (!active) throw new NotFoundError("No active lease on this issue");
 
-	const issue = await orm
-		.select({ projectId: schema.issues.projectId })
-		.from(schema.issues)
-		.where(and(eq(schema.issues.id, issueId), eq(schema.issues.workspaceId, ctx.workspaceId)))
-		.get();
-	if (!issue) throw new NotFoundError("Issue not found");
+	assertControlsSession(ctx, active);
 
 	await orm
 		.update(schema.issueLeases)
@@ -427,7 +443,7 @@ export async function releaseIssue(ctx: ServiceCtx, raw: unknown) {
 
 	await broadcastWorkspaceEvent(ctx, {
 		type: "lease.released",
-		projectId: issue.projectId,
+		projectId,
 		data: { issueId, agentId },
 	});
 

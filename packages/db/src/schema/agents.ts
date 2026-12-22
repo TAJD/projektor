@@ -17,6 +17,8 @@ export const agentSessions = sqliteTable(
 		// session, which never auto-resolve an omitted agentId.
 		authMethod: text("auth_method"),
 		credentialId: text("credential_id"),
+		// PROJ-1211: who registered the session; only they or a workspace admin may control it.
+		userId: text("user_id"),
 		name: text("name").notNull(),
 		kind: text("kind", { enum: ["agent", "human"] })
 			.notNull()

@@ -216,6 +216,24 @@ export async function resolveIssueIdsIfFound(
 }
 
 /**
+ * Edit access to an issue's project; returns that project's id. Owner/admin pass it for any
+ * issue in the workspace, so a caller that has already resolved the id may skip it for them.
+ */
+export async function assertIssueEditAccess(ctx: ServiceCtx, issueId: string): Promise<string> {
+	const issue = await drizzle(ctx.db, { schema })
+		.select({ projectId: schema.issues.projectId })
+		.from(schema.issues)
+		.where(and(eq(schema.issues.id, issueId), eq(schema.issues.workspaceId, ctx.workspaceId)))
+		.get();
+	if (!issue) throw new NotFoundError("Issue not found");
+	await assertProjectAccess(ctx, issue.projectId, "edit", {
+		projectLoadedFromWorkspaceRow: true,
+		notFoundMessage: "Issue not found",
+	});
+	return issue.projectId;
+}
+
+/**
  * Canonical agent-message channel: "issue:<uuid>" for an issue ref or UUID (prefixed or
  * bare), "project:<uuid>" for a project key or UUID, "workspace" when nothing names one.
  *

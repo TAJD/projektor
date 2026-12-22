@@ -423,15 +423,15 @@ export async function seedIssueTags(
 export async function seedAgentLease(
 	workspaceId: string,
 	issueId: string,
-	opts?: Readonly<{ kind?: "agent" | "human"; live?: boolean; name?: string }>
+	opts?: Readonly<{ kind?: "agent" | "human"; live?: boolean; name?: string; userId?: string }>
 ): Promise<{ agentSessionId: string; leaseId: string }> {
 	const now = Math.floor(Date.now() / 1000);
 	const live = opts?.live ?? true;
 	const agentSessionId = crypto.randomUUID();
 	await env.DB.prepare(
 		`INSERT INTO agent_sessions
-       (id, workspace_id, issue_id, token_id, name, kind, status, started_at, last_heartbeat_at, ended_at)
-     VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?, ?)`
+       (id, workspace_id, issue_id, token_id, name, kind, status, started_at, last_heartbeat_at, ended_at, user_id)
+     VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?)`
 	)
 		.bind(
 			agentSessionId,
@@ -442,7 +442,8 @@ export async function seedAgentLease(
 			live ? "active" : "ended",
 			now,
 			live ? now : now - 1000,
-			live ? null : now
+			live ? null : now,
+			opts?.userId ?? null
 		)
 		.run();
 	const leaseId = crypto.randomUUID();
