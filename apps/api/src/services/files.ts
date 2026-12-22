@@ -404,13 +404,14 @@ export async function deleteAttachment(
 
 	const row = await ctx.db
 		.prepare(
-			`SELECT a.r2_key FROM attachments a
+			`SELECT a.r2_key, a.entity_type, a.entity_id FROM attachments a
 	     WHERE a.id = ? AND a.workspace_id = ? ${owner ? `AND ${owner.sql}` : ""}`
 		)
 		.bind(parsed.data.id, ctx.workspaceId, ...(owner ? owner.params : []))
-		.first<{ r2_key: string }>();
+		.first<{ r2_key: string; entity_type: "issue" | "wiki_page"; entity_id: string }>();
 
 	if (!row) throw new NotFoundError("Not found");
+	await assertEntityWritable(ctx, row.entity_type, row.entity_id);
 
 	await ctx.db.prepare("DELETE FROM attachments WHERE id = ?").bind(parsed.data.id).run();
 

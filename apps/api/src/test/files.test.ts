@@ -1278,3 +1278,101 @@ describe("Attachment project visibility", () => {
 		expect(toolError(res)?.code).toBe("not_found");
 	});
 });
+
+describe("PROJ-1227: deleting an attachment needs write access to its project", () => {
+	async function setup(grant: string, owner: "issue" | "wiki_page" | "none") {
+		const fixture = await seedFixture();
+		const { id: workspaceId, slug } = fixture.workspace;
+		const project = await seedProject(workspaceId);
+		await seedGroupGrant(workspaceId, fixture.user.id, project.id, grant);
+		const now = Math.floor(Date.now() / 1000);
+
+		let entityId: string = crypto.randomUUID();
+		if (owner === "issue") {
+			entityId = (await seedIssue(workspaceId, project.id, fixture.user.id)).id;
+		} else if (owner === "wiki_page") {
+			await env.DB.prepare(
+				"INSERT INTO wiki_pages (id, workspace_id, project_id, slug, title, content, created_by_id, updated_by_id, created_at, updated_at) VALUES (?, ?, ?, ?, 'Page', '', ?, ?, ?, ?)"
+			)
+				.bind(
+					entityId,
+					workspaceId,
+					project.id,
+					entityId,
+					fixture.user.id,
+					fixture.user.id,
+					now,
+					now
+				)
+				.run();
+		}
+
+		const id = crypto.randomUUID();
+		const r2Key = `${workspaceId}/${id}`;
+		await env.R2.put(r2Key, "bytes");
+		await env.DB.prepare(
+			"INSERT INTO attachments (id, workspace_id, kind, r2_key, filename, content_type, size, entity_type, entity_id, created_by_id, created_at) VALUES (?, ?, 'file', ?, 'a.txt', 'text/plain', 5, ?, ?, ?, ?)"
+		)
+			.bind(
+				id,
+				workspaceId,
+				r2Key,
+				owner === "wiki_page" ? "wiki_page" : "issue",
+				entityId,
+				fixture.user.id,
+				now
+			)
+			.run();
+
+		return { id, r2Key, workspaceId, headers: authHeaders(fixture.token, slug) };
+	}
+
+	/** "ok" or "forbidden", whichever surface was used. */
+	async function remove(surface: "REST" | "MCP", s: Awaited<ReturnType<typeof setup>>) {
+		if (surface === "REST") {
+			const res = await SELF.fetch(`http://localhost/api/files/${s.id}`, {
+				method: "DELETE",
+				headers: s.headers,
+			});
+			if (res.status === 403) return "forbidden";
+			return res.ok ? "ok" : String(res.status);
+		}
+		const res = await mcpCall(
+			s.workspaceId,
+			"tools/call",
+			{ name: "delete_attachment", arguments: { id: s.id } },
+			s.headers
+		);
+		return toolError(res)?.code ?? ("error" in res ? "protocol error" : "ok");
+	}
+
+	const exists = async (id: string) =>
+		(await env.DB.prepare("SELECT 1 FROM attachments WHERE id = ?").bind(id).first()) !== null;
+
+	const cases = (["REST", "MCP"] as const).flatMap((surface) =>
+		(["issue", "wiki_page"] as const).map((owner) => [surface, owner] as const)
+	);
+
+	it.each(cases)("%s: a viewer grant cannot delete from a %s", async (surface, owner) => {
+		const s = await setup("viewer", owner);
+		expect(await remove(surface, s)).toBe("forbidden");
+		expect(await exists(s.id)).toBe(true);
+		const object = await env.R2.get(s.r2Key);
+		expect(await object?.text()).toBe("bytes");
+	});
+
+	it.each(cases)("%s: a member grant can delete from a %s", async (surface, owner) => {
+		const s = await setup("member", owner);
+		expect(await remove(surface, s)).toBe("ok");
+		expect(await exists(s.id)).toBe(false);
+		expect(await env.R2.head(s.r2Key)).toBeNull();
+	});
+
+	it.each(["REST", "MCP"] as const)(
+		"%s: an attachment with no owning row stays workspace-scoped",
+		async (surface) => {
+			const s = await setup("viewer", "none");
+			expect(await remove(surface, s)).toBe("ok");
+		}
+	);
+});
