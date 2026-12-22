@@ -56,7 +56,7 @@ export function mcpWorkspaceIdFromPath(path: string): string | undefined {
 // undefined = CF Access / dev-bypass (no token — the membership check below is the gate).
 // Checked before membership so a token pointed at the wrong workspace gets the same 403
 // it always did, rather than leaking whether the caller happens to be a member there.
-function tokenConfinedToOtherWorkspace(
+export function tokenConfinedToOtherWorkspace(
 	row: Readonly<{ id: string }>,
 	tokenWorkspaceId: string | null | undefined
 ): boolean {

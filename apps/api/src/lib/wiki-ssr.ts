@@ -1,7 +1,7 @@
 import type { HonoEnv } from "@projektor/types";
 import type { Context } from "hono";
 import { authMiddleware } from "../middleware/auth";
-import { subdomainRoutingEnabled } from "../middleware/workspace";
+import { subdomainRoutingEnabled, tokenConfinedToOtherWorkspace } from "../middleware/workspace";
 import { ctxFromHono } from "../services/types";
 import { getWikiPage } from "../services/wiki";
 
@@ -36,6 +36,7 @@ async function resolveWikiWorkspaceContext(
 		.bind(user.id, slug)
 		.first<{ id: string; name: string; slug: string; role: string | null }>();
 	if (!row?.role) return null;
+	if (tokenConfinedToOtherWorkspace(row, c.get("tokenWorkspaceId"))) return null;
 
 	return { id: row.id, name: row.name, slug: row.slug, role: row.role };
 }
