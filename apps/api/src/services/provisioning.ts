@@ -7,7 +7,7 @@ import { createWorkspace } from "./workspaces";
 
 // PROJ-436: an owner's explicit removeMember call is durable — provisioning must not
 // re-add a tombstoned (workspace, user) pair, even though ADMIN_EMAILS / AUTO_JOIN_ROLE /
-// WORKSPACE_DOMAIN_MAP would otherwise say they belong. inviteMember clears the tombstone.
+// WORKSPACE_DOMAIN_MAP would otherwise say they belong. An owner's inviteMember clears it.
 async function isRemovalTombstoned(
 	orm: ReturnType<typeof drizzle>,
 	workspaceId: string,
@@ -270,7 +270,7 @@ export async function forgetProvisionedForTests(env: Env, userId: string): Promi
  * PROJ-436: removeMember (services/workspaces.ts) tombstones the removal in
  * provisioning_removals, and grantOwner / the domain-map and auto-join paths above all check
  * it before re-adding — so a config match (ADMIN_EMAILS, AUTO_JOIN_ROLE, WORKSPACE_DOMAIN_MAP)
- * no longer undoes an explicit removal. inviteMember clears the tombstone.
+ * no longer undoes an explicit removal. An owner's inviteMember clears the tombstone.
  */
 export async function ensureUserProvisioned(
 	env: Env,

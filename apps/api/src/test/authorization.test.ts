@@ -15,6 +15,10 @@
 
 import { env, SELF } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
+import { ConflictError } from "../services/errors";
+import { ensureUserProvisioned } from "../services/provisioning";
+import type { ServiceCtx } from "../services/types";
+import { removeMember, updateMemberRole } from "../services/workspaces";
 import {
 	authHeaders,
 	type JsonRpcError,
@@ -409,6 +413,7 @@ describe("PROJ-78: Workspace routes – non-owner blocked, owner allowed", () =>
 	let ownerHeaders: Record<string, string>;
 	let memberHeaders: Record<string, string>;
 	let viewerHeaders: Record<string, string>;
+	let ownerId: string;
 	let ownerEmail: string;
 	let memberEmail: string;
 
@@ -416,6 +421,7 @@ describe("PROJ-78: Workspace routes – non-owner blocked, owner allowed", () =>
 		const roles = await seedWorkspaceRoles();
 		workspaceId = roles.workspace.id;
 		slug = roles.workspace.slug;
+		ownerId = roles.owner.user.id;
 		ownerEmail = roles.owner.user.email;
 		memberEmail = roles.member.user.email;
 		ownerToken = roles.owner.token;
@@ -455,7 +461,7 @@ describe("PROJ-78: Workspace routes – non-owner blocked, owner allowed", () =>
 		expect(res.status).toBe(200);
 	});
 
-	// POST /:slug/members — owner-only invite
+	// POST /:slug/members — admin+ invite; an admin may invite only member or viewer
 
 	it("member cannot POST /api/workspaces/:slug/members (invite)", async () => {
 		const res = await SELF.fetch(`http://localhost/api/workspaces/${slug}/members`, {
@@ -473,6 +479,89 @@ describe("PROJ-78: Workspace routes – non-owner blocked, owner allowed", () =>
 			body: JSON.stringify({ email: "newbie@example.com", role: "viewer" }),
 		});
 		expect(res.status).toBe(201);
+	});
+
+	const invite = (headers: Record<string, string>, email: string, role: string) =>
+		SELF.fetch(`http://localhost/api/workspaces/${slug}/members`, {
+			method: "POST",
+			headers,
+			body: JSON.stringify({ email, role }),
+		});
+	const changeRole = (userId: string, role: string) =>
+		SELF.fetch(`http://localhost/api/workspaces/${slug}/members/${userId}`, {
+			method: "PATCH",
+			headers: ownerHeaders,
+			body: JSON.stringify({ role }),
+		});
+	const roleOf = async (email: string) =>
+		(
+			await env.DB.prepare(
+				"SELECT m.role FROM workspace_members m JOIN users u ON u.id = m.user_id WHERE m.workspace_id = ? AND u.email = ?"
+			)
+				.bind(workspaceId, email)
+				.first<{ role: string }>()
+		)?.role;
+	const seedAdminHeaders = async () => {
+		const admin = await seedUser(`admin-${crypto.randomUUID().slice(0, 8)}@example.com`);
+		await seedMember(workspaceId, admin.id, "admin");
+		return authHeaders(await seedToken(workspaceId, admin.id), slug);
+	};
+
+	it.each(["owner", "admin"])("admin cannot invite an %s (PROJ-1199)", async (role) => {
+		const email = `refused-${role}@example.com`;
+		const res = await invite(await seedAdminHeaders(), email, role);
+		expect(res.status).toBe(403);
+		const user = await env.DB.prepare("SELECT id FROM users WHERE email = ?").bind(email).first();
+		expect(user).toBeNull();
+	});
+
+	it("admin cannot invite an owner over MCP (PROJ-1199)", async () => {
+		const res = await mcpCall(
+			workspaceId,
+			"invite_member",
+			{ email: "newbie@example.com", role: "owner" },
+			await seedAdminHeaders()
+		);
+		expect(toolError(res)?.code).toBe("forbidden");
+		expect(await roleOf("newbie@example.com")).toBeUndefined();
+	});
+
+	it.each(["member", "viewer"])("admin CAN invite a %s (PROJ-1199)", async (role) => {
+		const res = await invite(await seedAdminHeaders(), "newbie@example.com", role);
+		expect(res.status).toBe(201);
+		expect(await roleOf("newbie@example.com")).toBe(role);
+	});
+
+	it.each(["owner", "admin"])("owner CAN invite an %s (PROJ-1199)", async (role) => {
+		const res = await invite(ownerHeaders, "newbie@example.com", role);
+		expect(res.status).toBe(201);
+		expect(await roleOf("newbie@example.com")).toBe(role);
+	});
+
+	it("only an owner can re-invite someone an owner removed (PROJ-1199)", async () => {
+		const adminHeaders = await seedAdminHeaders();
+		const removed = await seedUser("removed@example.com");
+		await seedMember(workspaceId, removed.id, "owner");
+		const del = await SELF.fetch(`http://localhost/api/workspaces/${slug}/members/${removed.id}`, {
+			method: "DELETE",
+			headers: ownerHeaders,
+		});
+		expect(del.status).toBe(200);
+
+		for (const role of ["owner", "member"]) {
+			expect((await invite(adminHeaders, removed.email, role)).status).toBe(403);
+			expect(await roleOf(removed.email)).toBeUndefined();
+		}
+
+		// Their next login must not restore ownership from ADMIN_EMAILS.
+		await ensureUserProvisioned(
+			{ ...env, ADMIN_EMAILS: removed.email, DEFAULT_WORKSPACE_SLUG: slug },
+			removed
+		);
+		expect(await roleOf(removed.email)).toBeUndefined();
+
+		expect((await invite(ownerHeaders, removed.email, "member")).status).toBe(201);
+		expect(await roleOf(removed.email)).toBe("member");
 	});
 
 	// DELETE /:slug/members/:userId — owner-only remove
@@ -549,6 +638,92 @@ describe("PROJ-78: Workspace routes – non-owner blocked, owner allowed", () =>
 			}
 		);
 		expect(res.status).toBe(200);
+	});
+
+	it("sole owner cannot demote themselves (PROJ-1199)", async () => {
+		// An owner of another workspace must not count towards this one.
+		const other = await seedWorkspaceRoles();
+		await seedMember(workspaceId, other.owner.user.id, "admin");
+
+		const res = await changeRole(ownerId, "admin");
+		expect(res.status).toBe(409);
+		expect(await roleOf(ownerEmail)).toBe("owner");
+	});
+
+	it("demoting the sole owner over MCP is a conflict (PROJ-1199)", async () => {
+		const res = await mcpCall(
+			workspaceId,
+			"update_member_role",
+			{ userId: ownerId, role: "member" },
+			ownerHeaders
+		);
+		expect(toolError(res)?.code).toBe("conflict");
+		expect(await roleOf(ownerEmail)).toBe("owner");
+	});
+
+	it("changing the role of a non-member is a 404 (PROJ-1199)", async () => {
+		const outsider = await seedWorkspaceRoles();
+		for (const role of ["owner", "member"]) {
+			expect((await changeRole(outsider.member.user.id, role)).status).toBe(404);
+		}
+	});
+
+	it("an owner CAN demote the other owner (PROJ-1199)", async () => {
+		const second = await seedUser("demoted-owner@example.com");
+		await seedMember(workspaceId, second.id, "owner");
+
+		expect((await changeRole(second.id, "member")).status).toBe(200);
+		expect(await roleOf(second.email)).toBe("member");
+		expect(await roleOf(ownerEmail)).toBe("owner");
+	});
+
+	// Both callers passed auth as owners before either write landed, so each ctx says
+	// "owner" even after the other call has taken that role away.
+	it.each([
+		["remove", "remove"],
+		["demote", "demote"],
+		["demote", "remove"],
+		["remove", "demote"],
+	] as const)(
+		"two owners acting on each other (%s, then %s) leave one owner (PROJ-1199)",
+		async (first, then) => {
+			const second = await seedUser(`rival-${crypto.randomUUID().slice(0, 8)}@example.com`);
+			await seedMember(workspaceId, second.id, "owner");
+			const act = (action: "remove" | "demote", callerId: string, targetId: string) => {
+				const ctx = {
+					db: env.DB,
+					kv: env.KV,
+					r2: env.R2,
+					workspaceId,
+					userId: callerId,
+					role: "owner",
+				} as ServiceCtx;
+				return action === "remove"
+					? removeMember(ctx, targetId)
+					: updateMemberRole(ctx, targetId, { role: "member" });
+			};
+
+			await act(first, ownerId, second.id);
+			await expect(act(then, second.id, ownerId)).rejects.toBeInstanceOf(ConflictError);
+
+			expect(await roleOf(ownerEmail)).toBe("owner");
+			const tombstone = await env.DB.prepare(
+				"SELECT user_id FROM provisioning_removals WHERE workspace_id = ? AND user_id = ?"
+			)
+				.bind(workspaceId, ownerId)
+				.first();
+			expect(tombstone).toBeNull();
+		}
+	);
+
+	it("one of two owners CAN demote themselves (PROJ-1199)", async () => {
+		const second = await seedUser("second-owner@example.com");
+		await seedMember(workspaceId, second.id, "owner");
+
+		const res = await changeRole(ownerId, "member");
+		expect(res.status).toBe(200);
+		expect(await roleOf(ownerEmail)).toBe("member");
+		expect(await roleOf(second.email)).toBe("owner");
 	});
 
 	// GET /:slug/tokens — admin/owner only

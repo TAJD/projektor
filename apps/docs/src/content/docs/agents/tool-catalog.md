@@ -75,9 +75,9 @@ running server.
 | `delete_workspace` | Permanently delete a workspace. Owner-only. The default workspace cannot be deleted. All projects must be removed first. | destructive |
 | `update_workspace` | Rename the current workspace. Admin+ only. | write |
 | `list_members` | List all members of the current workspace with their roles | read-only |
-| `invite_member` | Invite a user to the workspace by email. Admin+ only. Creates the user record if they do not exist yet. | write |
-| `remove_member` | Remove a member from the workspace. Owner only. Cannot remove yourself. | destructive |
-| `update_member_role` | Change a workspace member's role. Owner only. | destructive |
+| `invite_member` | Invite a user to the workspace by email. Admin+ only: an admin can invite only a member or viewer, an owner any role. Only an owner can re-invite someone who was removed. Creates the user record if they do not exist yet. | write |
+| `remove_member` | Remove a member from the workspace. Owner only. Cannot remove yourself or the last owner. | destructive |
+| `update_member_role` | Change a workspace member's role. Owner only. The last owner can't be demoted. | destructive |
 | `get_workspace_brand` | Get the current workspace's white-label branding overrides (display name, accent colors, logo, font). Unset fields are null. | read-only |
 | `update_workspace_brand` | Update the current workspace's white-label branding overrides. Admin+ only. Pass a field as null to clear it back to the deploy-level default; omit a field to leave it unchanged. | write |
 

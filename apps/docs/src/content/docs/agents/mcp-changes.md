@@ -11,6 +11,19 @@ against an older release may rely on fields or errors that have since changed. T
 lists those changes, newest first. The REST API (`/api/*`) is not covered here: its rows
 keep the full shape.
 
+## Unreleased
+
+- **`invite_member` limits the role to what the caller may grant** (PROJ-1199). An admin
+  can invite only a `member` or `viewer`; inviting an `admin` or `owner` now returns a
+  `forbidden` error and adds nobody. An owner can still invite at any role.
+- **Only an owner can re-invite someone who was removed** (PROJ-1199). `invite_member`
+  returns `forbidden` when an admin tries it, at any role.
+- **A workspace keeps at least one owner** (PROJ-1199). `update_member_role` and
+  `remove_member` return a `conflict` error instead of demoting or removing the last
+  owner. Make someone else an owner first.
+- **`update_member_role` returns `not_found`** (PROJ-1199) when the user isn't a member of
+  the workspace. It used to report success and change nothing.
+
 ## v0.16.3
 
 - **`get_issue` returns `feedback`** (PROJ-1176) when the issue was made from user

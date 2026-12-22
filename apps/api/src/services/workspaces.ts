@@ -1,7 +1,7 @@
 import type { WorkspaceBrand } from "@projektor/db";
 import { drizzle, schema } from "@projektor/db";
 import { buildMcpAddCommand } from "@projektor/types";
-import { and, asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, ne, or, sql } from "drizzle-orm";
 import { IdSchema } from "../schemas/common";
 import {
 	CreateTokenSchema,
@@ -114,6 +114,11 @@ export async function inviteMember(ctx: ServiceCtx, input: unknown) {
 	const parsed = InviteMemberSchema.safeParse(input);
 	if (!parsed.success) throw new ValidationError(parsed.error.flatten());
 	const { email, role: newRole } = parsed.data;
+	// PROJ-1199: role changes are owner-only, so an invite can't hand out what an admin
+	// couldn't grant through updateMemberRole.
+	if (ctx.role !== "owner" && newRole !== "member" && newRole !== "viewer") {
+		throw new ForbiddenError("Only an owner can invite an admin or an owner");
+	}
 	const now = Math.floor(Date.now() / 1000);
 
 	const orm = drizzle(ctx.db, { schema });
@@ -142,21 +147,41 @@ export async function inviteMember(ctx: ServiceCtx, input: unknown) {
 		.get();
 	if (existing) throw new ConflictError("Already a member");
 
+	// PROJ-436: an owner re-inviting a previously-removed user clears their removal tombstone,
+	// so provisioning can re-add them again if config (ADMIN_EMAILS etc) says it should.
+	// PROJ-1199: that can make them an owner again, so an admin may not do it.
+	const tombstone = and(
+		eq(schema.provisioningRemovals.workspaceId, ctx.workspaceId),
+		eq(schema.provisioningRemovals.userId, user.id)
+	);
+	if (ctx.role !== "owner" && (await orm.$count(schema.provisioningRemovals, tombstone)) > 0) {
+		throw new ForbiddenError("An owner removed this person; only an owner can invite them again");
+	}
+
 	await orm
 		.insert(schema.workspaceMembers)
 		.values({ workspaceId: ctx.workspaceId, userId: user.id, role: newRole, joinedAt: now });
-	// PROJ-436: re-inviting a previously-removed user clears their removal tombstone, so
-	// provisioning can re-add them again if config (ADMIN_EMAILS etc) says it should.
-	await orm
-		.delete(schema.provisioningRemovals)
-		.where(
-			and(
-				eq(schema.provisioningRemovals.workspaceId, ctx.workspaceId),
-				eq(schema.provisioningRemovals.userId, user.id)
-			)
-		);
+	if (ctx.role === "owner") await orm.delete(schema.provisioningRemovals).where(tombstone);
 	return { ok: true };
 }
+
+function memberRow(ctx: ServiceCtx, userId: string) {
+	return and(
+		eq(schema.workspaceMembers.workspaceId, ctx.workspaceId),
+		eq(schema.workspaceMembers.userId, userId)
+	);
+}
+
+// PROJ-1199: goes in the WHERE of the write itself. ctx.role was read at auth time, so two
+// owners acting on each other at once would both pass a separate check.
+function keepsAnOwner(ctx: ServiceCtx, userId: string) {
+	return or(
+		ne(schema.workspaceMembers.role, "owner"),
+		sql`EXISTS (SELECT 1 FROM workspace_members o WHERE o.workspace_id = ${ctx.workspaceId} AND o.role = 'owner' AND o.user_id != ${userId})`
+	);
+}
+
+const LAST_OWNER = "A workspace must keep at least one owner";
 
 export async function removeMember(ctx: ServiceCtx, targetUserId: string) {
 	const idCheck = IdSchema.safeParse(targetUserId);
@@ -167,17 +192,16 @@ export async function removeMember(ctx: ServiceCtx, targetUserId: string) {
 		throw new ValidationError({ formErrors: ["Cannot remove yourself as owner"], fieldErrors: {} });
 	}
 	const orm = drizzle(ctx.db, { schema });
-	await orm
+	const target = memberRow(ctx, targetUserId);
+	const result = await orm
 		.delete(schema.workspaceMembers)
-		.where(
-			and(
-				eq(schema.workspaceMembers.workspaceId, ctx.workspaceId),
-				eq(schema.workspaceMembers.userId, targetUserId)
-			)
-		);
+		.where(and(target, keepsAnOwner(ctx, targetUserId)));
+	if (result.meta.changes === 0 && (await orm.$count(schema.workspaceMembers, target)) > 0) {
+		throw new ConflictError(LAST_OWNER);
+	}
 	// PROJ-436: tombstone the removal so ensureUserProvisioned (ADMIN_EMAILS / AUTO_JOIN_ROLE /
 	// WORKSPACE_DOMAIN_MAP) doesn't silently re-add this user once their provisioning cache
-	// expires. Cleared by inviteMember above.
+	// expires. Cleared when an owner re-invites them (inviteMember above).
 	await orm
 		.insert(schema.provisioningRemovals)
 		.values({
@@ -196,16 +220,19 @@ export async function updateMemberRole(ctx: ServiceCtx, targetUserId: string, in
 	if (ctx.role !== "owner") throw new ForbiddenError();
 	const parsed = UpdateRoleSchema.safeParse(input);
 	if (!parsed.success) throw new ValidationError(parsed.error.flatten());
+	const newRole = parsed.data.role;
 	const orm = drizzle(ctx.db, { schema });
-	await orm
+	const target = memberRow(ctx, targetUserId);
+	const result = await orm
 		.update(schema.workspaceMembers)
-		.set({ role: parsed.data.role })
-		.where(
-			and(
-				eq(schema.workspaceMembers.workspaceId, ctx.workspaceId),
-				eq(schema.workspaceMembers.userId, targetUserId)
-			)
-		);
+		.set({ role: newRole })
+		.where(and(target, newRole === "owner" ? undefined : keepsAnOwner(ctx, targetUserId)));
+	if (result.meta.changes === 0) {
+		if ((await orm.$count(schema.workspaceMembers, target)) === 0) {
+			throw new NotFoundError("Member not found");
+		}
+		throw new ConflictError(LAST_OWNER);
+	}
 	return { ok: true };
 }
 
