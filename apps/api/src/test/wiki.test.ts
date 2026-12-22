@@ -14,6 +14,7 @@ import {
 	seedProject,
 	seedToken,
 	seedUser,
+	seedUserToken,
 	seedWorkspaceRoles,
 	toolError,
 } from "./helpers";
@@ -5177,7 +5178,7 @@ describe("Wiki page templates (PROJ-491)", () => {
 describe("Wiki built-in template seeding on first project creation (PROJ-491)", () => {
 	it("seeds a Templates parent page plus runbook/adr/spec templates", async () => {
 		const fixture = await seedWikiFixture({ role: "owner" });
-		const ownerHeaders = authHeaders(fixture.token, fixture.workspace.slug);
+		const ownerHeaders = authHeaders(await seedUserToken(fixture.user.id), fixture.workspace.slug);
 		const newSlug = `seed-test-${crypto.randomUUID().slice(0, 8)}`;
 
 		const created = mcpData<{ id: string; slug: string }>(
@@ -5229,7 +5230,7 @@ describe("Wiki built-in template seeding on first project creation (PROJ-491)", 
 	// search_wiki until someone happens to edit it.
 	it("the seeded Templates parent page is findable via search_wiki", async () => {
 		const fixture = await seedWikiFixture({ role: "owner" });
-		const ownerHeaders = authHeaders(fixture.token, fixture.workspace.slug);
+		const ownerHeaders = authHeaders(await seedUserToken(fixture.user.id), fixture.workspace.slug);
 		const newSlug = `seed-fts-test-${crypto.randomUUID().slice(0, 8)}`;
 
 		const created = mcpData<{ id: string; slug: string }>(
@@ -5259,7 +5260,7 @@ describe("Wiki built-in template seeding on first project creation (PROJ-491)", 
 				fixture.workspace.id,
 				"create_workspace",
 				{ slug: `seed-once-${crypto.randomUUID().slice(0, 8)}`, name: "Seed Once" },
-				authHeaders(fixture.token, fixture.workspace.slug)
+				authHeaders(await seedUserToken(fixture.user.id), fixture.workspace.slug)
 			)
 		);
 		const newHeaders = authHeaders(await seedToken(created.id, fixture.user.id), created.slug);
@@ -5432,7 +5433,7 @@ describe("Wiki built-in template seeding on first project creation (PROJ-491)", 
 				fixture.workspace.id,
 				"create_workspace",
 				{ slug: `seed-ws-${crypto.randomUUID().slice(0, 8)}`, name: "Seed WS" },
-				authHeaders(fixture.token, fixture.workspace.slug)
+				authHeaders(await seedUserToken(fixture.user.id), fixture.workspace.slug)
 			)
 		);
 		const headers = authHeaders(await seedToken(created.id, fixture.user.id), created.slug);

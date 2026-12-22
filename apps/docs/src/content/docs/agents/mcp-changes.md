@@ -11,6 +11,14 @@ against an older release may rely on fields or errors that have since changed. T
 lists those changes, newest first. The REST API (`/api/*`) is not covered here: its rows
 keep the full shape.
 
+## Unreleased
+
+- **A credential confined to one workspace stays in it** (PROJ-1214). For a
+  workspace-scoped API token or a connected app, `list_workspaces` returns only that
+  workspace and `create_workspace` returns a `forbidden` error. To work across
+  workspaces or create one, use a personal access token minted without a workspace, or the
+  web app. The REST routes behave the same way.
+
 ## v0.16.5
 
 - **Agent-coordination writes need edit access** (PROJ-1211). `post_message`,

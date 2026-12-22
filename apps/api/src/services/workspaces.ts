@@ -32,7 +32,7 @@ async function sha256hex(s: string): Promise<string> {
 		.join("");
 }
 
-export async function listWorkspaces(db: D1Database, userId: string) {
+export async function listWorkspaces(db: D1Database, userId: string, onlyWorkspaceId?: string) {
 	const orm = drizzle(db, { schema });
 	return orm
 		.select({
@@ -47,7 +47,12 @@ export async function listWorkspaces(db: D1Database, userId: string) {
 			schema.workspaceMembers,
 			eq(schema.workspaceMembers.workspaceId, schema.workspaces.id)
 		)
-		.where(eq(schema.workspaceMembers.userId, userId))
+		.where(
+			and(
+				eq(schema.workspaceMembers.userId, userId),
+				onlyWorkspaceId ? eq(schema.workspaces.id, onlyWorkspaceId) : undefined
+			)
+		)
 		.orderBy(asc(schema.workspaces.name));
 }
 

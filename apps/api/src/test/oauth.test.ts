@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, onTestFinished } from "vitest";
 import { purgeExpiredOAuthData } from "../index";
 import { resetAuthCachesForTests } from "../middleware/auth";
 import { relyingPartyHost } from "../services/oauth";
-import { seedFixture, seedMember, seedToken, seedUser, seedWorkspace } from "./helpers";
+import { seedFixture, seedMember, seedToken, seedUser, seedWorkspace, toolError } from "./helpers";
 
 // PROJ-656/657: the OAuth 2.1 authorization code flow, end to end.
 //
@@ -243,6 +243,33 @@ function mcpCall(workspaceId: string, token: string, name: string, args: unknown
 beforeEach(async () => {
 	clientIp = `203.0.113.${Math.floor(Math.random() * 200) + 10}`;
 	await installAccessKeys();
+});
+
+describe("PROJ-1214: a grant stays in the workspace it was consented for", () => {
+	it("lists only that workspace and cannot create another", async () => {
+		const workspace = await seedWorkspace(`oauth-1214-${crypto.randomUUID().slice(0, 8)}`);
+		const other = await seedWorkspace(`oauth-1214-${crypto.randomUUID().slice(0, 8)}`);
+		const user = await seedUser(`grant-1214-${crypto.randomUUID().slice(0, 8)}@example.com`);
+		await seedMember(workspace.id, user.id, "owner");
+		await seedMember(other.id, user.id, "owner");
+		const { tokens } = await connect({ email: user.email, workspaceId: workspace.id });
+
+		const listed = await mcpCall(workspace.id, tokens.access_token, "list_workspaces");
+		const { result } = await listed.json<{ result: { content: Array<{ text: string }> } }>();
+		expect((JSON.parse(result.content[0].text) as Array<{ id: string }>).map((w) => w.id)).toEqual([
+			workspace.id,
+		]);
+
+		const slug = `oauth-1214-new-${crypto.randomUUID().slice(0, 8)}`;
+		const created = await mcpCall(workspace.id, tokens.access_token, "create_workspace", {
+			name: "New",
+			slug,
+		});
+		expect(toolError(await created.json())?.code).toBe("forbidden");
+		expect(await env.DB.prepare("SELECT 1 FROM workspaces WHERE slug = ?").bind(slug).first()).toBe(
+			null
+		);
+	});
 });
 
 describe("only a signed-in human reaches the consent screen", () => {

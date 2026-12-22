@@ -9,6 +9,7 @@ import {
 	UpdateWorkspaceBrandSchema,
 	UpdateWorkspaceSchema,
 } from "../schemas/workspaces";
+import { ForbiddenError } from "../services/errors";
 import type { ServiceCtx } from "../services/types";
 import {
 	createWorkspace,
@@ -45,9 +46,11 @@ export const workspaceOperations = [
 		path: "/api/workspaces",
 		tier: "read",
 		workspace: false,
-		summary: "List all workspaces the authenticated user belongs to, with their role in each",
+		summary:
+			"List all workspaces the authenticated user belongs to, with their role in each. A token " +
+			"or connected app confined to one workspace sees only that one",
 		input: z.object({}),
-		run: (ctx) => listWorkspaces(ctx.db, ctx.userId),
+		run: (ctx) => listWorkspaces(ctx.db, ctx.userId, ctx.tokenWorkspaceId),
 	}),
 	defineOperation({
 		...base,
@@ -58,10 +61,14 @@ export const workspaceOperations = [
 		workspace: false,
 		status: 201,
 		summary:
-			"Create a new workspace and add the caller as owner. Seeds default task types, statuses, and custom fields.",
+			"Create a new workspace and add the caller as owner. Seeds default task types, statuses, and custom fields. " +
+			"Refused for a token or connected app confined to one workspace.",
 		input: CreateWorkspaceSchema,
 		run: async (ctx, input) => {
 			refusePublicCaller(ctx);
+			if (ctx.tokenWorkspaceId) {
+				throw new ForbiddenError("This credential is confined to one workspace");
+			}
 			return createWorkspace(ctx.db, ctx.userId, input);
 		},
 	}),

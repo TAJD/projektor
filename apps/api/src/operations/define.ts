@@ -225,6 +225,7 @@ export function operationsRouter(base: string, ops: Operation[]) {
 								db: c.env.DB,
 								userId: (c.get("user") as { id: string } | undefined)?.id,
 								auth: c.get("auth"),
+								tokenWorkspaceId: c.get("tokenWorkspaceId") ?? undefined,
 							} as ServiceCtx)
 						: ctxFromHono(c);
 				requireRole(op, ctx);

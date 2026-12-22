@@ -4,11 +4,13 @@ import {
 	authHeaders,
 	type JsonRpcError,
 	type JsonRpcResult,
+	postAsHuman,
 	seedFixture,
 	seedMember,
 	seedProject,
 	seedToken,
 	seedUser,
+	seedUserToken,
 	seedWorkspace,
 	toolError,
 } from "./helpers";
@@ -48,7 +50,7 @@ describe("Workspaces MCP", () => {
 		workspaceId = fixture.workspace.id;
 		slug = fixture.workspace.slug;
 		userId = fixture.user.id;
-		userToken = fixture.token;
+		userToken = await seedUserToken(userId);
 		userHeaders = authHeaders(userToken, slug);
 	});
 
@@ -329,6 +331,73 @@ describe("Workspaces MCP", () => {
 	it("update_workspace returns error when name missing (PROJ-246)", async () => {
 		const res = await mcpCall(workspaceId, "update_workspace", {}, userHeaders);
 		expect(toolError(res)?.code).toBe("validation");
+	});
+});
+
+describe("PROJ-1214: a workspace-confined credential stays in its workspace", () => {
+	async function setup() {
+		const fixture = await seedFixture({ role: "owner" });
+		const other = await seedWorkspace(`ws-1214-${crypto.randomUUID().slice(0, 8)}`);
+		await seedMember(other.id, fixture.user.id, "owner");
+		return { ...fixture, other };
+	}
+
+	const newWorkspace = () => ({ name: "New", slug: `new-1214-${crypto.randomUUID().slice(0, 8)}` });
+
+	const exists = async (slug: string) =>
+		(await env.DB.prepare("SELECT 1 FROM workspaces WHERE slug = ?").bind(slug).first()) !== null;
+
+	const ids = (rows: unknown) => (rows as Array<{ id: string }>).map((w) => w.id).sort();
+
+	it("REST lists only its own workspace and gets 403 on create", async () => {
+		const { token, workspace } = await setup();
+		const headers = authHeaders(token, workspace.slug);
+		const listed = await SELF.fetch("http://localhost/api/workspaces", { headers });
+		expect(ids(await listed.json())).toEqual([workspace.id]);
+
+		const body = newWorkspace();
+		const created = await SELF.fetch("http://localhost/api/workspaces", {
+			method: "POST",
+			headers,
+			body: JSON.stringify(body),
+		});
+		expect(created.status).toBe(403);
+		expect(await exists(body.slug)).toBe(false);
+	});
+
+	it("MCP lists only its own workspace and refuses create", async () => {
+		const { token, workspace } = await setup();
+		const headers = authHeaders(token, workspace.slug);
+		const listed = (await mcpCall<{ content: Array<{ text: string }> }>(
+			workspace.id,
+			"list_workspaces",
+			{},
+			headers
+		)) as JsonRpcResult<{ content: Array<{ text: string }> }>;
+		expect(ids(JSON.parse(listed.result.content[0].text))).toEqual([workspace.id]);
+
+		const body = newWorkspace();
+		const created = await mcpCall(workspace.id, "create_workspace", body, headers);
+		expect(toolError(created)?.code).toBe("forbidden");
+		expect(await exists(body.slug)).toBe(false);
+	});
+
+	it("a browser session still lists every workspace and can create one", async () => {
+		const { user, workspace, other } = await setup();
+		env.DEV_USER_EMAIL = user.email;
+		try {
+			const listed = await SELF.fetch("http://localhost/api/workspaces");
+			expect(ids(await listed.json())).toEqual([workspace.id, other.id].sort());
+		} finally {
+			env.DEV_USER_EMAIL = "";
+		}
+		const created = await postAsHuman(
+			"/api/workspaces",
+			user.email,
+			workspace.slug,
+			newWorkspace()
+		);
+		expect(created.status).toBe(201);
 	});
 });
 
