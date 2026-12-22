@@ -15,15 +15,15 @@ async function hashToken(token: string): Promise<string> {
 		.join("");
 }
 
-export async function getUserWorkspaces(ctx: UserCtx) {
+export async function getUserWorkspaces(ctx: UserCtx, onlyWorkspaceId?: string) {
 	const { results } = await ctx.db
 		.prepare(
 			`SELECT w.id, w.name, w.slug, wm.role
      FROM workspaces w
      JOIN workspace_members wm ON wm.workspace_id = w.id
-     WHERE wm.user_id = ?`
+     WHERE wm.user_id = ?1 AND (?2 IS NULL OR w.id = ?2)`
 		)
-		.bind(ctx.userId)
+		.bind(ctx.userId, onlyWorkspaceId ?? null)
 		.all();
 	return results;
 }
