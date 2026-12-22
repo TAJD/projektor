@@ -164,9 +164,15 @@ export async function inviteMember(ctx: ServiceCtx, input: unknown) {
 		throw new ForbiddenError("An owner removed this person; only an owner can invite them again");
 	}
 
-	await orm
-		.insert(schema.workspaceMembers)
-		.values({ workspaceId: ctx.workspaceId, userId: user.id, role: newRole, joinedAt: now });
+	// PROJ-1226: group rows left by an earlier removal must not restore access.
+	await ctx.db.batch([
+		deleteGroupRowsOfNonMember(ctx, user.id),
+		ctx.db
+			.prepare(
+				"INSERT INTO workspace_members (workspace_id, user_id, role, joined_at) VALUES (?, ?, ?, ?)"
+			)
+			.bind(ctx.workspaceId, user.id, newRole, now),
+	]);
 	if (ctx.role === "owner") await orm.delete(schema.provisioningRemovals).where(tombstone);
 	return { ok: true };
 }
@@ -189,6 +195,18 @@ function keepsAnOwner(ctx: ServiceCtx, userId: string) {
 
 const LAST_OWNER = "A workspace must keep at least one owner";
 
+// Guarded on the membership row, so a refused removal in the same batch deletes nothing.
+function deleteGroupRowsOfNonMember(ctx: ServiceCtx, userId: string) {
+	return ctx.db
+		.prepare(
+			`DELETE FROM user_group_members
+			 WHERE user_id = ?1
+			   AND group_id IN (SELECT id FROM user_groups WHERE workspace_id = ?2)
+			   AND NOT EXISTS (SELECT 1 FROM workspace_members WHERE workspace_id = ?2 AND user_id = ?1)`
+		)
+		.bind(userId, ctx.workspaceId);
+}
+
 export async function removeMember(ctx: ServiceCtx, targetUserId: string) {
 	const idCheck = IdSchema.safeParse(targetUserId);
 	if (!idCheck.success)
@@ -199,9 +217,14 @@ export async function removeMember(ctx: ServiceCtx, targetUserId: string) {
 	}
 	const orm = drizzle(ctx.db, { schema });
 	const target = memberRow(ctx, targetUserId);
-	const result = await orm
+	const removal = orm
 		.delete(schema.workspaceMembers)
-		.where(and(target, keepsAnOwner(ctx, targetUserId)));
+		.where(and(target, keepsAnOwner(ctx, targetUserId)))
+		.toSQL();
+	const [result] = await ctx.db.batch([
+		ctx.db.prepare(removal.sql).bind(...removal.params),
+		deleteGroupRowsOfNonMember(ctx, targetUserId),
+	]);
 	if (result.meta.changes === 0 && (await orm.$count(schema.workspaceMembers, target)) > 0) {
 		throw new ConflictError(LAST_OWNER);
 	}
