@@ -1647,7 +1647,6 @@
 					}
 				},
 				"x-tier": "write",
-				"x-min-role": "member",
 				"x-keywords": [
 					"attachment",
 					"upload",
@@ -1701,7 +1700,6 @@
 					}
 				},
 				"x-tier": "destructive",
-				"x-min-role": "member",
 				"x-keywords": [
 					"attachment",
 					"upload",
@@ -4282,7 +4280,6 @@
 					}
 				},
 				"x-tier": "write",
-				"x-min-role": "member",
 				"x-keywords": [
 					"discussion",
 					"note",

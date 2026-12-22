@@ -94,7 +94,6 @@ export async function addComment(ctx: ServiceCtx, input: unknown): Promise<{ id:
 	const issueId = await resolveIssueIdParam(ctx, parsed.data.issueId);
 
 	const projectId = await assertIssueAccess(ctx, issueId, "edit");
-	if (ctx.role === "viewer") throw new ForbiddenError("Insufficient permissions");
 
 	const id = crypto.randomUUID();
 	const now = Math.floor(Date.now() / 1000);

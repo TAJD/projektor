@@ -103,7 +103,7 @@ export const commentOperations = [
 		method: "POST",
 		path: "/api/issues/:issueId/comments",
 		tier: "write",
-		minRole: "member",
+		minRole: "viewer",
 		annotations: PLAIN_WRITE,
 		status: 201,
 		summary: "Add a comment to an issue (UUID or ref like PROJ-42)",

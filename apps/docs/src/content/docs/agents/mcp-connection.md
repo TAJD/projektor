@@ -55,8 +55,9 @@ revoke them.
 | `projektor:read` | Read issues, wiki pages, projects and comments |
 | `projektor:write` | Create and change issues, wiki pages, projects and comments |
 
-A connector that requests no scopes is granted both. Your role is still the ceiling: a
-`viewer` who grants `projektor:write` can only read.
+A connector that requests no scopes is granted both. Your own access is still the ceiling: a
+workspace `viewer` who grants `projektor:write` can write only in projects where they have a
+`member` or higher grant.
 
 ## 2. Claude Code
 

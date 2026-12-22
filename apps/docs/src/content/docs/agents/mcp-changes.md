@@ -26,6 +26,10 @@ keep the full shape.
   attachment on a wiki page that belongs to no project.
 - **`invite_member` starts with no group memberships** (PROJ-1226). `remove_member` now
   removes the person from the workspace's groups, so add them again after re-inviting them.
+- **A project `member` grant now includes commenting and attaching files, also for a
+  workspace `viewer`** (PROJ-1229). `add_comment`, `create_link_attachment`,
+  `delete_attachment` and the REST file upload follow the same rule as `update_issue`. With
+  only a viewer grant, or none, they stay refused.
 
 ## v0.16.5
 

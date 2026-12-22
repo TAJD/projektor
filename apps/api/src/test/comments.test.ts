@@ -279,7 +279,9 @@ describe("PROJ-1213: writing comments needs edit access to the project", () => {
 		const fixture = await seedFixture({ role: workspaceRole });
 		const { id: workspaceId, slug } = fixture.workspace;
 		const project = await seedProject(workspaceId);
-		await seedGroupGrant(workspaceId, fixture.user.id, project.id, grant);
+		if (grant !== "none") {
+			await seedGroupGrant(workspaceId, fixture.user.id, project.id, grant);
+		}
 		const issueId = (await seedIssue(workspaceId, project.id, fixture.user.id)).id;
 		const own = await seedComment(issueId, fixture.user.id, "own");
 		return { workspaceId, slug, token: fixture.token, issueId, commentId: own.id };
@@ -334,13 +336,29 @@ describe("PROJ-1213: writing comments needs edit access to the project", () => {
 		expect(await write(surface, op, s)).toBe("ok");
 	});
 
-	it.each(["REST", "MCP"] as const)(
-		"%s add stays refused for a workspace viewer",
-		async (surface) => {
+	// PROJ-1229: the project grant decides, not the workspace role.
+	it.each(cases)(
+		"%s %s is allowed for a workspace viewer with a member grant",
+		async (surface, op) => {
 			const s = await setup("viewer", "member");
-			expect(await write(surface, "add", s)).toBe("forbidden");
+			expect(await write(surface, op, s)).toBe("ok");
 		}
 	);
+
+	it.each(cases)(
+		"%s %s is refused for a workspace viewer with a viewer grant",
+		async (surface, op) => {
+			const s = await setup("viewer", "viewer");
+			expect(await write(surface, op, s)).toBe("forbidden");
+			expect(await bodies(s.issueId)).toEqual(["own"]);
+		}
+	);
+
+	it.each(cases)("%s %s is refused for a workspace viewer with no grant", async (surface, op) => {
+		const s = await setup("viewer", "none");
+		expect(["404", "not_found"]).toContain(await write(surface, op, s));
+		expect(await bodies(s.issueId)).toEqual(["own"]);
+	});
 
 	it.each(["owner", "admin"])("a workspace %s can delete anyone's comment", async (role) => {
 		const s = await setup("member", "member");

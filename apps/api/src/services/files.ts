@@ -23,11 +23,9 @@ import { ISSUE_REF_PATTERN, resolveVisibleIssueIdParam } from "./issue-ref";
 import type { ServiceCtx } from "./types";
 import * as wikiService from "./wiki";
 
-// PROJ-425: attachments never checked ctx.role at all — a viewer could create/delete
-// them. Mirrors comments.ts's flat viewer guard rather than wiki.ts's per-project
-// requireWikiWrite: attachment entityIds aren't required to reference an existing
-// issue/wiki page row (they're free-floating metadata keyed by entity_type/entity_id),
-// so resolving a project to check per-project role isn't possible in general.
+// PROJ-425: attachment entityIds aren't required to reference an existing issue/wiki page
+// row (they're free-floating metadata keyed by entity_type/entity_id). Where there is no
+// row there is no project role to ask about, so the workspace role decides.
 function requireAttachmentWrite(ctx: ServiceCtx): void {
 	if (ctx.role === "viewer") throw new ForbiddenError("Insufficient permissions");
 }
@@ -90,8 +88,7 @@ async function resolveEntityId(
  * (entityType, entityId) rather than by attachment id. Resolves the owning row's project
  * and requires the caller both to see it and to hold write rights inside it — planting an
  * attachment on an issue in a project you were never granted is the write-side half of
- * the same hole. An entity_id that resolves to nothing is left to the flat
- * `requireAttachmentWrite` guard, for the reason given above.
+ * the same hole. An entity_id that resolves to nothing falls to `requireAttachmentWrite`.
  */
 async function assertEntityWritable(
 	ctx: ServiceCtx,
@@ -104,7 +101,7 @@ async function assertEntityWritable(
 		.bind(entityId, ctx.workspaceId)
 		.first<{ project_id: string | null }>();
 
-	if (!row) return;
+	if (!row) return requireAttachmentWrite(ctx);
 	if (row.project_id === null) {
 		if (!isWorkspaceAdmin(ctx.role)) throw new ForbiddenError("Insufficient permissions");
 		return;
@@ -227,9 +224,6 @@ export async function createLinkAttachment(
 	if (!parsed.success) throw new ValidationError(parsed.error.flatten());
 	const data = parsed.data;
 
-	// Permission first: resolving a ref before this check would let a viewer tell a real
-	// ref (then Forbidden) from an unknown one (NotFound).
-	requireAttachmentWrite(ctx);
 	const entityId = await resolveEntityId(ctx, data.entityType, data.entityId);
 	await assertEntityWritable(ctx, data.entityType, entityId);
 
@@ -309,7 +303,6 @@ export async function recordUpload(ctx: ServiceCtx, input: unknown): Promise<{ i
 	if (!parsed.success) throw new ValidationError(parsed.error.flatten());
 	const { entityType, filename, contentType, size, r2Key } = parsed.data;
 
-	requireAttachmentWrite(ctx);
 	const entityId = await resolveEntityId(ctx, entityType, parsed.data.entityId);
 	await assertEntityWritable(ctx, entityType, entityId);
 
@@ -399,7 +392,6 @@ export async function deleteAttachment(
 	const parsed = DeleteAttachmentSchema.safeParse(input);
 	if (!parsed.success) throw new ValidationError(parsed.error.flatten());
 
-	requireAttachmentWrite(ctx);
 	const owner = ownerVisibleFilter(ctx);
 
 	const row = await ctx.db
