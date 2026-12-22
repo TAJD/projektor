@@ -39,7 +39,7 @@ function mockFetchSprints(
 		"fetch",
 		vi.fn().mockImplementation((url: string) => {
 			const u = String(url);
-			if (u.endsWith("/api/projects")) {
+			if (u.endsWith("/api/projects?orderBy=recent")) {
 				return Promise.resolve({ ok: true, json: () => Promise.resolve(projects) });
 			}
 			if (u.includes("/api/projects/")) {
@@ -77,7 +77,8 @@ describe("SprintManager", () => {
 		const fetchMock = vi.fn().mockImplementation((url: string) =>
 			Promise.resolve({
 				ok: true,
-				json: () => Promise.resolve(String(url).endsWith("/api/projects") ? [PROJECT] : {}),
+				json: () =>
+					Promise.resolve(String(url).endsWith("/api/projects?orderBy=recent") ? [PROJECT] : {}),
 			})
 		);
 		vi.stubGlobal("fetch", fetchMock);
@@ -149,7 +150,7 @@ describe("SprintManager", () => {
 				if (u.includes("/api/sprints")) {
 					return Promise.resolve({ ok: false, status: 500, json: () => Promise.resolve({}) });
 				}
-				if (u.endsWith("/api/projects")) {
+				if (u.endsWith("/api/projects?orderBy=recent")) {
 					return Promise.resolve({ ok: true, json: () => Promise.resolve([PROJECT]) });
 				}
 				if (u.includes("/api/projects/")) {
@@ -235,7 +236,7 @@ describe("SprintManager", () => {
 		history.replaceState(null, "", "?projectId=p1");
 		const mockFetch = vi.fn().mockImplementation((url: string) => {
 			const u = String(url);
-			if (u.endsWith("/api/projects")) {
+			if (u.endsWith("/api/projects?orderBy=recent")) {
 				return Promise.resolve({ ok: true, json: () => Promise.resolve([PROJECT]) });
 			}
 			if (u.includes("/api/projects/")) {

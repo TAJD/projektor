@@ -3,7 +3,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { apiFetch } from "../../utils/api-client";
 import { useIssueLookups } from "./useIssueLookups";
 
-vi.mock("../../utils/api-client", () => ({ apiFetch: vi.fn() }));
+vi.mock("../../utils/api-client", () => ({
+	apiFetch: vi.fn(),
+	PROJECTS_PATH: "/api/projects?orderBy=recent",
+}));
 vi.mock("../../utils/paginate", () => ({ fetchAllIssues: vi.fn().mockResolvedValue([]) }));
 
 function deferred<T>() {
@@ -22,7 +25,7 @@ const PROJECTS = [
 function stubSprintFetches() {
 	const sprintResponses = new Map<string, ReturnType<typeof deferred<unknown>>>();
 	vi.mocked(apiFetch).mockImplementation((path: string) => {
-		if (path === "/api/projects") return Promise.resolve(PROJECTS) as never;
+		if (path === "/api/projects?orderBy=recent") return Promise.resolve(PROJECTS) as never;
 		if (path.startsWith("/api/sprints?projectId=")) {
 			const d = deferred<unknown>();
 			sprintResponses.set(new URL(path, "http://x").searchParams.get("projectId") ?? "", d);

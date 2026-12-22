@@ -19,7 +19,7 @@ import {
 } from "./helpers";
 
 function ctxFor(workspaceId: string, userId: string, role: Role = "owner"): ServiceCtx {
-	return { db: env.DB, kv: env.KV, r2: env.R2, workspaceId, userId, role };
+	return { db: env.DB, kv: env.KV, r2: env.R2, workspaceId, userId, role, authKind: "human" };
 }
 
 async function seedNamedProject(workspaceId: string, name: string) {
@@ -98,6 +98,17 @@ describe("orderBy recent", () => {
 		expect(await names(listProjectsAcrossWorkspaces(owner.userId, env.DB))).toEqual(byName);
 	});
 
+	it("breaks ties by name on both lists", async () => {
+		const at = await setViewedAt(owner, delta, 10);
+		await setViewedAt(owner, bravo, 10);
+		await env.DB.prepare("UPDATE project_views SET viewed_at = ? WHERE user_id = ?")
+			.bind(at, owner.userId)
+			.run();
+		const expected = ["Bravo", "Delta", "Alpha", "Charlie"];
+		expect(await listRecent(owner)).toEqual(expected);
+		expect(await listRecentAcross(owner)).toEqual(expected);
+	});
+
 	it("is per user", async () => {
 		const other = await seedPerson(ws.id);
 		await setViewedAt(owner, delta, 10);
@@ -147,6 +158,23 @@ describe("recordProjectView", () => {
 		expect(await viewedAt(owner, alpha)).toBeGreaterThanOrEqual(stale + 301);
 	});
 
+	it("puts a project first again when the user switches back to it inside five minutes", async () => {
+		await setViewedAt(owner, alpha, 270);
+		await setViewedAt(owner, bravo, 30);
+		await recordProjectView(owner, alpha);
+		expect(await listRecent(owner)).toEqual(["Alpha", "Bravo", "Charlie", "Delta"]);
+	});
+
+	it("keeps the throttle when only another workspace has a newer view", async () => {
+		const ws2 = await seedWorkspace();
+		await seedMember(ws2.id, owner.userId, "owner");
+		const zulu = await seedNamedProject(ws2.id, "Zulu");
+		const stored = await setViewedAt(owner, alpha, 200);
+		await setViewedAt(ctxFor(ws2.id, owner.userId), zulu, 10);
+		await recordProjectView(owner, alpha);
+		expect(await viewedAt(owner, alpha)).toBe(stored);
+	});
+
 	it("404s for a project in another workspace or without a grant, and stores nothing", async () => {
 		const ws2 = await seedWorkspace();
 		const foreign = await seedNamedProject(ws2.id, "Foreign");
@@ -178,13 +206,23 @@ describe("recordProjectView", () => {
 
 describe("REST and MCP", () => {
 	it("POST /view reorders every list for that user", async () => {
-		const headers = authHeaders(await seedToken(ws.id, owner.userId), ws.slug);
-		const viewed = await SELF.fetch(`http://localhost/api/projects/${delta}/view`, {
-			method: "POST",
-			headers,
-		});
-		expect(viewed.status).toBe(204);
+		const { email } = (await env.DB.prepare("SELECT email FROM users WHERE id = ?")
+			.bind(owner.userId)
+			.first<{ email: string }>()) as { email: string };
+		// The dev bypass (DEV_USER_EMAIL, no Authorization header) is the human session here.
+		const prev = env.DEV_USER_EMAIL;
+		env.DEV_USER_EMAIL = email;
+		try {
+			const viewed = await SELF.fetch(`http://localhost/api/projects/${delta}/view`, {
+				method: "POST",
+				headers: { "X-Workspace-Slug": ws.slug },
+			});
+			expect(viewed.status).toBe(204);
+		} finally {
+			env.DEV_USER_EMAIL = prev;
+		}
 
+		const headers = authHeaders(await seedToken(ws.id, owner.userId), ws.slug);
 		const get = async (path: string) =>
 			names((await SELF.fetch(`http://localhost${path}`, { headers })).json());
 		const expected = ["Delta", "Alpha", "Bravo", "Charlie"];
@@ -203,6 +241,15 @@ describe("REST and MCP", () => {
 		});
 		const { result } = (await mcp.json()) as { result: { content: Array<{ text: string }> } };
 		expect(await names(Promise.resolve(JSON.parse(result.content[0].text)))).toEqual(expected);
+	});
+
+	it("POST /view with an API token records nothing", async () => {
+		const res = await SELF.fetch(`http://localhost/api/projects/${delta}/view`, {
+			method: "POST",
+			headers: authHeaders(await seedToken(ws.id, owner.userId), ws.slug),
+		});
+		expect(res.status).toBe(204);
+		expect(await viewedAt(owner, delta)).toBeNull();
 	});
 
 	it("rejects an unknown orderBy on both REST lists", async () => {

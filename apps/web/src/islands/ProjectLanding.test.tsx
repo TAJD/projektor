@@ -63,7 +63,7 @@ function mockFetchProject(
 				json: () => Promise.resolve({ user: { id: "u1", email: meEmail, name: "User" } }),
 			});
 		}
-		if (u.endsWith("/api/projects")) {
+		if (u.endsWith("/api/projects?orderBy=recent")) {
 			return Promise.resolve({ ok: true, json: () => Promise.resolve(projectsList) });
 		}
 		if (u.includes("/api/issues")) {

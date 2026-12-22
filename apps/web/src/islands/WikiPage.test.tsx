@@ -10,6 +10,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/pre
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { __resetProjectStoreForTests, currentProject, projectReady } from "../lib/project-context";
 import * as markdownUtils from "../utils/markdown";
+import ProjectNav from "./ProjectNav";
 import WikiPage, { assignHeadingIds, type ServerDraft, type WikiPageData } from "./WikiPage";
 
 vi.mock("./LazyMarkdownEditor", async () => {
@@ -570,8 +571,7 @@ describe("WikiPage — project scope control (PROJ-352, PROJ-742)", () => {
 			vi.fn().mockImplementation((url: string) => {
 				const u = String(url);
 				let body: unknown = PAGE;
-				if (u === "/api/projects") body = byName;
-				else if (u === "/api/projects?orderBy=recent") body = [...byName].reverse();
+				if (u === "/api/projects?orderBy=recent") body = [...byName].reverse();
 				else if (u.includes("/revisions") || u.includes("/tree")) body = [];
 				return Promise.resolve({ ok: true, json: () => Promise.resolve(body) });
 			})
@@ -586,6 +586,20 @@ describe("WikiPage — project scope control (PROJ-352, PROJ-742)", () => {
 			"ZULU — Zulu",
 			"PROJ — Projektor",
 		]);
+	});
+
+	it("shares one project-list request between the header, the gate and the switcher (PROJ-1197)", async () => {
+		history.replaceState(null, "", "/wiki?projectId=p1");
+		mockFetchWikiWithProjects(PAGE);
+		render(
+			<>
+				<ProjectNav />
+				<WikiPage />
+			</>
+		);
+		const scope = await screen.findByRole("combobox", { name: "Wiki project scope" });
+		await waitFor(() => expect(scope.textContent).toMatch(/PROJ — Projektor/i));
+		expect(requestedUrls.filter((u) => /\/api\/projects(\?|$)/.test(u))).toHaveLength(1);
 	});
 
 	it("records the page's project as viewed: a wiki page has no ProjectNav (PROJ-1197)", async () => {

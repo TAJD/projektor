@@ -75,12 +75,16 @@ export function useRecordProjectView(
 	useEffect(() => {
 		if (!projectId) return;
 		if (lastView?.projectId === projectId && Date.now() - lastView.at < VIEW_REPEAT_MS) return;
-		lastView = { projectId, at: Date.now() };
+		const view = { projectId, at: Date.now() };
+		lastView = view;
 		apiFetch(`/api/projects/${encodeURIComponent(projectId)}/view`, {
 			method: "POST",
 			workspaceSlug,
 			on401: "throw",
-		}).catch((e) => console.warn("Couldn't record the project view", e));
+		}).catch((e) => {
+			if (lastView === view) lastView = null;
+			console.warn("Couldn't record the project view", e);
+		});
 	}, [workspaceSlug, projectId]);
 }
 

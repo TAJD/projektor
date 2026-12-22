@@ -1,5 +1,5 @@
 import { useEffect, useState } from "preact/hooks";
-import { apiFetch } from "./api-client";
+import { apiFetch, PROJECTS_PATH } from "./api-client";
 import { resolveWorkspaceSlug } from "./workspace";
 
 // PROJ-315: a non-admin member with no group grants sees an empty list on every
@@ -13,8 +13,7 @@ export interface AccessGate {
 	pending: boolean;
 }
 
-// projectsPath: pass the list the page itself loads, so the two requests are shared.
-export function useAccessGate(workspaceSlug?: string, projectsPath = "/api/projects"): AccessGate {
+export function useAccessGate(workspaceSlug?: string): AccessGate {
 	const [state, setState] = useState<AccessGate>({ loading: true, pending: false });
 
 	useEffect(() => {
@@ -22,7 +21,7 @@ export function useAccessGate(workspaceSlug?: string, projectsPath = "/api/proje
 		const slug = resolveWorkspaceSlug(workspaceSlug);
 
 		Promise.all([
-			apiFetch<unknown[]>(projectsPath, { workspaceSlug }),
+			apiFetch<unknown[]>(PROJECTS_PATH, { workspaceSlug }),
 			slug
 				? apiFetch<{ currentUserRole?: string }>(`/api/workspaces/${slug}`, {
 						workspaceSlug: slug,
@@ -46,7 +45,7 @@ export function useAccessGate(workspaceSlug?: string, projectsPath = "/api/proje
 		return () => {
 			cancelled = true;
 		};
-	}, [workspaceSlug, projectsPath]);
+	}, [workspaceSlug]);
 
 	return state;
 }

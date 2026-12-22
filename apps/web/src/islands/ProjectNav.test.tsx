@@ -19,7 +19,7 @@ function mockFetchProject(project: typeof PROJECT | null) {
 	vi.stubGlobal(
 		"fetch",
 		vi.fn().mockImplementation((url: string) => {
-			if (String(url).endsWith("/api/projects")) {
+			if (String(url).endsWith("/api/projects?orderBy=recent")) {
 				return Promise.resolve({
 					ok: true,
 					json: () => Promise.resolve(project ? [project] : []),
@@ -133,7 +133,7 @@ describe("ProjectNav", () => {
 		vi.stubGlobal(
 			"fetch",
 			vi.fn().mockImplementation((url: string) => {
-				if (String(url).endsWith("/api/projects")) {
+				if (String(url).endsWith("/api/projects?orderBy=recent")) {
 					return Promise.resolve({ ok: true, json: () => Promise.resolve([ATLAS, VODA]) });
 				}
 				return Promise.resolve({ ok: true, json: () => Promise.resolve(ATLAS) });
@@ -170,7 +170,7 @@ describe("ProjectNav", () => {
 		vi.stubGlobal(
 			"fetch",
 			vi.fn().mockImplementation((url: string) => {
-				if (String(url).endsWith("/api/projects")) {
+				if (String(url).endsWith("/api/projects?orderBy=recent")) {
 					return Promise.resolve({ ok: true, json: () => Promise.resolve([ATLAS, VODA]) });
 				}
 				return Promise.resolve({ ok: true, json: () => Promise.resolve(ATLAS) });
@@ -384,7 +384,7 @@ describe("ProjectNav", () => {
 			"fetch",
 			vi.fn().mockImplementation((url: string) => {
 				const project = { id: "p1", key: "PROJ", name: "Proj", slug: null };
-				if (String(url).endsWith("/api/projects")) {
+				if (String(url).endsWith("/api/projects?orderBy=recent")) {
 					return Promise.resolve({ ok: true, json: () => Promise.resolve([project]) });
 				}
 				if (String(url).includes("/api/projects/")) {
@@ -574,6 +574,19 @@ describe("ProjectNav — recording the view (PROJ-1197)", () => {
 			"/api/projects/p2/view",
 			"/api/projects/p1/view",
 		]);
+	});
+
+	it("tries again on the next page after a failed recording", async () => {
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		const posts = mockFetch(() =>
+			Promise.resolve({ ok: false, status: 500, json: () => Promise.resolve({}) })
+		);
+		await open("/issues?project=PROJ", "Projektor");
+		await waitFor(() => expect(warn).toHaveBeenCalledTimes(1));
+		await open("/sprints?projectId=p1", "Projektor");
+		expect(posts()).toEqual(["/api/projects/p1/view", "/api/projects/p1/view"]);
+		await waitFor(() => expect(warn).toHaveBeenCalledTimes(2));
+		warn.mockRestore();
 	});
 
 	it("still renders, and logs, when recording fails", async () => {

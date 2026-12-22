@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { useAccessGate } from "../utils/access-gate";
-import { apiFetch } from "../utils/api-client";
+import { apiFetch, PROJECTS_PATH } from "../utils/api-client";
 import { projectBadgeStyle } from "../utils/project-color";
 import { usePublicViewer } from "../utils/public-viewer";
 import AccessPending from "./AccessPending";
@@ -292,8 +292,6 @@ function ProjectGrid({ projects }: { projects: Project[] }) {
 	);
 }
 
-const PROJECTS_PATH = "/api/projects?orderBy=recent";
-
 export default function ProjectList({ workspaceSlug }: { workspaceSlug?: string }) {
 	const [projects, setProjects] = useState<Project[]>([]);
 	const [loading, setLoading] = useState(true);
@@ -311,7 +309,7 @@ export default function ProjectList({ workspaceSlug }: { workspaceSlug?: string 
 			.finally(() => setLoading(false));
 	}, [workspaceSlug, showArchived]);
 
-	const gate = useAccessGate(workspaceSlug, PROJECTS_PATH);
+	const gate = useAccessGate(workspaceSlug);
 	const isPublicViewer = usePublicViewer(workspaceSlug);
 
 	const createForm = useProjectCreateForm(workspaceSlug, (p) =>

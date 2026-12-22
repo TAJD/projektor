@@ -10,7 +10,7 @@ import {
 import { slugify } from "../lib/slugify";
 import { safeDecodeURIComponent } from "../lib/urls";
 import { useAccessGate } from "../utils/access-gate";
-import { ApiError, apiFetch, undeleteWikiPage } from "../utils/api-client";
+import { ApiError, apiFetch, PROJECTS_PATH, undeleteWikiPage } from "../utils/api-client";
 import { getBrandName } from "../utils/brand";
 import { formatUnixDate } from "../utils/date-input";
 import { hydrateLinkCards } from "../utils/link-cards";
@@ -708,7 +708,7 @@ function useProjects(workspaceSlug: string | undefined) {
 	const [projects, setProjects] = useState<ProjectOption[]>([]);
 
 	useEffect(() => {
-		apiFetch<ProjectOption[]>("/api/projects?orderBy=recent", { workspaceSlug })
+		apiFetch<ProjectOption[]>(PROJECTS_PATH, { workspaceSlug })
 			.then((list) => setProjects(Array.isArray(list) ? list : []))
 			.catch(() => {});
 	}, [workspaceSlug]);
