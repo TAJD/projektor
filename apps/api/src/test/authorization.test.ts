@@ -15,6 +15,10 @@
 
 import { env, SELF } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
+import { ConflictError } from "../services/errors";
+import { ensureUserProvisioned } from "../services/provisioning";
+import type { ServiceCtx } from "../services/types";
+import { removeMember, updateMemberRole } from "../services/workspaces";
 import {
 	authHeaders,
 	type JsonRpcError,
@@ -504,9 +508,11 @@ describe("PROJ-78: Workspace routes – non-owner blocked, owner allowed", () =>
 	};
 
 	it.each(["owner", "admin"])("admin cannot invite an %s (PROJ-1199)", async (role) => {
-		const res = await invite(await seedAdminHeaders(), "newbie@example.com", role);
+		const email = `refused-${role}@example.com`;
+		const res = await invite(await seedAdminHeaders(), email, role);
 		expect(res.status).toBe(403);
-		expect(await roleOf("newbie@example.com")).toBeUndefined();
+		const user = await env.DB.prepare("SELECT id FROM users WHERE email = ?").bind(email).first();
+		expect(user).toBeNull();
 	});
 
 	it("admin cannot invite an owner over MCP (PROJ-1199)", async () => {
@@ -532,7 +538,7 @@ describe("PROJ-78: Workspace routes – non-owner blocked, owner allowed", () =>
 		expect(await roleOf("newbie@example.com")).toBe(role);
 	});
 
-	it("admin re-invite of a removed owner is capped (PROJ-1199)", async () => {
+	it("only an owner can re-invite someone an owner removed (PROJ-1199)", async () => {
 		const adminHeaders = await seedAdminHeaders();
 		const removed = await seedUser("removed@example.com");
 		await seedMember(workspaceId, removed.id, "owner");
@@ -542,16 +548,19 @@ describe("PROJ-78: Workspace routes – non-owner blocked, owner allowed", () =>
 		});
 		expect(del.status).toBe(200);
 
-		expect((await invite(adminHeaders, removed.email, "owner")).status).toBe(403);
-		expect(await roleOf(removed.email)).toBeUndefined();
-		const tombstone = await env.DB.prepare(
-			"SELECT user_id FROM provisioning_removals WHERE workspace_id = ? AND user_id = ?"
-		)
-			.bind(workspaceId, removed.id)
-			.first();
-		expect(tombstone).not.toBeNull();
+		for (const role of ["owner", "member"]) {
+			expect((await invite(adminHeaders, removed.email, role)).status).toBe(403);
+			expect(await roleOf(removed.email)).toBeUndefined();
+		}
 
-		expect((await invite(adminHeaders, removed.email, "member")).status).toBe(201);
+		// Their next login must not restore ownership from ADMIN_EMAILS.
+		await ensureUserProvisioned(
+			{ ...env, ADMIN_EMAILS: removed.email, DEFAULT_WORKSPACE_SLUG: slug },
+			removed
+		);
+		expect(await roleOf(removed.email)).toBeUndefined();
+
+		expect((await invite(ownerHeaders, removed.email, "member")).status).toBe(201);
 		expect(await roleOf(removed.email)).toBe("member");
 	});
 
@@ -640,6 +649,72 @@ describe("PROJ-78: Workspace routes – non-owner blocked, owner allowed", () =>
 		expect(res.status).toBe(409);
 		expect(await roleOf(ownerEmail)).toBe("owner");
 	});
+
+	it("demoting the sole owner over MCP is a conflict (PROJ-1199)", async () => {
+		const res = await mcpCall(
+			workspaceId,
+			"update_member_role",
+			{ userId: ownerId, role: "member" },
+			ownerHeaders
+		);
+		expect(toolError(res)?.code).toBe("conflict");
+		expect(await roleOf(ownerEmail)).toBe("owner");
+	});
+
+	it("changing the role of a non-member is a 404 (PROJ-1199)", async () => {
+		const outsider = await seedWorkspaceRoles();
+		for (const role of ["owner", "member"]) {
+			expect((await changeRole(outsider.member.user.id, role)).status).toBe(404);
+		}
+	});
+
+	it("an owner CAN demote the other owner (PROJ-1199)", async () => {
+		const second = await seedUser("demoted-owner@example.com");
+		await seedMember(workspaceId, second.id, "owner");
+
+		expect((await changeRole(second.id, "member")).status).toBe(200);
+		expect(await roleOf(second.email)).toBe("member");
+		expect(await roleOf(ownerEmail)).toBe("owner");
+	});
+
+	// Both callers passed auth as owners before either write landed, so each ctx says
+	// "owner" even after the other call has taken that role away.
+	it.each([
+		["remove", "remove"],
+		["demote", "demote"],
+		["demote", "remove"],
+		["remove", "demote"],
+	] as const)(
+		"two owners acting on each other (%s, then %s) leave one owner (PROJ-1199)",
+		async (first, then) => {
+			const second = await seedUser(`rival-${crypto.randomUUID().slice(0, 8)}@example.com`);
+			await seedMember(workspaceId, second.id, "owner");
+			const act = (action: "remove" | "demote", callerId: string, targetId: string) => {
+				const ctx = {
+					db: env.DB,
+					kv: env.KV,
+					r2: env.R2,
+					workspaceId,
+					userId: callerId,
+					role: "owner",
+				} as ServiceCtx;
+				return action === "remove"
+					? removeMember(ctx, targetId)
+					: updateMemberRole(ctx, targetId, { role: "member" });
+			};
+
+			await act(first, ownerId, second.id);
+			await expect(act(then, second.id, ownerId)).rejects.toBeInstanceOf(ConflictError);
+
+			expect(await roleOf(ownerEmail)).toBe("owner");
+			const tombstone = await env.DB.prepare(
+				"SELECT user_id FROM provisioning_removals WHERE workspace_id = ? AND user_id = ?"
+			)
+				.bind(workspaceId, ownerId)
+				.first();
+			expect(tombstone).toBeNull();
+		}
+	);
 
 	it("one of two owners CAN demote themselves (PROJ-1199)", async () => {
 		const second = await seedUser("second-owner@example.com");

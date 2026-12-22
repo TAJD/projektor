@@ -106,7 +106,7 @@ export const workspaceOperations = [
 		minRole: "admin",
 		status: 201,
 		summary:
-			"Invite a user to the workspace by email. Admin+ only: an admin can invite only a member or viewer, an owner any role. Creates the user record if they do not exist yet.",
+			"Invite a user to the workspace by email. Admin+ only: an admin can invite only a member or viewer, an owner any role. Only an owner can re-invite someone who was removed. Creates the user record if they do not exist yet.",
 		input: InviteMemberSchema,
 		run: (ctx, input) => inviteMember(ctx, input),
 	}),
@@ -116,7 +116,8 @@ export const workspaceOperations = [
 		method: "DELETE",
 		path: `${WS}/members/:userId`,
 		tier: "destructive",
-		summary: "Remove a member from the workspace. Owner only. Cannot remove yourself.",
+		summary:
+			"Remove a member from the workspace. Owner only. Cannot remove yourself or the last owner.",
 		input: z.object({
 			userId: z.string().min(1).meta({ description: "ID of the user to remove" }),
 		}),
