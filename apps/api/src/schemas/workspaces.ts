@@ -39,6 +39,40 @@ export const DeleteWorkspaceInput = z.object({
 	workspaceSlug: z.string().meta({ description: "Slug of the workspace to delete" }),
 });
 
+export const AccessRequestStatusEnum = z.enum(["pending", "approved", "rejected"]);
+
+export const RequestWorkspaceAccessSchema = z.object({
+	workspaceSlug: z
+		.string()
+		.min(2)
+		.max(50)
+		.regex(/^[a-z0-9-]+$/)
+		.meta({ description: "Slug of the workspace to request access to" }),
+	message: z
+		.string()
+		.trim()
+		.max(500)
+		.optional()
+		.meta({ description: "Optional note for the workspace owner" }),
+});
+
+export const ListAccessRequestsSchema = z.object({
+	status: AccessRequestStatusEnum.default("pending").meta({
+		description: "Filter requests by status (defaults to pending)",
+	}),
+});
+
+export const ApproveAccessRequestSchema = z.object({
+	id: z.string().min(1).meta({ description: "ID of the pending access request to approve" }),
+	role: RoleEnum.default("member").meta({
+		description: "Workspace role to assign when approving the request",
+	}),
+});
+
+export const RejectAccessRequestSchema = z.object({
+	id: z.string().min(1).meta({ description: "ID of the pending access request to reject" }),
+});
+
 const HexColor = z.string().regex(/^#[0-9a-fA-F]{6}$/);
 
 export const UpdateWorkspaceBrandSchema = z

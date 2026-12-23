@@ -165,6 +165,7 @@ export async function inviteMember(ctx: ServiceCtx, input: unknown) {
 	}
 
 	// PROJ-1226: group rows left by an earlier removal must not restore access.
+	// Resolve any pending access request for this user in the same workspace.
 	await ctx.db.batch([
 		deleteGroupRowsOfNonMember(ctx.db, ctx.workspaceId, user.id),
 		ctx.db
@@ -172,6 +173,13 @@ export async function inviteMember(ctx: ServiceCtx, input: unknown) {
 				"INSERT INTO workspace_members (workspace_id, user_id, role, joined_at) VALUES (?, ?, ?, ?)"
 			)
 			.bind(ctx.workspaceId, user.id, newRole, now),
+		ctx.db
+			.prepare(
+				`UPDATE workspace_access_requests
+				 SET status = 'approved', reviewed_by = ?1, reviewed_at = ?2, assigned_role = ?3
+				 WHERE workspace_id = ?4 AND user_id = ?5 AND status = 'pending'`
+			)
+			.bind(ctx.userId, now, newRole, ctx.workspaceId, user.id),
 	]);
 	if (ctx.role === "owner") await orm.delete(schema.provisioningRemovals).where(tombstone);
 	return { ok: true };
@@ -398,6 +406,7 @@ const WORKSPACE_CLEANUP_SQL: readonly string[] = [
 	"DELETE FROM enabled_plugins WHERE workspace_id = ?1",
 	"DELETE FROM activity WHERE workspace_id = ?1",
 	"DELETE FROM api_tokens WHERE workspace_id = ?1",
+	"DELETE FROM workspace_access_requests WHERE workspace_id = ?1",
 	"DELETE FROM provisioning_removals WHERE workspace_id = ?1",
 	"DELETE FROM rank_rebalances WHERE workspace_id = ?1",
 	"DELETE FROM workspace_members WHERE workspace_id = ?1",

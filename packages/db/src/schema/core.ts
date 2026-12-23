@@ -66,6 +66,24 @@ export const provisioningRemovals = sqliteTable(
 	})
 );
 
+export const workspaceAccessRequests = sqliteTable("workspace_access_requests", {
+	id: text("id").primaryKey(),
+	workspaceId: text("workspace_id")
+		.notNull()
+		.references(() => workspaces.id, { onDelete: "cascade" }),
+	userId: text("user_id")
+		.notNull()
+		.references(() => users.id, { onDelete: "cascade" }),
+	status: text("status", { enum: ["pending", "approved", "rejected"] })
+		.notNull()
+		.default("pending"),
+	message: text("message"),
+	createdAt: integer("created_at").notNull(),
+	reviewedBy: text("reviewed_by").references(() => users.id, { onDelete: "set null" }),
+	reviewedAt: integer("reviewed_at"),
+	assignedRole: text("assigned_role", { enum: ["owner", "admin", "member", "viewer"] }),
+});
+
 export const apiTokens = sqliteTable("api_tokens", {
 	id: text("id").primaryKey(),
 	// NULL = user-scoped token (valid across all workspaces the user is a member of)
