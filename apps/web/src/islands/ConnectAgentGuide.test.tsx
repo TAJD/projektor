@@ -1,8 +1,10 @@
-import { render, screen } from "@testing-library/preact";
+import { fireEvent, render, screen, within } from "@testing-library/preact";
 import { describe, expect, it, vi } from "vitest";
 import ConnectAgentGuide from "./ConnectAgentGuide";
 
-function stubFetch(mcpUrl = "https://projektor.example.workers.dev/mcp/w1") {
+const MCP_URL = "https://projektor.example.workers.dev/mcp/w1";
+
+function stubFetch(mcpUrl = MCP_URL) {
 	vi.stubGlobal(
 		"fetch",
 		vi.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve({ mcpUrl }) })
@@ -15,23 +17,79 @@ describe("ConnectAgentGuide", () => {
 		expect(container.textContent).toBe("");
 	});
 
-	it("shows the connect steps immediately, before the URL loads", () => {
+	it("shows client-neutral steps before the server URL loads", () => {
 		vi.stubGlobal("fetch", vi.fn().mockReturnValue(new Promise(() => {})));
-		render(<ConnectAgentGuide workspaceSlug="my-ws" />);
-		expect(screen.getByText(/Add custom connector/i)).toBeTruthy();
-		expect(screen.getByText(/\(loading…\)/i)).toBeTruthy();
+		const { container } = render(<ConnectAgentGuide workspaceSlug="my-ws" />);
+		const steps = container.querySelector("ol") as HTMLOListElement;
+		expect(within(steps).getByText(/Copy the MCP server URL/i)).toBeTruthy();
+		expect(within(steps).getByText(/add a remote MCP server/i)).toBeTruthy();
+		expect(within(steps).getAllByText(/Streamable HTTP/i).length).toBeGreaterThan(0);
+		expect(within(steps).getByText(/Choose how to sign in/i)).toBeTruthy();
+		expect(within(steps).getByText(/Check the connection/i)).toBeTruthy();
+		expect(screen.getByText(/Loading server URL/i)).toBeTruthy();
 	});
 
-	it("shows the workspace's MCP URL once it loads, with a copy button", async () => {
-		stubFetch("https://projektor.example.workers.dev/mcp/w1");
-		render(<ConnectAgentGuide workspaceSlug="my-ws" />);
-		expect(await screen.findByText("https://projektor.example.workers.dev/mcp/w1")).toBeTruthy();
-		expect(screen.getByRole("button", { name: /Copy/i })).toBeTruthy();
+	it("keeps client menu paths out of the shared steps", async () => {
+		stubFetch();
+		const { container } = render(<ConnectAgentGuide workspaceSlug="my-ws" />);
+		await screen.findByText(MCP_URL);
+		const steps = container.querySelector("ol") as HTMLOListElement;
+		expect(within(steps).queryByText(/Add custom connector/i)).toBeNull();
+		expect(within(steps).queryByText(/Settings → Connectors/i)).toBeNull();
+		expect(within(steps).queryByText(/Claude/i)).toBeNull();
 	});
 
-	it("says access is auto-scoped, with no token or admin step needed", async () => {
+	it("copies the server URL and confirms it", async () => {
+		const writeText = vi.fn().mockResolvedValue(undefined);
+		Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
 		stubFetch();
 		render(<ConnectAgentGuide workspaceSlug="my-ws" />);
-		expect(await screen.findByText(/no token or admin step needed/i)).toBeTruthy();
+		await screen.findByText(MCP_URL);
+		fireEvent.click(screen.getByRole("button", { name: "Copy" }));
+		expect(await screen.findByRole("button", { name: "Copied" })).toBeTruthy();
+		expect(writeText).toHaveBeenCalledWith(MCP_URL);
+	});
+
+	it("shows a failure message and retries loading the server URL", async () => {
+		const fetchMock = vi
+			.fn()
+			.mockResolvedValueOnce({
+				ok: false,
+				status: 500,
+				json: () => Promise.resolve({ error: "boom" }),
+			})
+			.mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ mcpUrl: MCP_URL }) });
+		vi.stubGlobal("fetch", fetchMock);
+		render(<ConnectAgentGuide workspaceSlug="my-ws" />);
+		expect(await screen.findByRole("alert")).toBeTruthy();
+		expect(screen.getByText(/Couldn't load the server URL/i)).toBeTruthy();
+		fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+		expect(await screen.findByText(MCP_URL)).toBeTruthy();
+		expect(screen.queryByRole("alert")).toBeNull();
+		expect(fetchMock).toHaveBeenCalledTimes(2);
+	});
+
+	it("explains both the OAuth and custom-header sign-in paths", async () => {
+		stubFetch();
+		render(<ConnectAgentGuide workspaceSlug="my-ws" />);
+		expect(await screen.findByText(/supports OAuth/i)).toBeTruthy();
+		expect(screen.getByText(/custom authorization headers/i)).toBeTruthy();
+		expect(screen.getAllByText(/Authorization: Bearer/i).length).toBeGreaterThan(0);
+	});
+
+	it("shows how to verify the connection with list_workspaces", async () => {
+		stubFetch();
+		render(<ConnectAgentGuide workspaceSlug="my-ws" />);
+		expect(await screen.findByText(/list_workspaces/)).toBeTruthy();
+		expect(screen.getByText(/read-only call/i)).toBeTruthy();
+	});
+
+	it("separates verified client walkthroughs from untested clients", async () => {
+		stubFetch();
+		render(<ConnectAgentGuide workspaceSlug="my-ws" />);
+		expect(await screen.findByText(/Claude app and Claude Code \(verified\)/i)).toBeTruthy();
+		expect(screen.getByText(/Other \/ custom client/i)).toBeTruthy();
+		expect(screen.getByText(/have not been verified/i)).toBeTruthy();
+		expect(screen.getByText(/does not advertise dynamic client registration/i)).toBeTruthy();
 	});
 });
