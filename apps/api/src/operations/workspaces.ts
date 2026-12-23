@@ -193,6 +193,7 @@ export const workspaceOperations = [
 		status: 201,
 		summary:
 			"Submit an explicit access request for a workspace by slug. Does not grant membership. " +
+			"Users who do not yet belong to any workspace must use REST (POST /api/access-requests), because MCP endpoints (/mcp/:workspaceId) require membership in that endpoint's workspace; an existing workspace member using a user-scoped credential can also call this tool over MCP to request access to another workspace. " +
 			"Refused for anonymous visitors, workspace-confined credentials, existing members, or duplicate pending requests.",
 		input: RequestWorkspaceAccessSchema,
 		run: (ctx, input) => requestWorkspaceAccess(ctx, input),
