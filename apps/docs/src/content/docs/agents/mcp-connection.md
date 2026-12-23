@@ -197,9 +197,11 @@ Client ID Metadata Documents, not dynamic client registration, so use a token he
 
 ### Any other MCP client
 
-Projektor speaks MCP over Streamable HTTP (JSON-RPC 2.0 over `POST`, no SSE). Any client
-that supports remote HTTP servers works: give it the server URL, and either let it run
-the OAuth sign-in or send `Authorization: Bearer pk_<token>`.
+Projektor speaks MCP over Streamable HTTP (JSON-RPC 2.0 over `POST`). Server-to-client
+notifications use a `text/event-stream` response only for a `subscriptions/listen`
+request; ordinary calls return JSON. Any client that supports remote HTTP servers works:
+give it the server URL, and either let it run the OAuth sign-in or send
+`Authorization: Bearer pk_<token>`.
 
 **How these were checked:** the Claude Code commands, both `.mcp.json` files and the
 `mcp-remote` bridge were run against a local instance (`claude mcp list` → `Connected`, or
@@ -364,7 +366,7 @@ boundary.
   "jsonrpc": "2.0", "id": 1,
   "result": {
     "protocolVersion": "2025-11-25",
-    "capabilities": { "tools": {}, "prompts": {} },
+    "capabilities": { "tools": {}, "prompts": {}, "resources": {} },
     "serverInfo": { "name": "projektor", "version": "<the deployed release's version, e.g. from its git tag>" },
     "instructions": "<one-paragraph pointer to get_workflow>"
   }
@@ -372,9 +374,12 @@ boundary.
 ```
 
 `protocolVersion` is `"2025-11-25"` — the latest protocol revision that still uses this
-`initialize` handshake. The 2026-07-28 spec introduced a "modern" era with no `initialize`
-method at all (version + identity travel per-request in `_meta` instead); projektor hasn't
-adopted that yet, so it doesn't claim the `"2026-07-28"` version string here.
+`initialize` handshake. The endpoint also accepts the 2026-07-28 "modern" era, whose
+requests carry their version, client identity and capabilities in `_meta`
+(`io.modelcontextprotocol/*`) instead of an `initialize` call. Those requests must also
+send the matching `MCP-Protocol-Version` and `Mcp-Method` headers, plus `Mcp-Name` for
+the name-addressed methods. `server/discover`, `resources/*` and `subscriptions/listen`
+are available that way, and the existing tool and prompt methods answer both eras.
 
 ### tools/list
 
@@ -405,6 +410,51 @@ serve across different callers either).
 The playbooks are also exposed as MCP prompts (for example `epic-goal`, argument
 `epicRef`). `prompts/get` fills the template with live data the same way the
 `compose_playbook` tool does, and needs the same access.
+
+### Resources and subscriptions
+
+Two read-only resources expose one issue without a tool call:
+
+- `projektor://projects/<projectId>/issues/<issueId>` — issue state (status, assignees, priority and timestamps)
+- `projektor://projects/<projectId>/issues/<issueId>/comments` — the comment thread, oldest first
+
+`resources/list` pages through the issues you can see, `resources/templates/list`
+advertises both templates, and `resources/read` applies the same project access check as
+the issue and comment read tools. An unreadable or unknown URI answers
+`Resource not found`, so existence is not leaked. A read payload includes `viewer` (your
+user id) and a `cursor` you can save.
+
+To wait without polling, send a 2026-07-28 `subscriptions/listen` request with the URIs in
+`notifications.resourceSubscriptions` (headers:
+`MCP-Protocol-Version: 2026-07-28` and `Mcp-Method: subscriptions/listen`):
+
+```json
+{
+  "jsonrpc": "2.0", "id": 9, "method": "subscriptions/listen",
+  "params": {
+    "_meta": {
+      "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+      "io.modelcontextprotocol/clientCapabilities": {}
+    },
+    "notifications": {
+      "resourceSubscriptions": ["projektor://projects/<projectId>/issues/<issueId>/comments"]
+    }
+  }
+}
+```
+
+The response is an SSE stream. It first sends
+`notifications/subscriptions/acknowledged` with the URIs the server accepted, then
+`notifications/resources/updated` whenever one of those resources changes. A notification
+carries only the URI: call `resources/read` to get the new state. Reconcile against your
+saved cursor, ignore comments whose `authorId` equals your `viewer`, and discard duplicate
+comment ids. After a disconnect, open a new `subscriptions/listen` request and read from
+the saved cursor; there is no server-side replay.
+
+Subscriptions need the opt-in `WORKSPACE_HUB` realtime binding. Without it,
+`resources/read` still works, `server/discover` does not advertise `subscribe`, and a
+listen request acknowledges no resources and ends so clients fall back to polling.
+Waiting is read-only: it does not renew issue leases or agent-session heartbeats.
 
 ### tools/call
 
