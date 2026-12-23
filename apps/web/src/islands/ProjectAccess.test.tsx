@@ -1,5 +1,5 @@
 // ProjectAccess island — direct project grants managed by a project admin.
-import { fireEvent, render, screen } from "@testing-library/preact";
+import { fireEvent, render, screen, within } from "@testing-library/preact";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import ProjectAccess from "./ProjectAccess";
 
@@ -76,6 +76,12 @@ function mockFetch(opts: Readonly<{ status?: number; failOnce?: boolean }> = {})
 		if (u.includes("/api/workspaces/")) {
 			return Promise.resolve({ ok: true, json: () => Promise.resolve({ members: MEMBERS }) });
 		}
+		if (u.includes("/auth/me")) {
+			return Promise.resolve({
+				ok: true,
+				json: () => Promise.resolve({ user: { id: "u1", email: "sam@example.com", name: "Sam" } }),
+			});
+		}
 		return Promise.resolve({ ok: true, json: () => Promise.resolve({}) });
 	});
 	vi.stubGlobal("fetch", fetchMock);
@@ -146,5 +152,55 @@ describe("ProjectAccess", () => {
 		expect(await screen.findByText(/Couldn't load project access/i)).toBeTruthy();
 		fireEvent.click(screen.getByRole("button", { name: "Retry" }));
 		expect(await screen.findByLabelText("Role for Sam")).toBeTruthy();
+	});
+
+	it("asks before changing your own project role", async () => {
+		const { calls } = mockFetch();
+		render(<ProjectAccess projectId="p1" workspaceSlug="ws" />);
+		const role = (await screen.findByLabelText("Role for Sam")) as HTMLSelectElement;
+
+		fireEvent.change(role, { target: { value: "viewer" } });
+		let dialog = await screen.findByRole("dialog", { name: "Change your project role" });
+		expect(calls.some((c) => c.method === "PUT")).toBe(false);
+		fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+		await vi.waitFor(() =>
+			expect(screen.queryByRole("dialog", { name: "Change your project role" })).toBeNull()
+		);
+
+		fireEvent.change(screen.getByLabelText("Role for Sam"), { target: { value: "viewer" } });
+		dialog = await screen.findByRole("dialog", { name: "Change your project role" });
+		fireEvent.click(within(dialog).getByRole("button", { name: "Change to viewer" }));
+		await vi.waitFor(() =>
+			expect(
+				calls.some(
+					(c) =>
+						c.method === "PUT" &&
+						c.url.includes("/api/projects/p1/access/u1") &&
+						(c.body as { role: string }).role === "viewer"
+				)
+			).toBe(true)
+		);
+	});
+
+	it("asks before removing your own project access", async () => {
+		const { calls } = mockFetch();
+		render(<ProjectAccess projectId="p1" workspaceSlug="ws" />);
+
+		fireEvent.click(await screen.findByRole("button", { name: "Remove access for Sam" }));
+		let dialog = await screen.findByRole("dialog", { name: "Remove your project access" });
+		expect(calls.some((c) => c.method === "DELETE")).toBe(false);
+		fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+		await vi.waitFor(() =>
+			expect(screen.queryByRole("dialog", { name: "Remove your project access" })).toBeNull()
+		);
+
+		fireEvent.click(screen.getByRole("button", { name: "Remove access for Sam" }));
+		dialog = await screen.findByRole("dialog", { name: "Remove your project access" });
+		fireEvent.click(within(dialog).getByRole("button", { name: "Remove access" }));
+		await vi.waitFor(() =>
+			expect(
+				calls.some((c) => c.method === "DELETE" && c.url.includes("/api/projects/p1/access/u1"))
+			).toBe(true)
+		);
 	});
 });

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "preact/hooks";
 import { ApiError, apiFetch } from "../utils/api-client";
 import { resolveWorkspaceSlug } from "../utils/workspace";
 import { Button } from "./ui/Button";
+import { ConfirmDialog } from "./ui/ConfirmDialog";
 import { EmptyState } from "./ui/EmptyState";
 import { FormError } from "./ui/FormError";
 import { Loading } from "./ui/Loading";
@@ -30,6 +31,10 @@ function errorText(e: unknown): string {
 	return e instanceof Error ? e.message : String(e);
 }
 
+type PendingAction =
+	| { kind: "remove"; userId: string; label: string; self: boolean }
+	| { kind: "role"; userId: string; label: string; role: GrantRole; self: boolean };
+
 /**
  * Direct project access grants, managed by a project admin (or a workspace
  * owner/admin). Workspace-wide group grants stay on the Groups settings screen.
@@ -44,6 +49,8 @@ export default function ProjectAccess({
 	const [error, setError] = useState<string | null>(null);
 	const [actionError, setActionError] = useState<string | null>(null);
 	const [busy, setBusy] = useState(false);
+	const [currentUserId, setCurrentUserId] = useState<string | null>(null);
+	const [pending, setPending] = useState<PendingAction | null>(null);
 	const [selectedUserId, setSelectedUserId] = useState("");
 	const [selectedRole, setSelectedRole] = useState<GrantRole>("member");
 	const [attempt, setAttempt] = useState(0);
@@ -65,9 +72,10 @@ export default function ProjectAccess({
 				if (cancelled) return;
 				setGrants(Array.isArray(access?.grants) ? access.grants : []);
 				const ws = encodeURIComponent(resolveWorkspaceSlug(workspaceSlug));
-				const workspace = await apiFetch<{ members?: Member[] }>(`/api/workspaces/${ws}`, {
-					workspaceSlug,
-				});
+				const [workspace, me] = await Promise.all([
+					apiFetch<{ members?: Member[] }>(`/api/workspaces/${ws}`, { workspaceSlug }),
+					apiFetch<{ user?: { id?: string } }>("/auth/me", { workspaceSlug }).catch(() => null),
+				]);
 				if (cancelled) return;
 				const list = Array.isArray(workspace?.members) ? workspace.members : [];
 				setMembers(
@@ -75,6 +83,7 @@ export default function ProjectAccess({
 						.map((m) => ({ id: m.id, email: m.email, name: m.name }))
 						.sort((a, b) => (a.name || a.email).localeCompare(b.name || b.email))
 				);
+				setCurrentUserId(typeof me?.user?.id === "string" ? me.user.id : null);
 				setStatus("admin");
 			})
 			.catch((e) => {
@@ -143,6 +152,35 @@ export default function ProjectAccess({
 		);
 	}
 
+	function requestRoleChange(grant: Grant, role: GrantRole) {
+		if (grant.role === role) return;
+		const label = grant.name || grant.email;
+		const self = currentUserId === grant.userId;
+		if (self || currentUserId === null) {
+			setPending({ kind: "role", userId: grant.userId, label, role, self });
+			return;
+		}
+		changeRole(grant.userId, role);
+	}
+
+	function requestRemoveAccess(grant: Grant) {
+		const label = grant.name || grant.email;
+		const self = currentUserId === grant.userId;
+		if (self || currentUserId === null) {
+			setPending({ kind: "remove", userId: grant.userId, label, self });
+			return;
+		}
+		removeAccess(grant.userId);
+	}
+
+	function confirmPending() {
+		if (!pending) return;
+		const action = pending;
+		setPending(null);
+		if (action.kind === "remove") removeAccess(action.userId);
+		else changeRole(action.userId, action.role);
+	}
+
 	return (
 		<section class="mt-6" aria-labelledby="project-access-heading">
 			<h3 id="project-access-heading" class={HEADING_CLASS}>
@@ -188,8 +226,8 @@ export default function ProjectAccess({
 												value={grant.role}
 												disabled={busy}
 												onChange={(e) =>
-													changeRole(
-														grant.userId,
+													requestRoleChange(
+														grant,
 														(e.target as HTMLSelectElement).value as GrantRole
 													)
 												}
@@ -206,7 +244,7 @@ export default function ProjectAccess({
 												size="sm"
 												disabled={busy}
 												aria-label={`Remove access for ${label}`}
-												onClick={() => removeAccess(grant.userId)}
+												onClick={() => requestRemoveAccess(grant)}
 											>
 												Remove
 											</Button>
@@ -265,6 +303,47 @@ export default function ProjectAccess({
 					</div>
 					{actionError && <FormError class="m-0 mt-2">{actionError}</FormError>}
 				</>
+			)}
+			{pending && (
+				<ConfirmDialog
+					open
+					title={
+						pending.kind === "remove"
+							? pending.self
+								? "Remove your project access"
+								: "Remove project access"
+							: pending.self
+								? "Change your project role"
+								: "Change project role"
+					}
+					confirmLabel={pending.kind === "remove" ? "Remove access" : `Change to ${pending.role}`}
+					busy={busy}
+					onConfirm={confirmPending}
+					onCancel={() => setPending(null)}
+				>
+					{pending.kind === "remove" ? (
+						pending.self ? (
+							<p class="m-0 text-sm text-text-base">
+								Removing your own access may leave you unable to see or manage this project. If this
+								is your only admin access, only a workspace admin can restore it.
+							</p>
+						) : (
+							<p class="m-0 text-sm text-text-base">
+								Remove {pending.label}'s direct access to this project?
+							</p>
+						)
+					) : pending.self ? (
+						<p class="m-0 text-sm text-text-base">
+							Changing your own role to {pending.role} may leave you unable to manage this project's
+							settings and access. If this is your only admin access, only a workspace admin can
+							restore it.
+						</p>
+					) : (
+						<p class="m-0 text-sm text-text-base">
+							Change {pending.label}'s role to {pending.role}?
+						</p>
+					)}
+				</ConfirmDialog>
 			)}
 		</section>
 	);
