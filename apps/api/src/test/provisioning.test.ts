@@ -7,7 +7,7 @@ import {
 	provisionPublicViewer,
 	resetProvisioningCacheForTests,
 } from "../services/provisioning";
-import { seedMember, seedUser, seedWorkspace } from "./helpers";
+import { seedGroupGrant, seedMember, seedProject, seedUser, seedWorkspace } from "./helpers";
 
 // PROJ-433: provisioning short-circuits on a cached marker, which is module state and
 // outlives an individual test. Clear it between cases, or a test asserting on
@@ -553,5 +553,79 @@ describe("public viewer provisioning (PROJ-373)", () => {
 		await provisionPublicViewer(envWith({ DEFAULT_WORKSPACE_SLUG: slug }), user);
 
 		expect(await memberRole(ws.id, user.id)).toBe("owner");
+	});
+});
+
+describe("PROJ-1233: joining clears group rows left by an earlier removal", () => {
+	async function setup(name: string, member: "new" | "existing") {
+		const slug = `prov-rows-${member}-${name}`;
+		const ws = await seedWorkspace(slug);
+		const user = await seedUser(`${member}@${name}.example`);
+		const project = await seedProject(ws.id);
+		await seedGroupGrant(ws.id, user.id, project.id);
+		const rows = async () =>
+			(
+				await env.DB.prepare(
+					"SELECT COUNT(*) AS n FROM user_group_members m JOIN user_groups g ON g.id = m.group_id WHERE g.workspace_id = ? AND m.user_id = ? AND g.name != 'Public viewers'"
+				)
+					.bind(ws.id, user.id)
+					.first<{ n: number }>()
+			)?.n;
+		return { slug, ws, user, rows };
+	}
+
+	const paths = [
+		[
+			"auto-join",
+			(slug: string) => ({ DEFAULT_WORKSPACE_SLUG: slug, AUTO_JOIN_ROLE: "viewer" }),
+			ensureUserProvisioned,
+		],
+		[
+			"domain-map",
+			(slug: string) => ({
+				WORKSPACE_DOMAIN_MAP: JSON.stringify({ "domain-map.example": { slug } }),
+			}),
+			ensureUserProvisioned,
+		],
+		[
+			"admin",
+			(slug: string) => ({
+				DEFAULT_WORKSPACE_SLUG: slug,
+				ADMIN_EMAILS: "new@admin.example,existing@admin.example",
+			}),
+			ensureUserProvisioned,
+		],
+		["public-viewer", (slug: string) => ({ DEFAULT_WORKSPACE_SLUG: slug }), provisionPublicViewer],
+	] as const;
+
+	it.each(paths)("%s", async (name, config, provision) => {
+		const s = await setup(name, "new");
+		await provision(envWith(config(s.slug)), s.user);
+		expect(await memberRole(s.ws.id, s.user.id)).not.toBeNull();
+		expect(await s.rows()).toBe(0);
+	});
+
+	it.each(paths)("%s leaves an existing member's groups alone", async (name, config, provision) => {
+		const s = await setup(name, "existing");
+		await seedMember(s.ws.id, s.user.id, "member");
+		const sql: string[] = [];
+		const db = new Proxy(env.DB, {
+			get(target, key) {
+				if (key === "prepare") {
+					return (query: string) => {
+						sql.push(query);
+						return target.prepare(query);
+					};
+				}
+				const value = Reflect.get(target, key);
+				return typeof value === "function" ? value.bind(target) : value;
+			},
+		});
+		await provision(envWith({ ...config(s.slug), DB: db }), s.user);
+		expect(await s.rows()).toBe(1);
+		// The admin path promotes this member, and public-viewer keeps its own group up to date.
+		if (name === "auto-join" || name === "domain-map") {
+			expect(sql.filter((q) => /^\s*(insert|update|delete)/i.test(q))).toEqual([]);
+		}
 	});
 });

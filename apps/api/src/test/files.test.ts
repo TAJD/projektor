@@ -1,5 +1,5 @@
 import { env, SELF } from "cloudflare:test";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	authHeaders,
 	type JsonRpcError,
@@ -704,7 +704,7 @@ describe("Files API", () => {
 	});
 
 	describe("PROJ-425: viewer role is denied write access", () => {
-		it("POST /api/files rejects a viewer upload → 403", async () => {
+		it("POST /api/files rejects a viewer upload → 404", async () => {
 			const { workspace, viewer } = await seedWorkspaceRoles();
 			const form = new FormData();
 			form.append("file", new File(["data"], "f.txt", { type: "text/plain" }));
@@ -715,10 +715,10 @@ describe("Files API", () => {
 				headers: { Authorization: `Bearer ${viewer.token}`, "X-Workspace-Slug": workspace.slug },
 				body: form,
 			});
-			expect(res.status).toBe(403);
+			expect(res.status).toBe(404);
 		});
 
-		it("POST /api/files/links rejects a viewer → 403", async () => {
+		it("POST /api/files/links rejects a viewer → 404", async () => {
 			const { workspace, viewer } = await seedWorkspaceRoles();
 			const res = await SELF.fetch("http://localhost/api/files/links", {
 				method: "POST",
@@ -733,7 +733,7 @@ describe("Files API", () => {
 					url: "https://example.com",
 				}),
 			});
-			expect(res.status).toBe(403);
+			expect(res.status).toBe(404);
 		});
 
 		it("DELETE /api/files/:id rejects a viewer → 403", async () => {
@@ -887,7 +887,7 @@ describe("Files MCP tools", () => {
 		expect(result).toEqual([]);
 	});
 
-	it("create_link_attachment via MCP rejects a viewer session with a forbidden tool error", async () => {
+	it("create_link_attachment via MCP rejects a viewer session with a not_found tool error", async () => {
 		const { workspace, viewer } = await seedWorkspaceRoles();
 		const res = await mcpCall(
 			workspace.id,
@@ -904,7 +904,7 @@ describe("Files MCP tools", () => {
 			authHeaders(viewer.token, workspace.slug)
 		);
 		expect("error" in (res as object)).toBe(false);
-		expect(toolError(res)?.code).toBe("forbidden");
+		expect(toolError(res)?.code).toBe("not_found");
 	});
 
 	it("delete_attachment via MCP rejects a viewer session with a forbidden tool error", async () => {
@@ -1227,7 +1227,7 @@ describe("Attachment project visibility", () => {
 				}),
 			});
 
-		expect((await attach(asMember())).status).toBe(403);
+		expect((await attach(asMember())).status).toBe(404);
 		expect((await attach(authHeaders(adminToken, slug))).status).toBe(201);
 	});
 
@@ -1501,9 +1501,164 @@ describe("PROJ-1229: a workspace viewer attaches files where the project grant a
 			const s = await setup("member");
 			const orphan = crypto.randomUUID();
 			const id = await seedUrlAttachment(s, orphan);
-			expect(await call(surface, "link", s, orphan)).toBe("forbidden");
+			expect(await call(surface, "link", s, orphan)).toBe("not_found");
 			expect(await call(surface, "delete", s, orphan, id)).toBe("forbidden");
 			expect(await count(s)).toBe(1);
 		}
 	);
+});
+
+describe("PROJ-1233: a hidden entity answers like an unknown one", () => {
+	beforeEach(resetRateLimits);
+
+	async function setup(role: "viewer" | "member") {
+		const fixture = await seedFixture({ role });
+		const { id: workspaceId, slug } = fixture.workspace;
+		const admin = await seedUser(`admin-${crypto.randomUUID().slice(0, 8)}@example.com`);
+		await seedMember(workspaceId, admin.id, "admin");
+		const project = await seedProject(workspaceId, "SECRET");
+		const issue = await seedIssue(workspaceId, project.id, admin.id);
+		const page = async (projectId: string | null) => {
+			const id = crypto.randomUUID();
+			await env.DB.prepare(
+				"INSERT INTO wiki_pages (id, workspace_id, project_id, slug, title, content, created_by_id, updated_by_id, created_at, updated_at) VALUES (?, ?, ?, ?, 'Page', '', ?, ?, 0, 0)"
+			)
+				.bind(id, workspaceId, projectId, id, admin.id, admin.id)
+				.run();
+			return id;
+		};
+		return {
+			workspaceId,
+			slug,
+			token: fixture.token,
+			userId: fixture.user.id,
+			projectId: project.id,
+			headers: authHeaders(fixture.token, slug),
+			issueId: issue.id,
+			hidden: [
+				["issue", issue.id],
+				["wiki_page", await page(project.id)],
+				["wiki_page", await page(null)],
+			] as const,
+		};
+	}
+	type Setup = Awaited<ReturnType<typeof setup>>;
+	const unknown = () =>
+		[
+			["issue", crypto.randomUUID()],
+			["wiki_page", crypto.randomUUID()],
+		] as const;
+
+	const linkArgs = (entityType: string, entityId: string) => ({
+		kind: "url",
+		entityType,
+		entityId,
+		url: "https://example.com",
+	});
+
+	async function answer(res: Response) {
+		return { status: res.status, body: await res.json() };
+	}
+	const restLink = async (s: Setup, type: string, id: string) =>
+		answer(
+			await SELF.fetch("http://localhost/api/files/links", {
+				method: "POST",
+				headers: s.headers,
+				body: JSON.stringify(linkArgs(type, id)),
+			})
+		);
+	const mcpLink = async (s: Setup, type: string, id: string) =>
+		toolError(
+			await mcpCall(
+				s.workspaceId,
+				"tools/call",
+				{ name: "create_link_attachment", arguments: linkArgs(type, id) },
+				s.headers
+			)
+		);
+	const upload = async (s: Setup, type: string, id: string) => {
+		const form = new FormData();
+		form.append("file", new File(["hi"], "a.txt", { type: "text/plain" }));
+		form.append("entityType", type);
+		form.append("entityId", id);
+		return answer(
+			await SELF.fetch("http://localhost/api/files", {
+				method: "POST",
+				headers: { Authorization: `Bearer ${s.token}`, "X-Workspace-Slug": s.slug },
+				body: form,
+			})
+		);
+	};
+
+	it.each([
+		["REST link", restLink],
+		["MCP link", mcpLink],
+		["upload", upload],
+	] as const)("%s: a viewer gets one answer for all of them", async (_name, write) => {
+		const s = await setup("viewer");
+		const targets = [...s.hidden, ...unknown()];
+		const answers = [];
+		for (const [type, id] of targets) answers.push(await write(s, type, id));
+		expect(answers[0]).toBeDefined();
+		expect(new Set(answers.map((a) => JSON.stringify(a))).size).toBe(1);
+		expect(JSON.stringify(answers[0])).toMatch(/Not found/);
+	});
+
+	it.each(["viewer", "member"] as const)(
+		"a %s gets one answer for a hidden and an unknown ref",
+		async (role) => {
+			const s = await setup(role);
+			const hidden = await restLink(s, "issue", "SECRET-1");
+			expect(hidden.status).toBe(404);
+			expect(await restLink(s, "issue", "SECRET-999")).toEqual(hidden);
+		}
+	);
+
+	it("a member gets 404 for a hidden one", async () => {
+		const s = await setup("member");
+		for (const [type, id] of s.hidden) {
+			expect(await restLink(s, type, id)).toEqual({ status: 404, body: { error: "Not found" } });
+		}
+	});
+
+	it("a member still attaches to an id with no row", async () => {
+		const s = await setup("member");
+		for (const [type, id] of unknown()) {
+			expect((await restLink(s, type, id)).status).toBe(201);
+			expect((await upload(s, type, id)).status).toBe(201);
+		}
+	});
+
+	describe("upload checks access before storing", () => {
+		async function puts(run: () => Promise<{ status: number }>) {
+			const put = vi.spyOn(env.R2, "put");
+			try {
+				const { status } = await run();
+				return { status, puts: put.mock.calls.length };
+			} finally {
+				put.mockRestore();
+			}
+		}
+
+		it.each([
+			["a hidden issue", "member", "hidden", 404],
+			["an unknown issue", "viewer", "unknown", 404],
+			["a ref to no issue", "member", "ref", 404],
+			["an issue the caller can only read", "member", "read-only", 403],
+		] as const)("never calls R2.put for %s", async (_name, role, target, status) => {
+			const s = await setup(role);
+			if (target === "read-only") {
+				await seedGroupGrant(s.workspaceId, s.userId, s.projectId, "viewer");
+			}
+			const id =
+				target === "unknown" ? crypto.randomUUID() : target === "ref" ? "SECRET-999" : s.issueId;
+			expect(await puts(() => upload(s, "issue", id))).toEqual({ status, puts: 0 });
+		});
+
+		it("calls it once for an allowed upload", async () => {
+			const s = await setup("member");
+			await seedGroupGrant(s.workspaceId, s.userId, s.projectId, "member");
+			expect(await puts(() => upload(s, "issue", s.issueId))).toEqual({ status: 201, puts: 1 });
+		});
+	});
 });

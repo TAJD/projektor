@@ -13,6 +13,16 @@ keep the full shape.
 
 ## Unreleased
 
+- **`create_link_attachment` answers a hidden target like a missing one** (PROJ-1233). An
+  issue or page you can't see, including a wiki page that belongs to no project (unless you
+  are an owner or admin), returns `not_found` with the message `Not found`. A workspace
+  `viewer` gets the same for an id that matches nothing, where it used to get `forbidden`.
+  Members can still attach to an id that matches nothing.
+- **A feedback source's `allowedOrigins` now refuses other sites** (PROJ-1215). It used to
+  only withhold the CORS header while still storing the feedback. A submission whose
+  `Origin` is not on the list now gets `403`, so check the lists you set with
+  `create_feedback_source` or `update_feedback_source`. Requests with no `Origin` header
+  are unaffected.
 - **`remove_member` revokes the person's credentials for the workspace** (PROJ-1232). Their
   workspace-scoped API tokens are deleted and their connected apps for that workspace are
   disconnected, so after a re-invite they create a new token or reconnect the app. Personal
@@ -27,8 +37,8 @@ keep the full shape.
   `update_comment` and `delete_comment` return a `forbidden` error to a caller with only a
   viewer grant on the issue's project, their own comments included.
 - **`delete_attachment` needs write access to the owning project** (PROJ-1227). It returns
-  a `forbidden` error with only a viewer grant, and to anyone but an owner or admin for an
-  attachment on a wiki page that belongs to no project.
+  a `forbidden` error with only a viewer grant. An attachment on a wiki page that belongs to
+  no project is `not_found` to anyone but an owner or admin.
 - **`invite_member` starts with no group memberships** (PROJ-1226). `remove_member` now
   removes the person from the workspace's groups, so add them again after re-inviting them.
 - **A project `member` grant now includes commenting and attaching files, also for a

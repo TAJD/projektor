@@ -37,7 +37,8 @@ export const CreateFeedbackSourceSchema = z.object({
 	name: z.string().min(1).max(100),
 	description: z.string().max(500).optional(),
 	allowedOrigins: AllowedOrigins.optional().meta({
-		description: "Allowed CORS origins for browser submission; omit for no restriction",
+		description:
+			"Origins allowed to submit from a browser, matched exactly; omit for no restriction",
 	}),
 });
 
@@ -73,7 +74,7 @@ export const UpdateFeedbackSourceSchema = z
 		isActive: z.boolean().optional(),
 		allowedOrigins: AllowedOrigins.nullable().optional().meta({
 			description:
-				"Replace the allowed CORS origins; null or an empty list removes the restriction",
+				"Replace the origins allowed to submit; null or an empty list removes the restriction",
 		}),
 	})
 	.refine(

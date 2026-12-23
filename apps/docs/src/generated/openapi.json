@@ -5580,7 +5580,7 @@
 					"feedback"
 				],
 				"summary": "Create a feedback source for a project",
-				"description": "Create a feedback source for a project. A source is a named, independently-credentialed feedback collection point (e.g. 'Onboarding survey', 'In-app NPS widget') that end-user feedback is submitted against. Returns a raw token that must be embedded in the user's own product code (a form or widget that POSTs to /api/feedback/submit with 'Authorization: Bearer <token>'). The raw token is shown exactly once and cannot be retrieved later — relay it to the user immediately. Admin/owner only. Optionally restrict browser callers with allowedOrigins (a list of allowed CORS origins); omit it for server-to-server callers.",
+				"description": "Create a feedback source for a project. A source is a named, independently-credentialed feedback collection point (e.g. 'Onboarding survey', 'In-app NPS widget') that end-user feedback is submitted against. Returns a raw token that must be embedded in the user's own product code (a form or widget that POSTs to /api/feedback/submit with 'Authorization: Bearer <token>'). The raw token is shown exactly once and cannot be retrieved later — relay it to the user immediately. Admin/owner only. Optionally restrict browser callers with allowedOrigins: a submission whose Origin is not on the list is refused (403). Requests with no Origin header, such as server-to-server calls, are always accepted. Omit it for no restriction.",
 				"parameters": [
 					{
 						"name": "projectId",
@@ -5613,7 +5613,7 @@
 										"maxLength": 500
 									},
 									"allowedOrigins": {
-										"description": "Allowed CORS origins for browser submission; omit for no restriction",
+										"description": "Origins allowed to submit from a browser, matched exactly; omit for no restriction",
 										"maxItems": 50,
 										"type": "array",
 										"items": {
@@ -5778,7 +5778,7 @@
 										"type": "boolean"
 									},
 									"allowedOrigins": {
-										"description": "Replace the allowed CORS origins; null or an empty list removes the restriction",
+										"description": "Replace the origins allowed to submit; null or an empty list removes the restriction",
 										"maxItems": 50,
 										"type": [
 											"array",
