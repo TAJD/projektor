@@ -5,43 +5,21 @@
 //
 // Nothing is changed unless DRY_RUN is exactly "false".
 
-import { appendFileSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
+import {
+  checkRuns,
+  fileTicket,
+  github,
+  MARKER,
+  paginate,
+  report,
+  requiredChecks as loadRequiredChecks,
+} from './automation-api.ts';
 import { type Decision, decide, type PullRequest } from './dependabot-merge-lib.ts';
-
-const MARKER = 'stuck-ticketed';
 
 const env = process.env;
 const dryRun = env.DRY_RUN !== 'false';
 const repo = env.GITHUB_REPOSITORY;
-
-async function github<T>(path: string, init?: { method: string; body: unknown }): Promise<T> {
-  const token = init ? env.MERGE_TOKEN : env.GH_TOKEN;
-  const res = await fetch(`https://api.github.com/repos/${repo}${path}`, {
-    method: init?.method ?? 'GET',
-    headers: {
-      Accept: 'application/vnd.github+json',
-      Authorization: `Bearer ${token}`,
-      'X-GitHub-Api-Version': '2022-11-28',
-    },
-    body: init && JSON.stringify(init.body),
-  });
-  if (!res.ok) {
-    const { message } = (await res.json().catch(() => ({}))) as { message?: string };
-    throw new Error(`GitHub ${init?.method ?? 'GET'} ${path}: ${res.status} ${message ?? ''}`);
-  }
-  return (await res.json()) as T;
-}
-
-async function paginate<T>(path: string, pick = (page: unknown) => page as T[]): Promise<T[]> {
-  const all: T[] = [];
-  for (let page = 1; ; page++) {
-    const sep = path.includes('?') ? '&' : '?';
-    const items = pick(await github(`${path}${sep}per_page=100&page=${page}`));
-    all.push(...items);
-    if (items.length < 100) return all;
-  }
-}
 
 interface ApiPull {
   number: number;
@@ -73,13 +51,6 @@ async function load(number: number): Promise<{ api: ApiPull; pr: PullRequest }> 
   const files = await paginate<{ filename: string; previous_filename?: string }>(
     `/pulls/${number}/files`,
   );
-  const checks = await paginate<{
-    name: string;
-    status: string;
-    conclusion: string | null;
-    app: { slug: string };
-  }>(`/commits/${api.head.sha}/check-runs`, (page) => (page as { check_runs: never[] }).check_runs);
-
   return {
     api,
     pr: {
@@ -99,43 +70,20 @@ async function load(number: number): Promise<{ api: ApiPull; pr: PullRequest }> 
       })),
       fileCount: api.changed_files,
       files: files.flatMap((f) => (f.previous_filename ? [f.filename, f.previous_filename] : [f.filename])),
-      checks: checks.map((c) => ({ ...c, app: c.app.slug })),
+      checks: await checkRuns(api.head.sha),
     },
   };
 }
 
-async function fileTicket(api: ApiPull, decision: Decision): Promise<string> {
-  const { PROJEKTOR_URL: url, PROJEKTOR_WORKSPACE: workspace, PROJEKTOR_TOKEN: token } = env;
-  if (!url || !workspace || !token) {
-    throw new Error(
-      'no ticket filed: PROJEKTOR_URL, PROJEKTOR_WORKSPACE and PROJEKTOR_TOKEN must all be set',
-    );
-  }
+async function fileStuckTicket(api: ApiPull, decision: Decision): Promise<string> {
   const packages = decision.packages.join(', ') || 'unknown';
-  const res = await fetch(`${url.replace(/\/+$/, '')}/api/issues`, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${token}`,
-      'Content-Type': 'application/json',
-      'X-Workspace-Slug': workspace,
-    },
-    body: JSON.stringify({
-      projectId: 'PROJ',
-      type: 'bug',
-      priority: 'high',
-      title: `Dependabot security PR #${api.number} is stuck (${packages})`.slice(0, 500),
-      body: [
-        `Pull request: ${api.html_url}`,
-        `Packages: ${packages}`,
-        '',
-        'Why it was not merged:',
-        ...decision.reasons.map((r) => `- ${r}`),
-      ].join('\n'),
-    }),
-  });
-  // The response body is not logged: the run log is public.
-  if (!res.ok) throw new Error(`no ticket filed: projektor answered ${res.status}`);
-  return `PROJ-${((await res.json()) as { number: number }).number}`;
+  return fileTicket(`Dependabot security PR #${api.number} is stuck (${packages})`, [
+    `Pull request: ${api.html_url}`,
+    `Packages: ${packages}`,
+    '',
+    'Why it was not merged:',
+    ...decision.reasons.map((r) => `- ${r}`),
+  ]);
 }
 
 async function handle(number: number, requiredChecks: string[]): Promise<string> {
@@ -158,7 +106,7 @@ async function handle(number: number, requiredChecks: string[]): Promise<string>
   if (dryRun) return `stuck, would file a ticket (${decision.packages.join(', ')}): ${why}`;
   let ref: string;
   try {
-    ref = await fileTicket(api, decision);
+    ref = await fileStuckTicket(api, decision);
   } catch (err) {
     throw new Error(`stuck (${why}); ${(err as Error).message}`);
   }
@@ -166,20 +114,7 @@ async function handle(number: number, requiredChecks: string[]): Promise<string>
   return `stuck, filed ${ref}: ${why}`;
 }
 
-function report(line: string) {
-  console.log(line);
-  if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, `${line}\n`);
-}
-
-// Read from the ruleset so this cannot drift from it. GitHub still enforces it on merge.
-const rules = await github<
-  { type: string; parameters?: { required_status_checks?: { context: string }[] } }[]
->('/rules/branches/main');
-const requiredChecks = rules
-  .filter((r) => r.type === 'required_status_checks')
-  .flatMap((r) => r.parameters?.required_status_checks ?? [])
-  .map((c) => c.context);
-if (requiredChecks.length === 0) throw new Error('main has no required checks; not merging anything');
+const requiredChecks = await loadRequiredChecks();
 
 const pulls = await paginate<ApiPull>('/pulls?state=open&base=main');
 const dependabot = pulls.filter((p) => p.user.login === 'dependabot[bot]');

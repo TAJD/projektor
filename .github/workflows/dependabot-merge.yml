@@ -1,7 +1,8 @@
 name: Merge Dependabot security PRs
 
 # Daily: squash-merges safe Dependabot security PRs and files a projektor ticket for stuck
-# ones. Not `on: pull_request`: runs Dependabot triggers get no Actions secrets.
+# ones, then releases a patch if a high or critical fix is on main.
+# Not `on: pull_request`: runs Dependabot triggers get no Actions secrets.
 # No PR code is checked out or run here.
 on:
   schedule:
@@ -9,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       dry_run:
-        description: 'Report only: no merge, ticket or label'
+        description: 'Report only: no merge, release, ticket or label'
         type: boolean
         default: true
 
@@ -58,3 +59,79 @@ jobs:
           PROJEKTOR_WORKSPACE: ${{ secrets.PROJEKTOR_WORKSPACE }}
           PROJEKTOR_TOKEN: ${{ secrets.PROJEKTOR_TOKEN }}
         run: node scripts/dependabot-merge.ts
+
+  due:
+    name: Is a security release due?
+    needs: merge
+    # A stuck Dependabot PR must not hold back a fix that is already on main.
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    outputs:
+      open: ${{ steps.due.outputs.open }}
+    env:
+      DRY_RUN: ${{ github.event_name != 'schedule' && inputs.dry_run }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0   # release tags and their lockfiles
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.22.2'
+
+      - name: Compare advisories with the last release
+        id: due
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/security-release.ts due
+
+  prepare:
+    name: Open release PR
+    needs: due
+    if: ${{ !cancelled() && needs.due.outputs.open == 'true' }}
+    uses: ./.github/workflows/release-prepare.yml
+    with:
+      bump: patch
+    secrets:
+      APP_PRIVATE_KEY: ${{ secrets.APP_PRIVATE_KEY }}
+
+  release:
+    name: Merge release PR or report
+    needs: prepare
+    if: ${{ !cancelled() && needs.prepare.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      # The app token, because a merge made with GITHUB_TOKEN doesn't trigger release-tag.yml.
+      - uses: actions/create-github-app-token@v2
+        id: app-token
+        with:
+          app-id: ${{ vars.APP_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.22.2'
+
+      - name: Merge when green
+        env:
+          DRY_RUN: 'false'
+          RELEASE_PR: ${{ needs.prepare.outputs.pr }}
+          RELEASE_SHA: ${{ needs.prepare.outputs.sha }}
+          GH_TOKEN: ${{ github.token }}
+          MERGE_TOKEN: ${{ steps.app-token.outputs.token }}
+          PROJEKTOR_URL: ${{ secrets.PROJEKTOR_URL }}
+          PROJEKTOR_WORKSPACE: ${{ secrets.PROJEKTOR_WORKSPACE }}
+          PROJEKTOR_TOKEN: ${{ secrets.PROJEKTOR_TOKEN }}
+        run: node scripts/security-release.ts merge

@@ -19,7 +19,8 @@ and intentionally never bumped. `plugins/*` packages carry their own unused
 placeholder versions (e.g. `0.0.0`, `0.0.1`), not `0.0.0-workspace`.
 
 **Releasing:** run the `release-prepare.yml` workflow (patch/minor/major); it opens a
-`release`-labelled version-bump PR. Merging it fires `release-tag.yml`, which tags `vX.Y.Z`
+`release`-labelled version-bump PR, renaming `## Unreleased` in
+[MCP changes by release](https://tajd.github.io/projektor/agents/mcp-changes/) to the new version. Merging it fires `release-tag.yml`, which tags `vX.Y.Z`
 and triggers `release.yml` to build the artifact that the config-only deploy repo
 (`projektor-deploy-example`) ships. Don't tag by hand. See the
 [deploy guide](https://tajd.github.io/projektor/guides/deploying/).
@@ -29,8 +30,7 @@ and triggers `release.yml` to build the artifact that the config-only deploy rep
 `dependabot-merge.yml` runs daily and handles open Dependabot security PRs into `main`. It
 squash-merges one only if every commit is a verified Dependabot commit, every check the
 `main` ruleset requires succeeded, it has no conflicts, it changes only `package.json`
-files and `pnpm-lock.yaml`, and no package moves to a new major version. It does not
-release anything. The major version rule covers only the packages Dependabot names, not new
+files and `pnpm-lock.yaml`, and no package moves to a new major version. The major version rule covers only the packages Dependabot names, not new
 majors of transitive packages in the lockfile; those are left to CI.
 
 A PR is **stuck** if a required check failed, a package changes major version, it touches
@@ -41,6 +41,19 @@ in the repository. Remove the label to have it filed again.
 
 Filing needs the secrets `PROJEKTOR_URL`, `PROJEKTOR_WORKSPACE` and `PROJEKTOR_TOKEN`;
 without them a run with a stuck PR fails.
+
+## Security patch releases
+
+After the merge job, the same workflow releases a patch if `pnpm audit --prod` reports a high
+or critical advisory for the last `vX.Y.Z` tag's lockfile that it no longer reports for
+`main`'s. It opens the release PR, waits up to 45 minutes for the required checks and
+squash-merges it. The release then waits for the `production-release` approval as usual.
+Everything unreleased on `main` ships with it.
+
+Nothing is released while a release PR is open or `main`'s version is ahead of the last tag.
+If the audit can't be read, the run fails. If the release PR's checks fail or don't finish in
+time, the run fails and files one ticket, as for a stuck Dependabot PR. Later runs leave that
+PR alone: merge or close it by hand.
 
 To preview a run, start the workflow by hand with `dry_run` left on. To pause it, disable
 the workflow in the Actions tab.

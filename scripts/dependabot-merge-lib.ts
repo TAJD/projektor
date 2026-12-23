@@ -3,6 +3,13 @@
 const DEPENDABOT = 'dependabot[bot]';
 const STUCK_AFTER_MS = 3 * 24 * 60 * 60 * 1000;
 
+export interface Check {
+  name: string;
+  app: string;
+  status: string;
+  conclusion: string | null;
+}
+
 export interface PullRequest {
   authorLogin: string;
   sameRepo: boolean;
@@ -20,7 +27,7 @@ export interface PullRequest {
   }[];
   fileCount: number;
   files: string[];
-  checks: { name: string; app: string; status: string; conclusion: string | null }[];
+  checks: Check[];
 }
 
 export interface Decision {
@@ -70,6 +77,22 @@ function readCommit(message: string): { packages: string[]; major: string[] } | 
 const isDependencyFile = (path: string) =>
   path === 'pnpm-lock.yaml' || path === 'package.json' || path.endsWith('/package.json');
 
+export function checkState(checks: Check[], requiredChecks: string[]) {
+  const failed: string[] = [];
+  const missing: string[] = [];
+  const running: string[] = [];
+  for (const name of requiredChecks) {
+    const runs = checks.filter((c) => c.name === name && c.app === 'github-actions');
+    const bad = runs.find((c) => c.status === 'completed' && c.conclusion !== 'success');
+    if (bad) failed.push(`required check "${name}" ended as ${bad.conclusion}`);
+    else if (runs.length === 0) missing.push(`required check "${name}" is missing`);
+    else if (runs.some((c) => c.status !== 'completed')) {
+      running.push(`required check "${name}" is pending`);
+    }
+  }
+  return { failed, missing, running };
+}
+
 export function decide(pr: PullRequest, requiredChecks: string[], now: Date): Decision {
   const ignore = (reason: string): Decision => ({ action: 'ignore', reasons: [reason], packages: [] });
   if (pr.authorLogin !== DEPENDABOT) return ignore('not opened by Dependabot');
@@ -84,9 +107,8 @@ export function decide(pr: PullRequest, requiredChecks: string[], now: Date): De
   );
   if (foreign) return ignore('has a commit that is not a verified Dependabot commit');
 
+  const { failed, missing: waiting, running } = checkState(pr.checks, requiredChecks);
   const stuck: string[] = [];
-  const waiting: string[] = [];
-  const running: string[] = [];
 
   const read = pr.commits.map((c) => readCommit(c.message));
   const packages = [...new Set(read.flatMap((r) => r?.packages ?? []))];
@@ -98,15 +120,7 @@ export function decide(pr: PullRequest, requiredChecks: string[], now: Date): De
     stuck.push('changes files other than package.json and pnpm-lock.yaml');
   }
 
-  for (const name of requiredChecks) {
-    const runs = pr.checks.filter((c) => c.name === name && c.app === 'github-actions');
-    const failed = runs.find((c) => c.status === 'completed' && c.conclusion !== 'success');
-    if (failed) stuck.push(`required check "${name}" ended as ${failed.conclusion}`);
-    else if (runs.length === 0) waiting.push(`required check "${name}" is missing`);
-    else if (runs.some((c) => c.status !== 'completed')) {
-      running.push(`required check "${name}" is pending`);
-    }
-  }
+  stuck.push(...failed);
   if (pr.draft) waiting.push('is a draft');
   if (pr.mergeable === false) waiting.push('conflicts with main');
   if (pr.mergeable === null) waiting.push('GitHub has not worked out whether it can merge');
