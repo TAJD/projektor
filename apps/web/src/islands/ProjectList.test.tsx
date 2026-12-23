@@ -15,14 +15,31 @@ function mockFetchOk(payload: unknown) {
 	);
 }
 
-function mockFetchByUrl(routes: { projects: unknown[]; meEmail: string }) {
+function mockFetchByUrl(routes: {
+	projects: unknown[];
+	meEmail: string;
+	workspace?: Record<string, unknown>;
+}) {
 	vi.stubGlobal(
 		"fetch",
 		vi.fn().mockImplementation((url: string) => {
-			if (String(url).includes("/auth/me")) {
+			const u = String(url);
+			if (u.includes("/auth/me")) {
 				return Promise.resolve({
 					ok: true,
 					json: () => Promise.resolve({ user: { id: "u1", email: routes.meEmail, name: "User" } }),
+				});
+			}
+			if (u.includes("/api/workspaces/")) {
+				return Promise.resolve({
+					ok: true,
+					json: () =>
+						Promise.resolve(
+							routes.workspace ?? {
+								currentUserRole: "owner",
+								currentUserCanCreateProjects: true,
+							}
+						),
 				});
 			}
 			return Promise.resolve({ ok: true, json: () => Promise.resolve(routes.projects) });
@@ -151,18 +168,61 @@ describe("ProjectList — archived projects (PROJ-649)", () => {
 // "New project" action that always fails the POST — see apps/api/src/middleware/auth.ts.
 describe("ProjectList — public read-only demo viewer (PROJ-568)", () => {
 	it("hides the create-project button for the public viewer", async () => {
-		mockFetchByUrl({ projects: [], meEmail: "public-viewer@projektor.local" });
-		render(<ProjectList />);
+		mockFetchByUrl({
+			projects: [],
+			meEmail: "public-viewer@projektor.local",
+			workspace: { currentUserCanCreateProjects: false },
+		});
+		render(<ProjectList workspaceSlug="ws" />);
 		await screen.findByText(/No projects yet/i);
 		expect(await screen.findByText(/Read-only demo/i)).toBeTruthy();
 		expect(screen.queryByText("New project")).toBeNull();
 	});
 
 	it("shows the create-project button for a real user", async () => {
-		mockFetchByUrl({ projects: [], meEmail: "real-user@example.com" });
-		render(<ProjectList />);
+		mockFetchByUrl({
+			projects: [],
+			meEmail: "real-user@example.com",
+			workspace: { currentUserRole: "owner", currentUserCanCreateProjects: true },
+		});
+		render(<ProjectList workspaceSlug="ws" />);
 		await screen.findByText(/No projects yet/i);
 		expect(await screen.findByText("New project")).toBeTruthy();
 		expect(screen.queryByText(/Read-only demo/i)).toBeNull();
+	});
+});
+
+describe("ProjectList — delegated project creation", () => {
+	it("shows New project for a member who may create, even with no visible projects", async () => {
+		mockFetchByUrl({
+			projects: [],
+			meEmail: "sam@example.com",
+			workspace: { currentUserRole: "member", currentUserCanCreateProjects: true },
+		});
+		render(<ProjectList workspaceSlug="ws" />);
+		expect(await screen.findByText("New project")).toBeTruthy();
+		expect(screen.getByText(/No projects yet/i)).toBeTruthy();
+		expect(screen.queryByText(/Access pending/i)).toBeNull();
+	});
+
+	it("hides New project for a member without the capability", async () => {
+		mockFetchByUrl({
+			projects: [PROJECT],
+			meEmail: "sam@example.com",
+			workspace: { currentUserRole: "member", currentUserCanCreateProjects: false },
+		});
+		render(<ProjectList workspaceSlug="ws" />);
+		expect(await screen.findByText("Projektor")).toBeTruthy();
+		expect(screen.queryByText("New project")).toBeNull();
+	});
+
+	it("keeps New project for an owner when an older response has no capability field", async () => {
+		mockFetchByUrl({
+			projects: [],
+			meEmail: "owner@example.com",
+			workspace: { currentUserRole: "owner" },
+		});
+		render(<ProjectList workspaceSlug="ws" />);
+		expect(await screen.findByText("New project")).toBeTruthy();
 	});
 });
