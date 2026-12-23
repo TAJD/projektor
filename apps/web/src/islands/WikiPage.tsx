@@ -3698,7 +3698,6 @@ function useCreatePageForm(
 					...(createParentId ? { parentId: createParentId } : {}),
 				},
 			});
-			setCreating(false);
 			await fetchTree();
 			return created.slug;
 		} catch (e) {

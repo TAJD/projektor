@@ -2,12 +2,12 @@
 
 End-to-end tests for the web app (board, issues, wiki, sprints, epics, groups, sharing,
 settings and mobile layouts; one `*.spec.ts` per area). They target a **dev
-instance**, either deployed or the [local stack](#running-against-a-local-stack), and
+instance**, either the [local stack](#running-against-a-local-stack) or a deployment, and
 don't run in CI.
 
-> **Status (run 2026-12-13, local stack):** all three projects pass. On Windows,
-> `mobile-webkit` runs in Linux through `e2e/webkit-linux.sh`
-> ([why](#projects)). See [What was executed](#what-was-executed-vs-what-needs-a-live-run).
+> **Status (run 2026-12-23, `serve.sh` stack):** `desktop` and `mobile` pass. `mobile-webkit`
+> runs only in Linux ([why](#projects)) and was not run that day. See
+> [What was executed](#what-was-executed-vs-what-needs-a-live-run).
 
 ---
 
@@ -20,35 +20,37 @@ don't run in CI.
 | Dev deployment | `ENVIRONMENT=development`, `DEV_USER_EMAIL` set on the Worker |
 | Docker (Windows only) | For `mobile-webkit`, which runs in the official Playwright Linux image (see [Projects](#projects)) |
 
-### Why a deployed dev instance?
-
-The suite is written against a real deployment: one origin serving the built frontend
-and the Worker, with the production routing (static assets first, trailing-slash page
-URLs) that the local dev server does not reproduce. The repo's `apps/api/wrangler.toml` defines no `dev` environment, so use a deployment of
-your own, or the local stack below.
-
 ### Running against a local stack
 
-The Astro dev server proxies `/api`, `/mcp` and `/auth` to the Worker at
-`PROJEKTOR_DEV_API` (default `http://localhost:8787`), so one origin serves both, as the
-suite expects. On free ports, with a throwaway D1:
+`e2e/serve.sh` builds the release (the production web build and the bundled Worker) and
+serves it with `wrangler dev` on one origin, with the release's `wrangler.example.toml` and
+a throwaway local database. It needs `pnpm install` and, on Windows, Git Bash. From the
+monorepo root:
 
 ```bash
-# apps/api
-pnpm exec wrangler d1 migrations apply projektor --local --persist-to <dir>
-pnpm exec wrangler dev --port 8791 --persist-to <dir> --var RATE_LIMIT_AUTH_MAX:10000
-# apps/web
-PROJEKTOR_DEV_API=http://127.0.0.1:8791 pnpm exec astro dev --port 4336 --host 127.0.0.1
-E2E_BASE_URL=http://127.0.0.1:4336 pnpm exec playwright test --grep-invert @long
+# Terminal 1: build, migrate and serve. Ctrl+C stops it.
+bash apps/web/e2e/serve.sh <state-dir> 8791
+
+# Terminal 2, once `GET http://127.0.0.1:8791/auth/me` answers:
+E2E_BASE_URL=http://127.0.0.1:8791 pnpm --filter @projektor/web test:e2e
 ```
 
-Check that the web server really proxies to that API before a run (`/auth/me` through
-both ports must match). A config reload can fall back to the default port.
+The script sets what a run needs:
 
-**Rate limit.** Dev-bypass requests carry no bearer token, so the API limits them per IP
-(`RATE_LIMIT_AUTH_MAX`, default 300 a minute). A serial run from one machine goes past
-that, and requests start returning 429. Any deployment that runs the suite needs a higher
-`RATE_LIMIT_AUTH_MAX`.
+- **`PUBLIC_WORKSPACE_SLUG` at build time.** The settings pages take the workspace slug
+  from the hostname when the build has none, and `127.0.0.1` has none, so they would show
+  "No workspace configured". The fixtures replace the slug in each request with the run's own.
+- **`RATE_LIMIT_AUTH_MAX`.** Dev-bypass requests carry no bearer token, so the API limits
+  them per IP (default 300 a minute). A serial run from one machine goes past that, and
+  requests start returning 429. Any deployment that runs the suite needs a higher value.
+- **`ENVIRONMENT=development` and `DEV_USER_EMAIL`**, for the dev bypass below.
+
+It deletes `apps/web/dist` once it has copied it, because a leftover build makes the
+pre-commit type-check run out of memory.
+
+`astro dev` (with `PROJEKTOR_DEV_API` pointing at a `wrangler dev` API) is quicker to
+iterate on, but it isn't what ships: it serves page URLs without the trailing slash and
+routes pretty URLs differently. Check a result against `serve.sh` before trusting it.
 
 ### Server-side dev bypass
 
@@ -203,7 +205,8 @@ under a unique name and looks them up by that name.
 
 `e2e/fixtures.ts` provides `test`, `expect` and `readCtx`. Its `test` points every page
 and request at the seeded workspace: it overrides `X-Workspace-Slug` and rewrites
-`/api/workspaces/<slug>` paths. It also hides the Astro dev toolbar, which otherwise
+`/api/workspaces/<slug>` paths. It blocks service workers, because a request that goes
+through the app's own skips that rewrite. It also hides the Astro dev toolbar, which otherwise
 intercepts taps under `astro dev`.
 
 Islands are server-rendered, so a button can be visible before its click handler exists.
@@ -255,19 +258,19 @@ seeded drag issue.
 
 ## What was executed vs. what needs a live run
 
-Last full run: 2026-12-13, `--grep-invert @long`, against the local stack above (`wrangler
-dev`, with `astro dev` in front for the Windows run), not against a deployment.
+Last full run: 2026-12-23, against `serve.sh` on Windows, not against a deployment: three
+runs in a row on one database, no retries, 2.5 to 3.5 minutes each, with the same counts.
 
-| Project | Where | Passed | Failed | Skipped |
-|---|---|---|---|---|
-| desktop | Windows, Chromium | 27 | 0 | 3 |
-| mobile | Windows, Chromium | 39 | 0 | 3 |
-| mobile-webkit | Linux WebKit via `webkit-linux.sh` | 39 | 0 | 3 |
+| Project | Passed | Failed | Skipped |
+|---|---|---|---|
+| desktop and mobile (Chromium) | 85 | 0 | 6 |
+
+`@long` (`editor-freeze`, 2 tests) passed in a separate 6 minute run.
 
 - **Skipped, by design without the env vars:** `smoke` (needs the Access vars and
   `PROJEKTOR_API_TOKEN`) and `confinement` ×2 (needs `E2E_MEMBER_EMAIL` and
   `E2E_MEMBER_TOKEN`).
-- **Not run:** `@long` (`editor-freeze`), and any run against a deployed instance.
+- **Not run:** `mobile-webkit`, and any run against a deployed instance.
 - **Not linted or type-checked:** `e2e/` is excluded by `biome.json` and by
   `apps/web/tsconfig.json`.
 

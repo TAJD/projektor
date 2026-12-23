@@ -12,7 +12,7 @@
  * DEV_USER_EMAIL set for the server-side auth bypass).
  */
 
-import { type Page } from "@playwright/test";
+import { type Locator, type Page } from "@playwright/test";
 import { expect, readCtx, test, waitForHydration } from "./fixtures";
 import type { E2EContext } from "./global-setup";
 
@@ -28,6 +28,17 @@ async function revealPageTree(page: Page) {
 	const viewport = page.viewportSize();
 	if (viewport && viewport.width < 640) {
 		await page.locator('button[aria-controls="wiki-page-tree"]', { hasText: "Pages" }).click();
+	}
+}
+
+/**
+ * On a narrow screen "New page" sits in the drawer, which hands focus back to its "Pages"
+ * trigger a frame after the form appears. Typing before that can land on the trigger.
+ */
+async function startNewPage(page: Page, newPageBtn: Locator) {
+	await newPageBtn.click();
+	if ((page.viewportSize()?.width ?? 1024) < 640) {
+		await expect(page.locator('button[aria-controls="wiki-page-tree"]')).toBeFocused();
 	}
 }
 
@@ -57,7 +68,7 @@ test.describe("Wiki create and edit flow", () => {
 		// -----------------------------------------------------------------------
 		// Step 1: Create the page
 		// -----------------------------------------------------------------------
-		await newPageBtn.click();
+		await startNewPage(page, newPageBtn);
 
 		// The create form should be visible in the main area.
 		await expect(page.locator("h2", { hasText: "New page" })).toBeVisible({ timeout: 5_000 });
@@ -137,7 +148,7 @@ test.describe("Wiki editor — mobile layout (375×812)", () => {
 
 		const newPageBtn = page.getByRole("button", { name: "New page", exact: true });
 		await expect(newPageBtn).toBeVisible({ timeout: 15_000 });
-		await newPageBtn.click();
+		await startNewPage(page, newPageBtn);
 
 		await expect(page.locator("#create-title")).toBeVisible({ timeout: 5_000 });
 
@@ -191,15 +202,13 @@ test.describe("Wiki reader — mobile layout (PROJ-664)", () => {
 
 			const newPageBtn = page.getByRole("button", { name: "New page", exact: true });
 			await expect(newPageBtn).toBeVisible({ timeout: 15_000 });
-			await newPageBtn.click();
-			await page
-				.locator("#create-title")
-				.fill(
-					`PROJ-664 ${viewport.width}x${viewport.height} ${ctx.workspaceSlug} ${test.info().project.name}`
-				);
+			await startNewPage(page, newPageBtn);
+			const title = `PROJ-664 ${viewport.width}x${viewport.height} ${ctx.workspaceSlug} ${test.info().project.name}`;
+			await page.locator("#create-title").fill(title);
 			await page.locator("button", { hasText: "Create page" }).click();
 
-			const h1 = page.locator("main h1");
+			// By title: the "Wiki" heading of the empty screen is also a `main h1`.
+			const h1 = page.locator("main h1", { hasText: title });
 			await expect(h1).toBeVisible({ timeout: 15_000 });
 			await expect(h1).toBeInViewport();
 
@@ -226,12 +235,11 @@ test.describe("Wiki reader — mobile layout (PROJ-664)", () => {
 
 		const newPageBtn = page.getByRole("button", { name: "New page", exact: true });
 		await expect(newPageBtn).toBeVisible({ timeout: 15_000 });
-		await newPageBtn.click();
-		await page
-			.locator("#create-title")
-			.fill(`PROJ-664 action row ${ctx.workspaceSlug} ${test.info().project.name}`);
+		await startNewPage(page, newPageBtn);
+		const title = `PROJ-664 action row ${ctx.workspaceSlug} ${test.info().project.name}`;
+		await page.locator("#create-title").fill(title);
 		await page.locator("button", { hasText: "Create page" }).click();
-		await expect(page.locator("main h1")).toBeVisible({ timeout: 15_000 });
+		await expect(page.locator("main h1")).toContainText(title, { timeout: 15_000 });
 
 		await expect(page.locator("button", { hasText: "Edit" })).toBeVisible();
 		await expect(page.locator("button", { hasText: "Move" })).toBeHidden();
@@ -244,7 +252,8 @@ test.describe("Wiki reader — mobile layout (PROJ-664)", () => {
 
 		const menu = page.locator('[role="menu"][aria-label="More page actions"]');
 		await expect(menu).toBeVisible();
-		await expect(menu.locator('[role="menuitem"]', { hasText: "Move" })).toBeVisible();
+		await expect(menu.getByRole("menuitem", { name: "Move", exact: true })).toBeVisible();
+		await expect(menu.getByRole("menuitem", { name: "Move to project…" })).toBeVisible();
 		await expect(menu.locator('[role="menuitem"]', { hasText: "Delete" })).toBeVisible();
 		await expect(menu.locator('[role="menuitem"]', { hasText: "Child page" })).toBeVisible();
 	});
@@ -262,7 +271,7 @@ test.describe("Wiki reader — mobile layout (PROJ-664)", () => {
 
 		const newPageBtn = page.getByRole("button", { name: "New page", exact: true });
 		await expect(newPageBtn).toBeVisible({ timeout: 15_000 });
-		await newPageBtn.click();
+		await startNewPage(page, newPageBtn);
 		const pageTitle = `PROJ-664 drawer nav target ${ctx.workspaceSlug} ${test.info().project.name}`;
 		await page.locator("#create-title").fill(pageTitle);
 		await page.locator("button", { hasText: "Create page" }).click();

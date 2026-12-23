@@ -90,21 +90,19 @@ test.describe("Sprint planning flow", () => {
 		// -----------------------------------------------------------------------
 		// Step 4: Navigate to /issues filtered by this sprint
 		// -----------------------------------------------------------------------
-		// Each sprint card renders a "View issues →" link with ?sprintId= in the href.
+		// Each sprint card links to the sprint's readable URL.
 		const sprintCard = page.locator("div.rounded-lg", {
 			has: page.locator("span.font-semibold", { hasText: SPRINT_NAME }),
 		});
 		const viewIssuesLink = sprintCard.getByRole("link", { name: "View issues", exact: true });
 		await expect(viewIssuesLink).toBeVisible({ timeout: 5_000 });
 
-		// Capture the href so we can verify the URL after navigation.
-		const href = await viewIssuesLink.getAttribute("href");
-		expect(href).toContain("sprintId=");
-
 		await viewIssuesLink.click();
 
-		// Browser should now be on /issues?sprintId=…
-		await expect(page).toHaveURL(/sprintId=/, { timeout: 10_000 });
+		await expect(page).toHaveURL(
+			new RegExp(`/projects/${ctx.grantedProjectKey}/sprints/\\d+/${SPRINT_NAME.toLowerCase().replaceAll(" ", "-")}/?$`),
+			{ timeout: 10_000 }
+		);
 
 		// -----------------------------------------------------------------------
 		// Step 5: Verify the sprint banner appears with the sprint name
