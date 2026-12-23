@@ -46,8 +46,9 @@ export const feedbackOperations = [
 			"product code (a form or widget that POSTs to /api/feedback/submit with " +
 			"'Authorization: Bearer <token>'). The raw token is shown exactly once and cannot be " +
 			"retrieved later — relay it to the user immediately. Admin/owner only. Optionally restrict " +
-			"browser callers with allowedOrigins (a list of allowed CORS origins); omit it for " +
-			"server-to-server callers.",
+			"browser callers with allowedOrigins: a submission whose Origin is not on the list is " +
+			"refused (403). Requests with no Origin header, such as server-to-server calls, are " +
+			"always accepted. Omit it for no restriction.",
 		input: CreateFeedbackSourceSchema,
 		run: (ctx, input) => createFeedbackSource(ctx, input),
 	}),

@@ -13,6 +13,11 @@ keep the full shape.
 
 ## Unreleased
 
+- **A feedback source's `allowedOrigins` now refuses other sites** (PROJ-1215). It used to
+  only withhold the CORS header while still storing the feedback. A submission whose
+  `Origin` is not on the list now gets `403`, so check the lists you set with
+  `create_feedback_source` or `update_feedback_source`. Requests with no `Origin` header
+  are unaffected.
 - **`remove_member` revokes the person's credentials for the workspace** (PROJ-1232). Their
   workspace-scoped API tokens are deleted and their connected apps for that workspace are
   disconnected, so after a re-invite they create a new token or reconnect the app. Personal

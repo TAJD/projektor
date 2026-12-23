@@ -17,6 +17,10 @@ import { ctxFromHono } from "../services/types";
 
 const publicRouter = new Hono<HonoEnv>();
 
+// The largest valid submission is about 74 KB: every field full and every character
+// sent as a six-byte \uXXXX escape.
+const MAX_BODY_BYTES = 80 * 1024;
+
 // PROJ-378: this router is mounted ahead of the global app.use("*", logger())
 // in index.ts (see Step 6 below), so it needs its own logging or submit
 // requests go unlogged entirely.
@@ -36,6 +40,13 @@ publicRouter.options("/submit", (c) => {
 	return c.body(null, 204, headers);
 });
 
+// Lets browser code read the status; the body says nothing about the source.
+function readableError(c: Context<HonoEnv>, error: string, status: 413 | 429): Response {
+	const origin = c.req.header("Origin");
+	if (origin) c.header("Access-Control-Allow-Origin", origin);
+	return c.json({ error }, status);
+}
+
 async function checkFeedbackRateLimit(
 	c: Context<HonoEnv>,
 	token: string
@@ -50,6 +61,8 @@ async function checkFeedbackRateLimit(
 	const ip = c.req.header("CF-Connecting-IP") ?? "127.0.0.1";
 	const tokenHash = await hashFeedbackToken(token);
 	// PROJ-867: both counters in parallel; a limiter outage fails open rather than 500ing.
+	// PROJ-1215: kept open. The token, origin and size checks don't depend on the counter,
+	// and failing closed would silently lose real feedback.
 	let tokenCount: number;
 	let ipCount: number;
 	try {
@@ -62,14 +75,34 @@ async function checkFeedbackRateLimit(
 		return null;
 	}
 	if (tokenCount > tokenLimit || ipCount > ipLimit) {
-		return c.json({ error: "Too Many Requests" }, 429);
+		return readableError(c, "Too Many Requests", 429);
 	}
 	return null;
 }
 
-async function parseFeedbackBody(c: Context<HonoEnv>): Promise<unknown> {
+// Null when over the cap. Counts the bytes as they arrive: Content-Length may be absent or wrong.
+async function readCappedBody(c: Context<HonoEnv>): Promise<string | null> {
+	if (Number(c.req.header("Content-Length")) > MAX_BODY_BYTES) return null;
+	const reader = c.req.raw.body?.getReader();
+	if (!reader) return "";
+	const decoder = new TextDecoder();
+	let text = "";
+	let size = 0;
+	for (;;) {
+		const { done, value } = await reader.read();
+		if (done) return text + decoder.decode();
+		size += value.byteLength;
+		if (size > MAX_BODY_BYTES) {
+			await reader.cancel();
+			return null;
+		}
+		text += decoder.decode(value, { stream: true });
+	}
+}
+
+function parseFeedbackBody(text: string): unknown {
 	try {
-		return await jsonBody(c);
+		return JSON.parse(text);
 	} catch {
 		return {};
 	}
@@ -94,7 +127,9 @@ publicRouter.post("/submit", async (c) => {
 	const rateLimited = await checkFeedbackRateLimit(c, token);
 	if (rateLimited) return rateLimited;
 
-	const rawBody = await parseFeedbackBody(c);
+	const text = await readCappedBody(c);
+	if (text === null) return readableError(c, "Payload Too Large", 413);
+	const rawBody = parseFeedbackBody(text);
 
 	try {
 		const { id, corsAllowOrigin } = await submitFeedback(c.env.DB, token, rawBody, origin);

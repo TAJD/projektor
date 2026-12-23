@@ -1,5 +1,6 @@
 import { env, SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
+import { feedbackPublicRouter } from "../routes/feedback";
 import { hashFeedbackToken } from "../services/feedback";
 import { parseAllowedOrigins } from "../services/feedback-sources";
 import {
@@ -330,14 +331,155 @@ describe("Feedback submit (public)", () => {
 		// '127.0.0.1' key.
 		await seedRateLimitAtCap("feedback-ip:127.0.0.1");
 
-		const res = await SELF.fetch("http://localhost/api/feedback/submit", {
-			method: "POST",
-			headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-			body: JSON.stringify({ body: "x" }),
-		});
+		const res = await submit(token, JSON.stringify({ body: "x" }), { Origin: "https://acme.test" });
 		expect(res.status).toBe(429);
+		expect(res.headers.get("Access-Control-Allow-Origin")).toBe("https://acme.test");
 	});
 });
+
+describe("PROJ-1215: origin allow-list", () => {
+	const LISTED = "https://acme.test";
+
+	async function source(allowedOrigins?: string[]) {
+		const f = await seedProjectFixture({ role: "owner" });
+		const token = await mintSource(f, { name: "W", allowedOrigins });
+		return { f, token };
+	}
+
+	async function stored(projectId: string) {
+		const row = await env.DB.prepare("SELECT COUNT(*) AS n FROM feedback WHERE project_id = ?")
+			.bind(projectId)
+			.first<{ n: number }>();
+		return row?.n;
+	}
+
+	it.each(["https://evil.test", "null", `${LISTED}/`])(
+		"403s Origin %s and stores nothing",
+		async (origin) => {
+			const { f, token } = await source([LISTED]);
+			const res = await submit(token, JSON.stringify({ body: "x" }), { Origin: origin });
+			expect(res.status).toBe(403);
+			expect(await stored(f.projectId)).toBe(0);
+		}
+	);
+
+	it.each([
+		["a listed origin", [LISTED], { Origin: LISTED }],
+		["no Origin header", [LISTED], {}],
+		["any origin when there is no list", undefined, { Origin: "https://evil.test" }],
+		["any origin when the list is empty", [], { Origin: "https://evil.test" }],
+	] as const)("accepts %s", async (_name, list, headers) => {
+		const { f, token } = await source(list ? [...list] : undefined);
+		const res = await submit(token, JSON.stringify({ body: "x" }), headers);
+		expect(res.status).toBe(201);
+		expect(await stored(f.projectId)).toBe(1);
+	});
+
+	it("401s an unknown or revoked token the same way whatever the origin", async () => {
+		const { token } = await source([LISTED]);
+		await env.DB.prepare("UPDATE feedback_sources SET revoked_at = 1 WHERE token_hash = ?")
+			.bind(await hashFeedbackToken(token))
+			.run();
+		for (const t of [token, "fbk_unknown"]) {
+			const res = await submit(t, JSON.stringify({ body: "x" }), { Origin: "https://evil.test" });
+			expect(res.status).toBe(401);
+			expect(await res.json()).toEqual({ error: "Invalid feedback token" });
+		}
+	});
+});
+
+describe("PROJ-1215: body size cap", () => {
+	const CAP = 80 * 1024;
+
+	async function source() {
+		const f = await seedProjectFixture({ role: "owner" });
+		return mintSource(f);
+	}
+
+	const padded = (bytes: number) => {
+		const json = JSON.stringify({ body: "x" });
+		return json + " ".repeat(bytes - json.length);
+	};
+
+	// Sent as separate chunks with no Content-Length.
+	function chunked(text: string, onCancel?: () => void) {
+		const bytes = new TextEncoder().encode(text);
+		let offset = 0;
+		return new ReadableStream<Uint8Array>({
+			pull(controller) {
+				if (offset < bytes.length) {
+					controller.enqueue(bytes.slice(offset, offset + 8192));
+					offset += 8192;
+				} else controller.close();
+			},
+			cancel: onCancel,
+		});
+	}
+
+	it("accepts the largest valid submission with every character escaped", async () => {
+		const token = await source();
+		const escaped = (n: number) => "\\u0001".repeat(n);
+		const json = `{"rating":5,"ratingScale":"five_star","body":"${escaped(10000)}","submitterLabel":"${escaped(200)}","sourceUrl":"${escaped(2000)}","appVersion":"${escaped(100)}"}`;
+		expect(json.length).toBeGreaterThan(72 * 1024);
+		expect((await submit(token, json)).status).toBe(201);
+	});
+
+	it("accepts a body of exactly the cap and 413s one byte more", async () => {
+		const token = await source();
+		expect((await submit(token, padded(CAP))).status).toBe(201);
+		const res = await submit(token, padded(CAP + 1), { Origin: "https://acme.test" });
+		expect(res.status).toBe(413);
+		expect(res.headers.get("Access-Control-Allow-Origin")).toBe("https://acme.test");
+	});
+
+	it("413s a chunked body that has no Content-Length", async () => {
+		const token = await source();
+		expect((await submit(token, chunked(padded(CAP + 1)))).status).toBe(413);
+	});
+
+	it("reassembles a chunked multi-byte body under the cap", async () => {
+		const token = await source();
+		const body = "é€".repeat(5000);
+		expect((await submit(token, chunked(JSON.stringify({ body })))).status).toBe(201);
+		const row = await env.DB.prepare("SELECT body FROM feedback WHERE body LIKE 'é€%'").first();
+		expect(row?.body).toBe(body);
+	});
+
+	// Straight to the router, so the stream the route reads is this one.
+	it("stops reading once over the cap", async () => {
+		const token = await source();
+		let cancelled = false;
+		const res = await feedbackPublicRouter.request(
+			"/submit",
+			{
+				method: "POST",
+				headers: { Authorization: `Bearer ${token}`, "Content-Length": "10" },
+				body: chunked(padded(4 * CAP), () => {
+					cancelled = true;
+				}),
+			},
+			env
+		);
+		expect(res.status).toBe(413);
+		expect(cancelled).toBe(true);
+	});
+});
+
+function submit(
+	token: string,
+	body: BodyInit,
+	headers: Record<string, string> = {}
+): Promise<Response> {
+	return SELF.fetch("http://localhost/api/feedback/submit", {
+		method: "POST",
+		headers: {
+			Authorization: `Bearer ${token}`,
+			"Content-Type": "application/json",
+			...headers,
+		},
+		body,
+	});
+}
 
 // RATE_LIMIT_FEEDBACK_MAX and _IP_MAX are both 5 in wrangler.test.toml — seed to the cap.
 // (seedRateLimitCounter waits out the tail of a window first — PROJ-637.)

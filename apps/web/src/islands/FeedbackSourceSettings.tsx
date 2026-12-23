@@ -103,7 +103,7 @@ function DetailsForm({
 			<Field
 				label="Allowed origins"
 				htmlFor="fs-edit-origins"
-				help="One per line, e.g. https://app.example.com. Browsers on other origins get no CORS header. Empty accepts any origin."
+				help="One per line, e.g. https://app.example.com. Browsers on other origins are refused. Empty accepts any origin."
 			>
 				<Textarea
 					id="fs-edit-origins"

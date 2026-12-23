@@ -106,11 +106,20 @@ hints existed show none until they are rotated.
 
 ### Allowed origins
 
-\`allowedOrigins\` controls CORS, not access. The preflight (\`OPTIONS\`) answers any
-origin. The \`POST\` response carries \`Access-Control-Allow-Origin\` only when the
-request's \`Origin\` is on the list, so browser code on other origins cannot read the
-response. The token still authenticates, and the feedback is still stored, whatever the
-origin. Omit the list for server-to-server integrations.
+\`allowedOrigins\` limits which sites' browser code can submit. A request whose \`Origin\`
+header is not on the list, including \`Origin: null\`, is refused with \`403\` and nothing is
+stored. Earlier releases stored such feedback anyway, so add every site that uses the
+source before upgrading.
+
+- Entries are matched exactly against the browser's \`Origin\`: scheme, host and any
+  non-default port, with no path or trailing slash.
+- A request with no \`Origin\` header, such as a server-to-server call, is accepted.
+- A source with no list (or an empty one) accepts every origin.
+
+It is not authentication: a caller outside a browser can leave the header out or set it
+to anything. The token is what authenticates. The preflight (\`OPTIONS\`) answers any
+origin, and an accepted response carries \`Access-Control-Allow-Origin\` only for a listed
+origin, so browser code can read the result only on a source with a list.
 
 Change the list later in the source's **Settings** tab, with \`update_feedback_source\`,
 or with \`PATCH .../feedback-sources/:id {"allowedOrigins": [...]}\`. The new list
@@ -138,6 +147,10 @@ API's rate limits:
   either one over its limit returns \`429\`. The defaults are 30 requests per token and
   100 per IP per 60-second window (\`RATE_LIMIT_FEEDBACK_MAX\`,
   \`RATE_LIMIT_FEEDBACK_IP_MAX\`, \`RATE_LIMIT_WINDOW_SECS\`).
+- **Size limit.** A request body over 80 KB returns \`413\`. That fits every field at its
+  maximum length, however the JSON is escaped.
+- **Rate limits fail open.** If the rate counter is unavailable, submissions are still
+  accepted.
 - **Pause, rotate and revoke** stop a noisy or leaked source at once.
 
 There is no bot check (such as Cloudflare Turnstile) yet.
@@ -177,7 +190,8 @@ from the token; ids in the body are ignored.
 | \`201\` | Stored. The body is \`{"id": "<feedback id>"}\`. |
 | \`400\` | The body is invalid: neither \`rating\` nor \`body\`, a rating outside its scale, or \`rating\` without \`ratingScale\`. |
 | \`401\` | The token is missing, unknown or revoked. |
-| \`403\` | The source is paused. |
+| \`403\` | The source is paused, or the request's \`Origin\` is not on the source's list. |
+| \`413\` | The request body is over 80 KB. |
 | \`429\` | Rate limited. Retry later. |
 
 ### From the browser

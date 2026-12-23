@@ -51,6 +51,15 @@ async function resolveFeedbackSource(db: D1Database, tokenHash: string): Promise
 	return source;
 }
 
+// A request with no Origin is a server-side caller; an empty list restricts nothing.
+function assertOriginAllowed(source: SubmitSourceRow, requestOrigin: string | null): void {
+	const allowed = parseAllowedOrigins(source.allowed_origins);
+	if (!allowed?.length || requestOrigin === null) return;
+	if (requestOrigin === "null" || !allowed.includes(requestOrigin)) {
+		throw new ForbiddenError("Origin not allowed");
+	}
+}
+
 function parseSubmitFeedbackBody(rawBody: unknown) {
 	const parsed = SubmitFeedbackSchema.safeParse(rawBody);
 	if (!parsed.success) throw new ValidationError(parsed.error.flatten());
@@ -104,6 +113,7 @@ export async function submitFeedback(
 ): Promise<{ id: string; corsAllowOrigin: string | null }> {
 	const tokenHash = await hashFeedbackToken(token);
 	const source = await resolveFeedbackSource(db, tokenHash);
+	assertOriginAllowed(source, requestOrigin);
 	const d = parseSubmitFeedbackBody(rawBody);
 	const id = await insertFeedbackRow(db, source, d);
 	const corsAllowOrigin = resolveCorsAllowOrigin(source, requestOrigin);
