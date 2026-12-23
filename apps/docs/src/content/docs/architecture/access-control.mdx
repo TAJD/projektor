@@ -281,9 +281,12 @@ worth a conscious sign-off when adopting the feature.
 Provisioning stays `onConflictDoNothing` and never touches groups, so a returning
 user re-logging in never has their admin-assigned groups clobbered.
 
-Direct grants and delegated creation are additive. Existing members start with
-`can_create_projects` off, existing projects keep their current group-grant access,
-and creating a project as a delegated member never reuses an existing group.
+Direct grants and delegated creation are additive: existing members start with
+`can_create_projects` off, and creating a project as a delegated member never reuses an
+existing group. Existing projects keep their group-grant access. One existing role does
+gain scope: a member who already holds a project `admin` grant through a group can now
+update that project's settings (`update_project`), which previously required a workspace
+owner or admin.
 
 ## Out of scope
 
