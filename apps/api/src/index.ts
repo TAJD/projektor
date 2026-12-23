@@ -5,6 +5,7 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { logger } from "hono/logger";
 import { serviceErrToResponse } from "./http/error-adapter";
+import { provideOAuthHelpers } from "./lib/oauth-helpers";
 import { safeDecodeURIComponent } from "./lib/urls";
 import { injectWikiMetadata, resolveWikiPageForSsr } from "./lib/wiki-ssr";
 import { authMiddleware } from "./middleware/auth";
@@ -73,6 +74,7 @@ import type { ServiceCtx } from "./services/types";
 import { purgeExpiredWikiPages, WIKI_TRASH_RETENTION_SECONDS } from "./services/wiki";
 
 const app = new Hono<HonoEnv>();
+provideOAuthHelpers(oauthApi);
 
 // PROJ-430: Hono's default handler answers an uncaught throw with a bare,
 // unlogged 500, which is why diagnosing the overnight error burst needed
