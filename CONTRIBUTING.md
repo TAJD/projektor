@@ -18,7 +18,7 @@ is asked to follow the [Code of Conduct](./CODE_OF_CONDUCT.md).
 
 ## Running it locally
 
-You need Node 22.19 or newer and pnpm. The full setup is in the
+You need Node 22.23.4 or newer and pnpm. The full setup is in the
 [Dev workflow](./AGENTS.md#dev-workflow) section of AGENTS.md; the short version:
 
 ```bash
