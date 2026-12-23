@@ -177,3 +177,135 @@ describe("AccountMenu — density and sidebar preferences (PROJ-760)", () => {
 		);
 	});
 });
+
+describe("AccountMenu — first-sign-in display name prompt and profile editing", () => {
+	it("offers 'What should we call you?' when needsDisplayName is true and saves a chosen name", async () => {
+		const fetchMock = vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+			if (String(url).includes("/auth/me") && init?.method === "PATCH") {
+				return Promise.resolve({
+					ok: true,
+					json: () =>
+						Promise.resolve({
+							user: { id: "u1", email: "opaque123@example.com", name: "Ayşe" },
+							needsDisplayName: false,
+						}),
+				});
+			}
+			if (String(url).includes("/auth/me")) {
+				return Promise.resolve({
+					ok: true,
+					json: () =>
+						Promise.resolve({
+							user: { id: "u1", email: "opaque123@example.com", name: "opaque123" },
+							needsDisplayName: true,
+						}),
+				});
+			}
+			return Promise.reject(new Error(`unexpected fetch: ${url}`));
+		});
+		vi.stubGlobal("fetch", fetchMock);
+
+		render(<AccountMenu />);
+		expect(await screen.findByRole("dialog", { name: "What should we call you?" })).toBeTruthy();
+		expect(screen.getByText(/comments and activity/i)).toBeTruthy();
+
+		const input = screen.getByLabelText("Display name");
+		fireEvent.input(input, { target: { value: "Ayşe" } });
+		fireEvent.submit(input.closest("form") as HTMLFormElement);
+
+		expect(await screen.findByRole("button", { name: /Ayşe/ })).toBeTruthy();
+		expect(screen.queryByRole("dialog")).toBeNull();
+
+		const patchCall = fetchMock.mock.calls.find(
+			(c) =>
+				String(c[0]).includes("/auth/me") && (c[1] as RequestInit | undefined)?.method === "PATCH"
+		);
+		expect(JSON.parse(String((patchCall?.[1] as RequestInit | undefined)?.body))).toEqual({
+			name: "Ayşe",
+		});
+	});
+
+	it("persists skip on 'Skip for now' and retains the fallback name", async () => {
+		const fetchMock = vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+			if (String(url).includes("/auth/me") && init?.method === "PATCH") {
+				return Promise.resolve({
+					ok: true,
+					json: () =>
+						Promise.resolve({
+							user: { id: "u1", email: "alias@example.com", name: "alias" },
+							needsDisplayName: false,
+						}),
+				});
+			}
+			if (String(url).includes("/auth/me")) {
+				return Promise.resolve({
+					ok: true,
+					json: () =>
+						Promise.resolve({
+							user: { id: "u1", email: "alias@example.com", name: "alias" },
+							needsDisplayName: true,
+						}),
+				});
+			}
+			return Promise.reject(new Error(`unexpected fetch: ${url}`));
+		});
+		vi.stubGlobal("fetch", fetchMock);
+
+		render(<AccountMenu />);
+		expect(await screen.findByRole("dialog", { name: "What should we call you?" })).toBeTruthy();
+		fireEvent.click(screen.getByRole("button", { name: "Skip for now" }));
+
+		await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+		expect(screen.getByRole("button", { name: /alias/ })).toBeTruthy();
+
+		const patchCall = fetchMock.mock.calls.find(
+			(c) =>
+				String(c[0]).includes("/auth/me") && (c[1] as RequestInit | undefined)?.method === "PATCH"
+		);
+		expect(JSON.parse(String((patchCall?.[1] as RequestInit | undefined)?.body))).toEqual({
+			skip: true,
+		});
+	});
+
+	it("allows editing the display name anytime from the account menu", async () => {
+		const fetchMock = vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+			if (String(url).includes("/auth/me") && init?.method === "PATCH") {
+				return Promise.resolve({
+					ok: true,
+					json: () =>
+						Promise.resolve({
+							user: { id: "u1", email: "jane@example.com", name: "Sam" },
+							needsDisplayName: false,
+						}),
+				});
+			}
+			if (String(url).includes("/auth/me")) {
+				return Promise.resolve({
+					ok: true,
+					json: () =>
+						Promise.resolve({
+							user: { id: "u1", email: "jane@example.com", name: "Jane Doe" },
+							needsDisplayName: false,
+						}),
+				});
+			}
+			return Promise.reject(new Error(`unexpected fetch: ${url}`));
+		});
+		vi.stubGlobal("fetch", fetchMock);
+
+		render(<AccountMenu />);
+		fireEvent.click(await screen.findByRole("button", { name: /Jane Doe/ }));
+		expect(screen.queryByRole("dialog")).toBeNull();
+
+		fireEvent.click(screen.getByRole("menuitem", { name: "Edit display name" }));
+		expect(await screen.findByRole("dialog", { name: "Edit display name" })).toBeTruthy();
+		const input = screen.getByLabelText("Display name") as HTMLInputElement;
+		expect(input.value).toBe("Jane Doe");
+
+		fireEvent.input(input, { target: { value: "Sam" } });
+		fireEvent.submit(input.closest("form") as HTMLFormElement);
+
+		expect(await screen.findByRole("button", { name: /Sam/ })).toBeTruthy();
+		expect(screen.queryByRole("dialog")).toBeNull();
+	});
+});
