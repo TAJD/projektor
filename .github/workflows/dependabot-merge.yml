@@ -1,0 +1,60 @@
+name: Merge Dependabot security PRs
+
+# Daily: squash-merges safe Dependabot security PRs and files a projektor ticket for stuck
+# ones. Not `on: pull_request`: runs Dependabot triggers get no Actions secrets.
+# No PR code is checked out or run here.
+on:
+  schedule:
+    - cron: '23 6 * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Report only: no merge, ticket or label'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  pull-requests: read
+  checks: read
+
+# Two runs at once could file the same ticket twice.
+concurrency:
+  group: dependabot-merge
+  cancel-in-progress: false
+
+jobs:
+  merge:
+    name: Merge or report
+    runs-on: ubuntu-latest
+    env:
+      DRY_RUN: ${{ github.event_name != 'schedule' && inputs.dry_run }}
+    steps:
+      # The app token, because a merge made with GITHUB_TOKEN doesn't trigger docs.yml.
+      - uses: actions/create-github-app-token@v2
+        id: app-token
+        if: env.DRY_RUN == 'false'
+        with:
+          app-id: ${{ vars.APP_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.22.2'   # pinned; keep in step with ci.yml
+
+      - name: Merge or report
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MERGE_TOKEN: ${{ steps.app-token.outputs.token }}
+          # A secret, not a variable: variables are printed unmasked in public run logs.
+          PROJEKTOR_URL: ${{ secrets.PROJEKTOR_URL }}
+          PROJEKTOR_WORKSPACE: ${{ vars.PROJEKTOR_WORKSPACE }}
+          PROJEKTOR_TOKEN: ${{ secrets.PROJEKTOR_TOKEN }}
+        run: node scripts/dependabot-merge.ts
