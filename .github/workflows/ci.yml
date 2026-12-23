@@ -99,6 +99,7 @@ jobs:
             browser: webkit
     env:
       E2E_BASE_URL: http://127.0.0.1:8791
+      WRANGLER_LOG_PATH: ${{ github.workspace }}/apps/web/wrangler-logs
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -134,4 +135,5 @@ jobs:
             apps/web/playwright-report
             apps/web/test-results
             apps/web/serve.log
+            apps/web/wrangler-logs
           retention-days: 5
