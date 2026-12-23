@@ -11,7 +11,7 @@ against an older release may rely on fields or errors that have since changed. T
 lists those changes, newest first. The REST API (`/api/*`) is not covered here: its rows
 keep the full shape.
 
-## Unreleased
+## v0.16.6
 
 - **`create_link_attachment` answers a hidden target like a missing one** (PROJ-1233). An
   issue or page you can't see, including a wiki page that belongs to no project (unless you
