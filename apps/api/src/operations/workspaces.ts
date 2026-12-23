@@ -2,13 +2,23 @@ import { z } from "zod";
 import { refusePublicCaller } from "../auth/public-viewer";
 import { DESTRUCTIVE, PLAIN_WRITE } from "../mcp/annotations";
 import {
+	ApproveAccessRequestSchema,
 	CreateWorkspaceSchema,
 	DeleteWorkspaceInput,
 	InviteMemberSchema,
+	ListAccessRequestsSchema,
+	RejectAccessRequestSchema,
+	RequestWorkspaceAccessSchema,
 	UpdateRoleSchema,
 	UpdateWorkspaceBrandSchema,
 	UpdateWorkspaceSchema,
 } from "../schemas/workspaces";
+import {
+	approveAccessRequest,
+	listAccessRequests,
+	rejectAccessRequest,
+	requestWorkspaceAccess,
+} from "../services/access-requests";
 import { ForbiddenError } from "../services/errors";
 import type { ServiceCtx } from "../services/types";
 import {
@@ -172,5 +182,57 @@ export const workspaceOperations = [
 			"Update the current workspace's white-label branding overrides. Admin+ only. Pass a field as null to clear it back to the deploy-level default; omit a field to leave it unchanged.",
 		input: UpdateWorkspaceBrandSchema,
 		run: (ctx, input) => updateWorkspaceBrand(ctx, current(ctx).slug, input),
+	}),
+	defineOperation({
+		...base,
+		id: "request_workspace_access",
+		method: "POST",
+		path: "/api/access-requests",
+		tier: "write",
+		workspace: false,
+		status: 201,
+		summary:
+			"Submit an explicit access request for a workspace by slug. Does not grant membership. " +
+			"Refused for anonymous visitors, workspace-confined credentials, existing members, or duplicate pending requests.",
+		input: RequestWorkspaceAccessSchema,
+		run: (ctx, input) => requestWorkspaceAccess(ctx, input),
+	}),
+	defineOperation({
+		...base,
+		id: "list_access_requests",
+		method: "GET",
+		path: `${WS}/access-requests`,
+		tier: "read",
+		minRole: "owner",
+		summary:
+			"List access requests for the current workspace (defaults to pending). Owner only; never exposes users who have not requested access to this workspace.",
+		input: ListAccessRequestsSchema,
+		run: (ctx, input) => listAccessRequests(ctx, input),
+	}),
+	defineOperation({
+		...base,
+		id: "approve_access_request",
+		method: "POST",
+		path: `${WS}/access-requests/:id/approve`,
+		tier: "write",
+		annotations: PLAIN_WRITE,
+		minRole: "owner",
+		summary:
+			"Approve a pending access request for the current workspace and add the requester as a member. Owner only.",
+		input: ApproveAccessRequestSchema,
+		run: (ctx, input) => approveAccessRequest(ctx, input),
+	}),
+	defineOperation({
+		...base,
+		id: "reject_access_request",
+		method: "POST",
+		path: `${WS}/access-requests/:id/reject`,
+		tier: "write",
+		annotations: PLAIN_WRITE,
+		minRole: "owner",
+		summary:
+			"Reject a pending access request for the current workspace without granting membership. Owner only.",
+		input: RejectAccessRequestSchema,
+		run: (ctx, input) => rejectAccessRequest(ctx, input),
 	}),
 ];

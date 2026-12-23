@@ -12,7 +12,7 @@ running server.
 
 <!-- gen-mcp-catalog:start - generated block; run `pnpm --filter @projektor/api gen:catalog` to refresh -->
 
-**134 tools across 26 domains.**
+**138 tools across 26 domains.**
 
 ## Coordination
 
@@ -80,6 +80,10 @@ running server.
 | `update_member_role` | Change a workspace member's role. Owner only. The last owner can't be demoted. | destructive |
 | `get_workspace_brand` | Get the current workspace's white-label branding overrides (display name, accent colors, logo, font). Unset fields are null. | read-only |
 | `update_workspace_brand` | Update the current workspace's white-label branding overrides. Admin+ only. Pass a field as null to clear it back to the deploy-level default; omit a field to leave it unchanged. | write |
+| `request_workspace_access` | Submit an explicit access request for a workspace by slug. Does not grant membership. Refused for anonymous visitors, workspace-confined credentials, existing members, or duplicate pending requests. | write |
+| `list_access_requests` | List access requests for the current workspace (defaults to pending). Owner only; never exposes users who have not requested access to this workspace. | read-only |
+| `approve_access_request` | Approve a pending access request for the current workspace and add the requester as a member. Owner only. | write |
+| `reject_access_request` | Reject a pending access request for the current workspace without granting membership. Owner only. | write |
 
 ### Groups & access (`groups`)
 
