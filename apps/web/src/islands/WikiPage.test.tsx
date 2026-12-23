@@ -6,7 +6,7 @@
 // revisions via apiFetch (which calls global fetch). The pattern: set the URL with
 // history.replaceState, override the default stub from setup.ts with
 // vi.stubGlobal, then await findBy* for the async state update.
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/preact";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/preact";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { __resetProjectStoreForTests, currentProject, projectReady } from "../lib/project-context";
 import * as markdownUtils from "../utils/markdown";
@@ -1794,6 +1794,34 @@ describe("WikiPage — create page template picker (PROJ-491)", () => {
 		const [, body] = postSpy.mock.calls[0] as [string, Record<string, unknown>];
 		expect(body.slug).toBe("deploy-runbook");
 		expect(body.projectId).toBe("p1");
+	});
+
+	it("keeps the create form up until the new page is shown (PROJ-1238)", async () => {
+		const base = mockFetchWithTemplates(vi.fn());
+		let created = false;
+		let treeRequested = false;
+		vi.stubGlobal(
+			"fetch",
+			vi.fn((url: string, init?: RequestInit) => {
+				if (init?.method === "POST") created = true;
+				else if (created && String(url).includes("/api/wiki/tree")) {
+					treeRequested = true;
+					return new Promise(() => {});
+				}
+				return base(url, init);
+			})
+		);
+		render(<WikiPage />);
+		fireEvent.click(await screen.findByRole("button", { name: "New page" }));
+		fireEvent.input(await screen.findByRole("textbox", { name: /title/i }), {
+			target: { value: "Deploy Runbook" },
+		});
+		fireEvent.click(screen.getByRole("button", { name: "Create page" }));
+
+		await waitFor(() => expect(treeRequested).toBe(true));
+		await act(async () => {});
+		expect(screen.queryByText("No page open")).toBeNull();
+		expect(screen.getByRole("textbox", { name: /title/i })).toBeTruthy();
 	});
 
 	it("no template picker is rendered when there are no templates", async () => {
