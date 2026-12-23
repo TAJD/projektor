@@ -112,7 +112,7 @@ jobs:
         run: pnpm --filter @projektor/web exec playwright install --with-deps ${{ matrix.browser }}
       - name: Build and serve the release
         run: |
-          log="$RUNNER_TEMP/serve.log"
+          log="apps/web/serve.log"
           bash apps/web/e2e/serve.sh "$RUNNER_TEMP/e2e-state" 8791 > "$log" 2>&1 &
           server=$!
           until curl -fs -m 5 -o /dev/null "$E2E_BASE_URL/api/health"; do
@@ -133,7 +133,7 @@ jobs:
           path: |
             apps/web/playwright-report
             apps/web/test-results
-            ${{ runner.temp }}/serve.log
+            apps/web/serve.log
           retention-days: 5
 
 # The long @long freeze tests (PROJ-310) are not run here: 'pnpm --filter @projektor/web test:e2e:long'
