@@ -1,0 +1,218 @@
+import { listComments } from "../services/comments";
+import { NotFoundError } from "../services/errors";
+import { getIssue, listIssues } from "../services/issues";
+import type { ServiceCtx } from "../services/types";
+
+// Read-only MCP resources for following one issue without polling its whole project.
+// A resource URI is the stable handle a client subscribes to and re-reads after a
+// notification; the payload is a JSON document with a `viewer` id and a `cursor` the
+// client can save. Access checks reuse the same services as REST/MCP issue reads, so
+// an inaccessible issue and a missing one are indistinguishable.
+
+export type ResourceKind = "issue" | "comments";
+
+export interface ResourceRef {
+	uri: string;
+	kind: ResourceKind;
+	projectId: string;
+	issueId: string;
+}
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const RESOURCE_URI_PATTERN = /^projektor:\/\/projects\/([^/]+)\/issues\/([^/]+)(\/comments)?$/;
+
+const ISSUE_TEMPLATE = "projektor://projects/{projectId}/issues/{issueId}";
+const COMMENTS_TEMPLATE = "projektor://projects/{projectId}/issues/{issueId}/comments";
+
+export const resourceTemplates = [
+	{
+		uriTemplate: ISSUE_TEMPLATE,
+		name: "Project issue",
+		title: "Project issue",
+		description:
+			"Current state of an issue: status, assignees, priority and timestamps. Read after a " +
+			"notifications/resources/updated event to reconcile the issue.",
+		mimeType: "application/json",
+	},
+	{
+		uriTemplate: COMMENTS_TEMPLATE,
+		name: "Issue comments",
+		title: "Issue comments",
+		description:
+			"The comment thread for an issue, oldest first. Each comment carries its author, " +
+			"kind, body and timestamps; the read also returns the viewer's user id and a cursor.",
+		mimeType: "application/json",
+	},
+];
+
+export function issueResourceUri(projectId: string, issueId: string): string {
+	return `projektor://projects/${projectId}/issues/${issueId}`;
+}
+
+export function commentsResourceUri(projectId: string, issueId: string): string {
+	return `${issueResourceUri(projectId, issueId)}/comments`;
+}
+
+export function parseResourceUri(uri: string): ResourceRef | null {
+	const match = uri.match(RESOURCE_URI_PATTERN);
+	if (!match) return null;
+	const [, projectId, issueId, comments] = match;
+	if (!UUID_PATTERN.test(projectId) || !UUID_PATTERN.test(issueId)) return null;
+	return {
+		uri,
+		kind: comments ? "comments" : "issue",
+		projectId,
+		issueId,
+	};
+}
+
+interface ResourceListing {
+	uri: string;
+	name: string;
+	title: string;
+	description: string;
+	mimeType: string;
+}
+
+/**
+ * `resources/list` enumerates the issues the caller can see, page by page. Each issue
+ * appears as its state resource and its comments resource; clients can also build
+ * either URI from the templates without listing everything.
+ */
+export async function listResources(
+	ctx: ServiceCtx,
+	cursor: string | undefined
+): Promise<{ resources: ResourceListing[]; nextCursor?: string }> {
+	const page = await listIssues(ctx, { limit: 30, ...(cursor === undefined ? {} : { cursor }) });
+	const items = page.items as Array<Record<string, unknown>>;
+	const resources: ResourceListing[] = [];
+	for (const item of items) {
+		const projectId = item.project_id;
+		const issueId = item.id;
+		if (typeof projectId !== "string" || typeof issueId !== "string") continue;
+		const ref = `${String(item.project_key ?? "")}-${String(item.number ?? "")}`;
+		const title = typeof item.title === "string" ? item.title : ref;
+		resources.push({
+			uri: issueResourceUri(projectId, issueId),
+			name: `${ref} issue`,
+			title: `${ref}: ${title}`,
+			description: "Current state of a project issue",
+			mimeType: "application/json",
+		});
+		resources.push({
+			uri: commentsResourceUri(projectId, issueId),
+			name: `${ref} comments`,
+			title: `${ref}: comments`,
+			description: "Comment thread for a project issue, oldest first",
+			mimeType: "application/json",
+		});
+	}
+	return {
+		resources,
+		...(typeof page.nextCursor === "string" ? { nextCursor: page.nextCursor } : {}),
+	};
+}
+
+function issueJson(issue: Record<string, unknown>) {
+	return {
+		id: issue.id,
+		projectId: issue.project_id,
+		ref: `${String(issue.project_key ?? "")}-${String(issue.number ?? "")}`,
+		title: issue.title,
+		status: issue.status,
+		priority: issue.priority,
+		assigneeId: issue.assignee_id ?? null,
+		assignees: issue.assignees ?? [],
+		createdAt: issue.created_at,
+		updatedAt: issue.updated_at,
+	};
+}
+
+function resourceNotFound(uri: string): NotFoundError {
+	return new NotFoundError("Resource not found", { uri });
+}
+
+interface CommentRow {
+	id: string;
+	body: string;
+	created_at: number;
+	updated_at: number;
+	author_id: string;
+	author_kind: "human" | "agent" | null;
+	agent_session_id?: string;
+}
+
+async function loadVisibleIssue(
+	ctx: ServiceCtx,
+	ref: Pick<ResourceRef, "projectId" | "issueId" | "uri">
+): Promise<Record<string, unknown>> {
+	const issue = await getIssue(ctx, { id: ref.issueId });
+	// The URI names the project; an issue from another project must not be readable
+	// through a guessed URI.
+	if (issue.project_id !== ref.projectId) throw resourceNotFound(ref.uri);
+	return issue as Record<string, unknown>;
+}
+
+export async function readResource(
+	ctx: ServiceCtx,
+	uri: string
+): Promise<{ contents: Array<{ uri: string; mimeType: string; text: string }> }> {
+	const ref = parseResourceUri(uri);
+	if (!ref) throw resourceNotFound(uri);
+	const issue = await loadVisibleIssue(ctx, ref);
+
+	if (ref.kind === "issue") {
+		const payload = {
+			uri,
+			viewer: ctx.userId,
+			cursor: issue.updated_at ?? null,
+			issue: issueJson(issue),
+		};
+		return {
+			contents: [{ uri, mimeType: "application/json", text: JSON.stringify(payload) }],
+		};
+	}
+
+	const rows = (await listComments(ctx, { issueId: ref.issueId })) as unknown as CommentRow[];
+	const comments = rows.map((row) => ({
+		id: row.id,
+		authorId: row.author_id,
+		authorKind: row.author_kind,
+		body: row.body,
+		createdAt: row.created_at,
+		updatedAt: row.updated_at,
+		...(row.agent_session_id ? { agentSessionId: row.agent_session_id } : {}),
+	}));
+	const last = comments[comments.length - 1];
+	const payload = {
+		uri,
+		viewer: ctx.userId,
+		cursor: last ? last.id : null,
+		issue: {
+			id: issue.id,
+			projectId: issue.project_id,
+			ref: `${String(issue.project_key ?? "")}-${String(issue.number ?? "")}`,
+			updatedAt: issue.updated_at,
+		},
+		comments,
+	};
+	return {
+		contents: [{ uri, mimeType: "application/json", text: JSON.stringify(payload) }],
+	};
+}
+
+/**
+ * Resolve a URI for subscription acknowledgement: null when it is malformed or its
+ * issue is not readable by this caller. Used at stream open; each later read rechecks
+ * access, so a stale acknowledgement cannot leak data.
+ */
+export async function visibleResource(ctx: ServiceCtx, uri: string): Promise<ResourceRef | null> {
+	const ref = parseResourceUri(uri);
+	if (!ref) return null;
+	try {
+		await loadVisibleIssue(ctx, ref);
+		return ref;
+	} catch {
+		return null;
+	}
+}

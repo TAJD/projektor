@@ -20,13 +20,22 @@ import { issueLeasesTools } from "../mcp/issue-leases";
 import { issueLinksTools } from "../mcp/issue-links";
 import { issuesTools } from "../mcp/issues";
 import { linkPreviewsTools } from "../mcp/link-previews";
+import {
+	isModernRequest,
+	MODERN_PROTOCOL_VERSION,
+	modernErrorBody,
+	modernResult,
+	validateModernRequest,
+} from "../mcp/modern";
 import { playbooksTools } from "../mcp/playbooks";
 import { projectActivityTools } from "../mcp/project-activity";
 import { projectTagsTools } from "../mcp/project-tags";
 import { projectsTools } from "../mcp/projects";
 import { getPrompt, listPrompts } from "../mcp/prompts";
 import { resourceLimitsTools } from "../mcp/resource-limits";
+import { listResources, readResource, resourceTemplates } from "../mcp/resources";
 import { sprintsTools } from "../mcp/sprints";
+import { createListenResponse } from "../mcp/subscriptions";
 import { taskStatusesTools } from "../mcp/task-statuses";
 import { taskTypesTools } from "../mcp/task-types";
 import { toolUsageTools } from "../mcp/tool-usage";
@@ -35,8 +44,8 @@ import { wikiTools } from "../mcp/wiki";
 import { workflowTools } from "../mcp/workflow";
 import { workspacesTools } from "../mcp/workspaces";
 import { pluginRegistry } from "../plugins/registry";
-import { ValidationError } from "../services/errors";
-import { ctxFromHono } from "../services/types";
+import { NotFoundError, ValidationError } from "../services/errors";
+import { ctxFromHono, type ServiceCtx } from "../services/types";
 import { getWorkflow } from "../services/workflow";
 
 // __PROJEKTOR_VERSION__ is injected by esbuild --define at release-build time
@@ -92,18 +101,26 @@ function isPlainObject(v: unknown): v is Record<string, unknown> {
 }
 
 // MCP endpoint: POST /mcp/{workspaceId}
-// Implements JSON-RPC 2.0 over HTTP (MCP Streamable HTTP transport)
-//
-// This is a "legacy-era" server per the 2026-07-28 spec's versioning model:
-// it still uses the initialize handshake rather than per-request `_meta`
-// (io.modelcontextprotocol/protocolVersion etc.) and has no server/discover
-// endpoint. That's fine — it was already stateless in practice (no session
-// store, no Mcp-Session-Id, no requirement that `initialize` precede other
-// calls; every request carries everything it needs from the URL/auth
-// headers) and legacy-to-legacy is a fully supported combination. Adopting
-// the "modern" per-request-metadata era is real protocol surface, not a
-// bump — tracked separately, not attempted here. See PROJ-452 and
-// the "Design records archive (July 2026)" wiki page (PROJ project).
+// Implements JSON-RPC 2.0 over HTTP (MCP Streamable HTTP transport) for both
+// protocol eras the 2026-07-28 spec defines:
+//  - legacy 2025-11-25: the initialize handshake, tools/prompts, and plain
+//    resources/list|templates/list|read. Deliberately stateless (no session
+//    store, no Mcp-Session-Id, no requirement that initialize precede other
+//    calls; every request carries everything it needs from URL/auth headers).
+//  - modern 2026-07-28: per-request `_meta` plus mirrored HTTP headers,
+//    server/discover, resources, and `subscriptions/listen` (an SSE response
+//    stream). `mcp/modern.ts` validates the metadata and headers; the legacy
+//    initialize response stays on 2025-11-25 rather than claiming this era.
+// The subscription stream itself carries all of its state in the request, so
+// the endpoint remains stateless (PROJ-452). See the "Design records archive
+// (July 2026)" wiki page (PROJ project) for the legacy-era decision.
+interface JsonRpcRequestBody {
+	jsonrpc: "2.0";
+	id: unknown;
+	method: string;
+	params?: unknown;
+}
+
 router.post("/:workspaceId", async (c) => {
 	const workspace = c.get("workspace") as { id: string };
 	// PROJ-877: malformed JSON is a JSON-RPC parse error (-32700), and a body that
@@ -118,7 +135,7 @@ router.post("/:workspaceId", async (c) => {
 		const id = isPlainObject(raw) ? (raw.id ?? null) : null;
 		return c.json(jsonRpcError(id, -32600, "Invalid Request"), 400);
 	}
-	const body = raw as { jsonrpc: "2.0"; id: unknown; method: string; params?: unknown };
+	const body = raw as unknown as JsonRpcRequestBody;
 
 	if (body.jsonrpc !== "2.0") {
 		return c.json(jsonRpcError(body.id, -32600, "Invalid Request"), 400);
@@ -127,6 +144,15 @@ router.post("/:workspaceId", async (c) => {
 	// PROJ-889: the same full ServiceCtx as REST (waitUntil, realtime hub, auth method +
 	// credential), so MCP mutations broadcast and nothing needs an `as ServiceCtx` cast.
 	const ctx = ctxFromHono(c);
+
+	if (isModernRequest(body, c.req.header("MCP-Protocol-Version"))) {
+		return handleModernRequest(c, body, workspace.id, ctx);
+	}
+
+	// A legacy JSON-RPC notification has no id and expects no response body.
+	if (body.id === undefined && body.method.startsWith("notifications/")) {
+		return new Response(null, { status: 202 });
+	}
 
 	switch (body.method) {
 		case "initialize":
@@ -137,7 +163,10 @@ router.post("/:workspaceId", async (c) => {
 			return c.json(
 				jsonRpcResult(body.id, {
 					protocolVersion: "2025-11-25",
-					capabilities: { tools: {}, prompts: {} },
+					// Resources are readable over the legacy path; subscriptions are
+					// stateless and use the 2026-07-28 `subscriptions/listen` request, so
+					// the legacy `subscribe` capability stays off here.
+					capabilities: { tools: {}, prompts: {}, resources: {} },
 					serverInfo: { name: "projektor", version: SERVER_VERSION },
 					instructions: buildServerInstructions(
 						await getWorkflow().then(
@@ -148,34 +177,155 @@ router.post("/:workspaceId", async (c) => {
 				})
 			);
 
-		case "tools/list": {
-			const domainsParam = c.req.query("domains");
-			let tools = getAllTools(workspace.id);
-			if (domainsParam !== undefined) {
-				const requested = dedupe(
-					domainsParam
-						.split(",")
-						.map((s) => s.trim())
-						.filter(Boolean)
+		case "tools/list":
+			return toolsListResponse(c, body, workspace.id, false);
+
+		case "tools/call":
+			return toolsCallResponse(c, body, workspace.id, ctx, false);
+
+		case "prompts/list":
+			return promptsListResponse(c, body, false);
+
+		case "prompts/get":
+			return promptsGetResponse(c, body, workspace.id, ctx, false);
+
+		case "resources/list":
+			return resourcesListResponse(c, body, ctx, false);
+
+		case "resources/templates/list":
+			return resourcesTemplatesResponse(c, body, false);
+
+		case "resources/read":
+			return resourcesReadResponse(c, body, ctx, false);
+
+		default:
+			return c.json(jsonRpcError(body.id, -32601, "Method not found"));
+	}
+});
+
+async function handleModernRequest(
+	c: Context<HonoEnv>,
+	body: JsonRpcRequestBody,
+	workspaceId: string,
+	ctx: ServiceCtx
+): Promise<Response> {
+	if (body.id === undefined) {
+		// The modern core protocol defines no client notifications over Streamable HTTP,
+		// but accepting a notification with no response body is the transport rule.
+		if (body.method.startsWith("notifications/")) {
+			return new Response(null, { status: 202 });
+		}
+		return c.json(
+			modernErrorBody(null, {
+				status: 400,
+				code: -32600,
+				message: "Invalid Request: missing id",
+			}),
+			400
+		);
+	}
+	if (body.id === null || (typeof body.id !== "string" && typeof body.id !== "number")) {
+		return c.json(
+			modernErrorBody(null, {
+				status: 400,
+				code: -32600,
+				message: "Invalid Request: id must be a string or number",
+			}),
+			400
+		);
+	}
+	const validation = validateModernRequest(body, c.req.raw.headers);
+	if (!validation.ok) {
+		return c.json(modernErrorBody(body.id, validation.failure), validation.failure.status);
+	}
+
+	switch (body.method) {
+		case "server/discover":
+			return discoverResponse(c, body);
+		case "tools/list":
+			return toolsListResponse(c, body, workspaceId, true);
+		case "tools/call":
+			return toolsCallResponse(c, body, workspaceId, ctx, true);
+		case "prompts/list":
+			return promptsListResponse(c, body, true);
+		case "prompts/get":
+			return promptsGetResponse(c, body, workspaceId, ctx, true);
+		case "resources/list":
+			return resourcesListResponse(c, body, ctx, true);
+		case "resources/templates/list":
+			return resourcesTemplatesResponse(c, body, true);
+		case "resources/read":
+			return resourcesReadResponse(c, body, ctx, true);
+		case "subscriptions/listen":
+			if (typeof body.id !== "string" && typeof body.id !== "number") {
+				return c.json(
+					modernErrorBody(body.id, {
+						status: 400,
+						code: -32600,
+						message: "Invalid Request",
+					}),
+					400
 				);
-				if (requested.length > 0) {
-					const invalid = requested.filter((slug) => !TOOL_DOMAIN_SLUGS.includes(slug));
-					if (invalid.length > 0) {
-						return c.json(
-							jsonRpcError(
-								body.id,
-								-32602,
-								`Unknown domain slug(s): ${invalid.join(", ")}. Valid domains: ${TOOL_DOMAIN_SLUGS.join(", ")}`
-							),
-							400
-						);
-					}
-					const allowed = toolNamesForDomains(requested);
-					tools = tools.filter((t) => allowed.has(t.name));
-				}
 			}
+			return createListenResponse({
+				ctx,
+				subscriptionId: body.id,
+				params: body.params,
+				hub: c.env.WORKSPACE_HUB,
+				serverVersion: SERVER_VERSION,
+			});
+		default:
 			return c.json(
-				jsonRpcResult(body.id, {
+				modernErrorBody(body.id, {
+					status: 404,
+					code: -32601,
+					message: "Method not found",
+				}),
+				404
+			);
+	}
+}
+
+function wrapResult(result: Record<string, unknown>, modern: boolean): Record<string, unknown> {
+	return modern ? modernResult(result, SERVER_VERSION) : result;
+}
+
+function toolsListResponse(
+	c: Context<HonoEnv>,
+	body: JsonRpcRequestBody,
+	workspaceId: string,
+	modern: boolean
+): Response {
+	const domainsParam = c.req.query("domains");
+	let tools = getAllTools(workspaceId);
+	if (domainsParam !== undefined) {
+		const requested = dedupe(
+			domainsParam
+				.split(",")
+				.map((s) => s.trim())
+				.filter(Boolean)
+		);
+		if (requested.length > 0) {
+			const invalid = requested.filter((slug) => !TOOL_DOMAIN_SLUGS.includes(slug));
+			if (invalid.length > 0) {
+				return c.json(
+					jsonRpcError(
+						body.id,
+						-32602,
+						`Unknown domain slug(s): ${invalid.join(", ")}. Valid domains: ${TOOL_DOMAIN_SLUGS.join(", ")}`
+					),
+					400
+				);
+			}
+			const allowed = toolNamesForDomains(requested);
+			tools = tools.filter((t) => allowed.has(t.name));
+		}
+	}
+	return c.json(
+		jsonRpcResult(
+			body.id,
+			wrapResult(
+				{
 					tools: tools.map((t) => ({
 						name: t.name,
 						description: t.description,
@@ -187,140 +337,250 @@ router.post("/:workspaceId", async (c) => {
 					// so a short client-side cache is safe.
 					ttlMs: TOOLS_LIST_TTL_MS,
 					cacheScope: TOOLS_LIST_CACHE_SCOPE,
-				})
+				},
+				modern
+			)
+		)
+	);
+}
+
+async function toolsCallResponse(
+	c: Context<HonoEnv>,
+	body: JsonRpcRequestBody,
+	workspaceId: string,
+	ctx: ServiceCtx,
+	modern: boolean
+): Promise<Response> {
+	// PROJ-877: params must name a tool; missing `arguments` is treated as {} and
+	// checked against the tool's declared required fields, so a handler never
+	// destructures undefined into a 500.
+	if (!isPlainObject(body.params) || typeof body.params.name !== "string") {
+		return c.json(jsonRpcError(body.id, -32602, "Invalid params: `name` is required"));
+	}
+	const name = body.params.name;
+	const rawArgs = body.params.arguments ?? {};
+	if (!isPlainObject(rawArgs)) {
+		return c.json(jsonRpcError(body.id, -32602, "Invalid params: `arguments` must be an object"));
+	}
+	const call = {
+		workspaceId,
+		method: "tools/call" as const,
+		name: name.slice(0, 128),
+		startedAt: Date.now(),
+	};
+	const tool = findTool(workspaceId, name);
+	if (!tool) {
+		recordUsage(c, call, rawArgs, undefined, "not_found");
+		return c.json(
+			jsonRpcError(
+				body.id,
+				modern ? -32602 : -32601,
+				modern ? `Unknown tool: ${name}` : `Tool not found: ${name}`
+			)
+		);
+	}
+	// PROJ-877/920: required presence AND types/enums/lengths against the tool's
+	// inputSchema, before the handler runs. PROJ-893: a bad argument is a tool
+	// execution failure, so it comes back as an isError result naming each field
+	// (the model can fix and retry), not as a JSON-RPC protocol error.
+	const normalized = normalizeToolArgs(name, tool.inputSchema, rawArgs);
+	const args = normalized.args;
+	const argIssues = [
+		...normalized.issues,
+		...validateToolArgs(tool.inputSchema, args).map((i) => ({
+			...i,
+			path: normalized.sentPath(i.path),
+		})),
+	];
+	if (argIssues.length > 0) {
+		const fieldErrors: Record<string, string[]> = {};
+		for (const i of argIssues) {
+			fieldErrors[i.path] = [...(fieldErrors[i.path] ?? []), i.message];
+		}
+		const missing = argIssues.filter((i) => i.message === "is required").map((i) => i.path);
+		const toolError = toToolError(
+			new ValidationError({
+				formErrors:
+					missing.length === argIssues.length
+						? [`Missing required argument(s): ${missing.join(", ")}`]
+						: [],
+				fieldErrors,
+			})
+		);
+		recordUsage(c, call, rawArgs, toolError, "validation");
+		return c.json(jsonRpcResult(body.id, wrapResult(toolError as Record<string, unknown>, modern)));
+	}
+
+	// PROJ-17: enforce token scope per-tool. tokenScopes is undefined when
+	// auth came from Cloudflare Access / dev bypass — those are role-governed,
+	// not scope-restricted, so the check is skipped for them.
+	const scopes = c.get("tokenScopes");
+	if (scopes) {
+		const required = capabilityForMcpTool(name);
+		if (!tokenAllows(scopes, required)) {
+			recordUsage(c, call, args, undefined, "insufficient_scope");
+			return insufficientScope(c, workspaceId, body.id, required);
+		}
+	}
+
+	try {
+		const result = await tool.handler(args, ctx);
+		// PROJ-931: minified — pretty-printing roughly doubled token cost
+		// for agents reading tool results. REST responses are unaffected.
+		const text = JSON.stringify(result);
+		recordUsage(c, call, args, text, "ok");
+		return c.json(
+			jsonRpcResult(body.id, wrapResult({ content: [{ type: "text", text }] }, modern))
+		);
+	} catch (err) {
+		// PROJ-893: service errors (validation, not_found, forbidden, conflict, …) are
+		// tool results the model can act on. Only an unexpected internal failure stays a
+		// JSON-RPC error, carrying just a request id.
+		const toolError = toToolError(err, { toolName: name, role: ctx.role });
+		recordUsage(c, call, args, toolError ?? undefined, toolErrorCode(toolError));
+		if (toolError) {
+			return c.json(
+				jsonRpcResult(body.id, wrapResult(toolError as Record<string, unknown>, modern))
 			);
 		}
-
-		case "tools/call": {
-			// PROJ-877: params must name a tool; missing `arguments` is treated as {} and
-			// checked against the tool's declared required fields, so a handler never
-			// destructures undefined into a 500.
-			if (!isPlainObject(body.params) || typeof body.params.name !== "string") {
-				return c.json(jsonRpcError(body.id, -32602, "Invalid params: `name` is required"));
-			}
-			const name = body.params.name;
-			const rawArgs = body.params.arguments ?? {};
-			if (!isPlainObject(rawArgs)) {
-				return c.json(
-					jsonRpcError(body.id, -32602, "Invalid params: `arguments` must be an object")
-				);
-			}
-			const call = {
-				workspaceId: workspace.id,
-				method: "tools/call" as const,
-				name: name.slice(0, 128),
-				startedAt: Date.now(),
-			};
-			const tool = findTool(workspace.id, name);
-			if (!tool) {
-				recordUsage(c, call, rawArgs, undefined, "not_found");
-				return c.json(jsonRpcError(body.id, -32601, `Tool not found: ${name}`));
-			}
-			// PROJ-877/920: required presence AND types/enums/lengths against the tool's
-			// inputSchema, before the handler runs. PROJ-893: a bad argument is a tool
-			// execution failure, so it comes back as an isError result naming each field
-			// (the model can fix and retry), not as a JSON-RPC protocol error.
-			const normalized = normalizeToolArgs(name, tool.inputSchema, rawArgs);
-			const args = normalized.args;
-			const argIssues = [
-				...normalized.issues,
-				...validateToolArgs(tool.inputSchema, args).map((i) => ({
-					...i,
-					path: normalized.sentPath(i.path),
-				})),
-			];
-			if (argIssues.length > 0) {
-				const fieldErrors: Record<string, string[]> = {};
-				for (const i of argIssues) {
-					fieldErrors[i.path] = [...(fieldErrors[i.path] ?? []), i.message];
-				}
-				const missing = argIssues.filter((i) => i.message === "is required").map((i) => i.path);
-				const toolError = toToolError(
-					new ValidationError({
-						formErrors:
-							missing.length === argIssues.length
-								? [`Missing required argument(s): ${missing.join(", ")}`]
-								: [],
-						fieldErrors,
-					})
-				);
-				recordUsage(c, call, rawArgs, toolError, "validation");
-				// biome-ignore lint/style/noNonNullAssertion: a ValidationError always maps
-				return c.json(jsonRpcResult(body.id, toolError!));
-			}
-
-			// PROJ-17: enforce token scope per-tool. tokenScopes is undefined when
-			// auth came from Cloudflare Access / dev bypass — those are role-governed,
-			// not scope-restricted, so the check is skipped for them.
-			const scopes = c.get("tokenScopes");
-			if (scopes) {
-				const required = capabilityForMcpTool(name);
-				if (!tokenAllows(scopes, required)) {
-					recordUsage(c, call, args, undefined, "insufficient_scope");
-					return insufficientScope(c, workspace.id, body.id, required);
-				}
-			}
-
-			try {
-				const result = await tool.handler(args, ctx);
-				// PROJ-931: minified — pretty-printing roughly doubled token cost
-				// for agents reading tool results. REST responses are unaffected.
-				const text = JSON.stringify(result);
-				recordUsage(c, call, args, text, "ok");
-				return c.json(jsonRpcResult(body.id, { content: [{ type: "text", text }] }));
-			} catch (err) {
-				// PROJ-893: service errors (validation, not_found, forbidden, conflict, …) are
-				// tool results the model can act on. Only an unexpected internal failure stays a
-				// JSON-RPC error, carrying just a request id.
-				const toolError = toToolError(err, { toolName: name, role: ctx.role });
-				recordUsage(c, call, args, toolError ?? undefined, toolErrorCode(toolError));
-				if (toolError) return c.json(jsonRpcResult(body.id, toolError));
-				const { code, message, data } = toMcpError(err, crypto.randomUUID());
-				return c.json(jsonRpcError(body.id, code, message, data));
-			}
-		}
-
-		case "prompts/list":
-			return c.json(jsonRpcResult(body.id, { prompts: listPrompts() }));
-
-		case "prompts/get": {
-			const { name, arguments: promptArgs } = (body.params ?? {}) as {
-				name: string;
-				arguments?: Record<string, string>;
-			};
-
-			// PROJ-600: prompts/get delegates to compose_playbook under the hood, so it's
-			// gated by the same scope as calling that tool directly.
-			const promptCall = {
-				workspaceId: workspace.id,
-				method: "prompts/get" as const,
-				name: typeof name === "string" ? name.slice(0, 128) : "",
-				startedAt: Date.now(),
-			};
-			const scopes = c.get("tokenScopes");
-			if (scopes) {
-				const required = capabilityForMcpTool("compose_playbook");
-				if (!tokenAllows(scopes, required)) {
-					recordUsage(c, promptCall, promptArgs, undefined, "insufficient_scope");
-					return insufficientScope(c, workspace.id, body.id, required);
-				}
-			}
-
-			try {
-				const result = await getPrompt(ctx, name, promptArgs ?? {});
-				recordUsage(c, promptCall, promptArgs, result, "ok");
-				return c.json(jsonRpcResult(body.id, result));
-			} catch (err) {
-				recordUsage(c, promptCall, promptArgs, undefined, toolErrorCode(toToolError(err)));
-				const { code, message, data } = toMcpError(err, crypto.randomUUID());
-				return c.json(jsonRpcError(body.id, code, message, data));
-			}
-		}
-
-		default:
-			return c.json(jsonRpcError(body.id, -32601, "Method not found"));
+		const { code, message, data } = toMcpError(err, crypto.randomUUID());
+		return c.json(jsonRpcError(body.id, code, message, data));
 	}
-});
+}
+
+function promptsListResponse(
+	c: Context<HonoEnv>,
+	body: JsonRpcRequestBody,
+	modern: boolean
+): Response {
+	return c.json(jsonRpcResult(body.id, wrapResult({ prompts: listPrompts() }, modern)));
+}
+
+async function promptsGetResponse(
+	c: Context<HonoEnv>,
+	body: JsonRpcRequestBody,
+	workspaceId: string,
+	ctx: ServiceCtx,
+	modern: boolean
+): Promise<Response> {
+	const { name, arguments: promptArgs } = (body.params ?? {}) as {
+		name: string;
+		arguments?: Record<string, string>;
+	};
+
+	// PROJ-600: prompts/get delegates to compose_playbook under the hood, so it's
+	// gated by the same scope as calling that tool directly.
+	const promptCall = {
+		workspaceId,
+		method: "prompts/get" as const,
+		name: typeof name === "string" ? name.slice(0, 128) : "",
+		startedAt: Date.now(),
+	};
+	const scopes = c.get("tokenScopes");
+	if (scopes) {
+		const required = capabilityForMcpTool("compose_playbook");
+		if (!tokenAllows(scopes, required)) {
+			recordUsage(c, promptCall, promptArgs, undefined, "insufficient_scope");
+			return insufficientScope(c, workspaceId, body.id, required);
+		}
+	}
+
+	try {
+		const result = await getPrompt(ctx, name, promptArgs ?? {});
+		recordUsage(c, promptCall, promptArgs, result, "ok");
+		return c.json(jsonRpcResult(body.id, wrapResult(result as Record<string, unknown>, modern)));
+	} catch (err) {
+		recordUsage(c, promptCall, promptArgs, undefined, toolErrorCode(toToolError(err)));
+		const { code, message, data } = toMcpError(err, crypto.randomUUID());
+		// The modern era maps an unknown prompt or missing argument to Invalid params.
+		const protocolError =
+			modern && (err instanceof NotFoundError || err instanceof ValidationError);
+		return c.json(jsonRpcError(body.id, protocolError ? -32602 : code, message, data));
+	}
+}
+
+async function discoverResponse(c: Context<HonoEnv>, body: JsonRpcRequestBody): Promise<Response> {
+	const instructions = buildServerInstructions(
+		await getWorkflow().then(
+			(w) => w.version,
+			() => null
+		)
+	);
+	const capabilities: Record<string, unknown> = {
+		tools: {},
+		prompts: {},
+		// Subscriptions need the opt-in WorkspaceHub that delivers their notifications.
+		resources: c.env.WORKSPACE_HUB ? { subscribe: true } : {},
+	};
+	return c.json(
+		jsonRpcResult(
+			body.id,
+			modernResult(
+				{
+					supportedVersions: [MODERN_PROTOCOL_VERSION],
+					capabilities,
+					instructions,
+					ttlMs: 3_600_000,
+					cacheScope: "private",
+				},
+				SERVER_VERSION
+			)
+		)
+	);
+}
+
+async function resourcesListResponse(
+	c: Context<HonoEnv>,
+	body: JsonRpcRequestBody,
+	ctx: ServiceCtx,
+	modern: boolean
+): Promise<Response> {
+	const params = isPlainObject(body.params) ? body.params : {};
+	if (params.cursor !== undefined && typeof params.cursor !== "string") {
+		return c.json(jsonRpcError(body.id, -32602, "Invalid params: `cursor` must be a string"));
+	}
+	try {
+		const result = await listResources(ctx, params.cursor);
+		return c.json(jsonRpcResult(body.id, wrapResult(result as Record<string, unknown>, modern)));
+	} catch (err) {
+		const { code, message, data } = toMcpError(err, crypto.randomUUID());
+		return c.json(jsonRpcError(body.id, code, message, data));
+	}
+}
+
+function resourcesTemplatesResponse(
+	c: Context<HonoEnv>,
+	body: JsonRpcRequestBody,
+	modern: boolean
+): Response {
+	return c.json(
+		jsonRpcResult(body.id, wrapResult({ resourceTemplates: resourceTemplates }, modern))
+	);
+}
+
+async function resourcesReadResponse(
+	c: Context<HonoEnv>,
+	body: JsonRpcRequestBody,
+	ctx: ServiceCtx,
+	modern: boolean
+): Promise<Response> {
+	const params = isPlainObject(body.params) ? body.params : {};
+	const uri = params.uri;
+	if (typeof uri !== "string") {
+		return c.json(jsonRpcError(body.id, -32602, "Invalid params: `uri` is required"));
+	}
+	try {
+		const result = await readResource(ctx, uri);
+		return c.json(jsonRpcResult(body.id, wrapResult(result, modern)));
+	} catch (err) {
+		if (err instanceof NotFoundError) {
+			// Legacy uses -32002 for a missing resource; the modern era uses -32602.
+			return c.json(jsonRpcError(body.id, modern ? -32602 : -32002, "Resource not found", { uri }));
+		}
+		const { code, message, data } = toMcpError(err, crypto.randomUUID());
+		return c.json(jsonRpcError(body.id, code, message, data));
+	}
+}
 
 // PROJ-651: insufficient scope is an HTTP 403 with an RFC 9728 challenge, not a
 // JSON-RPC error inside a 200. A 200 is invisible to a client's step-up flow —
