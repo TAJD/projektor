@@ -2,7 +2,14 @@ import type { HonoEnv } from "@projektor/types";
 import { Hono } from "hono";
 import { jsonBody } from "../http/body";
 import { serviceErrToResponse } from "../http/error-adapter";
-import { authMiddleware, requireInteractiveHuman } from "../middleware/auth";
+import {
+	type AuthUser,
+	authMiddleware,
+	invalidateUserCache,
+	isPublicViewer,
+	requireInteractiveHuman,
+} from "../middleware/auth";
+import { updateUserDisplayName } from "../services/user-profile";
 import { createUserToken, deleteUserToken, getUserWorkspaces } from "../services/user-tokens";
 
 const router = new Hono<HonoEnv>();
@@ -18,12 +25,37 @@ router.get("/login", (c) => {
 });
 
 router.get("/me", authMiddleware, async (c) => {
-	const user = c.get("user") as { id: string; email: string; name: string };
+	const user = c.get("user") as AuthUser;
 	const workspaces = await getUserWorkspaces(
 		{ db: c.env.DB, userId: user.id },
 		c.get("tokenWorkspaceId") ?? undefined
 	);
-	return c.json({ user, workspaces });
+	const needsDisplayName =
+		c.get("authKind") === "human" && !isPublicViewer(user) && user.nameSource === "fallback";
+	return c.json({
+		user: { id: user.id, email: user.email, name: user.name },
+		workspaces,
+		needsDisplayName,
+	});
+});
+
+const PROFILE_HUMAN_SESSION_REQUIRED =
+	"Profile display name can only be updated from a signed-in browser session, not with an API token or connected app.";
+
+router.patch("/me", authMiddleware, async (c) => {
+	const denied = requireInteractiveHuman(c, PROFILE_HUMAN_SESSION_REQUIRED);
+	if (denied) return denied;
+	const user = c.get("user") as AuthUser;
+	try {
+		const result = await updateUserDisplayName(
+			{ db: c.env.DB, userId: user.id },
+			await jsonBody(c)
+		);
+		await invalidateUserCache(user.email, c.env.KV);
+		return c.json(result);
+	} catch (e) {
+		return serviceErrToResponse(c, e);
+	}
 });
 
 // PROJ-903: personal access tokens are minted and revoked only from an interactive

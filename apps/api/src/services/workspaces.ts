@@ -135,9 +135,13 @@ export async function inviteMember(ctx: ServiceCtx, input: unknown) {
 		.get();
 	if (!user) {
 		const newId = crypto.randomUUID();
-		await orm
-			.insert(schema.users)
-			.values({ id: newId, email, name: email.split("@")[0], createdAt: now });
+		await orm.insert(schema.users).values({
+			id: newId,
+			email,
+			name: email.split("@")[0],
+			nameSource: "fallback",
+			createdAt: now,
+		});
 		user = { id: newId };
 	}
 
