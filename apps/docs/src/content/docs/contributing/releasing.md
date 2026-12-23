@@ -70,15 +70,18 @@ to the run summary. It skips the approval only if the repository variable
 `AUTO_SECURITY_RELEASE` is `true` and all of these hold, compared with the highest `vX.Y.Z`
 tag below the new one:
 
-1. A pushed tag on a commit of `main`, one patch above the last, whose GitHub Release was published, with no
-   deployment to `security-release` in the past 24 hours.
+1. A pushed tag on a commit of `main`, one patch above the last, with no deployment to
+   `security-release` in the past 24 hours. The last release must have a published GitHub
+   Release, and its tag must still point at the commit recorded by its release deployment.
 2. The only changes are `package.json` files (versions of dependencies and of the package,
-   `pnpm.overrides` and `engines`), `pnpm-lock.yaml`, docs, tests, and workflows other than
-   `release.yml`.
+   `pnpm.overrides` and `engines`), `pnpm-lock.yaml`, docs, tests and `docs.yml`. Every
+   other workflow needs approval.
 3. It fixes a high or critical advisory and brings in no new one, audited as above.
 4. Every new package version in the lockfile is from the npm registry, was published at least
-   3 days ago, stays on a major version the last release had (for 0.x, a minor version), and
-   adds no install script. A package the last release didn't have fails this rule.
+   3 days ago, is higher than the versions it replaces on the same major version (for 0.x, the
+   same minor version), and adds no install script. A package the last release didn't have
+   fails this rule. So does a lockfile whose entries don't agree with each other, with
+   `package.json` or with what each new or rewired package was published with.
 
 Anything that fails or can't be read means the release waits for `production-release`, as it
 does if the deciding job itself fails. A failed CI gate stops the release either way.
@@ -86,10 +89,16 @@ does if the deciding job itself fails. A failed CI gate stops the release either
 Expect approval often: a fix that adds a package (a new platform binary, say) or moves a 0.x
 dependency to a new minor version fails rule 4.
 
-**To turn it on**, create the environment `security-release`, limited to `v*` tags and with no
-reviewer, then set the variable. The rules are read from the tagged commit, so they guard against
-mistakes, not against someone who can push a `v*` tag: limit who can with a tag ruleset first. **To turn it off**, delete the variable or set it to anything
-other than `true`. That affects releases that have not yet reached the release job.
+The job runs the decision scripts of the **last** release, with the new tag's files as data,
+so a change to the rules first applies to the release after the one that ships it. If the last
+release has no such scripts, approval is needed. `release.yml` itself is read from the new
+tag; rule 2 catches a change to it only as far as the changed file still runs those scripts.
+
+**To turn it on**, limit who can create, move and delete `v*` tags with a tag ruleset,
+create the environment `security-release`, limited to `v*` tags and with no reviewer, then
+set the variable. These rules guard against mistakes and bad dependencies, not against someone
+who can push a `v*` tag. **To turn it off**, delete the variable or set it to anything other
+than `true`. That affects releases that have not yet reached the release job.
 
 ## What ships
 

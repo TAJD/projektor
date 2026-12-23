@@ -1,12 +1,14 @@
 import { createHash } from "node:crypto";
 import { gzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
+import releaseYml from "../../../../.github/workflows/release.yml?raw";
 import {
 	decide,
 	manifestChanges,
 	type Packument,
 	readLockfile,
 	type Sources,
+	satisfies,
 	tarFiles,
 } from "../../../../scripts/release-approval-lib.ts";
 import type { Advisory } from "../../../../scripts/security-release-lib.ts";
@@ -53,9 +55,10 @@ interface Release {
 
 function world(release: Release = {}, overrides: Partial<Sources> = {}): Sources {
 	const { from = "1.0.0", to = "1.0.1", published = {} } = release;
-	const lock = (version: string, entry?: string) => {
-		const source = entry ?? `{integrity: ${integrity(pack("lib", version, published[version]))}}`;
-		return [
+	const hash = (name: string, version: string) =>
+		integrity(pack(name, version, name === "lib" ? published[version] : {}));
+	const lock = (version: string, entry?: string) =>
+		[
 			"lockfileVersion: '9.0'",
 			"",
 			"importers:",
@@ -65,31 +68,51 @@ function world(release: Release = {}, overrides: Partial<Sources> = {}): Sources
 			"      lib:",
 			`        specifier: ^${version}`,
 			`        version: ${version}`,
+			"      other:",
+			"        specifier: 1.0.0",
+			"        version: 1.0.0",
 			"",
 			"packages:",
 			"",
 			`  lib@${version}:`,
-			`    resolution: ${source}`,
+			`    resolution: ${entry ?? `{integrity: ${hash("lib", version)}}`}`,
 			"    engines: {node: '>=18'}",
 			"",
+			...["dep", "other"].flatMap((name) => [
+				`  ${name}@1.0.0:`,
+				`    resolution: {integrity: ${hash(name, "1.0.0")}}`,
+				"",
+			]),
+			"snapshots:",
+			"",
+			`  lib@${version}:`,
+			"    dependencies:",
+			"      dep: 1.0.0",
+			"",
+			"  dep@1.0.0: {}",
+			"",
+			"  other@1.0.0: {}",
+			"",
 		].join("\n");
-	};
+	const manifest = (version: string) => `{"dependencies":{"lib":"^${version}","other":"1.0.0"}}`;
 	const files: Record<string, string> = {
 		"refs/tags/v1.2.3:pnpm-lock.yaml": lock(from),
 		"refs/tags/v1.2.4:pnpm-lock.yaml": lock(to, release.lockEntry) + (release.lockExtra ?? ""),
-		"refs/tags/v1.2.3:apps/api/package.json": `{"dependencies":{"lib":"^${from}"}}`,
-		"refs/tags/v1.2.4:apps/api/package.json": `{"dependencies":{"lib":"^${to}"}}`,
+		"refs/tags/v1.2.3:apps/api/package.json": manifest(from),
+		"refs/tags/v1.2.4:apps/api/package.json": manifest(to),
+		"refs/tags/v1.2.4:package.json": "{}",
 	};
-	const packument: Packument = { time: {}, versions: {} };
-	for (const version of [from, to]) {
-		(packument.time as Record<string, string>)[version] = daysAgo(published[version]?.age ?? 30);
-		(packument.versions as NonNullable<Packument["versions"]>)[version] = {
-			dist: {
-				integrity: integrity(pack("lib", version, published[version])),
-				tarball: url("lib", version),
-			},
+	const record = (name: string, version: string): NonNullable<Packument["versions"]>[string] => ({
+		dependencies: name === "lib" ? { dep: "^1.0.0" } : {},
+		dist: { integrity: hash(name, version), tarball: url(name, version) },
+	});
+	const packumentOf = (name: string): Packument => {
+		const versions = name === "lib" ? [from, to] : ["1.0.0"];
+		return {
+			time: Object.fromEntries(versions.map((v) => [v, daysAgo(published[v]?.age ?? 30)])),
+			versions: Object.fromEntries(versions.map((v) => [v, record(name, v)])),
 		};
-	}
+	};
 	const advisory: Advisory = { id: "GHSA-fixed", module: "lib", severity: "high" };
 	const change = { status: "M", oldMode: "100644", newMode: "100644" };
 	return {
@@ -99,6 +122,8 @@ function world(release: Release = {}, overrides: Partial<Sources> = {}): Sources
 		now: NOW,
 		tags: () => ["v1.2.2", "v1.2.3", "v1.2.4", "v1.3.0", "v1.2.4-rc.1", ""],
 		onMain: () => true,
+		commit: () => "abc",
+		releaseDeployments: async () => [{ sha: "abc", succeeded: true }],
 		published: async () => true,
 		autoDeployments: async () => [{ created_at: daysAgo(1.1) }],
 		changes: () => [
@@ -112,10 +137,11 @@ function world(release: Release = {}, overrides: Partial<Sources> = {}): Sources
 			return file;
 		},
 		audit: (ref) => (ref === "refs/tags/v1.2.3" ? [advisory] : []),
-		packument: async () => packument,
+		packument: async (name) => packumentOf(name),
 		tarball: async (address) => {
-			const version = address.slice(address.lastIndexOf("/") + 1, -4);
-			return pack("lib", version, published[version]);
+			const [name, , file] = address.slice("https://registry.npmjs.org/".length).split("/");
+			const version = file.slice(0, -4);
+			return pack(name, version, name === "lib" ? published[version] : {});
 		},
 		...overrides,
 	};
@@ -147,6 +173,22 @@ describe("rule 1", () => {
 	it.each<[string, Partial<Sources>, string]>([
 		["started by hand", { event: "workflow_dispatch" }, "not started by a tag push"],
 		["tagged off main", { onMain: () => false }, "v1.2.4 is not on main"],
+		["after a tag that moved", { commit: () => "def" }, "moved since it was published"],
+		[
+			"after a release with no recorded deployment",
+			{ releaseDeployments: async () => [] },
+			"no successful release deployment",
+		],
+		[
+			"after a release that never succeeded",
+			{ releaseDeployments: async () => [{ sha: "abc", succeeded: false }] },
+			"no successful release deployment",
+		],
+		[
+			"with unreadable release deployments",
+			{ releaseDeployments: async () => fail() },
+			"unreadable",
+		],
 		["with main unreadable", { onMain: () => fail() }, "unreadable"],
 		["a branch push", { refType: "branch" }, "not started by a tag push"],
 		[
@@ -201,13 +243,17 @@ describe("rule 2", () => {
 		"apps/web/src/islands/WikiPage.test.tsx",
 		"apps/web/e2e/board.spec.ts",
 		"packages/db/src/test/migrations.test.ts",
-		".github/workflows/ci.yml",
+		".github/workflows/docs.yml",
 	])("allows %s", async (path) => {
 		expect(await failed(changed(path))).toEqual([]);
 	});
 
 	it.each([
 		".github/workflows/release.yml",
+		".github/workflows/ci.yml",
+		".github/workflows/dependabot-merge.yml",
+		".github/workflows/release-prepare.yml",
+		".github/workflows/release-tag.yml",
 		"scripts/release-approval.ts",
 		"scripts/release-approval-lib.ts",
 		"scripts/security-audit.ts",
@@ -250,7 +296,7 @@ describe("rule 2", () => {
 		const show = sources.show;
 		sources.show = (ref, path) =>
 			ref === "refs/tags/v1.2.4" && path === "apps/api/package.json"
-				? '{"dependencies":{"lib":"^1.0.1"},"scripts":{"postinstall":"x"}}'
+				? show(ref, path).replace("}}", '},"scripts":{"postinstall":"x"}}')
 				: show(ref, path);
 		expect(await failed(sources)).toEqual(["2"]);
 		expect(await reason(sources, 2)).toBe("apps/api/package.json changes scripts");
@@ -266,14 +312,15 @@ describe("rule 2", () => {
 		expect(await failed(world({}, { changes: () => [] }))).toEqual(["2"]);
 	});
 
-	it.each<[string, Partial<Sources>]>([
-		["the diff", { changes: fail }],
+	it.each<[string, Partial<Sources>, string[]]>([
+		["the diff", { changes: fail }, ["2"]],
 		[
 			"a package.json",
 			{ show: (ref, path) => (path.endsWith(".json") ? "{" : world().show(ref, path)) },
+			["2", "4"],
 		],
-	])("fails when %s can't be read", async (_name, overrides) => {
-		expect(await failed(world({}, overrides))).toEqual(["2"]);
+	])("fails when %s can't be read", async (_name, overrides, rules) => {
+		expect(await failed(world({}, overrides))).toEqual(rules);
 	});
 });
 
@@ -419,8 +466,12 @@ describe("rule 4", () => {
 	};
 
 	it("fails for a package that was not there before", async () => {
-		const sources = lockWith((l) => `${l}  other@1.0.0:\n    resolution: {integrity: sha512-a}\n`);
-		await fails(sources, "other@1.0.0: package was not in the last release");
+		const sources = lockWith((l) =>
+			l
+				.replace("snapshots:", "  new@1.0.0:\n    resolution: {integrity: sha512-a}\n\nsnapshots:")
+				.concat("\n  new@1.0.0: {}\n")
+		);
+		await fails(sources, "new@1.0.0: package was not in the last release");
 	});
 
 	it.each(["lib@https://example.com/a.tgz", "lib@file:vendor/lib"])(
@@ -488,6 +539,12 @@ describe("tarFiles", () => {
 	it("throws on a tarball it can't read", () => {
 		expect(() => tarFiles(Buffer.from("not gzip"))).toThrow();
 		expect(() => tarFiles(gzipSync(Buffer.alloc(600, 1)))).toThrow("unreadable tarball");
+		const pax = Buffer.alloc(1024);
+		pax.write("pax", 0);
+		pax.write((11).toString(8).padStart(11, "0"), 124);
+		pax.write("x", 156);
+		pax.write("11 size=1\n\n", 512);
+		expect(() => tarFiles(gzipSync(pax))).toThrow("unreadable tarball");
 	});
 });
 
@@ -522,5 +579,243 @@ describe("readLockfile", () => {
 		["nothing", ""],
 	])("throws on %s", (_name, text) => {
 		expect(() => readLockfile(text)).toThrow();
+	});
+});
+
+describe("the lockfile graph", () => {
+	const KIND = "https://example.com/kind.tgz";
+	const tampered = (change: (lock: string) => string): Sources => {
+		const sources = world();
+		const show = sources.show;
+		sources.show = (ref, path) => {
+			const text = show(ref, path);
+			if (ref !== "refs/tags/v1.2.4" || path !== "pnpm-lock.yaml") return text;
+			const changed = change(text);
+			expect(changed).not.toBe(text);
+			return changed;
+		};
+		return sources;
+	};
+	const fails = async (sources: Sources, why: string) => {
+		const result = await decide(sources);
+		expect(result.rules[3]).toMatchObject({ pass: false });
+		expect(result.rules[3].reason).toContain(why);
+		expect(result.auto).toBe(false);
+	};
+
+	it("refuses a snapshot with no packages entry, which pnpm installs from", async () => {
+		await fails(
+			tampered(
+				(l) =>
+					`${l.replace("dep: 1.0.0", "dep: kind@6.0.3")}\n  kind@6.0.3:\n    resolution: {tarball: ${KIND}}\n`
+			),
+			"kind@6.0.3 is in snapshots and not in packages"
+		);
+	});
+
+	it("refuses a packages entry with no snapshot", async () => {
+		await fails(
+			tampered((l) => l.replace("  other@1.0.0: {}\n", "")),
+			"other@1.0.0 is in packages"
+		);
+	});
+
+	it.each(["resolution", "id"])("refuses %s inside a snapshot", async (key) => {
+		await fails(
+			tampered((l) => l.replace("dep@1.0.0: {}", `dep@1.0.0:\n    ${key}: x`)),
+			`dep@1.0.0 has ${key}`
+		);
+	});
+
+	it("refuses dependencies on a packages entry, which pnpm merges over the snapshot", async () => {
+		await fails(
+			tampered((l) =>
+				l.replace("  dep@1.0.0:\n", "  dep@1.0.0:\n    dependencies: {other: 1.0.0}\n")
+			),
+			"dep@1.0.0 has dependencies"
+		);
+	});
+
+	it.each([
+		["an importer", "version: 1.0.0", "version: 9.9.9"],
+		["a snapshot", "dep: 1.0.0", "dep: 9.9.9"],
+	])("refuses a reference from %s to nothing", async (_name, was, now) => {
+		await fails(
+			tampered((l) => l.replace(was, now)),
+			"9.9.9, which is not in the lockfile"
+		);
+	});
+
+	it.each([
+		["an importer", "version: 1.0.0", "version: dep@1.0.0"],
+		["a snapshot", "dep: 1.0.0", "dep: other@1.0.0"],
+	])("refuses %s rewired to another package", async (_name, was, now) => {
+		await fails(
+			tampered((l) => l.replace(was, now)),
+			"another package than the last release"
+		);
+	});
+
+	it("refuses an importer version that doesn't satisfy its specifier", async () => {
+		await fails(
+			tampered((l) => l.replace("specifier: 1.0.0", "specifier: ^2.0.0")),
+			"apps/api other"
+		);
+		const sources = tampered((l) => l.replace("specifier: 1.0.0", "specifier: ^2.0.0"));
+		const show = sources.show;
+		sources.show = (ref, path) => show(ref, path).replace('"other":"1.0.0"', '"other":"^2.0.0"');
+		await fails(sources, "1.0.0 does not satisfy ^2.0.0");
+	});
+
+	it("refuses an importer specifier that isn't the one in package.json", async () => {
+		await fails(
+			tampered((l) => l.replace("specifier: 1.0.0", "specifier: '>=1'")),
+			"package.json asks for 1.0.0"
+		);
+	});
+
+	it("takes the specifier from a matching override", async () => {
+		const sources = tampered((l) => l.replace("specifier: 1.0.0", "specifier: '>=1'"));
+		const show = sources.show;
+		sources.show = (ref, path) =>
+			path === "package.json" ? '{"pnpm":{"overrides":{"other":">=1"}}}' : show(ref, path);
+		expect((await decide(sources)).rules[3].pass).toBe(true);
+	});
+
+	it.each<[string, (lock: string) => string, string]>([
+		[
+			"a dependency the manifest doesn't declare",
+			(l) => l.replace("      dep: 1.0.0", "      dep: 1.0.0\n      other: 1.0.0"),
+			"does not declare other",
+		],
+		[
+			"a declared dependency that was removed",
+			(l) => l.replace("\n    dependencies:\n      dep: 1.0.0", " {}"),
+			"lacks dep",
+		],
+	])("refuses a changed snapshot with %s", async (_name, change, why) => {
+		await fails(tampered(change), why);
+	});
+
+	it("refuses a snapshot target outside the range the manifest declares", async () => {
+		const good = world();
+		const packument = async (name: string) => {
+			const record = await good.packument(name);
+			for (const version of Object.values(record.versions ?? {})) {
+				if (name === "lib") version.dependencies = { dep: "^2.0.0" };
+			}
+			return record;
+		};
+		await fails(world({}, { packument }), "1.0.0 does not satisfy ^2.0.0");
+	});
+
+	it("lets a peer be outside its range, and a bundled dependency be absent", async () => {
+		const good = world();
+		const withLib = (change: (version: Record<string, unknown>) => void) =>
+			world(
+				{},
+				{
+					packument: async (name) => {
+						const record = await good.packument(name);
+						for (const version of Object.values(record.versions ?? {})) {
+							if (name === "lib") change(version);
+						}
+						return record;
+					},
+				}
+			);
+		const peer = withLib((v) => {
+			v.dependencies = {};
+			v.peerDependencies = { dep: "^9.0.0" };
+		});
+		expect((await decide(peer)).rules[3].pass).toBe(true);
+		const bundled = withLib((v) => {
+			v.dependencies = { dep: "^1.0.0", inside: "1.0.0" };
+			v.bundleDependencies = ["inside"];
+		});
+		expect((await decide(bundled)).rules[3].pass).toBe(true);
+	});
+
+	it("refuses a downgrade", async () => {
+		await fails(world({ from: "1.0.1", to: "1.0.0" }), "not higher than 1.0.1");
+	});
+
+	it.each<[string, (lock: string) => string]>([
+		["a lone CR", (l) => l.replace("engines: {node: '>=18'}", "libc:\n      - x\r  e@1.0.0:")],
+		["a no-break space", (l) => l.replace("  dep@1.0.0:", "  dep@1.0.0\u00a0:")],
+		["a tab", (l) => l.replace("    engines", "\tengines")],
+		["a comment line", (l) => l.replace("    engines", "  # x:\n    engines")],
+		["an unbalanced quote", (l) => l.replace("{node: '>=18'}", "{node: x'}")],
+	])("refuses a lockfile with %s", async (_name, change) => {
+		await fails(tampered(change), "unsupported");
+	});
+});
+
+describe("satisfies", () => {
+	it.each([
+		["1.2.3", "1.2.3"],
+		["1.2.3", "=v1.2.3"],
+		["1.9.0", "^1.2.3"],
+		["0.2.9", "^0.2.3"],
+		["0.0.3", "^0.0.3"],
+		["0.9.0", "^0"],
+		["1.2.9", "~1.2.3"],
+		["1.9.9", "~1"],
+		["3.0.0", ">=2 <4"],
+		["3.0.0", ">= 2.1.2 < 4"],
+		["2.0.0", "^1.0.0 || ^2.0.0"],
+		["1.5.0", "1.2.3 - 2"],
+		["1.5.0", "1.x"],
+		["9.0.0", "*"],
+		["9.0.0", ""],
+		["1.3.0", ">1.2"],
+		["1.2.9", "<=1.2"],
+		["7.0.0", "^7.0.0-0"],
+		["1.0.0-beta.1", "1.0.0-beta.1"],
+		["1.0.0-beta.2", "^1.0.0-beta.2"],
+	])("%s satisfies %j", (version, range) => {
+		expect(satisfies(version, range)).toBe(true);
+	});
+
+	it.each([
+		["1.2.4", "1.2.3"],
+		["2.0.0", "^1.2.3"],
+		["1.2.2", "^1.2.3"],
+		["0.3.0", "^0.2.3"],
+		["0.0.4", "^0.0.3"],
+		["1.3.0", "~1.2.3"],
+		["4.0.0", ">=2 <4"],
+		["2.0.0", "<2.0.0-0"],
+		["1.2.9", ">1.2"],
+		["1.3.0", "<=1.2"],
+		["2.0.0-rc.1", "^1.0.0"],
+		["1.0.0", "latest"],
+		["1.0.0", "workspace:*"],
+		["1.0.0", "https://example.com/a.tgz"],
+		["1.0.0", "1.0.0 || latest"],
+	])("%s does not satisfy %j", (version, range) => {
+		expect(satisfies(version, range)).toBe(false);
+	});
+});
+
+describe("release.yml", () => {
+	const yml = releaseYml.replaceAll("\r\n", "\n");
+	const job = (name: string) =>
+		new RegExp(`^  ${name}:\\n(?:(?:    .*)?\\n)*`, "m").exec(`${yml}\n`)?.[0] ?? "";
+
+	it("restores no cache in the jobs that build or decide", () => {
+		expect(job("release")).toContain("pnpm install");
+		expect(job("release")).not.toMatch(/^\s*(cache:|- uses: actions\/cache)/m);
+		expect(job("approval")).not.toMatch(/cache:/);
+	});
+
+	it("gives the CI gate a read-only token", () => {
+		expect(job("ci")).toContain("permissions:\n      contents: read");
+	});
+
+	it("runs the decision scripts of the last release", () => {
+		expect(job("approval")).toContain('git archive "refs/tags/$last" scripts');
+		expect(job("approval")).toContain('node "$RUNNER_TEMP/rules/scripts/release-approval.ts"');
+		expect(job("approval")).not.toContain("node scripts/");
 	});
 });

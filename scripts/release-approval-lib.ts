@@ -20,7 +20,18 @@ export interface Change {
 
 export interface Packument {
   time?: Record<string, string>;
-  versions?: Record<string, { dist?: { integrity?: string; tarball?: string } }>;
+  versions?: Record<
+    string,
+    {
+      dist?: { integrity?: string; tarball?: string };
+      dependencies?: Record<string, string>;
+      optionalDependencies?: Record<string, string>;
+      peerDependencies?: Record<string, string>;
+      peerDependenciesMeta?: Record<string, unknown>;
+      bundleDependencies?: string[] | boolean;
+      bundledDependencies?: string[] | boolean;
+    }
+  >;
 }
 
 export interface Sources {
@@ -30,6 +41,8 @@ export interface Sources {
   now: Date;
   tags(): string[];
   onMain(ref: string): boolean;
+  commit(ref: string): string;
+  releaseDeployments(tag: string): Promise<{ sha: string; succeeded: boolean }[]>;
   published(tag: string): Promise<boolean>;
   autoDeployments(): Promise<{ created_at?: string }[]>;
   changes(from: string, to: string): Change[];
@@ -56,13 +69,18 @@ type YamlMap = { [key: string]: Yaml };
 const newMap = (): YamlMap => Object.create(null);
 
 /** Splits the inside of a flow collection at the commas outside quotes. */
-const splitFlow = (text: string) => text.match(/('(?:[^']|'')*'|"[^"\\]*"|[^,'"])+/g) ?? [];
+function splitFlow(text: string) {
+  const found = text.match(/('(?:[^']|'')*'|"[^"\\]*"|[^,'"])+/g) ?? [];
+  // An unbalanced quote would otherwise be dropped silently.
+  if (found.join(',') !== text) throw new Error(`unsupported YAML: ${text}`);
+  return found;
+}
 
 function scalar(text: string): string {
   const t = text.trim();
   if (/^'(?:[^']|'')*'$/.test(t)) return t.slice(1, -1).replaceAll("''", "'");
   if (/^"[^"\\]*"$/.test(t)) return t.slice(1, -1);
-  if (/^[&*!|>'"{}[\]%`]/.test(t) || t.includes(' #')) throw new Error(`unsupported YAML: ${t}`);
+  if (/^[&*!|>'"{}[\]%`#?:,@]/.test(t) || t.includes(' #')) throw new Error(`unsupported YAML: ${t}`);
   return t;
 }
 
@@ -90,7 +108,10 @@ function value(text: string): Yaml {
 
 /** Reads the subset of YAML pnpm writes, and throws on anything else. */
 export function readLockfile(text: string): YamlMap {
-  const lines = text.split(/\r?\n/).filter((line) => line.trim());
+  const unix = text.replaceAll('\r\n', '\n');
+  // pnpm's parser breaks lines at a lone CR, and trim() drops more than it treats as space.
+  if (/[^\x20-\x7e\n]/.test(unix)) throw new Error('unsupported character in the lockfile');
+  const lines = unix.split('\n').filter((line) => line.trim());
   let at = 0;
   const indentOf = (line: string) => line.length - line.trimStart().length;
   function block(indent: number): Yaml {
@@ -106,7 +127,7 @@ export function readLockfile(text: string): YamlMap {
     const map = newMap();
     while (at < lines.length && indentOf(lines[at]) >= indent) {
       const line = lines[at++];
-      if (indentOf(line) !== indent || line.includes('\t')) {
+      if (indentOf(line) !== indent) {
         throw new Error(`unsupported YAML indentation: ${line}`);
       }
       const [key, rest] = entry(line.trim());
@@ -190,7 +211,8 @@ const UNSHIPPED = [
   /^apps\/(api|web)\/src\/test\//,
   /^packages\/db\/src\/test\//,
   /^apps\/web\/src\/(?!pages\/).*\.test\.tsx?$/,
-  /^\.github\/workflows\/(?!release\.yml$)[^/]+\.ya?ml$/,
+  // Deploys the docs site only. The other workflows gate, tag, merge or publish releases.
+  /^\.github\/workflows\/docs\.yml$/,
 ];
 // pnpm acts on these even beside docs or tests.
 const INSTALL_HOOKS = /(^|\/)(binding\.gyp|\.npmrc|\.pnpmfile\.c?js)$/;
@@ -216,6 +238,257 @@ function changeProblem(change: Change, read: (path: string) => [string, string])
   return [`${path} is not on the allow list`];
 }
 
+// ---- the dependency graph ----
+
+const RANGE_PART = /^(\^|~|>=|<=|>|<|=)?v?(\d+|[x*])(?:\.(\d+|[x*]))?(?:\.(\d+|[x*]))?(-[0-9A-Za-z.-]+)?$/;
+
+type Triple = number[];
+const order = (a: Triple, b: Triple) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
+const triple = (version: string) => version.split(/[.+-]/, 3).map(Number);
+
+/** The test one comparator puts on a release, or undefined if it is not understood. */
+function comparator(text: string): ((v: Triple) => boolean) | undefined {
+  const match = RANGE_PART.exec(text);
+  if (!match) return undefined;
+  const [, op = '', ...rest] = match;
+  const prerelease = rest[3];
+  const given: number[] = [];
+  for (const part of rest.slice(0, 3)) {
+    if (part === undefined || !/^\d+$/.test(part)) break;
+    given.push(Number(part));
+  }
+  if (given.length === 0) return () => op !== '<' && op !== '>';
+  const floor = [0, 1, 2].map((i) => given[i] ?? 0);
+  // The first version past everything that starts with floor[0..i].
+  const next = (i: number) => floor.map((n, j) => (j < i ? n : j === i ? n + 1 : 0));
+  const whole = given.length === 3;
+  // A release sorts above its own prereleases.
+  const above = (v: Triple) => (prerelease ? order(v, floor) >= 0 : order(v, floor) > 0);
+  const below = (v: Triple) => order(v, floor) < 0;
+  const past = next(given.length - 1);
+  const under = (end: Triple) => (v: Triple) => order(v, floor) >= 0 && order(v, end) < 0;
+  if (op === '>=') return (v) => order(v, floor) >= 0;
+  if (op === '<') return below;
+  if (op === '>') return whole ? above : (v) => order(v, past) >= 0;
+  if (op === '<=') {
+    if (!whole) return (v) => order(v, past) < 0;
+    return prerelease ? below : (v) => order(v, floor) <= 0;
+  }
+  if (op === '~') return under(next(Math.min(given.length - 1, 1)));
+  if (op === '^') {
+    const first = floor.findIndex((n) => n !== 0);
+    return under(next(first < 0 || first >= given.length ? given.length - 1 : first));
+  }
+  if (!whole) return under(past);
+  return (v) => !prerelease && order(v, floor) === 0;
+}
+
+/** Whether a version is in an npm range. Refuses whatever it does not understand. */
+export function satisfies(version: string, range: string): boolean {
+  // A prerelease matches only when asked for by name.
+  if (version.includes('-')) return range.replace(/^(\^|~|>=|=)?v?/, '') === version;
+  const alternatives = range.split('||').map((alternative) => {
+    const text = alternative
+      .trim()
+      .replace(/^(\S+)\s+-\s+(\S+)$/, '>=$1 <=$2')
+      .replace(/(\^|~|>=|<=|>|<|=)\s+/g, '$1');
+    return (text || '*').split(/\s+/).map(comparator);
+  });
+  if (alternatives.some((tests) => tests.some((t) => !t))) return false;
+  const v = triple(version);
+  return alternatives.some((tests) => tests.every((t) => t?.(v)));
+}
+
+const PACKAGE_FIELDS = [
+  'resolution',
+  'engines',
+  'cpu',
+  'os',
+  'libc',
+  'deprecated',
+  'hasBin',
+  'peerDependencies',
+  'peerDependenciesMeta',
+  'bundledDependencies',
+];
+const SNAPSHOT_FIELDS = ['dependencies', 'optionalDependencies', 'transitivePeerDependencies', 'optional'];
+const IMPORTER_FIELDS = ['dependencies', 'devDependencies', 'optionalDependencies'];
+const SNAPSHOT_KEY = /^([^()]+)(\(.+\))?$/;
+
+interface Reference {
+  /** The importer's path, or the name of the package that depends. */
+  from: string;
+  name: string;
+  value: string;
+}
+
+const referenceId = ({ from, name, value }: Reference) =>
+  `${from} ${name} ${value.replace(/\(.*$/, '')}`;
+
+const snapshotReferences = (key: string, snapshot: YamlMap): Reference[] =>
+  ['dependencies', 'optionalDependencies'].flatMap((field) =>
+    Object.entries((snapshot[field] ?? {}) as Record<string, string>).map(([name, value]) => ({
+      from: splitKey(key.replace(/\(.*$/, '')).name,
+      name,
+      value,
+    })),
+  );
+
+const importerReferences = (lock: YamlMap) =>
+  Object.entries(lock.importers as Record<string, YamlMap>).flatMap(([path, importer]) =>
+    Object.entries(importer).flatMap(([field, deps]) =>
+      Object.entries(deps as Record<string, { specifier: string; version: string }>).map(
+        ([name, dep]) => ({ from: path, field, name, value: dep.version, specifier: dep.specifier }),
+      ),
+    ),
+  );
+
+/**
+ * pnpm installs what the importers and snapshots name, so every entry and reference has to
+ * agree with packages, package.json and the registry's own record of who depends on what.
+ */
+async function graphProblems(
+  before: YamlMap,
+  after: YamlMap,
+  sources: Sources,
+  head: string,
+  packument: (name: string) => Promise<Packument>,
+) {
+  const problems: string[] = [];
+  const packages = after.packages as YamlMap;
+  const snapshots = (after.snapshots ?? {}) as Record<string, YamlMap>;
+  const unknown = (entry: Yaml, allowed: string[], where: string) => {
+    if (!isMap(entry)) return problems.push(`${where} is not a map`);
+    for (const key of Object.keys(entry)) {
+      if (!allowed.includes(key)) problems.push(`${where} has ${key}`);
+    }
+  };
+
+  const snapshotted = new Set<string>();
+  for (const [key, snapshot] of Object.entries(snapshots)) {
+    const base = SNAPSHOT_KEY.exec(key)?.[1] ?? key;
+    snapshotted.add(base);
+    if (!(base in packages)) problems.push(`${key} is in snapshots and not in packages`);
+    unknown(snapshot, SNAPSHOT_FIELDS, key);
+  }
+  for (const [key, entry] of Object.entries(packages)) {
+    if (!snapshotted.has(key)) problems.push(`${key} is in packages and not in snapshots`);
+    unknown(entry, PACKAGE_FIELDS, key);
+  }
+  for (const [path, importer] of Object.entries(after.importers as YamlMap)) {
+    unknown(importer, IMPORTER_FIELDS, path);
+  }
+  if (problems.length > 0) return problems;
+
+  // The same references in the last release, which may keep an alias or a link.
+  const known = new Set(
+    [
+      ...importerReferences(before),
+      ...Object.entries((before.snapshots ?? {}) as Record<string, YamlMap>).flatMap(([k, s]) =>
+        snapshotReferences(k, s),
+      ),
+    ].map(referenceId),
+  );
+
+  /** The version a reference resolves to, after checking that it leads somewhere it may. */
+  function target(reference: Reference): string | undefined {
+    const { from, name, value } = reference;
+    const where = `${from} ${name}`;
+    if (/^(link|file):/.test(value)) {
+      if (!known.has(referenceId(reference))) problems.push(`${where} now points at ${value}`);
+      return undefined;
+    }
+    const key = /^\d/.test(value) ? `${name}@${value}` : value;
+    if (!(key in snapshots)) {
+      problems.push(`${where} points at ${value}, which is not in the lockfile`);
+      return undefined;
+    }
+    const found = splitKey(key.replace(/\(.*$/, ''));
+    if (found.name !== name && !known.has(referenceId(reference))) {
+      problems.push(`${where} points at ${value}, another package than the last release`);
+      return undefined;
+    }
+    return found.version;
+  }
+
+  const overrides: Record<string, string> =
+    JSON.parse(sources.show(head, 'package.json')).pnpm?.overrides ?? {};
+  const manifests = new Map<string, Record<string, Record<string, string> | undefined>>();
+  for (const reference of importerReferences(after)) {
+    const { from, field, name, specifier } = reference;
+    const version = target(reference);
+    let manifest = manifests.get(from);
+    if (!manifest) {
+      const path = from === '.' ? 'package.json' : `${from}/package.json`;
+      manifests.set(from, (manifest = JSON.parse(sources.show(head, path))));
+    }
+    const asked = overrides[name] ?? manifest?.[field]?.[name];
+    if (specifier !== asked) {
+      problems.push(`${from} ${name} is locked for ${specifier}, and package.json asks for ${asked}`);
+    } else if (version && !satisfies(version, ALIAS.exec(specifier)?.[2] ?? specifier)) {
+      problems.push(`${from} ${name}: ${version} does not satisfy ${specifier}`);
+    }
+  }
+
+  const old = (before.snapshots ?? {}) as Record<string, YamlMap>;
+  const published = new Map<string, Set<string>>();
+  for (const [key, snapshot] of Object.entries(old)) {
+    const base = key.replace(/\(.*$/, '');
+    published.set(base, new Set(snapshotReferences(key, snapshot).map(referenceId)));
+  }
+  await inParallel(Object.keys(snapshots), 8, async (key) => {
+    const snapshot = snapshots[key];
+    const references = snapshotReferences(key, snapshot);
+    const resolved = references.map((r) => ({ ...r, version: target(r) }));
+    if (key in old && isDeepStrictEqual(old[key], snapshot)) return;
+    // What is new or rewired must match the dependencies the package was published with.
+    // The same version of a package has the same manifest, so its old references stand.
+    const base = key.replace(/\(.*$/, '');
+    const before = published.get(base);
+    const changed = before ? resolved.filter((r) => !before.has(referenceId(r))) : resolved;
+    if (before && changed.length === 0 && references.length >= before.size) return;
+    try {
+      const { name, version } = splitKey(base);
+      const record = (await packument(name)).versions?.[version];
+      const integrity = ((packages[`${name}@${version}`] as YamlMap).resolution as YamlMap)?.integrity;
+      if (!record || record.dist?.integrity !== integrity) {
+        throw new Error('the registry record does not match the lockfile');
+      }
+      // Peers may legitimately be unmet, so only their name is checked.
+      const peers = Object.keys({ ...record.peerDependenciesMeta, ...record.peerDependencies });
+      const declared: Record<string, string> = {
+        ...Object.fromEntries(peers.map((n) => [n, '*'])),
+        ...record.dependencies,
+        ...record.optionalDependencies,
+      };
+      for (const reference of changed) {
+        const range = declared[reference.name];
+        if (range === undefined) throw new Error(`does not declare ${reference.name}`);
+        const override = overrides[`${name}>${reference.name}`] ?? overrides[reference.name];
+        const wanted = override ?? range;
+        const { version: got, value } = reference;
+        if (!got) continue;
+        const alias = ALIAS.exec(wanted);
+        if (alias && !value.startsWith(alias[1].slice('npm:'.length))) {
+          throw new Error(`${reference.name} should be ${wanted}`);
+        }
+        if (wanted !== '*' && !satisfies(got, alias?.[2] ?? wanted)) {
+          throw new Error(`${reference.name}: ${got} does not satisfy ${wanted}`);
+        }
+      }
+      const has = new Set(references.map((r) => r.name));
+      const bundled = [record.bundleDependencies, record.bundledDependencies];
+      const lost = Object.keys(record.dependencies ?? {}).filter(
+        (n) => !has.has(n) && !bundled.some((b) => b === true || (Array.isArray(b) && b.includes(n))),
+      );
+      if (lost.length > 0) throw new Error(`lacks ${lost.join(', ')}`);
+    } catch (err) {
+      problems.push(`${key}: ${(err as Error).message}`);
+    }
+  });
+  return problems;
+}
+
 // ---- new package versions ----
 
 const NAME = /^(@[a-z0-9~-][a-z0-9._~-]*\/)?[a-z0-9~-][a-z0-9._~-]*$/i;
@@ -231,19 +504,6 @@ const splitKey = (key: string) => {
   const at = key.indexOf('@', 1);
   return { name: key.slice(0, at), version: key.slice(at + 1) };
 };
-
-/** Dependencies that point at a directory or file, keyed by where they appear. */
-function localLinks(lock: YamlMap): Map<string, string> {
-  const links = new Map<string, string>();
-  const walk = (node: Yaml, path: string) => {
-    if (typeof node === 'string') {
-      if (/^(link|file):/.test(node)) links.set(path, node);
-    } else for (const [key, child] of Object.entries(node)) walk(child, `${path} ${key}`);
-  };
-  walk(lock.importers, 'importers');
-  walk(lock.snapshots ?? {}, 'snapshots');
-  return links;
-}
 
 /** The files of a gzipped npm tarball, without the top directory. */
 export function tarFiles(gzipped: Buffer): Map<string, Buffer> {
@@ -289,7 +549,12 @@ async function inParallel<T>(items: T[], limit: number, run: (item: T) => Promis
   );
 }
 
-export async function checkPackages(before: YamlMap, after: YamlMap, sources: Sources) {
+export async function checkPackages(
+  before: YamlMap,
+  after: YamlMap,
+  sources: Sources,
+  head: string,
+) {
   const [old, next] = [before.packages as YamlMap, after.packages as YamlMap];
   const resolution = (packages: YamlMap, key: string) => (packages[key] as YamlMap)?.resolution;
   const oldVersions = new Map<string, string[]>();
@@ -298,18 +563,14 @@ export async function checkPackages(before: YamlMap, after: YamlMap, sources: So
     oldVersions.set(name, [...(oldVersions.get(name) ?? []), version]);
   }
 
-  const problems: string[] = [];
-  const oldLinks = localLinks(before);
-  for (const [where, link] of localLinks(after)) {
-    if (oldLinks.get(where) !== link) problems.push(`${where} now points at ${link}`);
-  }
-
   const packuments = new Map<string, Promise<Packument>>();
   const packument = (name: string) => {
     let found = packuments.get(name);
     if (!found) packuments.set(name, (found = sources.packument(name)));
     return found;
   };
+
+  const problems = await graphProblems(before, after, sources, head, packument);
 
   /** Checks the registry's record of a version and reads its tarball. */
   async function published(name: string, version: string, integrity: Yaml | undefined) {
@@ -344,6 +605,8 @@ export async function checkPackages(before: YamlMap, after: YamlMap, sources: So
       if (!had) throw new Error('package was not in the last release');
       const same = had.filter((v) => line(v) === line(version));
       if (same.length === 0) throw new Error(`major change from ${had.join(', ')}`);
+      const newer = same.filter((v) => order(triple(version), triple(v)) <= 0);
+      if (newer.length > 0) throw new Error(`not higher than ${newer.join(', ')}`);
       const now = await published(name, version, source.integrity);
       if (now.age < MIN_AGE_DAYS) {
         throw new Error(`published ${now.age.toFixed(1)} days ago, under ${MIN_AGE_DAYS}`);
@@ -404,6 +667,13 @@ export async function decide(sources: Sources): Promise<{ auto: boolean; rules: 
       if (!(await sources.published(last))) {
         throw new Error(`${last} was tagged but never published, so its changes are unreviewed`);
       }
+      // The tag may have moved since: compare with what GitHub recorded when it was released.
+      const released = (await sources.releaseDeployments(last)).filter((d) => d.succeeded);
+      if (released.length === 0) throw new Error(`no successful release deployment of ${last}`);
+      const commit = sources.commit(`refs/tags/${last}`);
+      if (released.some((d) => d.sha !== commit)) {
+        throw new Error(`${last} has moved since it was published`);
+      }
       for (const { created_at } of await sources.autoDeployments()) {
         const age = now.getTime() - Date.parse(created_at ?? '');
         if (!(age >= DAY_MS)) {
@@ -445,6 +715,7 @@ export async function decide(sources: Sources): Promise<{ auto: boolean; rules: 
         lockfile(`refs/tags/${last}`),
         lockfile(head),
         sources,
+        head,
       );
       if (problems.length > 0) throw new Error(list(problems));
       return `new versions checked: ${added}`;

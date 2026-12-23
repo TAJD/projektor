@@ -21,6 +21,9 @@ jobs:
   # release job below won't start unless this passes.
   ci:
     name: Release gate
+    # The gate runs code that an automatic release may change (tests), so it cannot write.
+    permissions:
+      contents: read
     uses: ./.github/workflows/ci.yml
 
   # Decides whether this is a security patch that may skip the approval (PROJ-1047). The
@@ -44,12 +47,24 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22.24.0'   # pinned; keep in step with ci.yml
+      # The rules of the last release judge this one, so a change to them cannot approve
+      # itself. With no rules there, nothing is written and the release needs approval.
       - name: Decide
         id: decide
         env:
           GH_TOKEN: ${{ github.token }}
           AUTO_SECURITY_RELEASE: ${{ vars.AUTO_SECURITY_RELEASE }}
-        run: node scripts/release-approval.ts
+        run: |
+          last=$(git tag --list 'v*' --sort=version:refname | grep -xE 'v[0-9]+\.[0-9]+\.[0-9]+' \
+            | awk -v tag="$GITHUB_REF_NAME" '$0 == tag { exit } { last = $0 } END { print last }')
+          if [ -z "$last" ] || ! git cat-file -e "refs/tags/$last:scripts/release-approval.ts"; then
+            echo "This release needs approval: ${last:-no earlier release} has no decision script." \
+              | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          mkdir "$RUNNER_TEMP/rules"
+          git archive "refs/tags/$last" scripts | tar -x -C "$RUNNER_TEMP/rules"
+          node "$RUNNER_TEMP/rules/scripts/release-approval.ts"
 
   release:
     name: Build & publish release artifact
@@ -68,7 +83,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22.24.0'   # pinned; keep in step with ci.yml
-          cache: 'pnpm'
+          # No cache: earlier jobs run code an automatic release may change, and could fill it.
 
       - run: pnpm install --frozen-lockfile
 
