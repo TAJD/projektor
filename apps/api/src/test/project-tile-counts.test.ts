@@ -71,7 +71,7 @@ describe("update_task_status re-syncs issues.status_category (PROJ-849)", () => 
 		}
 
 		const { results } = await env.DB.prepare(`EXPLAIN QUERY PLAN ${listSql}`)
-			.bind(user.id, user.id)
+			.bind(user.id)
 			.all<{ detail: string }>();
 		expect(results.map((r) => r.detail).join("\n")).toContain("idx_issues_open_by_project");
 	});

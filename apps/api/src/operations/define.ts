@@ -31,6 +31,13 @@ export interface Operation<S extends z.ZodObject = z.ZodObject> {
 	restAliases?: Record<string, string>;
 	headers?: (result: unknown) => Record<string, string>;
 	versioned?: true;
+	/**
+	 * Optional authorization check that needs more than the workspace role (for
+	 * example a per-member capability or a project-level grant). Runs after the
+	 * declared `minRole` and before input validation, so an unauthorized caller
+	 * gets the refusal instead of schema feedback.
+	 */
+	authorize?: (ctx: ServiceCtx, raw: unknown) => Promise<void> | void;
 	run(ctx: ServiceCtx, input: z.output<S>): Promise<unknown>;
 	mcpResult?: (result: unknown, input: z.output<S>, ctx: ServiceCtx) => unknown;
 }
@@ -63,8 +70,9 @@ function requireRole(op: Operation, ctx: ServiceCtx) {
 	}
 }
 
-function parseInput(op: Operation, ctx: ServiceCtx, raw: unknown) {
+async function parseInput(op: Operation, ctx: ServiceCtx, raw: unknown) {
 	requireRole(op, ctx);
+	if (op.authorize) await op.authorize(ctx, raw);
 	const parsed = op.input.safeParse(raw ?? {});
 	if (!parsed.success) throw new ValidationError(parsed.error.flatten());
 	return parsed.data;
@@ -131,7 +139,7 @@ export function toMcpTool(op: Operation): MCPTool {
 				}
 			}
 			const args = normalizeArgs(op.input, raw);
-			const input = parseInput(
+			const input = await parseInput(
 				op,
 				ctx,
 				op.mcpDefaults ? { ...op.mcpDefaults, ...(args as object) } : args
@@ -243,7 +251,7 @@ export function operationsRouter(base: string, ops: Operation[]) {
 					typeof body === "object" && body !== null && !Array.isArray(body)
 						? { ...body, ...params }
 						: body;
-				const result = await op.run(ctx, parseInput(op, ctx, raw));
+				const result = await op.run(ctx, await parseInput(op, ctx, raw));
 				if (op.status === 204) return c.body(null, 204);
 				for (const [name, value] of Object.entries(op.headers?.(result) ?? {})) {
 					c.header(name, value);

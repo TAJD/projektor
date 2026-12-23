@@ -8,7 +8,7 @@ import type { MCPToolAnnotations } from "@projektor/types";
  * tool only ever talks to this workspace's own D1/KV/R2 data, never an external ("open
  * world") system.
  *
- * The 23-tool destructive set (DESTRUCTIVE_TOOLS below) mirrors the destructive
+ * The 24-tool destructive set (DESTRUCTIVE_TOOLS below) mirrors the destructive
  * tier from the wiki page mcp-context-auth-design-2026-09-23 and the fallback
  * rule from the ticket: delete_*, remove_*, purge_wiki_trash, rotate_* or revoke_*,
  * update_member_role, discard_wiki_draft, release_*.
@@ -51,7 +51,7 @@ export const PLAIN_WRITE: MCPToolAnnotations = WRITE({ destructive: false });
 export const DESTRUCTIVE: MCPToolAnnotations = WRITE({ destructive: true });
 
 /**
- * The 23 destructive tools (PROJ-887 AC). Kept here as the single source of
+ * The 24 destructive tools (PROJ-887 AC). Kept here as the single source of
  * truth so the annotations test can assert every tool's `destructiveHint`
  * against this exact set.
  */
@@ -74,6 +74,7 @@ export const DESTRUCTIVE_TOOLS: readonly string[] = [
 	"remove_group_member",
 	"remove_group_grant",
 	"remove_member",
+	"remove_project_access",
 	// purge_wiki_trash
 	"purge_wiki_trash",
 	// rotate_* or revoke_*

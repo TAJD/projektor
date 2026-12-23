@@ -4993,8 +4993,8 @@
 				"tags": [
 					"projects"
 				],
-				"summary": "Create a new project in the workspace",
-				"description": "Create a new project in the workspace",
+				"summary": "Create a new project in the workspace (workspace owner/admin or a member granted project creation)",
+				"description": "Create a new project in the workspace (workspace owner/admin or a member granted project creation). A delegated creator gets an admin grant on the new project.",
 				"parameters": [
 					{
 						"$ref": "#/components/parameters/WorkspaceSlug"
@@ -5074,7 +5074,6 @@
 					}
 				},
 				"x-tier": "write",
-				"x-min-role": "admin",
 				"x-keywords": [
 					"project",
 					"board",
@@ -5147,8 +5146,8 @@
 				"tags": [
 					"projects"
 				],
-				"summary": "Update a project name, description, color, archived state, or epic-closing behaviour (owner/admin only)",
-				"description": "Update a project name, description, color, archived state, or epic-closing behaviour (owner/admin only). Set archived: true to hide it from the default project list, false to restore it. epicAutoClose: true closes an epic automatically when its last child is done/cancelled; false (default) makes update_issue/finish_work return parentReadyToClose:{ref} instead.",
+				"summary": "Update a project name, description, color, archived state, or epic-closing behaviour (workspace owner/admin or project admin)",
+				"description": "Update a project name, description, color, archived state, or epic-closing behaviour (workspace owner/admin or project admin). Set archived: true to hide it from the default project list, false to restore it. epicAutoClose: true closes an epic automatically when its last child is done/cancelled; false (default) makes update_issue/finish_work return parentReadyToClose:{ref} instead.",
 				"parameters": [
 					{
 						"name": "id",
@@ -5244,7 +5243,6 @@
 					}
 				},
 				"x-tier": "write",
-				"x-min-role": "admin",
 				"x-keywords": [
 					"project",
 					"board",
@@ -5303,6 +5301,225 @@
 				},
 				"x-tier": "destructive",
 				"x-min-role": "owner",
+				"x-keywords": [
+					"project",
+					"board",
+					"repo",
+					"workstream",
+					"archive",
+					"key"
+				]
+			}
+		},
+		"/api/projects/{projectId}/access": {
+			"get": {
+				"operationId": "list_project_access",
+				"tags": [
+					"projects"
+				],
+				"summary": "List the direct user grants on a project (workspace owner/admin or project admin)",
+				"description": "List the direct user grants on a project (workspace owner/admin or project admin). Group grants are managed separately through the groups domain.",
+				"parameters": [
+					{
+						"name": "projectId",
+						"in": "path",
+						"required": true,
+						"description": "Project ID or key",
+						"schema": {
+							"type": "string",
+							"minLength": 1
+						}
+					},
+					{
+						"$ref": "#/components/parameters/WorkspaceSlug"
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "OK",
+						"content": {
+							"application/json": {
+								"schema": {}
+							}
+						}
+					},
+					"400": {
+						"$ref": "#/components/responses/Error"
+					},
+					"401": {
+						"$ref": "#/components/responses/Error"
+					},
+					"403": {
+						"$ref": "#/components/responses/Error"
+					},
+					"404": {
+						"$ref": "#/components/responses/Error"
+					},
+					"409": {
+						"$ref": "#/components/responses/Error"
+					}
+				},
+				"x-tier": "read",
+				"x-keywords": [
+					"project",
+					"board",
+					"repo",
+					"workstream",
+					"archive",
+					"key"
+				]
+			}
+		},
+		"/api/projects/{projectId}/access/{userId}": {
+			"put": {
+				"operationId": "set_project_access",
+				"tags": [
+					"projects"
+				],
+				"summary": "Grant or change a workspace member's direct role on a project (workspace owner/admin or project admin)",
+				"description": "Grant or change a workspace member's direct role on a project (workspace owner/admin or project admin). Independent of group grants; only applies to this project.",
+				"parameters": [
+					{
+						"name": "projectId",
+						"in": "path",
+						"required": true,
+						"description": "Project ID or key",
+						"schema": {
+							"type": "string",
+							"minLength": 1
+						}
+					},
+					{
+						"name": "userId",
+						"in": "path",
+						"required": true,
+						"description": "User ID of a workspace member",
+						"schema": {
+							"type": "string",
+							"minLength": 1
+						}
+					},
+					{
+						"$ref": "#/components/parameters/WorkspaceSlug"
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"role": {
+										"type": "string",
+										"enum": [
+											"viewer",
+											"member",
+											"admin"
+										],
+										"description": "Role this user gets inside the project"
+									}
+								},
+								"required": [
+									"role"
+								]
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "OK",
+						"content": {
+							"application/json": {
+								"schema": {}
+							}
+						}
+					},
+					"400": {
+						"$ref": "#/components/responses/Error"
+					},
+					"401": {
+						"$ref": "#/components/responses/Error"
+					},
+					"403": {
+						"$ref": "#/components/responses/Error"
+					},
+					"404": {
+						"$ref": "#/components/responses/Error"
+					},
+					"409": {
+						"$ref": "#/components/responses/Error"
+					}
+				},
+				"x-tier": "write",
+				"x-keywords": [
+					"project",
+					"board",
+					"repo",
+					"workstream",
+					"archive",
+					"key"
+				]
+			},
+			"delete": {
+				"operationId": "remove_project_access",
+				"tags": [
+					"projects"
+				],
+				"summary": "Remove a workspace member's direct grant on a project (workspace owner/admin or project admin)",
+				"description": "Remove a workspace member's direct grant on a project (workspace owner/admin or project admin). Group grants and access through other projects are unaffected.",
+				"parameters": [
+					{
+						"name": "projectId",
+						"in": "path",
+						"required": true,
+						"description": "Project ID or key",
+						"schema": {
+							"type": "string",
+							"minLength": 1
+						}
+					},
+					{
+						"name": "userId",
+						"in": "path",
+						"required": true,
+						"description": "User ID whose direct grant is removed",
+						"schema": {
+							"type": "string",
+							"minLength": 1
+						}
+					},
+					{
+						"$ref": "#/components/parameters/WorkspaceSlug"
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "OK",
+						"content": {
+							"application/json": {
+								"schema": {}
+							}
+						}
+					},
+					"400": {
+						"$ref": "#/components/responses/Error"
+					},
+					"401": {
+						"$ref": "#/components/responses/Error"
+					},
+					"403": {
+						"$ref": "#/components/responses/Error"
+					},
+					"404": {
+						"$ref": "#/components/responses/Error"
+					},
+					"409": {
+						"$ref": "#/components/responses/Error"
+					}
+				},
+				"x-tier": "destructive",
 				"x-keywords": [
 					"project",
 					"board",
@@ -11425,6 +11642,91 @@
 				},
 				"x-tier": "write",
 				"x-min-role": "owner",
+				"x-keywords": [
+					"workspace",
+					"organisation",
+					"tenant",
+					"member",
+					"invite",
+					"team",
+					"brand"
+				]
+			}
+		},
+		"/api/workspaces/{slug}/members/{userId}/permissions": {
+			"patch": {
+				"operationId": "update_member_permissions",
+				"tags": [
+					"workspaces"
+				],
+				"summary": "Grant or revoke a workspace member's ability to create projects (owner/admin only)",
+				"description": "Grant or revoke a workspace member's ability to create projects (owner/admin only). Does not change their role, groups, or existing project access; off by default.",
+				"parameters": [
+					{
+						"name": "slug",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					},
+					{
+						"name": "userId",
+						"in": "path",
+						"required": true,
+						"description": "ID of the member whose permissions change",
+						"schema": {
+							"type": "string",
+							"minLength": 1
+						}
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"canCreateProjects": {
+										"type": "boolean",
+										"description": "Allow this member to create projects in the workspace"
+									}
+								},
+								"required": [
+									"canCreateProjects"
+								]
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "OK",
+						"content": {
+							"application/json": {
+								"schema": {}
+							}
+						}
+					},
+					"400": {
+						"$ref": "#/components/responses/Error"
+					},
+					"401": {
+						"$ref": "#/components/responses/Error"
+					},
+					"403": {
+						"$ref": "#/components/responses/Error"
+					},
+					"404": {
+						"$ref": "#/components/responses/Error"
+					},
+					"409": {
+						"$ref": "#/components/responses/Error"
+					}
+				},
+				"x-tier": "write",
+				"x-min-role": "admin",
 				"x-keywords": [
 					"workspace",
 					"organisation",

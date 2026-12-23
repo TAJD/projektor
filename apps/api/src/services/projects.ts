@@ -1,8 +1,10 @@
 import { drizzle, schema } from "@projektor/db";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
+import { refusePublicCaller } from "../auth/public-viewer";
 import { IdSchema } from "../schemas/common";
 import { CreateProjectSchema, type ProjectOrderBy, UpdateProjectSchema } from "../schemas/projects";
 import {
+	canCreateProjects,
 	effectiveProjectRole,
 	isWorkspaceAdmin,
 	visibleProjectPredicate,
@@ -135,10 +137,16 @@ async function listWritableProjects(ctx: ServiceCtx, includeArchived: boolean) {
 	const role = isWorkspaceAdmin(ctx.role)
 		? sql<"admin" | "member">`'admin'`
 		: sql<"admin" | "member">`(
-			SELECT CASE WHEN MAX(gpg.role = 'admin') = 1 THEN 'admin' ELSE 'member' END
-			FROM user_group_members ugm
-			JOIN group_project_grants gpg ON gpg.group_id = ugm.group_id
-			WHERE ugm.user_id = ${ctx.userId} AND gpg.project_id = ${schema.projects.id}
+			SELECT CASE WHEN EXISTS (
+				SELECT 1 FROM user_group_members ugm
+				JOIN group_project_grants gpg ON gpg.group_id = ugm.group_id
+				WHERE ugm.user_id = ${ctx.userId} AND gpg.project_id = ${schema.projects.id}
+					AND gpg.role = 'admin'
+			) OR EXISTS (
+				SELECT 1 FROM project_access_grants pag
+				WHERE pag.user_id = ${ctx.userId} AND pag.project_id = ${schema.projects.id}
+					AND pag.role = 'admin'
+			) THEN 'admin' ELSE 'member' END
 		)`;
 	const rows = await orm
 		.select({ project: schema.projects, role })
@@ -194,19 +202,22 @@ export async function listProjectsAcrossWorkspaces(
           AS backlog_issue_count
       FROM projects p
       JOIN workspaces w         ON w.id  = p.workspace_id
-      JOIN workspace_members wm ON wm.workspace_id = p.workspace_id AND wm.user_id = ?
+      JOIN workspace_members wm ON wm.workspace_id = p.workspace_id AND wm.user_id = ?1
       LEFT JOIN issues i        ON i.project_id = p.id
                                AND COALESCE(NULLIF(i.status_category, ''), i.status) NOT IN ('done','cancelled')
       LEFT JOIN task_statuses ts ON ts.id = i.status_id AND ts.workspace_id = p.workspace_id
       -- PROJ-311: in each workspace the user sees all projects if owner/admin there,
-      -- otherwise only projects their groups grant (indexed EXISTS).
+      -- otherwise only projects granted to their groups or directly to the user (indexed EXISTS).
       WHERE (wm.role IN ('owner','admin')
          OR EXISTS (
               SELECT 1 FROM user_group_members ugm
               JOIN group_project_grants gpg ON gpg.group_id = ugm.group_id
-              WHERE ugm.user_id = ? AND gpg.project_id = p.id))
+              WHERE ugm.user_id = ?1 AND gpg.project_id = p.id)
+         OR EXISTS (
+              SELECT 1 FROM project_access_grants pag
+              WHERE pag.user_id = ?1 AND pag.project_id = p.id))
         ${includeArchived ? "" : "AND p.archived_at IS NULL"}
-        ${workspaceId ? "AND p.workspace_id = ?" : ""}
+        ${workspaceId ? "AND p.workspace_id = ?2" : ""}
       GROUP BY p.id, p.name, p.key, p.slug, p.description, p.color, p.archived_at, p.created_at, p.updated_at,
                w.id, w.name, w.slug
       ORDER BY ${
@@ -215,7 +226,7 @@ export async function listProjectsAcrossWorkspaces(
 					: "w.slug, p.name"
 			}`
 		)
-		.bind(...(workspaceId ? [userId, userId, workspaceId] : [userId, userId]))
+		.bind(...(workspaceId ? [userId, workspaceId] : [userId]))
 		.all<ProjectSummary>();
 	return rows.results;
 }
@@ -318,7 +329,11 @@ async function generateUniqueSlug(
 }
 
 export async function createProject(ctx: ServiceCtx, input: unknown) {
-	if (ctx.role === "member" || ctx.role === "viewer") throw new ForbiddenError();
+	refusePublicCaller(ctx);
+	// Workspace owner/admin can always create; a delegated member may when an admin
+	// turned on their per-workspace `can_create_projects` flag. Checked before parsing
+	// so an unauthorized caller cannot probe the input schema.
+	if (!(await canCreateProjects(ctx))) throw new ForbiddenError();
 
 	const parsed = CreateProjectSchema.safeParse(input);
 	if (!parsed.success) throw new ValidationError(parsed.error.flatten());
@@ -337,7 +352,7 @@ export async function createProject(ctx: ServiceCtx, input: unknown) {
 	const now = Math.floor(Date.now() / 1000);
 	const slug = await generateUniqueSlug(orm, ctx.workspaceId, name);
 
-	await ctx.db.batch([
+	const statements = [
 		ctx.db
 			.prepare(
 				`INSERT INTO projects (id, workspace_id, name, key, slug, description, agent_wip_limit, color, created_at, updated_at)
@@ -359,7 +374,21 @@ export async function createProject(ctx: ServiceCtx, input: unknown) {
 			.prepare("UPDATE wiki_pages SET project_id = ? WHERE workspace_id = ? AND project_id IS NULL")
 			.bind(id, ctx.workspaceId),
 		...defaultWikiTemplateStatements(ctx.db, ctx.workspaceId, { id, key }, ctx.userId),
-	]);
+	];
+	// Delegated creators get an explicit admin grant on the new project, written in the
+	// same batch as the project row so a failed creation can never leave a stray grant
+	// (or a project the creator cannot see). Workspace admins already bypass grants.
+	if (!isWorkspaceAdmin(ctx.role)) {
+		statements.push(
+			ctx.db
+				.prepare(
+					"INSERT INTO project_access_grants (project_id, user_id, role) VALUES (?, ?, 'admin')"
+				)
+				.bind(id, ctx.userId)
+		);
+	}
+
+	await ctx.db.batch(statements);
 
 	await recordActivity(ctx, { entityType: "project", entityId: id, action: "created" });
 	await invalidateProjectsCache(ctx);
@@ -367,7 +396,13 @@ export async function createProject(ctx: ServiceCtx, input: unknown) {
 }
 
 export async function updateProject(ctx: ServiceCtx, id: string, input: unknown) {
-	if (ctx.role === "member" || ctx.role === "viewer") throw new ForbiddenError();
+	refusePublicCaller(ctx);
+	if (!isWorkspaceAdmin(ctx.role)) {
+		// Project admins may configure their own project. Keep the existing 403 for
+		// everyone else rather than revealing whether the project exists.
+		const projectRole = await effectiveProjectRole(ctx, id);
+		if (projectRole !== "admin") throw new ForbiddenError();
+	}
 
 	const parsed = UpdateProjectSchema.safeParse(input);
 	if (!parsed.success) throw new ValidationError(parsed.error.flatten());
@@ -470,6 +505,7 @@ const PROJECT_CLEANUP_SQL: readonly string[] = [
 	// Project-level rows.
 	"DELETE FROM sprints WHERE project_id = ?1 AND workspace_id = ?2",
 	"DELETE FROM group_project_grants WHERE project_id = ?1",
+	"DELETE FROM project_access_grants WHERE project_id = ?1",
 	"DELETE FROM project_views WHERE project_id = ?1 AND workspace_id = ?2",
 	"DELETE FROM feedback WHERE project_id = ?1 AND workspace_id = ?2",
 	"DELETE FROM feedback_sources WHERE project_id = ?1 AND workspace_id = ?2",

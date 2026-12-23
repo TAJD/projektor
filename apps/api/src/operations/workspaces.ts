@@ -5,6 +5,7 @@ import {
 	CreateWorkspaceSchema,
 	DeleteWorkspaceInput,
 	InviteMemberSchema,
+	UpdateMemberPermissionsSchema,
 	UpdateRoleSchema,
 	UpdateWorkspaceBrandSchema,
 	UpdateWorkspaceSchema,
@@ -19,6 +20,7 @@ import {
 	inviteMember,
 	listWorkspaces,
 	removeMember,
+	updateMemberPermissions,
 	updateMemberRole,
 	updateWorkspace,
 	updateWorkspaceBrand,
@@ -149,6 +151,21 @@ export const workspaceOperations = [
 			userId: z.string().min(1).meta({ description: "ID of the user whose role to change" }),
 		}),
 		run: (ctx, { userId, ...fields }) => updateMemberRole(ctx, userId, fields),
+	}),
+	defineOperation({
+		...base,
+		id: "update_member_permissions",
+		method: "PATCH",
+		path: `${WS}/members/:userId/permissions`,
+		tier: "write",
+		minRole: "admin",
+		summary:
+			"Grant or revoke a workspace member's ability to create projects (owner/admin only). " +
+			"Does not change their role, groups, or existing project access; off by default.",
+		input: UpdateMemberPermissionsSchema.extend({
+			userId: z.string().min(1).meta({ description: "ID of the member whose permissions change" }),
+		}),
+		run: (ctx, { userId, ...fields }) => updateMemberPermissions(ctx, userId, fields),
 	}),
 	defineOperation({
 		...base,

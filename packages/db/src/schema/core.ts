@@ -40,6 +40,9 @@ export const workspaceMembers = sqliteTable(
 		role: text("role", { enum: ["owner", "admin", "member", "viewer"] })
 			.notNull()
 			.default("member"),
+		// Delegated project creation: owner/admin may let this member create projects
+		// without granting workspace administration. Off by default.
+		canCreateProjects: integer("can_create_projects", { mode: "boolean" }).notNull().default(false),
 		joinedAt: integer("joined_at").notNull(),
 	},
 	(t) => ({
