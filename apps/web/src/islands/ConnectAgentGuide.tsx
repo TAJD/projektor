@@ -47,7 +47,9 @@ function ServerUrl({ failed, onRetry }: { failed: boolean; onRetry: () => void }
 function VerifiedClientExamples() {
 	return (
 		<details class={DETAILS_CLASS}>
-			<summary class={DETAILS_SUMMARY_CLASS}>Claude app and Claude Code (verified)</summary>
+			<summary class={DETAILS_SUMMARY_CLASS}>
+				Claude app, Claude Code and ChatGPT (verified)
+			</summary>
 			<ul class="m-0 mt-2 pl-5 list-disc text-sm text-text-base [&>li]:mb-1.5">
 				<li>
 					<strong>Claude app:</strong> open Settings → Connectors, click "Add custom connector",
@@ -61,9 +63,19 @@ function VerifiedClientExamples() {
 					<code>/mcp</code> and follow the sign-in. With a token, add{" "}
 					<code>--header "Authorization: Bearer pk_&lt;token&gt;"</code>.
 				</li>
+				<li>
+					<strong>ChatGPT:</strong> on Business or Enterprise/Edu on the web, open{" "}
+					<strong>Plugins</strong> and select <strong>+ → Add custom MCP server</strong>. Enter a
+					name, put the server URL under <strong>Connection</strong>, and choose OAuth — ChatGPT
+					identifies itself with a Client ID Metadata Document (CIMD). Accept the risk warning,
+					select <strong>Create as a plugin</strong>, and review the discovered tools. Install the
+					plugin and type <code>@</code> in a new chat to select it. On older accounts the flow is{" "}
+					<strong>Settings → Apps → Create</strong>. On Business only admins and owners can create
+					one; Enterprise/Edu admins can delegate that with RBAC.
+				</li>
 			</ul>
 			<p class={OPTIONAL_TEXT_CLASS}>
-				These two walkthroughs were checked against projektor. Everything else follows the three
+				These three walkthroughs were checked against projektor. Everything else follows the three
 				steps above.
 			</p>
 		</details>
@@ -77,8 +89,8 @@ function OtherClientNote() {
 			<p class="m-0 mt-2 text-sm text-text-base">
 				Follow the three steps above. Projektor speaks MCP over Streamable HTTP (JSON-RPC 2.0) and
 				accepts either an OAuth sign-in or an <code>Authorization: Bearer</code> token. It does not
-				advertise dynamic client registration, so a client that can only register itself should use
-				a token instead. Setup instructions for other clients have not been verified.
+				advertise DCR (yet), so a client that can only register itself should use a token instead.
+				Setup instructions for other clients have not been verified.
 			</p>
 		</details>
 	);

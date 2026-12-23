@@ -87,9 +87,19 @@ describe("ConnectAgentGuide", () => {
 	it("separates verified client walkthroughs from untested clients", async () => {
 		stubFetch();
 		render(<ConnectAgentGuide workspaceSlug="my-ws" />);
-		expect(await screen.findByText(/Claude app and Claude Code \(verified\)/i)).toBeTruthy();
+		expect(
+			await screen.findByText(/Claude app, Claude Code and ChatGPT \(verified\)/i)
+		).toBeTruthy();
 		expect(screen.getByText(/Other \/ custom client/i)).toBeTruthy();
 		expect(screen.getByText(/have not been verified/i)).toBeTruthy();
-		expect(screen.getByText(/does not advertise dynamic client registration/i)).toBeTruthy();
+		expect(screen.getByText(/does not advertise DCR \(yet\)/i)).toBeTruthy();
+	});
+
+	it("shows the verified ChatGPT Plugins walkthrough", async () => {
+		stubFetch();
+		render(<ConnectAgentGuide workspaceSlug="my-ws" />);
+		expect(await screen.findByText(/Add custom MCP server/i)).toBeTruthy();
+		expect(screen.getByText(/Client ID Metadata Document \(CIMD\)/i)).toBeTruthy();
+		expect(screen.getByText(/Create as a plugin/i)).toBeTruthy();
 	});
 });
