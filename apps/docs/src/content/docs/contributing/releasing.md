@@ -24,6 +24,27 @@ and triggers `release.yml` to build the artifact that the config-only deploy rep
 (`projektor-deploy-example`) ships. Don't tag by hand. See the
 [deploy guide](https://tajd.github.io/projektor/guides/deploying/).
 
+## Dependabot security PRs
+
+`dependabot-merge.yml` runs daily and handles open Dependabot security PRs into `main`. It
+squash-merges one only if every commit is a verified Dependabot commit, every check the
+`main` ruleset requires succeeded, it has no conflicts, it changes only `package.json`
+files and `pnpm-lock.yaml`, and no package moves to a new major version. It does not
+release anything. The major version rule covers only the packages Dependabot names, not new
+majors of transitive packages in the lockfile; those are left to CI.
+
+A PR is **stuck** if a required check failed, a package changes major version, it touches
+other files, its update metadata can't be read, or it has been unmergeable for more than 3
+days since it was opened (never while a check is still running). Each stuck PR gets one high
+priority bug in the `PROJ` project, then the `stuck-ticketed` label, which must already exist
+in the repository. Remove the label to have it filed again.
+
+Filing needs the secrets `PROJEKTOR_URL`, `PROJEKTOR_WORKSPACE` and `PROJEKTOR_TOKEN`;
+without them a run with a stuck PR fails.
+
+To preview a run, start the workflow by hand with `dry_run` left on. To pause it, disable
+the workflow in the Actions tab.
+
 ## What ships
 
 projektor publishes a self-contained **release artifact** on each `v*` tag; a config-only deploy repo (e.g. `projektor-deploy-example`) downloads it and ships it with `wrangler` — no submodule, no source checkout downstream. The Worker (`apps/api`) and the built frontend (`apps/web/dist`) ship together: the deploy repo's `wrangler.toml` (from `scripts/release-assets/wrangler.example.toml`) declares an `[assets]` binding with `run_worker_first = ["/api/*", "/mcp/*", "/wiki", "/.well-known/*"]`, so those paths always hit the Hono Worker while every other path serves the static Astro output (per-route HTML, asset-first). The release build compiles `apps/web` and bundles the Worker into a single `worker.js`.
