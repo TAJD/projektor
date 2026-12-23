@@ -30,15 +30,17 @@ and triggers `release.yml` to build the artifact that the config-only deploy rep
 squash-merges one only if every commit is a verified Dependabot commit, every check the
 `main` ruleset requires succeeded, it has no conflicts, it changes only `package.json`
 files and `pnpm-lock.yaml`, and no package moves to a new major version. It does not
-release anything.
+release anything. The major version rule covers only the packages Dependabot names, not new
+majors of transitive packages in the lockfile; those are left to CI.
 
 A PR is **stuck** if a required check failed, a package changes major version, it touches
 other files, its update metadata can't be read, or it has been unmergeable for more than 3
-days since it was opened. Each stuck PR gets one high priority bug in the `PROJ` project, then
-the `stuck-ticketed` label. Remove the label to have it filed again.
+days since it was opened (never while a check is still running). Each stuck PR gets one high
+priority bug in the `PROJ` project, then the `stuck-ticketed` label, which must already exist
+in the repository. Remove the label to have it filed again.
 
-Filing needs the secrets `PROJEKTOR_URL` and `PROJEKTOR_TOKEN` and the variable
-`PROJEKTOR_WORKSPACE`; without them a run with a stuck PR fails.
+Filing needs the secrets `PROJEKTOR_URL`, `PROJEKTOR_WORKSPACE` and `PROJEKTOR_TOKEN`;
+without them a run with a stuck PR fails.
 
 To preview a run, start the workflow by hand with `dry_run` left on. To pause it, disable
 the workflow in the Actions tab.

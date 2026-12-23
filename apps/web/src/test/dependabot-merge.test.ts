@@ -131,6 +131,7 @@ describe("decide", () => {
 	it.each([
 		["another file", { files: ["pnpm-lock.yaml", ".github/workflows/ci.yml"] }],
 		["a look-alike file", { files: ["evil-package.json"] }],
+		["a lockfile in a subfolder", { files: ["apps/web/pnpm-lock.yaml"] }],
 		["files it could not all read", { fileCount: 3 }],
 	])("is stuck on %s", (_name, overrides) => {
 		expect(run(overrides).action).toBe("stuck");
@@ -150,7 +151,6 @@ describe("decide", () => {
 
 	it.each([
 		["a required check is missing", { checks: [passed[0]] }],
-		["a required check is pending", { checks: [passed[0], { ...passed[1], status: "queued" }] }],
 		["a check comes from another app", { checks: [passed[0], { ...passed[1], app: "other" }] }],
 		["it conflicts", { mergeable: false }],
 		["mergeability is unknown", { mergeable: null }],
@@ -159,6 +159,21 @@ describe("decide", () => {
 	])("waits when %s, and is stuck after 3 days", (_name, overrides) => {
 		expect(run(overrides).action).toBe("wait");
 		expect(run({ ...overrides, createdAt: OLD }).action).toBe("stuck");
+	});
+
+	it.each([
+		["on its own", [passed[0], { ...passed[1], status: "in_progress" }]],
+		["while another is missing", [{ ...passed[1], status: "queued" }]],
+	])("never calls an old PR stuck while a check is running %s", (_name, checks) => {
+		expect(run({ checks, createdAt: OLD }).action).toBe("wait");
+	});
+
+	it("is stuck when only one of several commits has unreadable metadata", () => {
+		const commits = [commit({ sha: "a", message: "chore: bump" }), commit()];
+		expect(run({ commits })).toMatchObject({
+			action: "stuck",
+			reasons: ["update metadata could not be read"],
+		});
 	});
 
 	it("still merges an old PR once it is green", () => {

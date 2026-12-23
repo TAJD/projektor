@@ -86,6 +86,7 @@ export function decide(pr: PullRequest, requiredChecks: string[], now: Date): De
 
   const stuck: string[] = [];
   const waiting: string[] = [];
+  const running: string[] = [];
 
   const read = pr.commits.map((c) => readCommit(c.message));
   const packages = [...new Set(read.flatMap((r) => r?.packages ?? []))];
@@ -103,7 +104,7 @@ export function decide(pr: PullRequest, requiredChecks: string[], now: Date): De
     if (failed) stuck.push(`required check "${name}" ended as ${failed.conclusion}`);
     else if (runs.length === 0) waiting.push(`required check "${name}" is missing`);
     else if (runs.some((c) => c.status !== 'completed')) {
-      waiting.push(`required check "${name}" is pending`);
+      running.push(`required check "${name}" is pending`);
     }
   }
   if (pr.draft) waiting.push('is a draft');
@@ -111,10 +112,12 @@ export function decide(pr: PullRequest, requiredChecks: string[], now: Date): De
   if (pr.mergeable === null) waiting.push('GitHub has not worked out whether it can merge');
   if (pr.commits.at(-1)?.sha !== pr.headSha) waiting.push('head moved while it was being examined');
 
-  if (stuck.length > 0) return { action: 'stuck', reasons: [...stuck, ...waiting], packages };
-  if (waiting.length === 0) return { action: 'merge', reasons: [], packages };
-  if (now.getTime() - Date.parse(pr.createdAt) > STUCK_AFTER_MS) {
+  if (stuck.length > 0) return { action: 'stuck', reasons: [...stuck, ...running, ...waiting], packages };
+  const unmet = [...running, ...waiting];
+  if (unmet.length === 0) return { action: 'merge', reasons: [], packages };
+  // A running check means Dependabot has just rebased: the PR is being tested, however old it is.
+  if (running.length === 0 && now.getTime() - Date.parse(pr.createdAt) > STUCK_AFTER_MS) {
     return { action: 'stuck', reasons: ['open for more than 3 days', ...waiting], packages };
   }
-  return { action: 'wait', reasons: waiting, packages };
+  return { action: 'wait', reasons: unmet, packages };
 }

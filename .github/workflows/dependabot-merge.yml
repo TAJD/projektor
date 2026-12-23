@@ -53,8 +53,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           MERGE_TOKEN: ${{ steps.app-token.outputs.token }}
-          # A secret, not a variable: variables are printed unmasked in public run logs.
+          # Secrets, not variables: variables are printed unmasked in public run logs.
           PROJEKTOR_URL: ${{ secrets.PROJEKTOR_URL }}
-          PROJEKTOR_WORKSPACE: ${{ vars.PROJEKTOR_WORKSPACE }}
+          PROJEKTOR_WORKSPACE: ${{ secrets.PROJEKTOR_WORKSPACE }}
           PROJEKTOR_TOKEN: ${{ secrets.PROJEKTOR_TOKEN }}
         run: node scripts/dependabot-merge.ts

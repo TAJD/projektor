@@ -135,7 +135,7 @@ async function fileTicket(api: ApiPull, decision: Decision): Promise<string> {
   });
   // The response body is not logged: the run log is public.
   if (!res.ok) throw new Error(`no ticket filed: projektor answered ${res.status}`);
-  return ((await res.json()) as { ref?: string }).ref ?? 'a ticket';
+  return `PROJ-${((await res.json()) as { number: number }).number}`;
 }
 
 async function handle(number: number, requiredChecks: string[]): Promise<string> {
