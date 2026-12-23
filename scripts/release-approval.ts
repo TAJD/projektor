@@ -5,6 +5,7 @@
 //   GH_TOKEN=$(gh auth token) GITHUB_REPOSITORY=<owner>/<repo> GITHUB_EVENT_NAME=push \
 //     GITHUB_REF_TYPE=tag GITHUB_REF_NAME=v1.2.3 node scripts/release-approval.ts
 
+import { spawnSync } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
 import { github, report } from './automation-api.ts';
 import { type Change, decide, type Packument } from './release-approval-lib.ts';
@@ -34,6 +35,11 @@ const { auto, rules } = await decide({
   tag: env.GITHUB_REF_NAME ?? '',
   now: new Date(),
   tags: () => git('tag', '--list').split(/\r?\n/),
+  onMain: (ref) => {
+    const { status } = spawnSync('git', ['merge-base', '--is-ancestor', ref, 'origin/main']);
+    if (status !== 0 && status !== 1) throw new Error('git could not compare the tag with main');
+    return status === 0;
+  },
   // Drafts are not found by this call, so anything it returns was published.
   published: async (tag) => (await github<{ draft: boolean }>(`/releases/tags/${tag}`)).draft === false,
   // GitHub records a deployment for every job that names an environment.

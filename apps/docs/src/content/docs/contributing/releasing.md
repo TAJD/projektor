@@ -70,7 +70,7 @@ to the run summary. It skips the approval only if the repository variable
 `AUTO_SECURITY_RELEASE` is `true` and all of these hold, compared with the highest `vX.Y.Z`
 tag below the new one:
 
-1. A pushed tag one patch above the last, whose GitHub Release was published, with no
+1. A pushed tag on a commit of `main`, one patch above the last, whose GitHub Release was published, with no
    deployment to `security-release` in the past 24 hours.
 2. The only changes are `package.json` files (versions of dependencies and of the package,
    `pnpm.overrides` and `engines`), `pnpm-lock.yaml`, docs, tests, and workflows other than
@@ -87,7 +87,8 @@ Expect approval often: a fix that adds a package (a new platform binary, say) or
 dependency to a new minor version fails rule 4.
 
 **To turn it on**, create the environment `security-release`, limited to `v*` tags and with no
-reviewer, then set the variable. **To turn it off**, delete the variable or set it to anything
+reviewer, then set the variable. The rules are read from the tagged commit, so they guard against
+mistakes, not against someone who can push a `v*` tag: limit who can with a tag ruleset first. **To turn it off**, delete the variable or set it to anything
 other than `true`. That affects releases that have not yet reached the release job.
 
 ## What ships

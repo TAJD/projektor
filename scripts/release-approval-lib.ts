@@ -29,6 +29,7 @@ export interface Sources {
   tag: string;
   now: Date;
   tags(): string[];
+  onMain(ref: string): boolean;
   published(tag: string): Promise<boolean>;
   autoDeployments(): Promise<{ created_at?: string }[]>;
   changes(from: string, to: string): Change[];
@@ -394,6 +395,7 @@ export async function decide(sources: Sources): Promise<{ auto: boolean; rules: 
       if (sources.event !== 'push' || sources.refType !== 'tag') {
         throw new Error('not started by a tag push');
       }
+      if (!sources.onMain(head)) throw new Error(`${tag} is not on main`);
       const last = lastRelease();
       const [major, minor, patch] = parts(last);
       if (tag !== `v${major}.${minor}.${patch + 1}`) {

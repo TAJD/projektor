@@ -98,6 +98,7 @@ function world(release: Release = {}, overrides: Partial<Sources> = {}): Sources
 		tag: "v1.2.4",
 		now: NOW,
 		tags: () => ["v1.2.2", "v1.2.3", "v1.2.4", "v1.3.0", "v1.2.4-rc.1", ""],
+		onMain: () => true,
 		published: async () => true,
 		autoDeployments: async () => [{ created_at: daysAgo(1.1) }],
 		changes: () => [
@@ -145,6 +146,8 @@ describe("decide", () => {
 describe("rule 1", () => {
 	it.each<[string, Partial<Sources>, string]>([
 		["started by hand", { event: "workflow_dispatch" }, "not started by a tag push"],
+		["tagged off main", { onMain: () => false }, "v1.2.4 is not on main"],
+		["with main unreadable", { onMain: () => fail() }, "unreadable"],
 		["a branch push", { refType: "branch" }, "not started by a tag push"],
 		[
 			"a skipped patch number",
