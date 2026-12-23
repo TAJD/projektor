@@ -54,7 +54,15 @@ router.delete("/tokens/:id", authMiddleware, async (c) => {
 	if (denied) return denied;
 	const user = c.get("user") as { id: string };
 	const id = c.req.param("id") ?? "";
-	const result = await deleteUserToken({ db: c.env.DB, userId: user.id }, id);
+	const result = await deleteUserToken(
+		{
+			db: c.env.DB,
+			userId: user.id,
+			workspaceHub: c.env.WORKSPACE_HUB,
+			waitUntil: (p) => c.executionCtx.waitUntil(p),
+		},
+		id
+	);
 	return c.json(result);
 });
 

@@ -353,6 +353,7 @@ export async function revokeToken(ctx: ServiceCtx, tokenId: string) {
 			.prepare("DELETE FROM api_tokens WHERE id = ? AND workspace_id = ?")
 			.bind(tokenId, ctx.workspaceId),
 	]);
+	await revalidateRealtimeAccess(ctx);
 	return { ok: true };
 }
 
