@@ -25,14 +25,14 @@ export default defineConfig({
 	workers: 1,
 	fullyParallel: false,
 	forbidOnly: !!process.env.CI,
-	retries: process.env.CI ? 1 : 0,
-	reporter: [["html", { open: "never" }]],
+	retries: 0,
+	reporter: [["list"], ["html", { open: "never" }]],
 	globalSetup: "./e2e/global-setup",
 	globalTeardown: "./e2e/global-teardown",
 
 	use: {
 		baseURL,
-		trace: "on-first-retry",
+		trace: "retain-on-failure",
 		screenshot: "only-on-failure",
 		extraHTTPHeaders,
 	},

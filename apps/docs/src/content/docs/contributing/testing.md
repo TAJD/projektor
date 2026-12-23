@@ -8,9 +8,11 @@ sidebar:
 
 ## What runs where
 
-CI is one job, **Test & type-check** (`.github/workflows/ci.yml`). It runs on every pull
-request to `main`, and `release.yml` calls it again before publishing a release. Its steps
-run in this order, and a PR can't merge until all of them pass:
+CI (`.github/workflows/ci.yml`) runs on every pull request to `main`, and `release.yml`
+calls it again before publishing a release. It has two jobs that run side by side:
+**Test & type-check**, described here, and **Browser tests**, the Playwright suite (see
+[E2E testing](#e2e-testing-appswebe2e-playwright)). The steps of **Test & type-check** run
+in this order, and a PR can't merge until all of them pass:
 
 | CI step | Command | What it catches |
 |---|---|---|
@@ -26,7 +28,7 @@ run in this order, and a PR can't merge until all of them pass:
 
 Not in CI:
 
-- **End-to-end (Playwright)** needs a running app and API, so it runs by hand. See
+- **The `@long` browser tests** take minutes each, so they run by hand. See
   [E2E testing](#e2e-testing-appswebe2e-playwright) below.
 - **The pre-commit hook** is a fast local subset (type-check and lint). See
   [Git hooks](#git-hooks-lefthook).
@@ -108,7 +110,9 @@ pnpm --filter @projektor/web exec vitest run src/islands/ProjectNav.test.tsx
 ## E2E testing (`apps/web/e2e`, Playwright)
 
 Targets `E2E_BASE_URL`: a dev deployment, or a local stack that serves the release build
-with `wrangler dev` (`apps/web/e2e/serve.sh`). It isn't run in CI, so run it by hand. The
+with `wrangler dev` (`apps/web/e2e/serve.sh`). The **Browser tests** job runs it against
+that local stack on every pull request, one job per project. A failed job keeps its report,
+traces and server log as an artifact. The
 per-spec table, the local-stack commands, the settings a run needs, setup and
 environment variables are in
 [`apps/web/e2e/README.md`](https://github.com/TAJD/projektor/blob/main/apps/web/e2e/README.md).

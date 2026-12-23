@@ -78,6 +78,62 @@ jobs:
         env:
           STEPS_JSON: ${{ toJSON(steps) }}
         run: pnpm exec tsx scripts/ci-report.ts | tee -a "$GITHUB_STEP_SUMMARY"
-# E2E tests: run manually with 'pnpm --filter @projektor/web test:e2e'
-# Long-running freeze regression tests (PROJ-310): 'pnpm --filter @projektor/web test:e2e:long'
-# Requires: E2E_BASE_URL pointing at a dev deployment with ENVIRONMENT=development and DEV_USER_EMAIL set.
+
+  # One matrix entry per Playwright project, so they run at the same time. Each builds the
+  # release itself: the build takes seconds, and a shared build job would run before the
+  # tests instead of beside them.
+  browser:
+    name: Browser tests
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - project: desktop
+            browser: chromium
+          - project: mobile
+            browser: chromium
+          - project: mobile-webkit
+            browser: webkit
+    env:
+      E2E_BASE_URL: http://127.0.0.1:8791
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.22.2'
+          cache: 'pnpm'
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Install the browser
+        run: pnpm --filter @projektor/web exec playwright install --with-deps ${{ matrix.browser }}
+      - name: Build and serve the release
+        run: |
+          log="apps/web/serve.log"
+          bash apps/web/e2e/serve.sh "$RUNNER_TEMP/e2e-state" 8791 > "$log" 2>&1 &
+          server=$!
+          until curl -fs -m 5 -o /dev/null "$E2E_BASE_URL/api/health"; do
+            if ! kill -0 "$server" 2>/dev/null || (( SECONDS > 180 )); then
+              echo "::error::The server did not answer $E2E_BASE_URL/api/health. Its log follows."
+              cat "$log"
+              exit 1
+            fi
+            sleep 1
+          done
+      - name: Run the browser tests
+        run: pnpm --filter @projektor/web test:e2e --project=${{ matrix.project }}
+      - name: Keep the report, traces and server log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-tests-${{ matrix.project }}-${{ github.run_attempt }}
+          path: |
+            apps/web/playwright-report
+            apps/web/test-results
+            apps/web/serve.log
+          retention-days: 5
+
+# The long @long freeze tests (PROJ-310) are not run here: 'pnpm --filter @projektor/web test:e2e:long'

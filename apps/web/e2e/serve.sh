@@ -14,7 +14,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 
 # The settings pages need a workspace slug, and take it from the hostname unless one is
 # built in. 127.0.0.1 has none; the fixtures swap in the run's own workspace.
-PUBLIC_WORKSPACE_SLUG=projektor "$ROOT/scripts/build-release.sh" v0.0.0-e2e
+PUBLIC_WORKSPACE_SLUG=projektor bash "$ROOT/scripts/build-release.sh" v0.0.0-e2e
 
 rm -rf "$STATE/vendor"
 cp -r "$ROOT/dist/release-stage" "$STATE/vendor"

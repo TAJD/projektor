@@ -2,12 +2,8 @@
 
 End-to-end tests for the web app (board, issues, wiki, sprints, epics, groups, sharing,
 settings and mobile layouts; one `*.spec.ts` per area). They target a **dev
-instance**, either the [local stack](#running-against-a-local-stack) or a deployment, and
-don't run in CI.
-
-> **Status (run 2026-12-23, `serve.sh` stack):** `desktop` and `mobile` pass. `mobile-webkit`
-> runs only in Linux ([why](#projects)) and was not run that day. See
-> [What was executed](#what-was-executed-vs-what-needs-a-live-run).
+instance**, either the [local stack](#running-against-a-local-stack) or a deployment. CI
+runs them against the local stack on every pull request ([In CI](#in-ci)).
 
 ---
 
@@ -89,6 +85,22 @@ pnpm --filter @projektor/web exec playwright show-report
 
 ---
 
+## In CI
+
+The **Browser tests** job in `.github/workflows/ci.yml` runs on every pull request, and
+again before a release (`release.yml` calls `ci.yml`). There is one job per project
+(`desktop`, `mobile`, `mobile-webkit`), side by side, each with its own `serve.sh` server
+and database. It runs everything except `@long`, with no retries and no secrets.
+
+When a job fails, it keeps the HTML report, the traces and the server log for 5 days, as the
+artifact `browser-tests-<project>-<attempt>`. To read a trace, download the artifact and run:
+
+```bash
+pnpm --filter @projektor/web exec playwright show-report <artifact>/playwright-report
+```
+
+---
+
 ## Long-running tests (`@long`)
 
 `editor-freeze.spec.ts` (PROJ-310) drives sustained, bursty typing into the
@@ -108,9 +120,7 @@ Tests tagged `@long` in their title are excluded from `test:e2e`
 Follow this convention for any future long-running test: put `@long`
 literally in the test title.
 
-Not run in CI (same reason as the rest of the suite — no live
-`E2E_BASE_URL` deployment is available there); run manually or on a
-schedule against a dev deployment.
+Not run in CI; run them by hand.
 
 ---
 
@@ -193,8 +203,8 @@ It uses the same Playwright version as `apps/web`, passes the env vars through, 
 failure artifacts to `apps/web/test-results`. It works on Linux and macOS too, but there
 you can run `--project=mobile-webkit` directly.
 
-Other config: one worker, serial; no retries locally, 1 in CI; trace on first retry;
-screenshot on failure; HTML reporter. The only in-spec project filter is `editor-freeze`
+Other config: one worker, serial; no retries; a trace is kept for each failed test;
+screenshot on failure; list and HTML reporters. The only in-spec project filter is `editor-freeze`
 (desktop only).
 
 **Mobile only** and **desktop** in the table below mean the `@mobile` and `@desktop` tags.
@@ -258,19 +268,21 @@ seeded drag issue.
 
 ## What was executed vs. what needs a live run
 
-Last full run: 2026-12-23, against `serve.sh` on Windows, not against a deployment: three
-runs in a row on one database, no retries, 2.5 to 3.5 minutes each, with the same counts.
+Counts on 2026-12-23, from CI (Linux, `serve.sh`), not from a deployment:
 
 | Project | Passed | Failed | Skipped |
 |---|---|---|---|
-| desktop and mobile (Chromium) | 85 | 0 | 6 |
+| desktop | 34 | 0 | 3 |
+| mobile | 51 | 0 | 3 |
+| mobile-webkit | 38 | 0 | 16 |
 
-`@long` (`editor-freeze`, 2 tests) passed in a separate 6 minute run.
+`@long` (`editor-freeze`, 2 tests) passed in a separate 6 minute run on Windows.
 
 - **Skipped, by design without the env vars:** `smoke` (needs the Access vars and
   `PROJEKTOR_API_TOKEN`) and `confinement` ×2 (needs `E2E_MEMBER_EMAIL` and
-  `E2E_MEMBER_TOKEN`).
-- **Not run:** `mobile-webkit`, and any run against a deployed instance.
+  `E2E_MEMBER_TOKEN`). `mobile-webkit` also skips the 13 touch tests in `touch-drag`,
+  which send touch input through Chromium's debugging protocol.
+- **Not run:** any run against a deployed instance.
 - **Not linted or type-checked:** `e2e/` is excluded by `biome.json` and by
   `apps/web/tsconfig.json`.
 
