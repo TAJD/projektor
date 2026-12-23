@@ -21,7 +21,13 @@ import {
   report,
   requiredChecks,
 } from './automation-api.ts';
-import { latestRelease, readAudit, releaseDue, releasePrState } from './security-release-lib.ts';
+import {
+  latestRelease,
+  readAudit,
+  releaseDue,
+  releasePrState,
+  withoutDocs,
+} from './security-release-lib.ts';
 
 // CI takes 8 to 17 minutes. The app token expires after an hour.
 const WAIT_MS = 45 * 60 * 1000;
@@ -32,13 +38,12 @@ const dryRun = env.DRY_RUN !== 'false';
 const git = (...args: string[]) =>
   execFileSync('git', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
 
-/** Audits a ref's lockfile without checking the ref out or installing it. */
+/** Audits what a release of this ref would ship, without checking the ref out or installing it. */
 function audit(ref: string) {
   const dir = mkdtempSync(join(tmpdir(), 'audit-'));
   try {
-    for (const file of ['package.json', 'pnpm-lock.yaml']) {
-      writeFileSync(join(dir, file), git('show', `${ref}:${file}`));
-    }
+    writeFileSync(join(dir, 'package.json'), git('show', `${ref}:package.json`));
+    writeFileSync(join(dir, 'pnpm-lock.yaml'), withoutDocs(git('show', `${ref}:pnpm-lock.yaml`)));
     // pnpm exits 1 when it finds advisories, so only the output says whether it worked.
     const { stdout } = spawnSync('pnpm audit --prod --json', {
       cwd: dir,
@@ -67,12 +72,16 @@ async function due() {
     mainVersion: JSON.parse(git('show', `${head}:apps/web/package.json`)).version,
     openReleasePrs: pulls
       .filter((p) => p.labels.some((l) => l.name === 'release'))
-      .map((p) => p.number),
+      .map((p) => ({ number: p.number, ticketed: p.labels.some((l) => l.name === MARKER) })),
     released: audit(lastTag),
     main: audit(head),
   });
 
   report(`## Security release${dryRun ? ' (dry run)' : ''}`);
+  if (decision.blocked) {
+    process.exitCode = 1;
+    return report(`Blocked: ${decision.reason}`);
+  }
   if (!decision.due) return report(`Not due: ${decision.reason}`);
   report(`Due: ${decision.reason}`);
   if (dryRun) return report('Would open a patch release PR and merge it when its checks pass.');
@@ -80,15 +89,18 @@ async function due() {
 }
 
 async function waitAndMerge(number: string, sha: string): Promise<string[]> {
-  const required = await requiredChecks();
   const deadline = Date.now() + WAIT_MS;
+  let required: string[] | undefined;
   for (;;) {
-    const { head } = await github<{ head: { sha: string } }>(`/pulls/${number}`);
-    const state = releasePrState(
-      { headSha: head.sha, checks: await checkRuns(sha) },
-      sha,
-      required,
-    );
+    let state: ReturnType<typeof releasePrState>;
+    try {
+      required ??= await requiredChecks();
+      const { head } = await github<{ head: { sha: string } }>(`/pulls/${number}`);
+      state = releasePrState({ headSha: head.sha, checks: await checkRuns(sha) }, sha, required);
+    } catch (err) {
+      // One failed read says nothing about the PR. The deadline still ends the wait.
+      state = { action: 'wait', reasons: [(err as Error).message] };
+    }
     if (state.action === 'stuck') return state.reasons;
     if (state.action === 'merge') {
       await github(`/pulls/${number}/merge`, {

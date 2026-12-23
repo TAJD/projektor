@@ -6,6 +6,7 @@ import {
 	releaseDue,
 	releasePrState,
 	renameUnreleased,
+	withoutDocs,
 } from "../../../../scripts/security-release-lib.ts";
 
 const audit = (...advisories: [id: string, severity: string][]) =>
@@ -58,16 +59,70 @@ describe("releaseDue", () => {
 		expect(due({ main: readAudit(audit(["GHSA-new", "high"])) }).due).toBe(true);
 	});
 
-	it("is not due while a release PR is open", () => {
-		const result = due({ openReleasePrs: [7] });
-		expect(result.due).toBe(false);
+	it("is not due, and not blocked, while a ticketed release PR is open", () => {
+		const result = due({ openReleasePrs: [{ number: 7, ticketed: true }] });
+		expect(result).toMatchObject({ due: false });
+		expect(result.blocked).toBeUndefined();
 		expect(result.reason).toContain("release PR #7 is already open");
 	});
 
-	it("is not due when main's version is ahead of the last tag", () => {
-		const result = due({ mainVersion: "1.2.10", lastTag: "v1.2.9" });
-		expect(result.due).toBe(false);
-		expect(result.reason).toContain("under way");
+	it.each([
+		["with a fix waiting", HIGH],
+		["with nothing to fix", []],
+	])("is blocked by an open release PR nobody was told about, %s", (_name, released) => {
+		const openReleasePrs = [
+			{ number: 7, ticketed: true },
+			{ number: 8, ticketed: false },
+		];
+		expect(due({ released, openReleasePrs })).toMatchObject({
+			due: false,
+			blocked: true,
+			reason: "release PR #8 is open and not ticketed: merge or close it",
+		});
+	});
+
+	it.each([
+		["with a fix waiting", HIGH],
+		["with nothing to fix", []],
+	])("is blocked when main is ahead of the tag with no release PR, %s", (_name, released) => {
+		const result = due({ released, mainVersion: "1.2.10", lastTag: "v1.2.9" });
+		expect(result).toMatchObject({ due: false, blocked: true });
+		expect(result.reason).toContain("never tagged");
+	});
+
+	it("is not blocked by a version ahead while its ticketed release PR is open", () => {
+		const result = due({ mainVersion: "1.2.4", openReleasePrs: [{ number: 7, ticketed: true }] });
+		expect(result.blocked).toBeUndefined();
+	});
+});
+
+describe("withoutDocs", () => {
+	const lockfile = (eol: string, ...importers: string[]) =>
+		[
+			"importers:",
+			"",
+			...importers.flatMap((name) => [
+				`  ${name}:`,
+				"    dependencies:",
+				"      lodash:",
+				"        version: 4.17.15",
+				"",
+			]),
+			"packages:",
+			"",
+			"  lodash@4.17.15:",
+			"    resolution: {}",
+		].join(eol);
+
+	it.each(["\n", "\r\n"])("removes only the docs importer, with %j line endings", (eol) => {
+		expect(withoutDocs(lockfile(eol, "apps/api", "apps/docs", "apps/web"))).toBe(
+			lockfile(eol, "apps/api", "apps/web")
+		);
+	});
+
+	it("leaves a lockfile without a docs importer alone", () => {
+		const text = lockfile("\n", "apps/docs-api", "apps/web");
+		expect(withoutDocs(text)).toBe(text);
 	});
 });
 

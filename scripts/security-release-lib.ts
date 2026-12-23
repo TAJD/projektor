@@ -33,6 +33,14 @@ export function readAudit(output: string): Advisory[] {
   });
 }
 
+/**
+ * The lockfile without the docs site, which a release does not pack (scripts/build-release.sh).
+ * The audit's paths can't be filtered instead: it names only one path to each version, so a
+ * version the app shares with the docs can look like the docs' alone.
+ */
+export const withoutDocs = (lockfile: string) =>
+  lockfile.replace(/^ {2}apps\/docs:\r?\n(?:(?: {4}.*)?\r?\n)*/m, '');
+
 const RELEASE_TAG = /^v(\d+)\.(\d+)\.(\d+)$/;
 
 const compareVersions = (a: string, b: string) => {
@@ -47,10 +55,22 @@ export const latestRelease = (tags: string[]) =>
 export function releaseDue(input: {
   lastTag: string;
   mainVersion: string;
-  openReleasePrs: number[];
+  openReleasePrs: { number: number; ticketed: boolean }[];
   released: Advisory[];
   main: Advisory[];
-}): { due: boolean; reason: string } {
+}): { due: boolean; blocked?: true; reason: string } {
+  // Both would otherwise stop every later release without anyone being told.
+  const blocked = (reason: string) => ({ due: false, blocked: true as const, reason });
+  const unticketed = input.openReleasePrs.filter((p) => !p.ticketed).map((p) => `#${p.number}`);
+  if (unticketed.length > 0) {
+    return blocked(`release PR ${unticketed.join(', ')} is open and not ticketed: merge or close it`);
+  }
+  const prs = input.openReleasePrs.map((p) => `#${p.number}`).join(', ');
+  if (!prs && compareVersions(input.mainVersion, input.lastTag) > 0) {
+    return blocked(
+      `main is at ${input.mainVersion}, ahead of ${input.lastTag}, with no release PR open: was it never tagged?`,
+    );
+  }
   const open = new Set(input.main.map((a) => a.id));
   const fixed = input.released.filter((a) => !open.has(a.id));
   if (fixed.length === 0) {
@@ -58,12 +78,7 @@ export function releaseDue(input: {
   }
   const list = fixed.map((a) => `${a.id} (${a.module}, ${a.severity})`).join(', ');
   const no = (why: string) => ({ due: false, reason: `${why}; fixed since ${input.lastTag}: ${list}` });
-  if (input.openReleasePrs.length > 0) {
-    return no(`release PR #${input.openReleasePrs.join(', #')} is already open`);
-  }
-  if (compareVersions(input.mainVersion, input.lastTag) > 0) {
-    return no(`main is already at ${input.mainVersion}, so a release is under way`);
-  }
+  if (prs) return no(`release PR ${prs} is already open`);
   return { due: true, reason: `fixed since ${input.lastTag}: ${list}` };
 }
 

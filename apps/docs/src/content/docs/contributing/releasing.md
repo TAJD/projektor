@@ -46,14 +46,18 @@ without them a run with a stuck PR fails.
 
 After the merge job, the same workflow releases a patch if `pnpm audit --prod` reports a high
 or critical advisory for the last `vX.Y.Z` tag's lockfile that it no longer reports for
-`main`'s. It opens the release PR, waits up to 45 minutes for the required checks and
-squash-merges it. The release then waits for the `production-release` approval as usual.
-Everything unreleased on `main` ships with it.
+`main`'s. The docs site is left out of both, because a release doesn't pack it. It opens the
+release PR, waits up to 45 minutes for the required checks and squash-merges it. The release
+then waits for the `production-release` approval as usual. Everything unreleased on `main`
+ships with it.
 
-Nothing is released while a release PR is open or `main`'s version is ahead of the last tag.
-If the audit can't be read, the run fails. If the release PR's checks fail or don't finish in
-time, the run fails and files one ticket, as for a stuck Dependabot PR. Later runs leave that
-PR alone: merge or close it by hand.
+If the release PR's checks fail or don't finish in time, or GitHub refuses the merge, the run
+fails and files one ticket, as for a stuck Dependabot PR. Nothing more is released while that
+PR is open: merge or close it by hand.
+
+The run also fails if the audit can't be read, if a release PR is open without the
+`stuck-ticketed` label (including one you started by hand and haven't merged), or if `main`'s
+version is ahead of the last tag with no release PR open.
 
 To preview a run, start the workflow by hand with `dry_run` left on. To pause it, disable
 the workflow in the Actions tab.

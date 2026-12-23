@@ -81,7 +81,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: '22.22.2'
+          node-version: '22.24.0'
 
       - name: Compare advisories with the last release
         id: due
@@ -122,7 +122,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: '22.22.2'
+          node-version: '22.24.0'
 
       - name: Merge when green
         env:
