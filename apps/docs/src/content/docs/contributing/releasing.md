@@ -48,7 +48,8 @@ After the merge job, the same workflow releases a patch if `pnpm audit --prod` r
 or critical advisory for the last `vX.Y.Z` tag's lockfile that it no longer reports for
 `main`'s. The docs site is left out of both, because a release doesn't pack it. It opens the
 release PR, waits up to 45 minutes for the required checks and squash-merges it. The release
-then waits for the `production-release` approval as usual. Everything unreleased on `main`
+then waits for the `production-release` approval, unless [the switch below](#releasing-without-approval)
+is on and it passes every rule. Everything unreleased on `main`
 ships with it.
 
 If the release PR's checks fail or don't finish in time, or GitHub refuses the merge, the run
@@ -61,6 +62,33 @@ version is ahead of the last tag with no release PR open.
 
 To preview a run, start the workflow by hand with `dry_run` left on. To pause it, disable
 the workflow in the Actions tab.
+
+## Releasing without approval
+
+`release.yml` judges every release after its CI gate and writes each rule, passed or failed,
+to the run summary. It skips the approval only if the repository variable
+`AUTO_SECURITY_RELEASE` is `true` and all of these hold, compared with the highest `vX.Y.Z`
+tag below the new one:
+
+1. A pushed tag one patch above the last, whose GitHub Release was published, with no
+   deployment to `security-release` in the past 24 hours.
+2. The only changes are `package.json` files (versions of dependencies and of the package,
+   `pnpm.overrides` and `engines`), `pnpm-lock.yaml`, docs, tests, and workflows other than
+   `release.yml`.
+3. It fixes a high or critical advisory and brings in no new one, audited as above.
+4. Every new package version in the lockfile is from the npm registry, was published at least
+   3 days ago, stays on a major version the last release had (for 0.x, a minor version), and
+   adds no install script. A package the last release didn't have fails this rule.
+
+Anything that fails or can't be read means the release waits for `production-release`, as it
+does if the deciding job itself fails. A failed CI gate stops the release either way.
+
+Expect approval often: a fix that adds a package (a new platform binary, say) or moves a 0.x
+dependency to a new minor version fails rule 4.
+
+**To turn it on**, create the environment `security-release`, limited to `v*` tags and with no
+reviewer, then set the variable. **To turn it off**, delete the variable or set it to anything
+other than `true`. That affects releases that have not yet reached the release job.
 
 ## What ships
 

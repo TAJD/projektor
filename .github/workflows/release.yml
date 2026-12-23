@@ -23,11 +23,43 @@ jobs:
     name: Release gate
     uses: ./.github/workflows/ci.yml
 
-  release:
-    name: Build & publish release artifact
+  # Decides whether this is a security patch that may skip the approval (PROJ-1047). The
+  # rules are in scripts/release-approval-lib.ts and the releasing docs.
+  approval:
+    name: Decide whether approval is needed
     needs: ci
     runs-on: ubuntu-latest
-    environment: production-release
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      deployments: read
+    outputs:
+      auto: ${{ steps.decide.outputs.auto }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # the last release's tag
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4   # for pnpm audit; nothing is installed
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.24.0'   # pinned; keep in step with ci.yml
+      - name: Decide
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AUTO_SECURITY_RELEASE: ${{ vars.AUTO_SECURITY_RELEASE }}
+        run: node scripts/release-approval.ts
+
+  release:
+    name: Build & publish release artifact
+    needs: [ci, approval]
+    # A failed or skipped approval job must not block a release approved by hand, so this
+    # replaces the default success() and requires only the CI gate.
+    if: ${{ !cancelled() && needs.ci.result == 'success' }}
+    runs-on: ubuntu-latest
+    # Only a successful decision, with the switch on, reaches the environment with no reviewer.
+    environment: ${{ vars.AUTO_SECURITY_RELEASE == 'true' && needs.approval.result == 'success' && needs.approval.outputs.auto == 'true' && 'security-release' || 'production-release' }}
     env:
       VERSION: ${{ github.event.inputs.version || github.ref_name }}
     steps:

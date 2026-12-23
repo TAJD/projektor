@@ -7,10 +7,7 @@
 // BASE_REF and HEAD_REF compare two other refs, in a dry run only.
 // `merge` waits for the release PR's checks, then merges it or files a ticket.
 
-import { execFileSync, spawnSync } from 'node:child_process';
-import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { appendFileSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
 import {
   checkRuns,
@@ -21,41 +18,14 @@ import {
   report,
   requiredChecks,
 } from './automation-api.ts';
-import {
-  latestRelease,
-  readAudit,
-  releaseDue,
-  releasePrState,
-  withoutDocs,
-} from './security-release-lib.ts';
+import { audit, git } from './security-audit.ts';
+import { latestRelease, releaseDue, releasePrState } from './security-release-lib.ts';
 
 // CI takes 8 to 17 minutes. The app token expires after an hour.
 const WAIT_MS = 45 * 60 * 1000;
 
 const env = process.env;
 const dryRun = env.DRY_RUN !== 'false';
-
-const git = (...args: string[]) =>
-  execFileSync('git', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
-
-/** Audits what a release of this ref would ship, without checking the ref out or installing it. */
-function audit(ref: string) {
-  const dir = mkdtempSync(join(tmpdir(), 'audit-'));
-  try {
-    writeFileSync(join(dir, 'package.json'), git('show', `${ref}:package.json`));
-    writeFileSync(join(dir, 'pnpm-lock.yaml'), withoutDocs(git('show', `${ref}:pnpm-lock.yaml`)));
-    // pnpm exits 1 when it finds advisories, so only the output says whether it worked.
-    const { stdout } = spawnSync('pnpm audit --prod --json', {
-      cwd: dir,
-      shell: true,
-      encoding: 'utf8',
-      maxBuffer: 64 * 1024 * 1024,
-    });
-    return readAudit(stdout);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-}
 
 async function due() {
   if ((env.BASE_REF || env.HEAD_REF) && !dryRun) {
