@@ -303,6 +303,15 @@ export const FK_CLEANUP_ALLOWLIST: Record<string, FkCleanupEntry> = {
 	"wip_cap_denials -> workspaces (CASCADE)": {
 		cleanedBy: ["services/workspaces.ts#WORKSPACE_CLEANUP_SQL"],
 	},
+	"workspace_access_requests -> users (CASCADE)": {
+		guarded: "users are never deleted: removeMember only removes the workspace membership row",
+	},
+	"workspace_access_requests -> users (SET NULL)": {
+		guarded: "users are never deleted: removeMember only removes the workspace membership row",
+	},
+	"workspace_access_requests -> workspaces (CASCADE)": {
+		cleanedBy: ["services/workspaces.ts#WORKSPACE_CLEANUP_SQL"],
+	},
 	"workspace_members -> users (CASCADE)": {
 		guarded: "users are never deleted: removeMember only removes the workspace membership row",
 	},
