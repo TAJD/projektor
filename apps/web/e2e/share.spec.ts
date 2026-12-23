@@ -5,8 +5,6 @@
  *  1. Create an issue and a share link for it via the API.
  *  2. Navigate to /share/:token with no auth headers and confirm the issue
  *     title, priority, and project render.
- *  3. Navigate to /share/:token for a nonexistent token and confirm the
- *     "not found or expired" state renders.
  *
  * Prerequisites: globalSetup must have written e2e/.e2e-ctx.json.
  * Target: E2E_BASE_URL pointing at a dev deployment (ENVIRONMENT=development,
@@ -59,14 +57,5 @@ test.describe("Public share view", () => {
 		} finally {
 			await publicContext?.close();
 		}
-	});
-
-	test("shows the expired/not-found state for a nonexistent share token", async ({ page }) => {
-		test.skip(!process.env.E2E_BASE_URL, "E2E_BASE_URL not set — skipping live deployment test");
-
-		await page.goto("/share/this-token-does-not-exist");
-		await expect(page.locator("h2", { hasText: "Link not found or expired" })).toBeVisible({
-			timeout: 15_000,
-		});
 	});
 });

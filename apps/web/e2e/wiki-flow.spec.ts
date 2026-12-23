@@ -174,7 +174,7 @@ test.describe("Wiki editor — mobile layout (375×812)", () => {
 // drawer behind a "Pages" trigger, and the action row collapsed to
 // Edit + a "More page actions" overflow menu (since extended to every screen size, so
 // Delete never sits beside Edit).
-test.describe("Wiki reader — mobile layout (PROJ-664)", () => {
+test.describe("Wiki reader — mobile layout (PROJ-664)", { tag: "@mobile" }, () => {
 	test("article renders without horizontal scroll and the h1 is visible without scrolling, at 375×667 and 390×844", async ({
 		page,
 	}) => {

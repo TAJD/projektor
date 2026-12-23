@@ -14,7 +14,7 @@ docker run --rm --ipc=host \
 	-v "$repo/apps/web/test-results:/tmp/web/test-results" \
 	-e E2E_BASE_URL="$base_url" \
 	-e PUBLIC_WORKSPACE_SLUG -e CF_ACCESS_CLIENT_ID -e CF_ACCESS_CLIENT_SECRET \
-	-e PROJEKTOR_API_TOKEN -e E2E_MEMBER_EMAIL -e E2E_MEMBER_TOKEN \
+	-e PROJEKTOR_API_TOKEN \
 	"mcr.microsoft.com/playwright:v$version-noble" \
 	bash -c '
 		set -e

@@ -135,5 +135,3 @@ jobs:
             apps/web/test-results
             apps/web/serve.log
           retention-days: 5
-
-# The long @long freeze tests (PROJ-310) are not run here: 'pnpm --filter @projektor/web test:e2e:long'
