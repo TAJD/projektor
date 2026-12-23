@@ -29,7 +29,14 @@
       "esbuild",
       "workerd",
       "sharp"
-    ]
+    ],
+    "overrides": {
+      "@cloudflare/vitest-pool-workers>zod": "^4.6.6",
+      "css-select>domutils": "^4.1.0",
+      "miniflare>sharp": "^0.35.5",
+      "miniflare>undici": "^7.30.1",
+      "miniflare>ws": "^8.23.0"
+    }
   },
   "engines": {
     "node": ">=22.19",
