@@ -3,7 +3,7 @@ import type { Env } from "@projektor/types";
 import { and, eq } from "drizzle-orm";
 import { setBounded } from "../lib/bounded-map";
 import { ConflictError } from "./errors";
-import { createWorkspace } from "./workspaces";
+import { createWorkspace, deleteGroupRowsOfNonMember } from "./workspaces";
 
 // PROJ-436: an owner's explicit removeMember call is durable — provisioning must not
 // re-add a tombstoned (workspace, user) pair, even though ADMIN_EMAILS / AUTO_JOIN_ROLE /
@@ -115,6 +115,30 @@ function resolveDomainMapping(
 	return parseDomainMap(raw).get(email.slice(at + 1).toLowerCase()) ?? null;
 }
 
+// PROJ-1233: group rows left by an earlier removal must not give a new member old access.
+// Reads first so that an existing member costs no write.
+async function joinWorkspace(
+	db: D1Database,
+	workspaceId: string,
+	userId: string,
+	role: Role
+): Promise<void> {
+	const member = await db
+		.prepare("SELECT 1 FROM workspace_members WHERE workspace_id = ? AND user_id = ?")
+		.bind(workspaceId, userId)
+		.first();
+	if (member) return;
+	await db.batch([
+		deleteGroupRowsOfNonMember(db, workspaceId, userId),
+		db
+			.prepare(
+				`INSERT INTO workspace_members (workspace_id, user_id, role, joined_at) VALUES (?, ?, ?, ?)
+				 ON CONFLICT (workspace_id, user_id) DO NOTHING`
+			)
+			.bind(workspaceId, userId, role, Math.floor(Date.now() / 1000)),
+	]);
+}
+
 /**
  * Make `user` an `owner` of the given workspace, whether or not they're already a member.
  *
@@ -126,19 +150,22 @@ function resolveDomainMapping(
  */
 async function grantOwner(
 	orm: ReturnType<typeof drizzle>,
+	db: D1Database,
 	workspaceId: string,
 	userId: string
 ): Promise<void> {
 	// PROJ-436: an owner who was explicitly removed from this workspace stays removed,
 	// even though they're still an admin instance-wide.
 	if (await isRemovalTombstoned(orm, workspaceId, userId)) return;
-	await orm
-		.insert(schema.workspaceMembers)
-		.values({ workspaceId, userId, role: "owner", joinedAt: Math.floor(Date.now() / 1000) })
-		.onConflictDoUpdate({
-			target: [schema.workspaceMembers.workspaceId, schema.workspaceMembers.userId],
-			set: { role: "owner" },
-		});
+	await db.batch([
+		deleteGroupRowsOfNonMember(db, workspaceId, userId),
+		db
+			.prepare(
+				`INSERT INTO workspace_members (workspace_id, user_id, role, joined_at) VALUES (?, ?, 'owner', ?)
+				 ON CONFLICT (workspace_id, user_id) DO UPDATE SET role = 'owner'`
+			)
+			.bind(workspaceId, userId, Math.floor(Date.now() / 1000)),
+	]);
 }
 
 /**
@@ -188,13 +215,13 @@ async function provisionAdmin(
 			.from(schema.workspaces)
 			.where(eq(schema.workspaces.slug, slug))
 			.get();
-		if (created) await grantOwner(orm, created.id, user.id);
+		if (created) await grantOwner(orm, env.DB, created.id, user.id);
 	}
 
 	// Admins own every workspace, including migrated ones they didn't create. The role here
 	// only decides whether a write is worth issuing; grantOwner is correct either way.
 	for (const w of rows) {
-		if (w.role !== "owner") await grantOwner(orm, w.id, user.id);
+		if (w.role !== "owner") await grantOwner(orm, env.DB, w.id, user.id);
 	}
 }
 
@@ -325,15 +352,7 @@ async function runProvisioning(env: Env, user: { id: string; email: string }): P
 		if (!ws) return false; // mapped workspace doesn't exist yet — nothing to join
 		// PROJ-436: a removed user's domain mapping no longer re-adds them to this workspace.
 		if (await isRemovalTombstoned(orm, ws.id, user.id)) return true;
-		await orm
-			.insert(schema.workspaceMembers)
-			.values({
-				workspaceId: ws.id,
-				userId: user.id,
-				role: mapped.role,
-				joinedAt: Math.floor(Date.now() / 1000),
-			})
-			.onConflictDoNothing();
+		await joinWorkspace(env.DB, ws.id, user.id, mapped.role);
 		return true;
 	}
 
@@ -350,15 +369,7 @@ async function runProvisioning(env: Env, user: { id: string; email: string }): P
 
 	// PROJ-436: a removed user isn't auto-rejoined to the default workspace.
 	if (await isRemovalTombstoned(orm, ws.id, user.id)) return true;
-	await orm
-		.insert(schema.workspaceMembers)
-		.values({
-			workspaceId: ws.id,
-			userId: user.id,
-			role,
-			joinedAt: Math.floor(Date.now() / 1000),
-		})
-		.onConflictDoNothing();
+	await joinWorkspace(env.DB, ws.id, user.id, role);
 	return true;
 }
 
@@ -398,15 +409,7 @@ export async function provisionPublicViewer(
 		.get();
 	if (!ws) return;
 
-	await orm
-		.insert(schema.workspaceMembers)
-		.values({
-			workspaceId: ws.id,
-			userId: user.id,
-			role: "viewer",
-			joinedAt: Math.floor(Date.now() / 1000),
-		})
-		.onConflictDoNothing();
+	await joinWorkspace(env.DB, ws.id, user.id, "viewer");
 
 	const now = Math.floor(Date.now() / 1000);
 	await orm

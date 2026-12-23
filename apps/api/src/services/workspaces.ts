@@ -166,7 +166,7 @@ export async function inviteMember(ctx: ServiceCtx, input: unknown) {
 
 	// PROJ-1226: group rows left by an earlier removal must not restore access.
 	await ctx.db.batch([
-		deleteGroupRowsOfNonMember(ctx, user.id),
+		deleteGroupRowsOfNonMember(ctx.db, ctx.workspaceId, user.id),
 		ctx.db
 			.prepare(
 				"INSERT INTO workspace_members (workspace_id, user_id, role, joined_at) VALUES (?, ?, ?, ?)"
@@ -196,15 +196,15 @@ function keepsAnOwner(ctx: ServiceCtx, userId: string) {
 const LAST_OWNER = "A workspace must keep at least one owner";
 
 // Guarded on the membership row, so a refused removal in the same batch deletes nothing.
-function deleteGroupRowsOfNonMember(ctx: ServiceCtx, userId: string) {
-	return ctx.db
+export function deleteGroupRowsOfNonMember(db: D1Database, workspaceId: string, userId: string) {
+	return db
 		.prepare(
 			`DELETE FROM user_group_members
 			 WHERE user_id = ?1
 			   AND group_id IN (SELECT id FROM user_groups WHERE workspace_id = ?2)
 			   AND NOT EXISTS (SELECT 1 FROM workspace_members WHERE workspace_id = ?2 AND user_id = ?1)`
 		)
-		.bind(userId, ctx.workspaceId);
+		.bind(userId, workspaceId);
 }
 
 // Workspace-scoped tokens only: a user-scoped token may serve other workspaces.
@@ -237,7 +237,7 @@ export async function removeMember(ctx: ServiceCtx, targetUserId: string) {
 		.toSQL();
 	const [result] = await ctx.db.batch([
 		ctx.db.prepare(removal.sql).bind(...removal.params),
-		deleteGroupRowsOfNonMember(ctx, targetUserId),
+		deleteGroupRowsOfNonMember(ctx.db, ctx.workspaceId, targetUserId),
 		...deleteTokensOfNonMember(ctx, targetUserId),
 	]);
 	if (result.meta.changes === 0 && (await orm.$count(schema.workspaceMembers, target)) > 0) {

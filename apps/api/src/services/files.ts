@@ -8,8 +8,8 @@ import {
 } from "../schemas/files";
 import {
 	canWriteProject,
+	effectiveProjectRole,
 	isWorkspaceAdmin,
-	requireProjectAccess,
 	visibleProjectSqlFragment,
 } from "./access";
 import {
@@ -89,11 +89,15 @@ async function resolveEntityId(
  * and requires the caller both to see it and to hold write rights inside it — planting an
  * attachment on an issue in a project you were never granted is the write-side half of
  * the same hole. An entity_id that resolves to nothing falls to `requireAttachmentWrite`.
+ *
+ * PROJ-1233: an entity the caller can't see answers exactly like one that doesn't exist. A
+ * "new" target is caller-supplied, so a viewer gets that answer for an unknown id too.
  */
 async function assertEntityWritable(
 	ctx: ServiceCtx,
 	entityType: "issue" | "wiki_page",
-	entityId: string
+	entityId: string,
+	target: "new" | "existing"
 ): Promise<void> {
 	const table = entityType === "issue" ? "issues" : "wiki_pages";
 	const row = await ctx.db
@@ -101,14 +105,17 @@ async function assertEntityWritable(
 		.bind(entityId, ctx.workspaceId)
 		.first<{ project_id: string | null }>();
 
-	if (!row) return requireAttachmentWrite(ctx);
+	if (!row) {
+		if (target === "new" && ctx.role === "viewer") throw new NotFoundError("Not found");
+		return requireAttachmentWrite(ctx);
+	}
 	if (row.project_id === null) {
-		if (!isWorkspaceAdmin(ctx.role)) throw new ForbiddenError("Insufficient permissions");
+		if (!isWorkspaceAdmin(ctx.role)) throw new NotFoundError("Not found");
 		return;
 	}
-	if (!canWriteProject(await requireProjectAccess(ctx, row.project_id))) {
-		throw new ForbiddenError("Insufficient permissions");
-	}
+	const role = await effectiveProjectRole(ctx, row.project_id);
+	if (role === null) throw new NotFoundError("Not found");
+	if (!canWriteProject(role)) throw new ForbiddenError("Insufficient permissions");
 }
 
 export interface AttachmentDto {
@@ -225,7 +232,7 @@ export async function createLinkAttachment(
 	const data = parsed.data;
 
 	const entityId = await resolveEntityId(ctx, data.entityType, data.entityId);
-	await assertEntityWritable(ctx, data.entityType, entityId);
+	await assertEntityWritable(ctx, data.entityType, entityId, "new");
 
 	if (data.kind === "wiki_ref") {
 		// PROJ-311: getWikiPage enforces project-grant visibility, not just existence —
@@ -277,11 +284,19 @@ async function workspaceStorageUsageBytes(ctx: ServiceCtx): Promise<number> {
 	return row?.total ?? 0;
 }
 
-/** Validates size/type/quota for a would-be upload; throws the matching typed error. */
+/** Checks target access, size, type and quota before any bytes are stored. */
 export async function assertUploadAllowed(
 	ctx: ServiceCtx,
-	params: Readonly<{ size: number; contentType: string; quotaBytes?: number }>
+	params: Readonly<{
+		entityType: "issue" | "wiki_page";
+		entityId: string;
+		size: number;
+		contentType: string;
+		quotaBytes?: number;
+	}>
 ): Promise<void> {
+	const entityId = await resolveEntityId(ctx, params.entityType, params.entityId);
+	await assertEntityWritable(ctx, params.entityType, entityId, "new");
 	if (params.size > MAX_UPLOAD_SIZE) {
 		throw new PayloadTooLargeError("File too large (max 50 MB)");
 	}
@@ -304,7 +319,7 @@ export async function recordUpload(ctx: ServiceCtx, input: unknown): Promise<{ i
 	const { entityType, filename, contentType, size, r2Key } = parsed.data;
 
 	const entityId = await resolveEntityId(ctx, entityType, parsed.data.entityId);
-	await assertEntityWritable(ctx, entityType, entityId);
+	await assertEntityWritable(ctx, entityType, entityId, "new");
 
 	const id = crypto.randomUUID();
 	const now = Math.floor(Date.now() / 1000);
@@ -403,7 +418,7 @@ export async function deleteAttachment(
 		.first<{ r2_key: string; entity_type: "issue" | "wiki_page"; entity_id: string }>();
 
 	if (!row) throw new NotFoundError("Not found");
-	await assertEntityWritable(ctx, row.entity_type, row.entity_id);
+	await assertEntityWritable(ctx, row.entity_type, row.entity_id, "existing");
 
 	await ctx.db.prepare("DELETE FROM attachments WHERE id = ?").bind(parsed.data.id).run();
 
