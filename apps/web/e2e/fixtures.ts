@@ -13,6 +13,9 @@ export function readCtx(): E2EContext {
 }
 
 export const test = base.extend<{ ctx: E2EContext }>({
+	// Requests that go through the app's service worker skip `context.route` below, so
+	// they would reach the workspace named in the build instead of this run's.
+	serviceWorkers: "block",
 	ctx: async ({}, use) => {
 		await use(readCtx());
 	},

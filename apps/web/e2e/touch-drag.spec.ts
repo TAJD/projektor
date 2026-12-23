@@ -226,7 +226,7 @@ test.describe("Touch drag to reorder (390×844)", { tag: "@mobile" }, () => {
 
 			await expect.poll(() => order(page)).toEqual([before[2], before[0], before[1]]);
 			expect(await selectedText(page)).toBe("");
-			await expect(page).toHaveURL(/\/issues\?/);
+			await expect(page).toHaveURL(/\/issues\/?\?/);
 		});
 
 		test(`${view}: a swipe that starts on a row scrolls and moves nothing`, async ({
@@ -285,7 +285,7 @@ test.describe("Touch drag to reorder (390×844)", { tag: "@mobile" }, () => {
 			await expect(ghost).toHaveCount(0);
 			expect(await selectedText(page)).toBe("");
 			expect(writes).toEqual([]);
-			await expect(page).toHaveURL(/\/issues\?/);
+			await expect(page).toHaveURL(/\/issues\/?\?/);
 		});
 	}
 
@@ -448,7 +448,7 @@ test.describe("Mouse drag to reorder (1280px)", { tag: "@desktop" }, () => {
 		await mouseDrag(page, await center(item(page, last)), await center(item(page, first)));
 		await saved;
 		await expect.poll(() => order(page)).toEqual([before[2], before[0], before[1]]);
-		await expect(page).toHaveURL(/\/issues\?/);
+		await expect(page).toHaveURL(/\/issues\/?\?/);
 
 		const inProgress = page.locator('[aria-label="In Progress column"]');
 		const patch = page.waitForRequest(

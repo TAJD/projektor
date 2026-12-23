@@ -107,9 +107,9 @@ pnpm --filter @projektor/web exec vitest run src/islands/ProjectNav.test.tsx
 
 ## E2E testing (`apps/web/e2e`, Playwright)
 
-Targets `E2E_BASE_URL`: a dev deployment, or a local stack (`astro dev` proxying to
-`wrangler dev` through `PROJEKTOR_DEV_API`). It isn't run in CI, so run it by hand. The
-per-spec table, the local-stack commands, the rate-limit setting a run needs, setup and
+Targets `E2E_BASE_URL`: a dev deployment, or a local stack that serves the release build
+with `wrangler dev` (`apps/web/e2e/serve.sh`). It isn't run in CI, so run it by hand. The
+per-spec table, the local-stack commands, the settings a run needs, setup and
 environment variables are in
 [`apps/web/e2e/README.md`](https://github.com/TAJD/projektor/blob/main/apps/web/e2e/README.md).
 

@@ -69,7 +69,9 @@ test.describe("Settings → API Tokens page", () => {
 		// Step 4: Revoke the token
 		// -----------------------------------------------------------------------
 		await tokenRow.locator("button", { hasText: "Revoke" }).click();
-		await tokenRow.locator("button", { hasText: "Yes" }).click();
+		const confirm = page.getByRole("dialog", { name: "Revoke token?" });
+		await expect(confirm).toContainText(tokenName);
+		await confirm.getByRole("button", { name: "Yes" }).click();
 
 		await expect(tokenRow).toHaveCount(0, { timeout: 10_000 });
 	});
