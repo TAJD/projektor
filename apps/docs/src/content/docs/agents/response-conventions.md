@@ -26,13 +26,13 @@ Issues and comments record how their author signed in when they wrote them:
 - `agent`: an API token or an OAuth grant. A grant is `agent` even when a person approved its consent screen: the grant, not the person, made the call.
 - `null`: written before Projektor recorded it. It is never guessed.
 
-A person and their agents often share one user, so `author_kind`, not the author's name, is how to tell a reply typed in the web app from an agent's comment.
+A person and their agents often share one user, so `author_kind` and the write-time `agentName` / `agent_name` snapshot show whether a human or a specific agent session or token acted on the account's behalf.
 
 | Where | Shape |
 | --- | --- |
 | Issues in the `full` view (`get_issue`, `get_issues`) | `author_kind`, dropped when null |
-| `list_comments` (every view, and REST `GET /api/issues/:id/comments`) | `author_kind` on every comment, `null` included |
-| `list_project_activity` (and REST `GET /api/projects/:id/activity`) | `author_kind` on every `issue_created` and `issue_commented` item, `null` included |
+| `list_comments` (every view, and REST `GET /api/issues/:id/comments`) | `author_kind` on every comment (`null` included); `agentName` (MCP slim) / `agent_name` (REST & verbose) when present |
+| `list_project_activity` (and REST `GET /api/projects/:id/activity`) | `actor_name` when present; `author_kind` (`null` included) and `agent_name` (when present) on `issue_created`, `issue_commented`, and `issue_status_changed` |
 
 ## `view=summary|full`
 

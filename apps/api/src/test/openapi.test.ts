@@ -25,9 +25,12 @@ const HAND_WRITTEN: Record<string, string> = {
 	"GET /auth/me": "infrastructure: browser session identity",
 	"GET /api/openapi.json": "infrastructure: this spec",
 	"POST /auth/tokens": "tokens: personal access tokens are minted in the UI",
+	"PATCH /auth/tokens/:id": "tokens: updating a personal access token label is a UI action",
 	"DELETE /auth/tokens/:id": "tokens: revoking a personal access token is a UI action",
 	"GET /api/workspaces/:slug/tokens": "tokens: token inventory is a human audit view",
 	"POST /api/workspaces/:slug/tokens": "tokens: workspace tokens are minted in the UI",
+	"PATCH /api/workspaces/:slug/tokens/:tokenId":
+		"tokens: updating a workspace token label is a UI action",
 	"DELETE /api/workspaces/:slug/tokens/:tokenId": "tokens: revoking one is a human action",
 	"GET /api/workspaces/:slug/connectors": "connectors: an agent must not enumerate credentials",
 	"DELETE /api/workspaces/:slug/connectors/:grantId": "connectors: revoking is a browser action",

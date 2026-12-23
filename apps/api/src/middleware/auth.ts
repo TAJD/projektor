@@ -228,7 +228,7 @@ async function authenticateApiToken(c: Context<HonoEnv>, token: string): Promise
 	const mcpWorkspaceId = mcpWorkspaceTarget(c);
 	const row = await (mcpWorkspaceId
 		? c.env.DB.prepare(
-				`SELECT at.id, at.workspace_id, at.expires_at, at.scopes, at.last_used_at,
+				`SELECT at.id, at.workspace_id, at.expires_at, at.scopes, at.last_used_at, at.display_name,
               u.id as user_id, u.email, u.name,
               w.id as ws_id, w.name as ws_name, w.slug as ws_slug, m.role as ws_role
        FROM api_tokens at
@@ -238,7 +238,7 @@ async function authenticateApiToken(c: Context<HonoEnv>, token: string): Promise
        WHERE at.token_hash = ?`
 			).bind(mcpWorkspaceId, hash)
 		: c.env.DB.prepare(
-				`SELECT at.id, at.workspace_id, at.expires_at, at.scopes, at.last_used_at,
+				`SELECT at.id, at.workspace_id, at.expires_at, at.scopes, at.last_used_at, at.display_name,
               u.id as user_id, u.email, u.name
        FROM api_tokens at
        LEFT JOIN users u ON u.id = at.user_id
@@ -253,6 +253,7 @@ async function authenticateApiToken(c: Context<HonoEnv>, token: string): Promise
 		expires_at: number | null;
 		scopes: string | null;
 		last_used_at: number | null;
+		display_name: string | null;
 		ws_id?: string | null;
 		ws_name?: string | null;
 		ws_slug?: string | null;
@@ -293,6 +294,7 @@ async function authenticateApiToken(c: Context<HonoEnv>, token: string): Promise
 		kind: "agent",
 		method: token.startsWith("pk_") ? "pk" : "pat",
 		credentialId: row.id,
+		displayName: row.display_name ?? null,
 		scopes,
 	});
 

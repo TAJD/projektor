@@ -3,7 +3,12 @@ import { Hono } from "hono";
 import { jsonBody } from "../http/body";
 import { serviceErrToResponse } from "../http/error-adapter";
 import { authMiddleware, requireInteractiveHuman } from "../middleware/auth";
-import { createUserToken, deleteUserToken, getUserWorkspaces } from "../services/user-tokens";
+import {
+	createUserToken,
+	deleteUserToken,
+	getUserWorkspaces,
+	updateUserToken,
+} from "../services/user-tokens";
 
 const router = new Hono<HonoEnv>();
 
@@ -44,6 +49,19 @@ router.post("/tokens", authMiddleware, async (c) => {
 	try {
 		const result = await createUserToken({ db: c.env.DB, userId: user.id }, await jsonBody(c));
 		return c.json(result, 201);
+	} catch (e) {
+		return serviceErrToResponse(c, e);
+	}
+});
+
+router.patch("/tokens/:id", authMiddleware, async (c) => {
+	const denied = requireInteractiveHuman(c, HUMAN_SESSION_REQUIRED);
+	if (denied) return denied;
+	const user = c.get("user") as { id: string };
+	const id = c.req.param("id") ?? "";
+	try {
+		const result = await updateUserToken({ db: c.env.DB, userId: user.id }, id, await jsonBody(c));
+		return c.json(result);
 	} catch (e) {
 		return serviceErrToResponse(c, e);
 	}

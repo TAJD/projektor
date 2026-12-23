@@ -7,6 +7,7 @@ import {
 	UpdateCommentSchema,
 } from "../schemas/comments";
 import { type AccessMode, assertProjectAccess } from "./access";
+import { type ActionAttribution, resolveActionAttribution } from "./attribution";
 import { ForbiddenError, NotFoundError, ValidationError } from "./errors";
 import { resolveIssueIdParam } from "./issue-ref";
 import { broadcastWorkspaceEvent } from "./realtime";
@@ -16,6 +17,8 @@ interface CommentRow {
 	id: string;
 	/** Present only when an agent session wrote the comment. */
 	agent_session_id?: string;
+	/** Immutable snapshot of the acting agent session or shareable token label, when present. */
+	agent_name?: string;
 	body: string;
 	created_at: number;
 	updated_at: number;
@@ -73,6 +76,8 @@ export async function listComments(ctx: ServiceCtx, input: unknown): Promise<Com
 			author_kind: schema.issueComments.authorKind,
 			// eslint-disable-next-line camelcase
 			agent_session_id: schema.issueComments.agentSessionId,
+			// eslint-disable-next-line camelcase
+			agent_name: schema.issueComments.agentName,
 		})
 		.from(schema.issueComments)
 		.innerJoin(schema.users, eq(schema.issueComments.authorId, schema.users.id))
@@ -81,25 +86,28 @@ export async function listComments(ctx: ServiceCtx, input: unknown): Promise<Com
 		// calls — MCP list_comments pages by offset (PROJ-1053).
 		.orderBy(asc(schema.issueComments.createdAt), sql`${schema.issueComments}.rowid`);
 
-	// Most comments have no session; leave the key out instead of sending a null per row.
-	return rows.map(({ agent_session_id, ...row }) =>
-		agent_session_id ? { ...row, agent_session_id } : row
-	);
+	// Most comments have no session or agent label; omit null keys instead of sending nulls per row.
+	return rows.map(({ agent_session_id, agent_name, ...row }) => ({
+		...row,
+		...(agent_session_id ? { agent_session_id } : {}),
+		...(agent_name ? { agent_name } : {}),
+	}));
 }
 
 export async function addComment(ctx: ServiceCtx, input: unknown): Promise<{ id: string }> {
 	const parsed = AddCommentSchema.safeParse(input);
 	if (!parsed.success) throw new ValidationError(parsed.error.flatten());
-	const { body } = parsed.data;
+	const { body, agentSessionId } = parsed.data;
 	const issueId = await resolveIssueIdParam(ctx, parsed.data.issueId);
 
 	const projectId = await assertIssueAccess(ctx, issueId, "edit");
+	const attribution = await resolveActionAttribution(ctx, agentSessionId);
 
 	const id = crypto.randomUUID();
 	const now = Math.floor(Date.now() / 1000);
 	const orm = drizzle(ctx.db, { schema });
 
-	await buildAddCommentInsertStatement(ctx, orm, { id, issueId, body, now }).run();
+	await buildAddCommentInsertStatement(ctx, orm, { id, issueId, body, now, attribution }).run();
 
 	await broadcastWorkspaceEvent(ctx, {
 		type: "comment.created",
@@ -114,7 +122,7 @@ export async function addComment(ctx: ServiceCtx, input: unknown): Promise<{ id:
 // validated issue visibility/permissions itself (e.g. updateIssue, recording a completion
 // report) and wants to fold this insert into its own ctx.db.batch() instead of paying for
 // addComment's separate assertIssueAccess re-check and its own round trip. addComment
-// runs the same statement, so the row shape (incl. authorKind) has one source of truth.
+// runs the same statement, so the row shape (incl. attribution) has one source of truth.
 export function buildAddCommentInsertStatement(
 	ctx: ServiceCtx,
 	orm: ReturnType<typeof drizzle>,
@@ -123,10 +131,7 @@ export function buildAddCommentInsertStatement(
 		issueId: string;
 		body: string;
 		now: number;
-		// The caller-supplied agent session, if any. It is stored only when it names a
-		// session in this workspace (checked in the INSERT itself, no extra round trip),
-		// so a made-up id is recorded as NULL.
-		agentSessionId?: string;
+		attribution: ActionAttribution;
 	}>
 ) {
 	const query = orm
@@ -140,10 +145,9 @@ export function buildAddCommentInsertStatement(
 			updatedAt: opts.now,
 			// PROJ-328: stamped from the authenticated principal type, not a caller-supplied
 			// field — see ServiceCtx.authKind.
-			authorKind: ctx.authKind ?? null,
-			agentSessionId: opts.agentSessionId
-				? sql`(SELECT id FROM agent_sessions WHERE id = ${opts.agentSessionId} AND workspace_id = ${ctx.workspaceId})`
-				: null,
+			authorKind: opts.attribution.authorKind,
+			agentSessionId: opts.attribution.agentSessionId,
+			agentName: opts.attribution.agentName,
 		})
 		.toSQL();
 	return ctx.db.prepare(query.sql).bind(...query.params);

@@ -13,6 +13,7 @@ import {
 	getWorkspaceMcpInfo,
 	listTokens,
 	revokeToken,
+	updateToken,
 	uploadWorkspaceLogo,
 } from "../services/workspaces";
 
@@ -51,6 +52,17 @@ router.get("/:slug/tokens", async (c) => {
 	const ctx = ctxFromHono(c);
 	try {
 		return c.json(await listTokens(ctx));
+	} catch (e) {
+		return serviceErrToResponse(c, e);
+	}
+});
+
+router.patch("/:slug/tokens/:tokenId", async (c) => {
+	const denied = requireInteractiveHuman(c, WORKSPACE_TOKEN_HUMAN_ONLY);
+	if (denied) return denied;
+	const ctx = ctxFromHono(c);
+	try {
+		return c.json(await updateToken(ctx, c.req.param("tokenId"), await jsonBody(c)));
 	} catch (e) {
 		return serviceErrToResponse(c, e);
 	}

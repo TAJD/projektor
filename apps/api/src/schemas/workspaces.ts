@@ -31,9 +31,19 @@ export const UpdateRoleSchema = z.object({
 
 export const CreateTokenSchema = z.object({
 	name: z.string().min(1).max(100),
+	displayName: z.string().max(100).nullable().optional(),
 	scopes: z.array(ScopeSchema).min(1).default(["read", "write"]),
 	expiresInDays: z.number().int().min(1).max(365).optional(),
 });
+
+export const UpdateTokenSchema = z
+	.object({
+		name: z.string().trim().min(1).max(100).optional(),
+		displayName: z.string().max(100).nullable().optional(),
+	})
+	.refine((v) => v.name !== undefined || v.displayName !== undefined, {
+		message: "Provide name or displayName to update",
+	});
 
 export const DeleteWorkspaceInput = z.object({
 	workspaceSlug: z.string().meta({ description: "Slug of the workspace to delete" }),

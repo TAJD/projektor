@@ -46,6 +46,8 @@ export interface AuthInfo {
 	method: AuthMethod;
 	/** api_tokens.id for pk/pat, the grant id for oauth; absent for sessions. */
 	credentialId?: string;
+	/** Opt-in shareable display name for pk/pat tokens; null if unset, absent when not loaded. */
+	displayName?: string | null;
 	/** OAuth client id (grants created after PROJ-889 only). */
 	clientId?: string;
 	/** Token/grant scopes; absent for sessions (governed by role only). */

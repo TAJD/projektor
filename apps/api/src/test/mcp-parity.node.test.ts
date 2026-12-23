@@ -46,9 +46,11 @@ const REST_ONLY: Record<string, string> = {
 	"types.ts:ctxFromHono": "adapter from Hono context to ServiceCtx, not an operation",
 	"user-tokens.ts:getUserWorkspaces": "session bootstrap for the browser",
 	"user-tokens.ts:createUserToken": "personal access tokens are minted by a human in the UI",
+	"user-tokens.ts:updateUserToken": "updating a human's own PAT label is a UI action",
 	"user-tokens.ts:deleteUserToken": "revoking a human's own PAT is a UI action",
 	"workspaces.ts:createToken": "workspace API tokens are minted by a human in the UI",
 	"workspaces.ts:listTokens": "token inventory is a human audit view",
+	"workspaces.ts:updateToken": "updating a workspace token label is a human UI action",
 	"workspaces.ts:revokeToken": "revoking a workspace token is a human action",
 	"workspaces.ts:getWorkspaceMcpInfo": "connection instructions for a human setting up a client",
 	// Public share links — issued by a human, consumed anonymously.
