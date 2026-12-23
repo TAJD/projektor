@@ -48,7 +48,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: '22.22.2'   # pinned; keep in step with ci.yml
+          node-version: '22.24.0'   # pinned; keep in step with ci.yml
 
       - name: Merge or report
         env:
