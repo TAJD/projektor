@@ -296,7 +296,16 @@ export class WorkspaceHub {
 		_reason: string,
 		_wasClean: boolean
 	): Promise<void> {
-		ws.close(code, "Closed");
+		// The runtime reports abnormal closures (client disconnect, transport reset) as
+		// 1006; 1005/1015 are also reserved and rejected by WebSocket.close(). Passing them
+		// through throws an unhandled rejection, so normalize them to a normal closure and
+		// ignore the already-closed case.
+		const closeCode = code === 1005 || code === 1006 || code === 1015 ? 1000 : code;
+		try {
+			ws.close(closeCode, "Closed");
+		} catch {
+			// Socket was already closed by the runtime.
+		}
 	}
 
 	async webSocketError(ws: WebSocket, _error: unknown): Promise<void> {
