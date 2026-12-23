@@ -12,11 +12,31 @@ on:
         type: choice
         options: [patch, minor, major]
         default: patch
+  # Called by dependabot-merge.yml for a security release.
+  workflow_call:
+    inputs:
+      bump:
+        description: 'Version bump type'
+        required: true
+        type: string
+    secrets:
+      APP_PRIVATE_KEY:
+        required: true
+    outputs:
+      pr:
+        value: ${{ jobs.prepare.outputs.pr }}
+      sha:
+        value: ${{ jobs.prepare.outputs.sha }}
 
 jobs:
   prepare:
     name: Bump version and open PR
+    # The implicit success() can see the caller's failed merge job and skip this one.
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
+    outputs:
+      pr: ${{ steps.pr.outputs.pr }}
+      sha: ${{ steps.pr.outputs.sha }}
     steps:
       # A PR opened with the default GITHUB_TOKEN doesn't trigger ci.yml's
       # `pull_request` gate (GitHub suppresses that to avoid recursive runs),
@@ -26,20 +46,34 @@ jobs:
         with:
           app-id: ${{ vars.APP_ID }}
           private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
 
       - uses: actions/checkout@v4
         with:
           ref: main
           token: ${{ steps.app-token.outputs.token }}
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.24.0'   # pinned; keep in step with ci.yml
+
       - name: Bump version
         id: bump
         working-directory: apps/web
+        env:
+          BUMP: ${{ inputs.bump }}
         run: |
-          NEW_VERSION=$(npm version "${{ inputs.bump }}" --no-git-tag-version | sed 's/^v//')
+          NEW_VERSION=$(npm version "$BUMP" --no-git-tag-version | sed 's/^v//')
           echo "version=$NEW_VERSION" >> "$GITHUB_OUTPUT"
 
+      - name: Name the release in the MCP changes page
+        env:
+          VERSION: ${{ steps.bump.outputs.version }}
+        run: node scripts/release-notes-heading.ts "$VERSION"
+
       - name: Open release PR
+        id: pr
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
@@ -48,12 +82,22 @@ jobs:
           git checkout -b "$BRANCH"
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add apps/web/package.json
+          git add apps/web/package.json apps/docs/src/content/docs/agents/mcp-changes.md
           git commit -m "chore(web): bump version to $VERSION for release"
-          git push -u origin "$BRANCH"
-          gh pr create \
+          # A closed release PR leaves its branch behind. Replace it unless an open PR uses it.
+          OPEN=$(gh pr list --head "$BRANCH" --state open --json isCrossRepository \
+            --jq '[.[] | select(.isCrossRepository | not)] | length')
+          if [ "$OPEN" != "0" ]; then
+            echo "::error::An open pull request already uses $BRANCH."
+            exit 1
+          fi
+          OLD=$(git ls-remote origin "refs/heads/$BRANCH" | cut -f1)
+          git push --force-with-lease="refs/heads/$BRANCH:$OLD" -u origin "$BRANCH"
+          URL=$(gh pr create \
             --title "chore(web): bump version to $VERSION for release" \
             --body "Automated version bump ahead of cutting v$VERSION. Merging this will trigger release-tag.yml to tag and publish the release." \
             --label release \
             --base main \
-            --head "$BRANCH"
+            --head "$BRANCH")
+          echo "pr=${URL##*/}" >> "$GITHUB_OUTPUT"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
