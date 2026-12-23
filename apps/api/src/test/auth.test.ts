@@ -1002,7 +1002,7 @@ describe("PROJ-79: GET /auth/me", () => {
 		await seedMember(ws2.id, fixture.user.id, "viewer");
 
 		const res = await SELF.fetch("http://localhost/auth/me", {
-			headers: { Authorization: `Bearer ${fixture.token}` },
+			headers: { Authorization: `Bearer ${await seedUserToken(fixture.user.id)}` },
 		});
 		const body = (await res.json()) as { workspaces: Array<{ id: string }> };
 		const ids = body.workspaces.map((w) => w.id);

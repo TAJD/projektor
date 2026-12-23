@@ -1,5 +1,6 @@
 import type { Env, RealtimeEvent, Role } from "@projektor/types";
 import { projectAccessByUser } from "../services/access";
+import { inChunks } from "../services/sql";
 
 export interface SubscriptionFilters {
 	projects?: string[];
@@ -14,10 +15,20 @@ export interface SocketAttachment {
 	subscribedAt: number;
 	snapshotAt: number;
 	filters?: SubscriptionFilters;
+	// The API token that opened the socket; null for a browser session. Absent on sockets
+	// attached before this was recorded, whose credential is therefore unknown.
+	credential?: { tokenId: string; expiresAt: number | null } | null;
+}
+
+interface Identity {
+	userId: string;
+	workspaceId: string;
+	tokenId: string | null;
 }
 
 const INTERNAL_USER_ID_HEADER = "X-Internal-User-Id";
 const INTERNAL_WORKSPACE_ID_HEADER = "X-Internal-Workspace-Id";
+const INTERNAL_TOKEN_ID_HEADER = "X-Internal-Token-Id";
 
 // How long a visibility/role snapshot is trusted on a hibernated socket before
 // it is refreshed from D1. Bounds stale access after admin demotion or removal.
@@ -25,6 +36,19 @@ const SNAPSHOT_TTL_SECONDS = 300;
 
 function isWorkspaceAdmin(role: Role | undefined): boolean {
 	return role === "owner" || role === "admin";
+}
+
+// Closes a socket that may no longer receive anything, without a D1 read.
+function closeIfEnded(ws: WebSocket, { credential }: SocketAttachment): boolean {
+	if (credential === undefined) {
+		ws.close(1012, "Reconnect required");
+		return true;
+	}
+	if (credential?.expiresAt && credential.expiresAt < Date.now() / 1000) {
+		ws.close(1008, "Credential expired");
+		return true;
+	}
+	return false;
 }
 
 export class WorkspaceHub {
@@ -81,7 +105,20 @@ export class WorkspaceHub {
 		return this.serialize(() => this.accept(identity));
 	}
 
-	private async accept(identity: { userId: string; workspaceId: string }): Promise<Response> {
+	// The tokens among these that still exist, with their expiry. A revoked token has no row.
+	private async liveTokens(tokenIds: string[]): Promise<Map<string, number | null>> {
+		const rows = await inChunks([...new Set(tokenIds)], async (chunk) => {
+			const { results } = await this.env.DB.prepare(
+				`SELECT id, expires_at FROM api_tokens WHERE id IN (${chunk.map(() => "?").join(", ")})`
+			)
+				.bind(...chunk)
+				.all<{ id: string; expires_at: number | null }>();
+			return results;
+		});
+		return new Map(rows.map((row) => [row.id, row.expires_at]));
+	}
+
+	private async accept(identity: Identity): Promise<Response> {
 		// The role the Worker saw may have been revoked while this upgrade was queued.
 		const access = (
 			await projectAccessByUser({ db: this.env.DB, workspaceId: identity.workspaceId }, [
@@ -89,6 +126,14 @@ export class WorkspaceHub {
 			])
 		).get(identity.userId);
 		if (!access) return new Response("Forbidden", { status: 403 });
+
+		let credential: SocketAttachment["credential"] = null;
+		if (identity.tokenId) {
+			const live = await this.liveTokens([identity.tokenId]);
+			const expiresAt = live.get(identity.tokenId);
+			if (expiresAt === undefined) return new Response("Forbidden", { status: 403 });
+			credential = { tokenId: identity.tokenId, expiresAt };
+		}
 
 		const pair = new WebSocketPair();
 		const [client, server] = Object.values(pair);
@@ -103,6 +148,7 @@ export class WorkspaceHub {
 			visibleProjectIds: access.projectIds,
 			subscribedAt: now,
 			snapshotAt: now,
+			credential,
 		};
 		server.serializeAttachment(initialAttachment);
 
@@ -112,11 +158,11 @@ export class WorkspaceHub {
 		});
 	}
 
-	private resolveIdentity(request: Request): { userId: string; workspaceId: string } | null {
+	private resolveIdentity(request: Request): Identity | null {
 		const userId = request.headers.get(INTERNAL_USER_ID_HEADER);
 		const workspaceId = request.headers.get(INTERNAL_WORKSPACE_ID_HEADER);
 		if (!userId || !workspaceId) return null;
-		return { userId, workspaceId };
+		return { userId, workspaceId, tokenId: request.headers.get(INTERNAL_TOKEN_ID_HEADER) };
 	}
 
 	// Re-reads access once per user for the given sockets. Throws without touching any
@@ -132,10 +178,14 @@ export class WorkspaceHub {
 			{ db: this.env.DB, workspaceId: held[0].attachment.workspaceId },
 			held.map(({ attachment }) => attachment.userId)
 		);
+		const tokens = await this.liveTokens(
+			held.flatMap(({ attachment }) => attachment.credential?.tokenId ?? [])
+		);
 		const snapshotAt = Math.floor(Date.now() / 1000);
 
 		for (const { ws, attachment } of held) {
-			const current = access.get(attachment.userId);
+			const revoked = attachment.credential && !tokens.has(attachment.credential.tokenId);
+			const current = revoked ? undefined : access.get(attachment.userId);
 			const visible = new Set(current?.projectIds);
 			const filters = attachment.filters;
 			try {
@@ -190,7 +240,7 @@ export class WorkspaceHub {
 			};
 
 			let attachment = ws.deserializeAttachment() as SocketAttachment | null;
-			if (!attachment) return;
+			if (!attachment || closeIfEnded(ws, attachment)) return;
 
 			if (this.isSnapshotStale(attachment)) {
 				await this.refresh([ws]);
@@ -274,7 +324,8 @@ export class WorkspaceHub {
 		for (const ws of sockets) {
 			try {
 				const attachment = ws.deserializeAttachment() as SocketAttachment | null;
-				if (!attachment || this.isSnapshotStale(attachment)) continue;
+				if (!attachment || closeIfEnded(ws, attachment)) continue;
+				if (this.isSnapshotStale(attachment)) continue;
 
 				// Server-side project visibility check: non-admins must receive only
 				// events scoped to a project they can see. Missing projectId is treated

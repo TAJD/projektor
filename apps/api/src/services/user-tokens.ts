@@ -1,5 +1,7 @@
 import { CreateUserTokenSchema } from "../schemas/user-tokens";
 import { ForbiddenError, ValidationError } from "./errors";
+import { revalidateRealtimeAccess } from "./realtime";
+import type { ServiceCtx } from "./types";
 
 // These handlers run pre-workspace-context (login/token minting are user-scoped,
 // not workspace-scoped), so they take a narrower ctx than ServiceCtx.
@@ -15,15 +17,15 @@ async function hashToken(token: string): Promise<string> {
 		.join("");
 }
 
-export async function getUserWorkspaces(ctx: UserCtx) {
+export async function getUserWorkspaces(ctx: UserCtx, onlyWorkspaceId?: string) {
 	const { results } = await ctx.db
 		.prepare(
 			`SELECT w.id, w.name, w.slug, wm.role
      FROM workspaces w
      JOIN workspace_members wm ON wm.workspace_id = w.id
-     WHERE wm.user_id = ?`
+     WHERE wm.user_id = ?1 AND (?2 IS NULL OR w.id = ?2)`
 		)
-		.bind(ctx.userId)
+		.bind(ctx.userId, onlyWorkspaceId ?? null)
 		.all();
 	return results;
 }
@@ -68,7 +70,14 @@ export async function createUserToken(ctx: UserCtx, raw: unknown) {
 	return { token: rawToken };
 }
 
-export async function deleteUserToken(ctx: UserCtx, id: string) {
+export async function deleteUserToken(
+	ctx: UserCtx & Pick<ServiceCtx, "workspaceHub" | "waitUntil">,
+	id: string
+) {
+	const token = await ctx.db
+		.prepare("SELECT workspace_id FROM api_tokens WHERE id = ? AND user_id = ?")
+		.bind(id, ctx.userId)
+		.first<{ workspace_id: string | null }>();
 	// PROJ-923: null agent_sessions.token_id explicitly (ON DELETE SET NULL isn't
 	// guaranteed on D1, PROJ-407), in the same batch as the delete.
 	await ctx.db.batch([
@@ -79,5 +88,14 @@ export async function deleteUserToken(ctx: UserCtx, id: string) {
 			.bind(id, ctx.userId),
 		ctx.db.prepare("DELETE FROM api_tokens WHERE id = ? AND user_id = ?").bind(id, ctx.userId),
 	]);
+	if (token) {
+		// A user-scoped token may hold sockets in any of the user's workspaces.
+		const workspaceIds = token.workspace_id
+			? [token.workspace_id]
+			: (await getUserWorkspaces(ctx)).map((w) => w.id as string);
+		await Promise.all(
+			workspaceIds.map((workspaceId) => revalidateRealtimeAccess({ ...ctx, workspaceId }))
+		);
+	}
 	return { ok: true };
 }

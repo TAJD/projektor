@@ -74,6 +74,8 @@ export interface PluginContext {
 	tokenWorkspaceId?: string;
 	workspaceHub?: DurableObjectNamespace;
 	waitUntil?: (promise: Promise<unknown>) => void;
+	// Revokes every OAuth grant this user holds for this workspace.
+	revokeUserConnectors?: (userId: string) => Promise<void>;
 	// PROJ-928: parsed, narrowly-typed config tunables a service may need — never the raw
 	// worker env. A prior version of this put the whole `env` here, which (since
 	// PluginContext is shared by every service and MCP/plugin handler) would have handed

@@ -274,3 +274,25 @@ export async function revokeConnectorGrant(
 	await api.revokeGrant(grantId, userId);
 	return { ok: true };
 }
+
+// Unlike listConnectorGrants this takes every page and includes grants not yet redeemed:
+// an authorization code issued before a removal must not be exchangeable after a re-invite.
+export async function revokeWorkspaceGrants(
+	api: OAuthHelpers,
+	userId: string,
+	workspaceId: string
+): Promise<void> {
+	const ids: string[] = [];
+	let cursor: string | undefined;
+	do {
+		const page = await api.listUserGrants(userId, { limit: GRANT_PAGE_SIZE, cursor });
+		for (const grant of page.items) {
+			if ((grant.metadata as { workspaceId?: string } | null)?.workspaceId === workspaceId) {
+				ids.push(grant.id);
+			}
+		}
+		cursor = page.cursor;
+	} while (cursor);
+
+	for (const id of ids) await api.revokeGrant(id, userId);
+}

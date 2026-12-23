@@ -107,6 +107,7 @@ describe("Realtime WebSockets (Opt-In)", () => {
 				visibleProjectIds: [projectId],
 				subscribedAt: 12345,
 				snapshotAt: Math.floor(Date.now() / 1000),
+				credential: null,
 			}),
 			close: vi.fn(),
 		};
@@ -145,6 +146,7 @@ describe("Realtime WebSockets (Opt-In)", () => {
 				visibleProjectIds: [projectId],
 				subscribedAt: 12345,
 				snapshotAt: Math.floor(Date.now() / 1000),
+				credential: null,
 			}),
 			close: vi.fn(),
 		};
@@ -187,6 +189,7 @@ describe("Realtime WebSockets (Opt-In)", () => {
 				role: "member",
 				visibleProjectIds: [projectId],
 				snapshotAt: Math.floor(Date.now() / 1000),
+				credential: null,
 				filters: {
 					projects: [projectId],
 					eventTypes: ["issue.*"],
@@ -202,6 +205,7 @@ describe("Realtime WebSockets (Opt-In)", () => {
 				role: "member",
 				visibleProjectIds: ["other-project-id"],
 				snapshotAt: Math.floor(Date.now() / 1000),
+				credential: null,
 				filters: {
 					projects: ["other-project-id"],
 					eventTypes: ["issue.*"],
@@ -217,6 +221,7 @@ describe("Realtime WebSockets (Opt-In)", () => {
 				role: "member",
 				visibleProjectIds: [projectId],
 				snapshotAt: Math.floor(Date.now() / 1000),
+				credential: null,
 				filters: {
 					projects: [projectId],
 					eventTypes: ["comment.*"],
@@ -254,6 +259,7 @@ describe("Realtime WebSockets (Opt-In)", () => {
 				role: "member",
 				visibleProjectIds: [projectId],
 				snapshotAt: Math.floor(Date.now() / 1000),
+				credential: null,
 				filters: {},
 			}),
 		};
@@ -266,6 +272,7 @@ describe("Realtime WebSockets (Opt-In)", () => {
 				role: "member",
 				visibleProjectIds: ["allowed-but-other"],
 				snapshotAt: Math.floor(Date.now() / 1000),
+				credential: null,
 				filters: {},
 			}),
 		};
@@ -278,6 +285,7 @@ describe("Realtime WebSockets (Opt-In)", () => {
 				role: "owner",
 				visibleProjectIds: [projectId],
 				snapshotAt: Math.floor(Date.now() / 1000),
+				credential: null,
 				filters: {},
 			}),
 		};
@@ -312,6 +320,7 @@ describe("Realtime WebSockets (Opt-In)", () => {
 				role: "member",
 				visibleProjectIds: ["some-other-project"],
 				snapshotAt: Math.floor(Date.now() / 1000),
+				credential: null,
 				filters: {
 					projects: [projectId],
 				},
@@ -346,6 +355,7 @@ describe("Realtime WebSockets (Opt-In)", () => {
 				role: "member",
 				visibleProjectIds: [projectId],
 				snapshotAt: Math.floor(Date.now() / 1000),
+				credential: null,
 				filters: {},
 			}),
 		};
@@ -358,6 +368,7 @@ describe("Realtime WebSockets (Opt-In)", () => {
 				role: "owner",
 				visibleProjectIds: [projectId],
 				snapshotAt: Math.floor(Date.now() / 1000),
+				credential: null,
 				filters: {},
 			}),
 		};
@@ -397,6 +408,7 @@ describe("Realtime WebSockets (Opt-In)", () => {
 				visibleProjectIds: [],
 				subscribedAt: 1,
 				snapshotAt: 1,
+				credential: null,
 			}),
 			close: vi.fn(),
 		};
@@ -431,6 +443,7 @@ describe("Realtime WebSockets (Opt-In)", () => {
 			visibleProjectIds: [],
 			subscribedAt: 1,
 			snapshotAt: 1,
+			credential: null,
 		};
 		const mockWs = {
 			send: vi.fn(),

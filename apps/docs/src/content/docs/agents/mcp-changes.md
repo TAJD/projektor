@@ -13,6 +13,11 @@ keep the full shape.
 
 ## Unreleased
 
+- **`remove_member` revokes the person's credentials for the workspace** (PROJ-1232). Their
+  workspace-scoped API tokens are deleted and their connected apps for that workspace are
+  disconnected, so after a re-invite they create a new token or reconnect the app. Personal
+  access tokens minted without a workspace are kept. If the apps can't be disconnected, the
+  call returns a `conflict` error although the person is already removed: call it again.
 - **A credential confined to one workspace stays in it** (PROJ-1214). For a
   workspace-scoped API token or a connected app, `list_workspaces` returns only that
   workspace and `create_workspace` returns a `forbidden` error. To work across

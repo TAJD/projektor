@@ -6,6 +6,7 @@ import { workspaceMiddleware } from "../middleware/workspace";
 
 const INTERNAL_USER_ID_HEADER = "X-Internal-User-Id";
 const INTERNAL_WORKSPACE_ID_HEADER = "X-Internal-Workspace-Id";
+const INTERNAL_TOKEN_ID_HEADER = "X-Internal-Token-Id";
 
 /**
  * Build the request forwarded to the Durable Object stub.
@@ -19,12 +20,18 @@ function buildHubRequest(c: Context<HonoEnv>): Request {
 	const headers = new Headers(c.req.raw.headers);
 	headers.delete(INTERNAL_USER_ID_HEADER);
 	headers.delete(INTERNAL_WORKSPACE_ID_HEADER);
+	headers.delete(INTERNAL_TOKEN_ID_HEADER);
 
 	const user = c.get("user");
 	const workspace = c.get("workspace");
 
 	headers.set(INTERNAL_USER_ID_HEADER, user.id);
 	headers.set(INTERNAL_WORKSPACE_ID_HEADER, workspace.id);
+	const auth = c.get("auth");
+	// An agent credential with no token row behind it is refused by the hub.
+	if (auth.kind === "agent") {
+		headers.set(INTERNAL_TOKEN_ID_HEADER, auth.credentialId ?? "unknown");
+	}
 
 	return new Request(c.req.raw.url, {
 		method: c.req.raw.method,

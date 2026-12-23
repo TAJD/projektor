@@ -7,7 +7,9 @@ export type EventInput = Omit<RealtimeEvent, "workspaceId" | "timestamp">;
  * Sends a request to the workspace's Durable Object hub. A no-op without WORKSPACE_HUB
  * (e.g. 1-click or free-tier deployments), and a hub failure never fails the caller.
  */
-async function postToHub(ctx: ServiceCtx, path: string, init: RequestInit): Promise<void> {
+type HubCtx = Pick<ServiceCtx, "workspaceHub" | "workspaceId" | "waitUntil">;
+
+async function postToHub(ctx: HubCtx, path: string, init: RequestInit): Promise<void> {
 	if (!ctx.workspaceHub) return;
 
 	try {
@@ -41,6 +43,6 @@ export async function broadcastWorkspaceEvent(ctx: ServiceCtx, event: EventInput
 }
 
 /** Call after any write that can reduce someone's access, so open sockets re-read it. */
-export async function revalidateRealtimeAccess(ctx: ServiceCtx): Promise<void> {
+export async function revalidateRealtimeAccess(ctx: HubCtx): Promise<void> {
 	await postToHub(ctx, "/revalidate", { method: "POST" });
 }

@@ -16,6 +16,7 @@ function socket(attachment: Partial<SocketAttachment> & { userId: string; worksp
 		visibleProjectIds: [],
 		subscribedAt: now(),
 		snapshotAt: now(),
+		credential: null,
 		...attachment,
 	};
 	const received: string[] = [];
