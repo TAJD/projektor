@@ -90,8 +90,9 @@ Expect approval often: a fix that adds a package (a new platform binary, say) or
 dependency to a new minor version fails rule 4.
 
 The job runs the decision scripts of the **last** release, with the new tag's files as data,
-so a change to the rules first applies to the release after the one that ships it. If the last
-release has no such scripts, approval is needed. `release.yml` itself is read from the new
+so a change to the rules first applies to the release after the one that ships it. They run only
+from a commit with a successful release deployment. If there is none, or it has no such
+scripts, approval is needed. `release.yml` itself is read from the new
 tag; rule 2 catches a change to it only as far as the changed file still runs those scripts.
 
 **To turn it on**, limit who can create, move and delete `v*` tags with a tag ruleset,

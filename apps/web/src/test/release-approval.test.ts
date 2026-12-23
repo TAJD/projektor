@@ -814,7 +814,8 @@ describe("release.yml", () => {
 	});
 
 	it("runs the decision scripts of the last release", () => {
-		expect(job("approval")).toContain('git archive "refs/tags/$last" scripts');
+		expect(job("approval")).toContain('git archive "$released" scripts');
+		expect(job("approval")).toMatch(/grep -qx success; then released=\$commit/);
 		expect(job("approval")).toContain('node "$RUNNER_TEMP/rules/scripts/release-approval.ts"');
 		expect(job("approval")).not.toContain("node scripts/");
 	});
