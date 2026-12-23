@@ -8,8 +8,7 @@
 		"type-check": "astro check",
 		"test": "vitest run",
 		"test:coverage": "vitest run --coverage",
-		"test:e2e": "playwright test --grep-invert @long",
-		"test:e2e:long": "playwright test --grep @long",
+		"test:e2e": "playwright test",
 		"verify:sw": "node scripts/assert-sw.mjs",
 		"verify:eager-chunks": "node scripts/assert-eager-chunks.mjs",
 		"subset:fonts": "node scripts/subset-monaspace.mjs"

@@ -28,8 +28,6 @@ in this order, and a PR can't merge until all of them pass:
 
 Not in CI:
 
-- **The `@long` browser tests** take minutes each, so they run by hand. See
-  [E2E testing](#e2e-testing-appswebe2e-playwright) below.
 - **The pre-commit hook** is a fast local subset (type-check and lint). See
   [Git hooks](#git-hooks-lefthook).
 
@@ -118,8 +116,7 @@ environment variables are in
 [`apps/web/e2e/README.md`](https://github.com/TAJD/projektor/blob/main/apps/web/e2e/README.md).
 
 ```bash
-pnpm --filter @projektor/web test:e2e        # everything except @long
-pnpm --filter @projektor/web test:e2e:long   # only the @long freeze regressions
+pnpm --filter @projektor/web test:e2e
 ```
 
 Three projects. Pick the narrowest one that answers your question:
@@ -137,7 +134,7 @@ Three projects. Pick the narrowest one that answers your question:
 
 ```bash
 pnpm --filter @projektor/web exec playwright test --project=mobile-webkit   # Linux, macOS
-bash apps/web/e2e/webkit-linux.sh --grep-invert @long                      # Windows (Docker)
+bash apps/web/e2e/webkit-linux.sh                                          # Windows (Docker)
 ```
 
 ## Git hooks (lefthook)

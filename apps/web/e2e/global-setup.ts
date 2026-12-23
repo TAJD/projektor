@@ -10,7 +10,7 @@
  * in setup.  This is intentional: the suite is designed for dev deployments
  * only (see README.md).
  *
- * Writes a JSON context file (`e2e/.e2e-ctx.json`) consumed by board.spec.ts.
+ * Writes a JSON context file (`e2e/.e2e-ctx.json`) read by the specs.
  */
 
 import * as fs from "node:fs";
@@ -18,17 +18,9 @@ import * as path from "node:path";
 
 export interface E2EContext {
 	workspaceSlug: string;
-	todoStatusId: string;
-	inProgressStatusId: string;
 	testIssueId: string;
 	grantedProjectId: string;
 	grantedProjectKey: string;
-	ungrantedProjectId: string;
-	ungrantedProjectKey: string;
-	groupId: string;
-	groupName: string;
-	memberEmail: string;
-	memberUserId: string;
 }
 
 // Resolved at runtime relative to the playwright config file's cwd (apps/web/).
@@ -63,22 +55,6 @@ async function wsPost(url: string, slug: string, body: unknown): Promise<unknown
 	return res.json();
 }
 
-async function wsPut(url: string, slug: string, body: unknown): Promise<unknown> {
-	const res = await fetch(url, {
-		method: "PUT",
-		headers: {
-			"Content-Type": "application/json",
-			"X-Workspace-Slug": slug,
-		},
-		body: JSON.stringify(body),
-	});
-	if (!res.ok) {
-		const text = await res.text();
-		throw new Error(`PUT ${url} (ws=${slug}) → ${res.status}: ${text}`);
-	}
-	return res.json();
-}
-
 async function wsGet(url: string, slug: string): Promise<unknown> {
 	const res = await fetch(url, { headers: { "X-Workspace-Slug": slug } });
 	if (!res.ok) {
@@ -105,17 +81,15 @@ export default async function globalSetup(): Promise<void> {
 	// 1. Create workspace (auth: dev bypass on the server)
 	await post(`${base}/api/workspaces`, { name: "E2E Test Workspace", slug });
 
-	// 2. Workspace creation auto-seeds default task statuses (including "todo"
-	// and "in_progress"), so read them back rather than re-creating them.
+	// 2. Workspace creation auto-seeds default task statuses, so read "todo" back.
 	const seededStatuses = (await wsGet(`${base}/api/task-statuses`, slug)) as Array<{
 		id: string;
 		key: string;
 	}>;
 	const todoStatus = seededStatuses.find((s) => s.key === "todo");
-	const inProgressStatus = seededStatuses.find((s) => s.key === "in_progress");
-	if (!todoStatus || !inProgressStatus) {
+	if (!todoStatus) {
 		throw new Error(
-			`Expected default 'todo' and 'in_progress' task statuses to be seeded for workspace ${slug}, ` +
+			`Expected a default 'todo' task status to be seeded for workspace ${slug}, ` +
 				`got keys: ${seededStatuses.map((s) => s.key).join(", ")}`
 		);
 	}
@@ -126,10 +100,10 @@ export default async function globalSetup(): Promise<void> {
 		key: "E2E",
 	})) as { id: string; key: string };
 
-	// 4. Create the issue we'll drag in the desktop test
-	const dragIssue = (await wsPost(`${base}/api/issues`, slug, {
+	// 4. Create the issue the editor-freeze test edits
+	const testIssue = (await wsPost(`${base}/api/issues`, slug, {
 		projectId: project.id,
-		title: "E2E drag test issue",
+		title: "E2E editor test issue",
 		statusId: todoStatus.id,
 		priority: "medium",
 	})) as { id: string };
@@ -142,54 +116,11 @@ export default async function globalSetup(): Promise<void> {
 		priority: "low",
 	});
 
-	// 6. PROJ-313: group-access fixture — a second (ungranted) project, a member
-	// invited into the workspace, and a group that grants the member access to
-	// the first project only.
-	console.log("[e2e setup] Provisioning group-access fixture");
-
-	const ungrantedProject = (await wsPost(`${base}/api/projects`, slug, {
-		name: "E2E Ungranted",
-		key: "E2EU",
-	})) as { id: string; key: string };
-
-	const memberEmail = process.env.E2E_MEMBER_EMAIL ?? `e2e-member-${slug}@example.com`;
-	await wsPost(`${base}/api/workspaces/${slug}/members`, slug, {
-		email: memberEmail,
-		role: "member",
-	});
-	const workspaceDetail = (await wsGet(`${base}/api/workspaces/${slug}`, slug)) as {
-		members: Array<{ id: string; email: string }>;
-	};
-	const memberRecord = workspaceDetail.members.find((m) => m.email === memberEmail);
-	if (!memberRecord) {
-		throw new Error(`Expected invited member ${memberEmail} in workspace members list`);
-	}
-
-	const group = (await wsPost(`${base}/api/workspaces/${slug}/groups`, slug, {
-		name: "E2E Access Group",
-	})) as { id: string; name: string };
-
-	await wsPut(`${base}/api/workspaces/${slug}/groups/${group.id}/grants`, slug, {
-		projectId: project.id,
-		role: "member",
-	});
-	await wsPost(`${base}/api/workspaces/${slug}/groups/${group.id}/members`, slug, {
-		userId: memberRecord.id,
-	});
-
 	const ctx: E2EContext = {
 		workspaceSlug: slug,
-		todoStatusId: todoStatus.id,
-		inProgressStatusId: inProgressStatus.id,
-		testIssueId: dragIssue.id,
+		testIssueId: testIssue.id,
 		grantedProjectId: project.id,
 		grantedProjectKey: project.key,
-		ungrantedProjectId: ungrantedProject.id,
-		ungrantedProjectKey: ungrantedProject.key,
-		groupId: group.id,
-		groupName: group.name,
-		memberEmail,
-		memberUserId: memberRecord.id,
 	};
 
 	fs.writeFileSync(CTX_FILE, JSON.stringify(ctx, null, 2));
