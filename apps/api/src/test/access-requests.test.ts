@@ -1,6 +1,15 @@
 import { env, SELF } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+	approveAccessRequest,
+	listAccessRequests,
+	rejectAccessRequest,
+	requestWorkspaceAccess,
+} from "../services/access-requests";
+import { ConflictError } from "../services/errors";
 import { ensureUserProvisioned, resetProvisioningCacheForTests } from "../services/provisioning";
+import type { ServiceCtx } from "../services/types";
+import { inviteMember } from "../services/workspaces";
 import {
 	authHeaders,
 	type JsonRpcError,
@@ -74,6 +83,7 @@ describe("Workspace access requests", () => {
 
 	afterEach(() => {
 		env.AUTO_JOIN_ROLE = undefined;
+		env.DEFAULT_WORKSPACE_SLUG = undefined;
 		env.PUBLIC_READ_ONLY = undefined;
 	});
 
@@ -542,5 +552,344 @@ describe("Workspace access requests", () => {
 			headers: { "X-Workspace-Slug": wsA.slug, ...ip },
 		});
 		expect(listRes.status).toBe(403);
+	});
+
+	it("rolls back approval atomically if membership creation fails and allows a clean retry", async () => {
+		const suffix = crypto.randomUUID().slice(0, 8);
+		const alice = await seedNamedUser(`alice-rollback-${suffix}@example.com`, "Alice");
+		const ownerCtx: ServiceCtx = {
+			db: env.DB,
+			kv: env.KV,
+			r2: env.R2,
+			workspaceId: wsA.id,
+			workspaceSlug: wsA.slug,
+			workspaceName: "WS A",
+			userId: ownerA.id,
+			role: "owner",
+			authKind: "human",
+		};
+		const requesterCtx: ServiceCtx = {
+			...ownerCtx,
+			workspaceId: "",
+			workspaceSlug: undefined,
+			workspaceName: undefined,
+			userId: alice.id,
+			role: "viewer",
+		};
+		const created = await requestWorkspaceAccess(requesterCtx, { workspaceSlug: wsA.slug });
+
+		// Force the membership INSERT inside approveAccessRequest's batch to abort
+		await env.DB.prepare(
+			`CREATE TRIGGER fail_member_insert_once
+			 BEFORE INSERT ON workspace_members
+			 WHEN NEW.user_id = '${alice.id}'
+			 BEGIN
+			   SELECT RAISE(ABORT, 'simulated membership write failure');
+			 END`
+		).run();
+
+		try {
+			await expect(
+				approveAccessRequest(ownerCtx, { id: created.id, role: "member" })
+			).rejects.toThrow(/simulated membership write failure/);
+
+			// Request must still be pending with no reviewer/role, and no membership created
+			const reqRow = await env.DB.prepare(
+				"SELECT status, reviewed_by, reviewed_at, assigned_role FROM workspace_access_requests WHERE id = ?"
+			)
+				.bind(created.id)
+				.first<{
+					status: string;
+					reviewed_by: string | null;
+					reviewed_at: number | null;
+					assigned_role: string | null;
+				}>();
+			expect(reqRow).toEqual({
+				status: "pending",
+				reviewed_by: null,
+				reviewed_at: null,
+				assigned_role: null,
+			});
+			const memberRow = await env.DB.prepare(
+				"SELECT role FROM workspace_members WHERE workspace_id = ? AND user_id = ?"
+			)
+				.bind(wsA.id, alice.id)
+				.first();
+			expect(memberRow).toBeNull();
+		} finally {
+			await env.DB.prepare("DROP TRIGGER IF EXISTS fail_member_insert_once").run();
+		}
+
+		// Retrying after the failure clears succeeds cleanly
+		const approved = await approveAccessRequest(ownerCtx, { id: created.id, role: "member" });
+		expect(approved).toMatchObject({ id: created.id, status: "approved", role: "member" });
+		const memberAfter = await env.DB.prepare(
+			"SELECT role FROM workspace_members WHERE workspace_id = ? AND user_id = ?"
+		)
+			.bind(wsA.id, alice.id)
+			.first<{ role: string }>();
+		expect(memberAfter?.role).toBe("member");
+	});
+
+	it("leaves membership, groups, and tombstones untouched when a concurrent reject wins the race", async () => {
+		const suffix = crypto.randomUUID().slice(0, 8);
+		const alice = await seedNamedUser(`alice-race-${suffix}@example.com`, "Alice");
+		const ownerCtx: ServiceCtx = {
+			db: env.DB,
+			kv: env.KV,
+			r2: env.R2,
+			workspaceId: wsA.id,
+			workspaceSlug: wsA.slug,
+			workspaceName: "WS A",
+			userId: ownerA.id,
+			role: "owner",
+			authKind: "human",
+		};
+		const created = await requestWorkspaceAccess(
+			{ ...ownerCtx, workspaceId: "", userId: alice.id, role: "viewer" },
+			{ workspaceSlug: wsA.slug }
+		);
+
+		const groupId = crypto.randomUUID();
+		await env.DB.prepare(
+			"INSERT INTO user_groups (id, workspace_id, name, created_at) VALUES (?, ?, ?, ?)"
+		)
+			.bind(groupId, wsA.id, `race-grp-${suffix}`, 100)
+			.run();
+		await env.DB.prepare(
+			"INSERT INTO user_group_members (group_id, user_id, added_by, added_at) VALUES (?, ?, ?, ?)"
+		)
+			.bind(groupId, alice.id, ownerA.id, 100)
+			.run();
+		await env.DB.prepare(
+			"INSERT INTO provisioning_removals (workspace_id, user_id, removed_at) VALUES (?, ?, ?)"
+		)
+			.bind(wsA.id, alice.id, 100)
+			.run();
+
+		// Interleave a rejection right before approveAccessRequest commits its batch
+		const racingDb = new Proxy(env.DB, {
+			get(target, prop, receiver) {
+				if (prop === "batch") {
+					return async (stmts: D1PreparedStatement[]) => {
+						await rejectAccessRequest(ownerCtx, { id: created.id });
+						return target.batch(stmts);
+					};
+				}
+				const value = Reflect.get(target, prop, receiver);
+				return typeof value === "function" ? value.bind(target) : value;
+			},
+		});
+
+		await expect(
+			approveAccessRequest({ ...ownerCtx, db: racingDb }, { id: created.id, role: "member" })
+		).rejects.toBeInstanceOf(ConflictError);
+
+		// Rejection stays authoritative; no membership was inserted and no cleanup ran
+		const reqRow = await env.DB.prepare("SELECT status FROM workspace_access_requests WHERE id = ?")
+			.bind(created.id)
+			.first<{ status: string }>();
+		expect(reqRow?.status).toBe("rejected");
+		expect(
+			await env.DB.prepare("SELECT 1 FROM workspace_members WHERE workspace_id = ? AND user_id = ?")
+				.bind(wsA.id, alice.id)
+				.first()
+		).toBeNull();
+		expect(
+			await env.DB.prepare("SELECT 1 FROM user_group_members WHERE group_id = ? AND user_id = ?")
+				.bind(groupId, alice.id)
+				.first()
+		).not.toBeNull();
+		expect(
+			await env.DB.prepare(
+				"SELECT 1 FROM provisioning_removals WHERE workspace_id = ? AND user_id = ?"
+			)
+				.bind(wsA.id, alice.id)
+				.first()
+		).not.toBeNull();
+	});
+
+	it("preserves existing membership role and active groups on approval, closes pending requests on provisioning, and blocks concurrent request/invite races", async () => {
+		const suffix = crypto.randomUUID().slice(0, 8);
+		const ownerCtx: ServiceCtx = {
+			db: env.DB,
+			kv: env.KV,
+			r2: env.R2,
+			workspaceId: wsA.id,
+			workspaceSlug: wsA.slug,
+			workspaceName: "WS A",
+			userId: ownerA.id,
+			role: "owner",
+			authKind: "human",
+		};
+
+		// 1. Existing membership added out-of-band while a request is pending: approval preserves
+		//    the actual viewer role + active group membership and records/returns "viewer".
+		const existingUser = await seedNamedUser(`existing-role-${suffix}@example.com`, "Existing");
+		const pendingReq = await requestWorkspaceAccess(
+			{ ...ownerCtx, workspaceId: "", userId: existingUser.id, role: "viewer" },
+			{ workspaceSlug: wsA.slug }
+		);
+		await seedMember(wsA.id, existingUser.id, "viewer");
+		const activeGroupId = crypto.randomUUID();
+		await env.DB.prepare(
+			"INSERT INTO user_groups (id, workspace_id, name, created_at) VALUES (?, ?, ?, ?)"
+		)
+			.bind(activeGroupId, wsA.id, `active-${suffix}`, 100)
+			.run();
+		await env.DB.prepare(
+			"INSERT INTO user_group_members (group_id, user_id, added_by, added_at) VALUES (?, ?, ?, ?)"
+		)
+			.bind(activeGroupId, existingUser.id, ownerA.id, 100)
+			.run();
+
+		const approved = await approveAccessRequest(ownerCtx, {
+			id: pendingReq.id,
+			role: "member",
+		});
+		expect(approved.role).toBe("viewer");
+		const recordedReq = await env.DB.prepare(
+			"SELECT status, assigned_role FROM workspace_access_requests WHERE id = ?"
+		)
+			.bind(pendingReq.id)
+			.first<{ status: string; assigned_role: string | null }>();
+		expect(recordedReq).toEqual({ status: "approved", assigned_role: "viewer" });
+		const memberRole = await env.DB.prepare(
+			"SELECT role FROM workspace_members WHERE workspace_id = ? AND user_id = ?"
+		)
+			.bind(wsA.id, existingUser.id)
+			.first<{ role: string }>();
+		expect(memberRole?.role).toBe("viewer");
+		expect(
+			await env.DB.prepare("SELECT 1 FROM user_group_members WHERE group_id = ? AND user_id = ?")
+				.bind(activeGroupId, existingUser.id)
+				.first()
+		).not.toBeNull();
+
+		// 2. Automatic provisioning closes pending access requests with the provisioned role
+		const autoUser = await seedNamedUser(`auto-join-${suffix}@example.com`, "Auto");
+		const autoReq = await requestWorkspaceAccess(
+			{ ...ownerCtx, workspaceId: "", userId: autoUser.id, role: "viewer" },
+			{ workspaceSlug: wsA.slug }
+		);
+		env.DEFAULT_WORKSPACE_SLUG = wsA.slug;
+		env.AUTO_JOIN_ROLE = "viewer";
+		await ensureUserProvisioned(env, autoUser);
+
+		expect(await listAccessRequests(ownerCtx, {})).toEqual([]);
+		const autoRow = await env.DB.prepare(
+			"SELECT status, assigned_role, reviewed_by FROM workspace_access_requests WHERE id = ?"
+		)
+			.bind(autoReq.id)
+			.first<{ status: string; assigned_role: string | null; reviewed_by: string | null }>();
+		expect(autoRow).toEqual({ status: "approved", assigned_role: "viewer", reviewed_by: null });
+
+		// 3. Concurrent inviteMember interleaving before requestWorkspaceAccess inserts
+		const racedUser = await seedNamedUser(`raced-invite-${suffix}@example.com`, "Raced");
+		let invitedDuringRace = false;
+		const racingInsertDb = new Proxy(env.DB, {
+			get(target, prop, receiver) {
+				if (prop === "prepare") {
+					return (query: string) => {
+						const stmt = target.prepare(query);
+						if (!invitedDuringRace && query.includes("INSERT INTO workspace_access_requests")) {
+							invitedDuringRace = true;
+							const origBind = stmt.bind.bind(stmt);
+							stmt.bind = (...values: unknown[]) => {
+								const bound = origBind(...values);
+								const origRun = bound.run.bind(bound);
+								bound.run = async () => {
+									await inviteMember(ownerCtx, { email: racedUser.email, role: "viewer" });
+									return origRun();
+								};
+								return bound;
+							};
+						}
+						return stmt;
+					};
+				}
+				const value = Reflect.get(target, prop, receiver);
+				return typeof value === "function" ? value.bind(target) : value;
+			},
+		});
+
+		await expect(
+			requestWorkspaceAccess(
+				{ ...ownerCtx, db: racingInsertDb, workspaceId: "", userId: racedUser.id, role: "viewer" },
+				{ workspaceSlug: wsA.slug }
+			)
+		).rejects.toBeInstanceOf(ConflictError);
+		expect(await listAccessRequests(ownerCtx, {})).toEqual([]);
+	});
+
+	it("requires existing workspace membership for MCP request_workspace_access while allowing initial requests over REST", async () => {
+		const suffix = crypto.randomUUID().slice(0, 8);
+		const outsider = await seedNamedUser(`outsider-mcp-${suffix}@example.com`, "Outsider");
+		const outsiderToken = await seedUserToken(outsider.id);
+
+		// A user with no workspace memberships is refused by MCP workspace auth (403)
+		const mcpDenied = await SELF.fetch(`${HOST}/mcp/${wsA.id}`, {
+			method: "POST",
+			headers: {
+				Authorization: `Bearer ${outsiderToken}`,
+				"Content-Type": "application/json",
+			},
+			body: JSON.stringify({
+				jsonrpc: "2.0",
+				id: 1,
+				method: "tools/call",
+				params: { name: "request_workspace_access", arguments: { workspaceSlug: wsA.slug } },
+			}),
+		});
+		expect(mcpDenied.status).toBe(403);
+
+		// The same user can submit their initial request over REST
+		const restOk = await SELF.fetch(`${HOST}/api/access-requests`, {
+			method: "POST",
+			headers: {
+				Authorization: `Bearer ${outsiderToken}`,
+				"Content-Type": "application/json",
+			},
+			body: JSON.stringify({ workspaceSlug: wsA.slug }),
+		});
+		expect(restOk.status).toBe(201);
+
+		// An existing member of wsA with a user-scoped token can request access to wsB via MCP
+		const wsAMember = await seedNamedUser(`member-a-${suffix}@example.com`, "Member A");
+		await seedMember(wsA.id, wsAMember.id, "member");
+		const memberUserToken = await seedUserToken(wsAMember.id);
+
+		const mcpCreated = mcpData<{ workspaceId: string; status: string }>(
+			await mcpCall(
+				wsA.id,
+				"request_workspace_access",
+				{ workspaceSlug: wsB.slug, message: "Joining wsB from wsA" },
+				authHeaders(memberUserToken, wsA.slug)
+			)
+		);
+		expect(mcpCreated).toMatchObject({ workspaceId: wsB.id, status: "pending" });
+
+		// A workspace-confined token for wsA is still refused over MCP
+		const confinedToken = await seedToken(wsA.id, wsAMember.id);
+		expect(
+			toolError(
+				await mcpCall(
+					wsA.id,
+					"request_workspace_access",
+					{ workspaceSlug: wsB.slug },
+					authHeaders(confinedToken, wsA.slug)
+				)
+			)
+		).toMatchObject({ code: "forbidden" });
+
+		// Owner B sees wsAMember's pending request
+		const wsBPending = mcpData<Array<{ userId: string; message: string | null }>>(
+			await mcpCall(wsB.id, "list_access_requests", {}, authHeaders(ownerBToken, wsB.slug))
+		);
+		expect(wsBPending).toHaveLength(1);
+		expect(wsBPending[0]).toMatchObject({
+			userId: wsAMember.id,
+			message: "Joining wsB from wsA",
+		});
 	});
 });

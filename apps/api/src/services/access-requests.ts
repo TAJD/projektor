@@ -9,7 +9,6 @@ import {
 } from "../schemas/workspaces";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "./errors";
 import type { ServiceCtx } from "./types";
-import { deleteGroupRowsOfNonMember } from "./workspaces";
 
 const ALREADY_PENDING = "Access request already pending";
 const NO_LONGER_PENDING = "Access request is no longer pending";
@@ -67,18 +66,24 @@ export async function requestWorkspaceAccess(ctx: ServiceCtx, input: unknown) {
 
 	const id = crypto.randomUUID();
 	const now = Math.floor(Date.now() / 1000);
+	let inserted: D1Result;
 	try {
-		await orm.insert(schema.workspaceAccessRequests).values({
-			id,
-			workspaceId: ws.id,
-			userId: ctx.userId,
-			status: "pending",
-			message: normalizedMessage,
-			createdAt: now,
-		});
+		inserted = await ctx.db
+			.prepare(
+				`INSERT INTO workspace_access_requests (id, workspace_id, user_id, status, message, created_at)
+				 SELECT ?1, ?2, ?3, 'pending', ?4, ?5
+				 WHERE NOT EXISTS (
+				   SELECT 1 FROM workspace_members WHERE workspace_id = ?2 AND user_id = ?3
+				 )`
+			)
+			.bind(id, ws.id, ctx.userId, normalizedMessage, now)
+			.run();
 	} catch (err) {
 		if (isUniqueConstraintError(err)) throw new ConflictError(ALREADY_PENDING);
 		throw err;
+	}
+	if (inserted.meta.changes === 0) {
+		throw new ConflictError("Already a member of this workspace");
 	}
 
 	return {
@@ -164,35 +169,69 @@ export async function approveAccessRequest(ctx: ServiceCtx, input: unknown) {
 	if (req.status !== "pending") throw new ConflictError(NO_LONGER_PENDING);
 
 	const now = Math.floor(Date.now() / 1000);
-	const updated = await ctx.db
-		.prepare(
-			`UPDATE workspace_access_requests
-			 SET status = 'approved', reviewed_by = ?1, reviewed_at = ?2, assigned_role = ?3
-			 WHERE id = ?4 AND workspace_id = ?5 AND status = 'pending'`
-		)
-		.bind(ctx.userId, now, role, id, ctx.workspaceId)
-		.run();
-	if (updated.meta.changes === 0) throw new ConflictError(NO_LONGER_PENDING);
-
-	await ctx.db.batch([
-		deleteGroupRowsOfNonMember(ctx.db, ctx.workspaceId, req.userId),
+	// Execute decision + membership changes in a single atomic D1 batch.
+	// - Statement 1 records the actual role: if the user already became a member while
+	//   pending, preserve their existing role instead of recording a role change that
+	//   ON CONFLICT DO NOTHING will not apply.
+	// - Statements 2–3 gate on changes() > 0 so a lost race (0 rows updated by statement 1)
+	//   or a pre-existing membership (0 rows inserted by statement 2) never creates a
+	//   membership or wipes active group rows.
+	const [updateResult, , , , memberResult] = await ctx.db.batch([
 		ctx.db
 			.prepare(
-				`INSERT INTO workspace_members (workspace_id, user_id, role, joined_at) VALUES (?, ?, ?, ?)
+				`UPDATE workspace_access_requests
+				 SET status = 'approved',
+				     reviewed_by = ?1,
+				     reviewed_at = ?2,
+				     assigned_role = COALESCE(
+				       (SELECT role FROM workspace_members WHERE workspace_id = ?5 AND user_id = ?6),
+				       ?3
+				     )
+				 WHERE id = ?4 AND workspace_id = ?5 AND status = 'pending'`
+			)
+			.bind(ctx.userId, now, role, id, ctx.workspaceId, req.userId),
+		ctx.db
+			.prepare(
+				`INSERT INTO workspace_members (workspace_id, user_id, role, joined_at)
+				 SELECT ?1, ?2, ?3, ?4
+				 WHERE changes() > 0
 				 ON CONFLICT (workspace_id, user_id) DO NOTHING`
 			)
 			.bind(ctx.workspaceId, req.userId, role, now),
 		ctx.db
-			.prepare("DELETE FROM provisioning_removals WHERE workspace_id = ? AND user_id = ?")
+			.prepare(
+				`DELETE FROM user_group_members
+				 WHERE user_id = ?1
+				   AND group_id IN (SELECT id FROM user_groups WHERE workspace_id = ?2)
+				   AND changes() > 0`
+			)
+			.bind(req.userId, ctx.workspaceId),
+		ctx.db
+			.prepare(
+				`DELETE FROM provisioning_removals
+				 WHERE workspace_id = ?1
+				   AND user_id = ?2
+				   AND EXISTS (
+				     SELECT 1 FROM workspace_members WHERE workspace_id = ?1 AND user_id = ?2
+				   )`
+			)
+			.bind(ctx.workspaceId, req.userId),
+		ctx.db
+			.prepare("SELECT role FROM workspace_members WHERE workspace_id = ?1 AND user_id = ?2")
 			.bind(ctx.workspaceId, req.userId),
 	]);
+	if (updateResult.meta.changes === 0) throw new ConflictError(NO_LONGER_PENDING);
+
+	const actualRole =
+		(memberResult.results as Array<{ role: "owner" | "admin" | "member" | "viewer" }>)[0]?.role ??
+		role;
 
 	return {
 		id,
 		workspaceId: ctx.workspaceId,
 		userId: req.userId,
 		status: "approved" as const,
-		role,
+		role: actualRole,
 		reviewedBy: ctx.userId,
 		reviewedAt: now,
 	};

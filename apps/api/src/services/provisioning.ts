@@ -128,6 +128,7 @@ async function joinWorkspace(
 		.bind(workspaceId, userId)
 		.first();
 	if (member) return;
+	const now = Math.floor(Date.now() / 1000);
 	await db.batch([
 		deleteGroupRowsOfNonMember(db, workspaceId, userId),
 		db
@@ -135,7 +136,20 @@ async function joinWorkspace(
 				`INSERT INTO workspace_members (workspace_id, user_id, role, joined_at) VALUES (?, ?, ?, ?)
 				 ON CONFLICT (workspace_id, user_id) DO NOTHING`
 			)
-			.bind(workspaceId, userId, role, Math.floor(Date.now() / 1000)),
+			.bind(workspaceId, userId, role, now),
+		db
+			.prepare(
+				`UPDATE workspace_access_requests
+				 SET status = 'approved',
+				     reviewed_by = NULL,
+				     reviewed_at = ?1,
+				     assigned_role = COALESCE(
+				       (SELECT role FROM workspace_members WHERE workspace_id = ?2 AND user_id = ?3),
+				       ?4
+				     )
+				 WHERE workspace_id = ?2 AND user_id = ?3 AND status = 'pending'`
+			)
+			.bind(now, workspaceId, userId, role),
 	]);
 }
 
@@ -157,6 +171,7 @@ async function grantOwner(
 	// PROJ-436: an owner who was explicitly removed from this workspace stays removed,
 	// even though they're still an admin instance-wide.
 	if (await isRemovalTombstoned(orm, workspaceId, userId)) return;
+	const now = Math.floor(Date.now() / 1000);
 	await db.batch([
 		deleteGroupRowsOfNonMember(db, workspaceId, userId),
 		db
@@ -164,7 +179,14 @@ async function grantOwner(
 				`INSERT INTO workspace_members (workspace_id, user_id, role, joined_at) VALUES (?, ?, 'owner', ?)
 				 ON CONFLICT (workspace_id, user_id) DO UPDATE SET role = 'owner'`
 			)
-			.bind(workspaceId, userId, Math.floor(Date.now() / 1000)),
+			.bind(workspaceId, userId, now),
+		db
+			.prepare(
+				`UPDATE workspace_access_requests
+				 SET status = 'approved', reviewed_by = NULL, reviewed_at = ?1, assigned_role = 'owner'
+				 WHERE workspace_id = ?2 AND user_id = ?3 AND status = 'pending'`
+			)
+			.bind(now, workspaceId, userId),
 	]);
 }
 
