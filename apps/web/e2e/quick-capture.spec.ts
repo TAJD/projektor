@@ -86,4 +86,16 @@ test.describe("Quick capture", () => {
 		await page.keyboard.press("Alt+Shift+N");
 		await saveAndOpen(page, `E2E capture details ${Date.now()}`);
 	});
+
+	test("desktop: keeps every letter typed straight after the first shortcut @desktop", async ({
+		page,
+	}) => {
+		await openHelp(page);
+		await expect(page.locator(".quick-capture-status")).toBeAttached();
+		await page.keyboard.press("Alt+Shift+N");
+		await page.keyboard.type("remember the milk", { delay: 50 });
+		await expect(box(page).getByRole("textbox", { name: "Title" })).toHaveValue(
+			"remember the milk"
+		);
+	});
 });

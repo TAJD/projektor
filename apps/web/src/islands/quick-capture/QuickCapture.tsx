@@ -57,17 +57,25 @@ export function QuickCapture({ workspaceSlug }: { workspaceSlug?: string }) {
 		};
 	}, [slug]);
 
+	async function loadLayer() {
+		const m = await import("./QuickCaptureLayer");
+		setLayer(() => m.QuickCaptureLayer);
+	}
+
 	function openCapture() {
 		setOpen(true);
 		setLoadFailed(false);
 		if (Layer) return;
-		import("./QuickCaptureLayer")
-			.then((m) => setLayer(() => m.QuickCaptureLayer))
-			.catch(() => {
-				setOpen(false);
-				setLoadFailed(true);
-			});
+		loadLayer().catch(() => {
+			setOpen(false);
+			setLoadFailed(true);
+		});
 	}
+
+	// Loaded ahead of use: letters typed while the box is still loading would be lost.
+	useEffect(() => {
+		if (available) loadLayer().catch(() => {});
+	}, [available]);
 
 	// Layout effect: the shortcut must work from the moment the button is on screen.
 	useLayoutEffect(() => {

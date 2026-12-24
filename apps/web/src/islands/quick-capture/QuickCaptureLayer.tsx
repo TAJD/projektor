@@ -1,4 +1,4 @@
-// Loaded on first use. Holds the dialog and the confirmation, both portalled to <body> because
+// Loaded separately, once the button shows. Holds the dialog and the confirmation, both portalled to <body> because
 // the top bar's scroll-hide transform would carry anything inside it off screen.
 import { useCallback, useEffect, useState } from "preact/hooks";
 import { formatIssueRef } from "../../lib/issue-ref";
