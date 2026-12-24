@@ -6,6 +6,7 @@ import {
 	ApproveAccessRequestSchema,
 	CreateWorkspaceSchema,
 	DeleteWorkspaceInput,
+	GetAccessRequestCountSchema,
 	InviteMemberSchema,
 	ListAccessRequestsSchema,
 	RejectAccessRequestSchema,
@@ -17,6 +18,7 @@ import {
 } from "../schemas/workspaces";
 import {
 	approveAccessRequest,
+	getAccessRequestCount,
 	listAccessRequests,
 	rejectAccessRequest,
 	requestWorkspaceAccess,
@@ -239,6 +241,18 @@ export const workspaceOperations = [
 				},
 			});
 		},
+	}),
+	defineOperation({
+		...base,
+		id: "get_access_request_count",
+		method: "GET",
+		path: `${WS}/access-requests/count`,
+		tier: "read",
+		minRole: "owner",
+		summary:
+			"Count access requests for the current workspace (defaults to pending) without returning the rows. Owner only. Returns {count}.",
+		input: GetAccessRequestCountSchema,
+		run: (ctx, input) => getAccessRequestCount(ctx, input),
 	}),
 	defineOperation({
 		...base,

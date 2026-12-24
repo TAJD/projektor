@@ -1309,6 +1309,54 @@ describe("Workspace access requests", () => {
 		}
 	});
 
+	it("counts access requests for owners without listing them over REST and MCP", async () => {
+		const suffix = crypto.randomUUID().slice(0, 8);
+		const alice = await seedNamedUser(`alice-count-${suffix}@example.com`, "Alice Count");
+		const aliceToken = await seedUserToken(alice.id);
+		const bob = await seedNamedUser(`bob-count-${suffix}@example.com`, "Bob Count");
+		const bobToken = await seedUserToken(bob.id);
+		const admin = await seedNamedUser(`admin-count-${suffix}@example.com`, "Admin Count");
+		await seedMember(wsA.id, admin.id, "admin");
+		const adminToken = await seedUserToken(admin.id);
+
+		for (const token of [aliceToken, bobToken]) {
+			const res = await SELF.fetch(`${HOST}/api/access-requests`, {
+				method: "POST",
+				headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+				body: JSON.stringify({ workspaceSlug: wsA.slug }),
+			});
+			expect(res.status).toBe(201);
+		}
+
+		const countUrl = `${HOST}/api/workspaces/${wsA.slug}/access-requests/count`;
+		const countRes = await SELF.fetch(countUrl, {
+			headers: authHeaders(ownerAToken, wsA.slug),
+		});
+		expect(countRes.status).toBe(200);
+		expect(await countRes.json()).toEqual({ count: 2 });
+		expect(
+			mcpData(
+				await mcpCall(wsA.id, "get_access_request_count", {}, authHeaders(ownerAToken, wsA.slug))
+			)
+		).toEqual({ count: 2 });
+
+		const rejectedRes = await SELF.fetch(`${countUrl}?status=rejected`, {
+			headers: authHeaders(ownerAToken, wsA.slug),
+		});
+		expect(rejectedRes.status).toBe(200);
+		expect(await rejectedRes.json()).toEqual({ count: 0 });
+
+		const adminRest = await SELF.fetch(countUrl, {
+			headers: authHeaders(adminToken, wsA.slug),
+		});
+		expect(adminRest.status).toBe(403);
+		expect(
+			toolError(
+				await mcpCall(wsA.id, "get_access_request_count", {}, authHeaders(adminToken, wsA.slug))
+			)
+		).toMatchObject({ code: "forbidden" });
+	});
+
 	it("shows a prior removal in the access-request list and preserves it in the approval activity row", async () => {
 		const suffix = crypto.randomUUID().slice(0, 8);
 		const alice = await seedNamedUser(`alice-removed-${suffix}@example.com`, "Alice Removed");

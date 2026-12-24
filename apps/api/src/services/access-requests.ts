@@ -3,6 +3,7 @@ import { and, asc, eq, gt, inArray, or } from "drizzle-orm";
 import { refusePublicCaller } from "../auth/public-viewer";
 import {
 	ApproveAccessRequestSchema,
+	GetAccessRequestCountSchema,
 	ListAccessRequestsSchema,
 	RejectAccessRequestSchema,
 	RequestWorkspaceAccessSchema,
@@ -197,6 +198,29 @@ export async function listAccessRequests(ctx: ServiceCtx, input: unknown = {}) {
 	const last = items[items.length - 1];
 	const nextCursor = hasMore && last ? `${last.createdAt}:${last.id}` : null;
 	return { items, nextCursor };
+}
+
+/**
+ * Count access requests for the current workspace without returning the rows.
+ * Owner-only; used by the owner sidebar's lightweight pending indicator.
+ */
+export async function getAccessRequestCount(ctx: ServiceCtx, input: unknown = {}) {
+	refusePublicCaller(ctx);
+	if (ctx.role !== "owner") {
+		throw new ForbiddenError("Only workspace owners can view access requests");
+	}
+	const parsed = GetAccessRequestCountSchema.safeParse(input ?? {});
+	if (!parsed.success) throw new ValidationError(parsed.error.flatten());
+
+	const orm = drizzle(ctx.db, { schema });
+	const count = await orm.$count(
+		schema.workspaceAccessRequests,
+		and(
+			eq(schema.workspaceAccessRequests.workspaceId, ctx.workspaceId),
+			eq(schema.workspaceAccessRequests.status, parsed.data.status)
+		)
+	);
+	return { count };
 }
 
 /**

@@ -98,6 +98,12 @@ export const RejectAccessRequestSchema = z.object({
 	id: z.string().min(1).meta({ description: "ID of the pending access request to reject" }),
 });
 
+export const GetAccessRequestCountSchema = z.object({
+	status: AccessRequestStatusEnum.default("pending").meta({
+		description: "Count requests with this status (defaults to pending)",
+	}),
+});
+
 const HexColor = z.string().regex(/^#[0-9a-fA-F]{6}$/);
 
 export const UpdateWorkspaceBrandSchema = z
