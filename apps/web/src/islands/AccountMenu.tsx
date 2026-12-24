@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "preact/hooks";
-import { apiFetch } from "../utils/api-client";
+import { ApiError, apiFetch } from "../utils/api-client";
 import { clearAllDrafts } from "../utils/drafts";
 import {
 	applyPrefsToDocument,
@@ -11,8 +11,13 @@ import {
 } from "../utils/prefs";
 import { PUBLIC_VIEWER_EMAIL } from "../utils/public-viewer";
 import { resolveWorkspaceSlug } from "../utils/workspace";
+import { Button } from "./ui/Button";
+import { Dialog } from "./ui/Dialog";
+import { Field } from "./ui/Field";
+import { FormError } from "./ui/FormError";
+import { Input } from "./ui/Input";
 import { ChevronDownIcon } from "./ui/icons";
-import { Popover } from "./ui/Popover";
+import { Popover, Portal } from "./ui/Popover";
 
 interface Props {
 	workspaceSlug?: string;
@@ -20,6 +25,7 @@ interface Props {
 
 interface MeResponse {
 	user: { id: string; email: string; name: string };
+	needsDisplayName?: boolean;
 }
 
 const POPOVER_MARGIN = 8;
@@ -29,6 +35,11 @@ function initials(name: string, email: string): string {
 	const parts = source.split(/\s+/).filter(Boolean);
 	if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
 	return source.slice(0, 2).toUpperCase();
+}
+
+function apiErrorMessage(err: unknown): string {
+	if (err instanceof ApiError && err.detail && err.detail !== String(err.status)) return err.detail;
+	return err instanceof Error ? err.message : String(err);
 }
 
 function PreferencesSection() {
@@ -129,18 +140,133 @@ function PreferencesSection() {
 	);
 }
 
+function DisplayNameDialog({
+	mode,
+	currentName,
+	workspaceSlug,
+	onSaved,
+	onSkipped,
+	onClose,
+}: {
+	mode: "prompt" | "edit";
+	currentName: string;
+	workspaceSlug?: string;
+	onSaved: (name: string) => void;
+	onSkipped: () => void;
+	onClose: () => void;
+}) {
+	const [name, setName] = useState(() => (mode === "edit" ? currentName : ""));
+	const [busy, setBusy] = useState(false);
+	const [error, setError] = useState<string | null>(null);
+	const inputId = useId();
+
+	async function handleSave(e: Event) {
+		e.preventDefault();
+		const trimmed = name.trim();
+		if (!trimmed) {
+			setError("Enter a display name.");
+			return;
+		}
+		setBusy(true);
+		setError(null);
+		try {
+			const res = await apiFetch<{ user: { name: string } }>("/auth/me", {
+				method: "PATCH",
+				workspaceSlug: resolveWorkspaceSlug(workspaceSlug),
+				body: { name: trimmed },
+			});
+			onSaved(res.user.name);
+		} catch (err) {
+			setError(apiErrorMessage(err));
+		} finally {
+			setBusy(false);
+		}
+	}
+
+	async function handleSkip() {
+		setBusy(true);
+		setError(null);
+		try {
+			await apiFetch("/auth/me", {
+				method: "PATCH",
+				workspaceSlug: resolveWorkspaceSlug(workspaceSlug),
+				body: { skip: true },
+			});
+			onSkipped();
+		} catch (err) {
+			setError(apiErrorMessage(err));
+		} finally {
+			setBusy(false);
+		}
+	}
+
+	const title = mode === "prompt" ? "What should we call you?" : "Edit display name";
+
+	// The top bar gets a CSS `transform` when it hides on scroll (Base.astro's
+	// `.topbar-hidden`). A transformed ancestor becomes the containing block for a
+	// `position: fixed` descendant, so a dialog rendered inside the top bar would
+	// be moved off screen with it while the modal locks page scrolling — leaving
+	// the person stuck. Portal to `document.body`, the same way Popover does.
+	return (
+		<Portal
+			into={document.body}
+			vnode={
+				<Dialog open onClose={busy ? () => {} : onClose} ariaLabel={title}>
+					<form onSubmit={handleSave}>
+						<h2 class="text-lg font-semibold m-0 mb-1 text-text-base">{title}</h2>
+						<p class="text-sm text-text-muted m-0 mb-4">
+							This name appears next to your comments and activity.
+						</p>
+						<Field label="Display name" htmlFor={inputId} class="flex flex-col gap-1 mb-4">
+							<Input
+								id={inputId}
+								type="text"
+								placeholder={currentName}
+								value={name}
+								onInput={(e) => {
+									setName((e.target as HTMLInputElement).value);
+									setError(null);
+								}}
+								maxLength={100}
+								disabled={busy}
+							/>
+						</Field>
+						{error && <FormError class="mb-3">{error}</FormError>}
+						<div class="flex gap-2 justify-end">
+							{mode === "prompt" ? (
+								<Button type="button" variant="outline" disabled={busy} onClick={handleSkip}>
+									Skip for now
+								</Button>
+							) : (
+								<Button type="button" variant="outline" disabled={busy} onClick={onClose}>
+									Cancel
+								</Button>
+							)}
+							<Button type="submit" variant="primary" disabled={busy || !name.trim()}>
+								{busy ? "Saving…" : "Save"}
+							</Button>
+						</div>
+					</form>
+				</Dialog>
+			}
+		/>
+	);
+}
+
 function AccountMenuPopover({
 	menuId,
 	popoverRef,
 	pos,
 	user,
 	redirectTarget,
+	onEditDisplayName,
 }: {
 	menuId: string;
 	popoverRef: { current: HTMLDivElement | null };
 	pos: { top: number; right: number };
 	user: { email: string; name: string };
 	redirectTarget: string;
+	onEditDisplayName: () => void;
 }) {
 	return (
 		<Popover
@@ -155,6 +281,14 @@ function AccountMenuPopover({
 				<div class="account-menu-identity-email">{user.email}</div>
 			</div>
 			<div role="menu" aria-label="Account">
+				<button
+					type="button"
+					role="menuitem"
+					class="account-menu-item w-full text-left bg-transparent border-0 cursor-pointer font-[inherit]"
+					onClick={onEditDisplayName}
+				>
+					Edit display name
+				</button>
 				<a
 					role="menuitem"
 					class="account-menu-item"
@@ -179,6 +313,7 @@ function AccountMenuPopover({
 
 function useAccountUser(workspaceSlug: string | undefined) {
 	const [user, setUser] = useState<{ email: string; name: string } | null>(null);
+	const [needsDisplayName, setNeedsDisplayName] = useState(false);
 	const [failed, setFailed] = useState(false);
 
 	useEffect(() => {
@@ -194,6 +329,7 @@ function useAccountUser(workspaceSlug: string | undefined) {
 					return;
 				}
 				setUser({ email: data.user.email, name: data.user.name });
+				setNeedsDisplayName(data.needsDisplayName === true);
 			})
 			.catch(() => {
 				if (!cancelled) setFailed(true);
@@ -203,7 +339,7 @@ function useAccountUser(workspaceSlug: string | undefined) {
 		};
 	}, [workspaceSlug]);
 
-	return { user, failed };
+	return { user, setUser, needsDisplayName, setNeedsDisplayName, failed };
 }
 
 // PROJ-419-style portal: the top bar this menu lives in gets a CSS
@@ -239,8 +375,11 @@ function useCloseOnOutsideOrEscape(
 // render here — "Refresh session" and "Log out" are manual escape hatches for
 // re-challenging or ending the CF Access session (see apps/api/src/routes/auth.ts).
 export function AccountMenu({ workspaceSlug }: Props) {
-	const { user, failed } = useAccountUser(workspaceSlug);
+	const { user, setUser, needsDisplayName, setNeedsDisplayName, failed } =
+		useAccountUser(workspaceSlug);
 	const [open, setOpen] = useState(false);
+	const [editingName, setEditingName] = useState(false);
+	const [promptDismissed, setPromptDismissed] = useState(false);
 	const [popoverPos, setPopoverPos] = useState<{ top: number; right: number } | null>(null);
 	const rootRef = useRef<HTMLDivElement>(null);
 	const triggerRef = useRef<HTMLButtonElement>(null);
@@ -292,6 +431,9 @@ export function AccountMenu({ workspaceSlug }: Props) {
 
 	const redirectTarget = typeof location !== "undefined" ? location.href : "/";
 
+	const showPrompt = !editingName && needsDisplayName && !promptDismissed;
+	const dialogMode: "prompt" | "edit" | null = editingName ? "edit" : showPrompt ? "prompt" : null;
+
 	return (
 		<div class="account-menu" ref={rootRef}>
 			<button
@@ -319,6 +461,30 @@ export function AccountMenu({ workspaceSlug }: Props) {
 					pos={popoverPos}
 					user={user}
 					redirectTarget={redirectTarget}
+					onEditDisplayName={() => {
+						setOpen(false);
+						setEditingName(true);
+					}}
+				/>
+			)}
+			{dialogMode && (
+				<DisplayNameDialog
+					mode={dialogMode}
+					currentName={user.name || user.email}
+					workspaceSlug={workspaceSlug}
+					onSaved={(nextName) => {
+						setUser({ ...user, name: nextName });
+						setNeedsDisplayName(false);
+						setEditingName(false);
+					}}
+					onSkipped={() => {
+						setNeedsDisplayName(false);
+						setPromptDismissed(true);
+					}}
+					onClose={() => {
+						if (editingName) setEditingName(false);
+						else setPromptDismissed(true);
+					}}
 				/>
 			)}
 		</div>
