@@ -14,6 +14,7 @@ import {
 	UpdateWorkspaceSchema,
 } from "../schemas/workspaces";
 import { canCreateProjects, isWorkspaceAdmin } from "./access";
+import { recordActivity } from "./activity";
 import { seedDefaultCustomFields } from "./custom-fields";
 import {
 	ConflictError,
@@ -333,6 +334,12 @@ export async function updateMemberPermissions(
 		.set({ canCreateProjects: parsed.data.canCreateProjects })
 		.where(target);
 	if (result.meta.changes === 0) throw new NotFoundError("Member not found");
+	await recordActivity(ctx, {
+		entityType: "workspace",
+		entityId: ctx.workspaceId,
+		action: "updated",
+		diff: { userId: targetUserId, canCreateProjects: parsed.data.canCreateProjects },
+	});
 	return { ok: true };
 }
 

@@ -310,6 +310,36 @@ describe("delegated project creation", () => {
 		expect(grant?.role).toBe("admin");
 	});
 
+	it("records who turned project creation on or off and the new value", async () => {
+		const activity = async () =>
+			(
+				await env.DB.prepare(
+					"SELECT actor_id, action, entity_id, diff FROM activity WHERE workspace_id = ? AND entity_type = 'workspace' ORDER BY created_at DESC, rowid DESC"
+				)
+					.bind(workspaceId)
+					.all<{ actor_id: string; action: string; entity_id: string; diff: string }>()
+			).results;
+
+		expect((await setCapability(roles.member.user.id, true, admin.headers)).status).toBe(200);
+		expect(await activity()).toEqual([
+			{
+				actor_id: admin.id,
+				action: "updated",
+				entity_id: workspaceId,
+				diff: JSON.stringify({ userId: roles.member.user.id, canCreateProjects: true }),
+			},
+		]);
+
+		expect((await setCapability(roles.member.user.id, false, ownerHeaders)).status).toBe(200);
+		const rows = await activity();
+		expect(rows).toHaveLength(2);
+		expect(rows[0].actor_id).toBe(roles.owner.user.id);
+		expect(JSON.parse(rows[0].diff)).toEqual({
+			userId: roles.member.user.id,
+			canCreateProjects: false,
+		});
+	});
+
 	it("does not create indirect access through an existing group or change unrelated project roles", async () => {
 		const hidden = await seedProject(workspaceId, "HIDDN");
 		const groupId = await createGroupWithGrant(
