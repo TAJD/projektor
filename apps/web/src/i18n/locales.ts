@@ -19,6 +19,12 @@ const productLocales: LocaleDefinition[] = [
 		dir: "ltr",
 		load: () => en,
 	},
+	{
+		code: "tr",
+		label: "Türkçe",
+		dir: "ltr",
+		load: () => import("./messages/tr").then((messages) => messages.tr),
+	},
 ];
 
 let locales: LocaleDefinition[] = [...productLocales];
