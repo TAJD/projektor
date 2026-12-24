@@ -339,6 +339,37 @@ test.describe("Web i18n", () => {
 		await expect(page.locator("html")).toHaveAttribute("lang", "tr");
 		await other.close();
 	});
+
+	test("localizes the quick capture button and its help article", async ({ page }) => {
+		test.skip(!process.env.E2E_BASE_URL, "E2E_BASE_URL not set — skipping live deployment test");
+		await stubTurkishPreference(page);
+		await page.goto("/help");
+		await waitForApp(page);
+
+		const heading = page.locator('h2[data-i18n="quickCapture.label"]');
+		await expect(heading).toHaveText("Hızlı yakalama");
+		const section = page.locator("section").filter({ has: heading });
+		await expect(section).toContainText(
+			"Sayfadan ayrılmadan bir düşünceyi kaydetmek için üst çubuktaki"
+		);
+		await expect(section).toContainText("Mac'te). Bir başlık yazıp");
+		await expect(section).toContainText("Enter tuşuna basın.");
+		await expect(section).not.toContainText("To save a thought");
+
+		await waitForAllIslandsHydrated(page, "QuickCapture");
+		const trigger = page.getByRole("button", { name: "Hızlı yakalama" });
+		await expect(trigger).toBeVisible();
+		await expect(trigger).toHaveAttribute("title", /^Hızlı yakalama \(/);
+		await trigger.click();
+
+		const dialog = page.getByRole("dialog", { name: "Hızlı yakalama" });
+		await expect(dialog).toBeVisible();
+		await expect(dialog.getByRole("textbox", { name: "Başlık" })).toHaveAttribute(
+			"placeholder",
+			"Aklınızda ne var?"
+		);
+		await expect(dialog.getByRole("combobox", { name: "Proje" })).toBeVisible();
+	});
 });
 
 test.describe("Web i18n — hydration boundaries", { tag: "@desktop" }, () => {

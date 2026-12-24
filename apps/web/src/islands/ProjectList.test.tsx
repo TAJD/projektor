@@ -204,8 +204,12 @@ describe("ProjectList — validation errors follow language changes", () => {
 	});
 
 	it("re-translates an open create form's validation error", async () => {
-		mockFetchOk([]);
-		render(<ProjectList />);
+		mockFetchByUrl({
+			projects: [],
+			meEmail: "sam@example.com",
+			workspace: { currentUserRole: "member", currentUserCanCreateProjects: true },
+		});
+		render(<ProjectList workspaceSlug="ws" />);
 		await screen.findByText(/No projects yet/i);
 
 		fireEvent.click(await screen.findByRole("button", { name: "New project" }));

@@ -1,5 +1,6 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/preact";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/preact";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { setLocale } from "../i18n/client";
 import {
 	getLocales,
 	getProductLocales,
@@ -33,6 +34,20 @@ function stubMeFetch() {
 			json: () =>
 				Promise.resolve({
 					user: { id: "u1", name: "Jane Doe", email: "jane@example.com" },
+				}),
+		})
+	);
+}
+
+function stubDisplayNamePromptFetch() {
+	vi.stubGlobal(
+		"fetch",
+		vi.fn().mockResolvedValue({
+			ok: true,
+			json: () =>
+				Promise.resolve({
+					user: { id: "u1", name: "opaque123", email: "opaque123@example.com" },
+					needsDisplayName: true,
 				}),
 		})
 	);
@@ -92,5 +107,28 @@ describe("AccountMenu — language selector", () => {
 		const productCodes = getProductLocales().map((locale) => locale.code);
 		expect(productCodes).not.toContain("eo");
 		expect(getLocales().map((locale) => locale.code)).toEqual([...productCodes, "eo"]);
+	});
+
+	it("translates the display-name prompt and its validation error in place", async () => {
+		await setLocale("tr");
+		stubDisplayNamePromptFetch();
+		render(<AccountMenu />);
+
+		const dialog = await screen.findByRole("dialog", { name: "Sizi nasıl çağıralım?" });
+		expect(within(dialog).getByLabelText("Görünen ad")).toBeTruthy();
+		expect(
+			within(dialog).getByText("Bu ad yorumlarınızın ve etkinliğinizin yanında görünür.")
+		).toBeTruthy();
+
+		const form = within(dialog)
+			.getByRole("button", { name: "Şimdilik atla" })
+			.closest("form") as HTMLFormElement;
+		fireEvent.submit(form);
+		expect(await screen.findByText("Bir görünen ad girin.")).toBeTruthy();
+
+		await setLocale("en");
+		expect(await screen.findByRole("dialog", { name: "What should we call you?" })).toBeTruthy();
+		expect(await screen.findByText("Enter a display name.")).toBeTruthy();
+		expect(screen.queryByText("Bir görünen ad girin.")).toBeNull();
 	});
 });
