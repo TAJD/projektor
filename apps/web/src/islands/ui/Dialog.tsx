@@ -1,5 +1,5 @@
 import type { ComponentChildren } from "preact";
-import { useEffect, useRef } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
 
 const FOCUSABLE_SELECTOR =
 	'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -27,9 +27,13 @@ export function useModalFocus(
 ) {
 	const triggerRef = useRef<Element | null>(null);
 
+	// Before paint, so a caller that focuses its own field on open isn't taken for the trigger.
+	useLayoutEffect(() => {
+		if (open) triggerRef.current = document.activeElement;
+	}, [open]);
+
 	useEffect(() => {
 		if (!open) return;
-		triggerRef.current = document.activeElement;
 		const prevOverflow = document.body.style.overflow;
 		document.body.style.overflow = "hidden";
 
@@ -47,7 +51,7 @@ export function useModalFocus(
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [open]);
 
-	useEffect(() => {
+	useLayoutEffect(() => {
 		if (!open) return;
 		function onKeyDown(e: KeyboardEvent) {
 			if (e.key === "Escape") {

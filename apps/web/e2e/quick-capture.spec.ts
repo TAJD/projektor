@@ -93,7 +93,7 @@ test.describe("Quick capture", () => {
 		await openHelp(page);
 		await expect(page.locator(".quick-capture-status")).toBeAttached();
 		await page.keyboard.press("Alt+Shift+N");
-		await page.keyboard.type("remember the milk", { delay: 50 });
+		await page.keyboard.type("remember the milk");
 		await expect(box(page).getByRole("textbox", { name: "Title" })).toHaveValue(
 			"remember the milk"
 		);

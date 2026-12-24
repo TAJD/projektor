@@ -1,6 +1,6 @@
 // Loaded separately, once the button shows. Holds the dialog and the confirmation, both portalled to <body> because
 // the top bar's scroll-hide transform would carry anything inside it off screen.
-import { useCallback, useEffect, useState } from "preact/hooks";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { formatIssueRef } from "../../lib/issue-ref";
 import { currentProject } from "../../lib/project-context";
 import { ApiError, ApiOfflineError, apiFetch } from "../../utils/api-client";
@@ -52,7 +52,7 @@ export function __resetQuickCaptureForTests(): void {
 
 function useStore(): State {
 	const [, setVersion] = useState(0);
-	useEffect(() => {
+	useLayoutEffect(() => {
 		const listener = () => setVersion((v) => v + 1);
 		listeners.add(listener);
 		listener();
@@ -109,11 +109,15 @@ export function QuickCaptureLayer({ open, onClose, projects, workspaceSlug }: La
 		projects[0];
 	// Stable identity: the dialog rebinds its key handler when this changes.
 	const close = useCallback(() => onClose(), []);
+	const formRef = useRef<HTMLFormElement>(null);
 
-	useEffect(() => {
+	// Before paint: a letter typed straight after the shortcut must reach the box, and must not
+	// replace a kept title that hasn't been restored yet.
+	useLayoutEffect(() => {
 		if (!open) return;
 		const kept = state.title || loadDraft(key) || "";
 		update({ saved: null, title: kept, ...(kept ? {} : { pickedId: null }) });
+		formRef.current?.querySelector("input")?.focus();
 	}, [open]);
 
 	useEffect(() => () => update({ saved: null }), []);
@@ -134,7 +138,7 @@ export function QuickCaptureLayer({ open, onClose, projects, workspaceSlug }: La
 						ariaLabel="Quick capture"
 						panelClass="bg-bg border border-border rounded-lg p-4 w-full max-w-[480px] max-h-[90dvh] overflow-y-auto mx-4 max-sm:self-start max-sm:mx-2 max-sm:mt-2"
 					>
-						<form onSubmit={submit} class="flex flex-col gap-3">
+						<form ref={formRef} onSubmit={submit} class="flex flex-col gap-3">
 							<Input
 								type="text"
 								aria-label="Title"
