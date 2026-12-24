@@ -1,6 +1,6 @@
 import { drizzle, schema } from "@projektor/db";
 import { and, asc, eq } from "drizzle-orm";
-import { refusePublicCaller } from "../auth/public-viewer";
+import { PUBLIC_VIEWER_EMAIL, refusePublicCaller } from "../auth/public-viewer";
 import {
 	ListProjectAccessSchema,
 	RemoveProjectAccessSchema,
@@ -58,6 +58,19 @@ export async function setProjectAccess(ctx: ServiceCtx, raw: unknown) {
 	await requireWorkspaceMember(ctx, userId, "userId");
 
 	const orm = drizzle(ctx.db, { schema });
+	const target = await orm
+		.select({ email: schema.users.email })
+		.from(schema.users)
+		.where(eq(schema.users.id, userId))
+		.get();
+	// Publishing to anonymous visitors is a grant to the "Public viewers" group, not a
+	// direct grant to the shared public-viewer account. A project admin must not be able
+	// to make a project public by granting that account directly.
+	if (target?.email === PUBLIC_VIEWER_EMAIL) {
+		throw new ForbiddenError(
+			"Grant the project to the Public viewers group instead of the public viewer account"
+		);
+	}
 	await orm
 		.insert(schema.projectAccessGrants)
 		.values({ projectId, userId, role })

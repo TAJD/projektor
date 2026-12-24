@@ -319,6 +319,44 @@ describe("direct project access grants", () => {
 		expect((await rest("GET", `/api/projects/${project.id}`, pat.headers)).status).toBe(404);
 	});
 
+	it("refuses a direct grant to the public viewer and keeps publishing on the group", async () => {
+		await delegateCreation();
+		const project = await createProject("Public attempt", "PUBX");
+		const pub = await seedUser("public-viewer@projektor.local");
+		await seedMember(workspaceId, pub.id, "viewer");
+		const grantRows = async () =>
+			(
+				await env.DB.prepare(
+					"SELECT COUNT(*) AS n FROM project_access_grants WHERE project_id = ? AND user_id = ?"
+				)
+					.bind(project.id, pub.id)
+					.first<{ n: number }>()
+			)?.n;
+
+		const refused = await grant(project.id, pub.id, "viewer");
+		expect(refused.status).toBe(403);
+		expect(((await refused.json()) as { error?: string }).error).toMatch(/Public viewers group/);
+		expect(await grantRows()).toBe(0);
+
+		// A workspace owner is refused too: publishing is a group decision, never a direct grant.
+		expect((await grant(project.id, pub.id, "member", ownerHeaders)).status).toBe(403);
+		expect(await grantRows()).toBe(0);
+
+		const overMcp = await mcpCall(
+			workspaceId,
+			"set_project_access",
+			{ projectId: project.id, userId: pub.id, role: "viewer" },
+			memberHeaders
+		);
+		expect(toolError(overMcp)?.code).toBe("forbidden");
+		expect(await grantRows()).toBe(0);
+
+		// Granting the project to the Public viewers group still publishes it.
+		await createGroupWithGrant("Public viewers", [pub.id], project.id, "viewer");
+		const pubToken = await seedToken(workspaceId, pub.id);
+		expect(await listKeys(authHeaders(pubToken, slug))).toContain("PUBX");
+	});
+
 	it("restricts access management to workspace owner/admin and project admins", async () => {
 		await delegateCreation();
 		const project = await createProject("Matrix", "MATX");

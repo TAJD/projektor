@@ -23,6 +23,7 @@ const MEMBERS: Member[] = [
 	{ id: "u1", email: "sam@example.com", name: "Sam", role: "member" },
 	{ id: "u2", email: "pat@example.com", name: "Pat", role: "member" },
 	{ id: "u3", email: "owner@example.com", name: "Owner", role: "owner" },
+	{ id: "u4", email: "public-viewer@projektor.local", name: "Public Viewer", role: "viewer" },
 ];
 
 const INITIAL_GRANTS: Grant[] = [
@@ -144,6 +145,17 @@ describe("ProjectAccess", () => {
 		render(<ProjectAccess projectId="p1" workspaceSlug="ws" />);
 		expect(await screen.findByText("Only project admins can manage access.")).toBeTruthy();
 		expect(screen.queryByRole("button", { name: "Add access" })).toBeNull();
+	});
+
+	it("leaves the shared public viewer out of the member picker", async () => {
+		mockFetch();
+		render(<ProjectAccess projectId="p1" workspaceSlug="ws" />);
+		const picker = (await screen.findByLabelText("Member to add")) as HTMLSelectElement;
+		const values = Array.from(picker.options).map((o) => o.value);
+		const labels = Array.from(picker.options).map((o) => o.textContent ?? "");
+		expect(values).toContain("u2");
+		expect(values).not.toContain("u4");
+		expect(labels.join(" ")).not.toContain("public-viewer@projektor.local");
 	});
 
 	it("offers Retry after a failed load", async () => {

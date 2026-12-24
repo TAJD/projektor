@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "preact/hooks";
 import { ApiError, apiFetch } from "../utils/api-client";
+import { PUBLIC_VIEWER_EMAIL } from "../utils/public-viewer";
 import { resolveWorkspaceSlug } from "../utils/workspace";
 import { Button } from "./ui/Button";
 import { ConfirmDialog } from "./ui/ConfirmDialog";
@@ -80,6 +81,9 @@ export default function ProjectAccess({
 				const list = Array.isArray(workspace?.members) ? workspace.members : [];
 				setMembers(
 					list
+						// The shared anonymous identity can never hold a direct grant; publishing
+						// happens through the Public viewers group on the Groups screen.
+						.filter((m) => m.email !== PUBLIC_VIEWER_EMAIL)
 						.map((m) => ({ id: m.id, email: m.email, name: m.name }))
 						.sort((a, b) => (a.name || a.email).localeCompare(b.name || b.email))
 				);
