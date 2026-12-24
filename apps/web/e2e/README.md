@@ -57,6 +57,14 @@ token, set the optional variables in the table below; `playwright.config.ts` add
 as headers on every request made by the `page` and `request` fixtures. `globalSetup`
 uses plain `fetch` and does not send them.
 
+For the rare test that needs a second signed-in identity (the access-request spec needs
+a requester with no workspace), `serve.sh` also sets `DEV_USER_EMAIL_HEADER=1` and
+`AUTO_JOIN_ROLE=none`. In development, with that gate enabled, a request may send
+`X-Dev-User-Email: <email>` to authenticate as that email through the same dev bypass;
+this is test-only. The header is ignored when the gate is unset or in production, an
+invalid value is rejected, and `/mcp/` stays unauthenticated. See
+`access-requests.spec.ts` for the requester context.
+
 ---
 
 ## Running the suite

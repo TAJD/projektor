@@ -1,0 +1,112 @@
+import { expect, readCtx, test, waitForHydration } from "./fixtures";
+
+// The access-request flow needs a signed-in requester with no workspace. serve.sh enables
+// the gated dev-only X-Dev-User-Email override so a throwaway browser context can act as
+// a fresh email while the shared dev-bypass identity remains the workspace owner.
+function uniqueRequesterEmail() {
+	return `requester-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.com`;
+}
+
+test("a workspace-less visitor requests access and an owner approves with and without a group", async ({
+	page,
+	request,
+	browser,
+}) => {
+	test.skip(!process.env.E2E_BASE_URL, "E2E_BASE_URL not set — skipping live deployment test");
+	test.setTimeout(90_000);
+	const ctx = readCtx();
+
+	const groupName = `Access group ${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+	const groupRes = await request.post(`/api/workspaces/${ctx.workspaceSlug}/groups`, {
+		data: { name: groupName },
+	});
+	expect(groupRes.status()).toBe(201);
+	const group = (await groupRes.json()) as { id: string; name: string };
+
+	async function submitRequest(email: string, note?: string) {
+		const context = await browser.newContext({
+			baseURL: process.env.E2E_BASE_URL,
+			extraHTTPHeaders: { "X-Dev-User-Email": email },
+			serviceWorkers: "block",
+		});
+		const requester = await context.newPage();
+		await requester.goto("/");
+		await waitForHydration(requester, "WorkspaceHome");
+		// A brand-new identity starts with the optional display-name prompt.
+		const displayNamePrompt = requester.getByRole("dialog", { name: "What should we call you?" });
+		await expect(displayNamePrompt).toBeVisible({ timeout: 15_000 });
+		await displayNamePrompt.getByRole("button", { name: "Skip for now" }).click();
+		await expect(displayNamePrompt).toBeHidden();
+		await expect(
+			requester.getByRole("heading", { name: "Request workspace access" })
+		).toBeVisible({ timeout: 15_000 });
+		await requester.locator("#access-request-workspace-slug").fill(ctx.workspaceSlug);
+		if (note) await requester.locator("#access-request-message").fill(note);
+		await requester.getByRole("button", { name: "Request access", exact: true }).click();
+		await expect(requester.getByRole("heading", { name: "Access request sent" })).toBeVisible({
+			timeout: 15_000,
+		});
+		await context.close();
+	}
+
+	// 1. Requester A asks to join; the owner approves with a group selected.
+	const emailA = uniqueRequesterEmail();
+	const nameA = emailA.split("@")[0];
+	await submitRequest(emailA, "Please let me in for the E2E access check");
+
+	await page.goto("/settings/groups");
+	await waitForHydration(page, "GroupManager");
+	await expect(page.getByRole("tab", { name: /Access requests/i })).toBeVisible({
+		timeout: 15_000,
+	});
+	await page.getByRole("tab", { name: /Access requests/i }).click();
+
+	const rowA = page.locator("li").filter({ hasText: emailA });
+	await expect(rowA).toBeVisible({ timeout: 15_000 });
+	await expect(rowA.getByText("Please let me in for the E2E access check")).toBeVisible();
+	await expect(page.getByText(/Selecting no group is allowed/i)).toBeVisible();
+	await rowA.getByRole("checkbox", { name: `Add ${nameA} to group ${groupName}` }).check();
+	await rowA.getByRole("button", { name: `Approve ${nameA}` }).click();
+	await expect(page.getByText(`Approved ${nameA} as Member and added to 1 group.`)).toBeVisible({
+		timeout: 15_000,
+	});
+	await expect(rowA).toHaveCount(0);
+
+	const afterFirst = (await (
+		await request.get(`/api/workspaces/${ctx.workspaceSlug}/groups`)
+	).json()) as Array<{ id: string; name: string; memberCount: number }>;
+	expect(afterFirst.find((g) => g.id === group.id)?.memberCount).toBe(1);
+
+	// 2. Requester B asks to join; the owner approves without selecting any group.
+	const emailB = uniqueRequesterEmail();
+	const nameB = emailB.split("@")[0];
+	await submitRequest(emailB);
+
+	await page.goto("/settings/groups");
+	await waitForHydration(page, "GroupManager");
+	await expect(page.getByRole("tab", { name: /Access requests/i })).toBeVisible({
+		timeout: 15_000,
+	});
+	await page.getByRole("tab", { name: /Access requests/i }).click();
+
+	const rowB = page.locator("li").filter({ hasText: emailB });
+	await expect(rowB).toBeVisible({ timeout: 15_000 });
+	await expect(page.getByText(/Selecting no group is allowed/i)).toBeVisible();
+	await rowB.getByRole("button", { name: `Approve ${nameB}` }).click();
+	await expect(page.getByText(`Approved ${nameB} as Member.`)).toBeVisible({ timeout: 15_000 });
+	await expect(rowB).toHaveCount(0);
+
+	const afterSecond = (await (
+		await request.get(`/api/workspaces/${ctx.workspaceSlug}/groups`)
+	).json()) as Array<{ id: string; name: string; memberCount: number }>;
+	expect(afterSecond.find((g) => g.id === group.id)?.memberCount).toBe(1);
+
+	// Both approved people now appear in the workspace member list.
+	await page.getByRole("tab", { name: "Members" }).click();
+	await expect(page.getByText(emailA, { exact: true }).filter({ visible: true }).first()).toBeVisible(
+		{ timeout: 15_000 }
+	);
+	await expect(page.getByText(emailB, { exact: true }).filter({ visible: true }).first()).toBeVisible(
+		{ timeout: 15_000 }
+	);
+});
