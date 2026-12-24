@@ -276,7 +276,7 @@ async function handleModernRequest(
 				ctx,
 				subscriptionId: body.id,
 				params: body.params,
-				hub: c.env.WORKSPACE_HUB,
+				hub: subscriptionHub(c.env),
 				serverVersion: SERVER_VERSION,
 			});
 		default:
@@ -293,6 +293,15 @@ async function handleModernRequest(
 
 function wrapResult(result: Record<string, unknown>, modern: boolean): Record<string, unknown> {
 	return modern ? modernResult(result, SERVER_VERSION) : result;
+}
+
+// The MCP subscription path can be disabled without touching the shared realtime hub:
+// resource reads, tools and browser live updates continue. Enabled when unset or set to
+// anything other than an explicit false value.
+function subscriptionHub(env: HonoEnv["Bindings"]): DurableObjectNamespace | undefined {
+	const flag = env.MCP_SUBSCRIPTIONS_ENABLED?.trim().toLowerCase();
+	if (flag === "false" || flag === "0" || flag === "no" || flag === "off") return undefined;
+	return env.WORKSPACE_HUB;
 }
 
 // Resource reads and subscriptions are read-only; token-scoped credentials must still
@@ -528,7 +537,7 @@ async function discoverResponse(
 		tools: {},
 		prompts: {},
 		// Subscriptions need the opt-in WorkspaceHub that delivers their notifications.
-		resources: c.env.WORKSPACE_HUB && !isPublicCaller(ctx) ? { subscribe: true } : {},
+		resources: subscriptionHub(c.env) && !isPublicCaller(ctx) ? { subscribe: true } : {},
 	};
 	return c.json(
 		jsonRpcResult(

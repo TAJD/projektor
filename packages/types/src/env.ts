@@ -67,6 +67,11 @@ export interface Env {
 	// Optional: opt-in real-time WebSocket hub (Durable Objects). Omitted for
 	// free-tier/1-click deployments; present when opt-in real-time features are enabled.
 	WORKSPACE_HUB?: DurableObjectNamespace;
+	// Operator switch for the MCP subscription path only. Enabled when unset; set it to
+	// "false", "0", "no" or "off" to stop new `subscriptions/listen` streams and hide the
+	// `subscribe` capability. Resource reads, MCP tools and browser realtime (which uses
+	// WORKSPACE_HUB directly) are unaffected.
+	MCP_SUBSCRIPTIONS_ENABLED?: string;
 	// PROJ-867: fixed-window rate-limit counters (apps/api/src/lib/rate-limiter-do.ts).
 	RATE_LIMITER?: DurableObjectNamespace<RateLimiterRpc>;
 	// Test-only (ignored in production): changes every limiter key so each test starts fresh.

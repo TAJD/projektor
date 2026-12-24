@@ -10,3 +10,7 @@ DEV_USER_EMAIL=dev@projektor.dev
 # + membership + API token for DEV_USER_EMAIL:
 #   curl -H "X-Bootstrap-Secret: localdev" http://127.0.0.1:8787/bootstrap
 BOOTSTRAP_SECRET=localdev
+
+# Optional: disable only MCP subscriptions while keeping resources, MCP tools and browser
+# realtime working. Unset (or true) leaves subscriptions enabled.
+# MCP_SUBSCRIPTIONS_ENABLED=false
