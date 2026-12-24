@@ -81,6 +81,7 @@ function areaForFile(filePath) {
 	if (file.includes("/islands/issue-list/") || /IssueList/.test(file) || file.includes("saved-views")) {
 		return "issues";
 	}
+	if (file.includes("/quick-capture/")) return "quickCapture";
 	if (/IssueDetail(?:Parts)?\.tsx$/.test(file)) return "issueDetail";
 	if (/IssueFeedbackSection|Feedback|feedback-format|NewSourceModal/.test(file)) return "feedback";
 	if (file.includes("WikiPage")) return "wiki";
@@ -91,7 +92,7 @@ function areaForFile(filePath) {
 	) {
 		return "settings";
 	}
-	if (/ProjectList|ProjectLanding|MyIssues/.test(file)) return "projects";
+	if (/ProjectList|ProjectLanding|ProjectAccess|MyIssues/.test(file)) return "projects";
 	if (
 		/SprintManager|EpicList|MetricsDashboard|metric-definitions|MetricHelp|ProjectFlowCharts|\/metrics\/|\/charts\//.test(
 			file
@@ -264,12 +265,17 @@ function scanTsx(filePath, source, allowlist) {
 
 		if (ts.isJsxAttribute(node)) {
 			const name = node.name.getText(sourceFile);
-			const elementName = ts.isJsxOpeningElement(node.parent) || ts.isJsxSelfClosingElement(node.parent)
-				? node.parent.tagName.getText(sourceFile)
+			const owner = ts.isJsxAttributes(node.parent) ? node.parent.parent : node.parent;
+			const elementName = ts.isJsxOpeningElement(owner) || ts.isJsxSelfClosingElement(owner)
+				? owner.tagName.getText(sourceFile)
 				: "";
 			let isMetaContent = false;
-			if (name === "content" && elementName === "meta" && ts.isJsxOpeningElement(node.parent)) {
-				const attrs = node.parent.attributes.properties;
+			if (
+				name === "content" &&
+				elementName === "meta" &&
+				(ts.isJsxOpeningElement(owner) || ts.isJsxSelfClosingElement(owner))
+			) {
+				const attrs = owner.attributes.properties;
 				const stringValue = (attrName) => {
 					const attr = attrs.find(
 						(candidate) =>
@@ -284,7 +290,11 @@ function scanTsx(filePath, source, allowlist) {
 				};
 				isMetaContent = metaContentIsUserFacing(stringValue("name"), stringValue("property"));
 			}
-			if ((USER_FACING_ATTRIBUTES.has(name) || isMetaContent) && !skippedByTag(node.parent)) {
+			const isLoadingText = name === "text" && elementName === "Loading";
+			if (
+				(USER_FACING_ATTRIBUTES.has(name) || isLoadingText || isMetaContent) &&
+				!skippedByTag(node.parent)
+			) {
 				const initializer = node.initializer;
 				if (initializer && ts.isStringLiteral(initializer) && hasLetters(initializer.text)) {
 					const found = violation(
@@ -308,7 +318,8 @@ function scanTsx(filePath, source, allowlist) {
 					}
 				}
 			}
-			return;
+			// Keep walking: JSX can also live in an attribute (for example a
+			// component's `vnode` prop), and its text and labels need the same check.
 		}
 
 		if (ts.isJsxExpression(node) && node.expression && node.parent) {
@@ -460,7 +471,9 @@ async function scanAstro(filePath, source, allowlist) {
 					attrValue(node.attributes, "name"),
 					attrValue(node.attributes, "property")
 				);
-			if (!USER_FACING_ATTRIBUTES.has(attribute.name) && !isMetaContent) continue;
+			const isLoadingText = attribute.name === "text" && tagName === "Loading";
+			if (!USER_FACING_ATTRIBUTES.has(attribute.name) && !isLoadingText && !isMetaContent)
+				continue;
 			if (skipSubtree || attrAllow.has(attribute.name)) continue;
 			const rawValue = typeof attribute.value === "string" ? attribute.value : "";
 			let text = "";

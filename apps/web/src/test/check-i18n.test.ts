@@ -84,6 +84,58 @@ describe("check-i18n — TSX islands", () => {
 		expect(found[0]).toMatchObject({ kind: "error", text: "Something went wrong" });
 	});
 
+	it("scans JSX passed through a component prop", async () => {
+		const found = await scanSource(
+			TSX,
+			'export const A = () => <Portal vnode={<button aria-label="Close">Save</button>} />;'
+		);
+		expect(found.map((v: { text: string }) => v.text)).toEqual(["Close", "Save"]);
+		expect(found.map((v: { kind: string }) => v.kind)).toEqual(["attribute", "text"]);
+	});
+
+	it("keeps skipping technical JSX inside a component prop", async () => {
+		const found = await scanSource(
+			TSX,
+			"export const A = () => <Portal vnode={<code>JSON</code>} />;"
+		);
+		expect(found).toEqual([]);
+	});
+
+	it("rejects literal loading text", async () => {
+		const found = await scanSource(
+			TSX,
+			'export const A = () => <Loading text="Loading access…" />;'
+		);
+		expect(found).toHaveLength(1);
+		expect(found[0]).toMatchObject({
+			kind: "attribute",
+			attribute: "text",
+			text: "Loading access…",
+		});
+	});
+
+	it("scans user-facing meta copy in TSX", async () => {
+		const found = await scanSource(
+			TSX,
+			`export const A = () => (
+				<>
+					<meta name="description" content="Hello" />
+					<meta property="og:title" content="Hello" />
+					<meta name="viewport" content="width=device-width" />
+				</>
+			);`
+		);
+		expect(found.map((v: { text: string }) => v.text)).toEqual(["Hello", "Hello"]);
+	});
+
+	it("does not treat copied content as interface text", async () => {
+		const found = await scanSource(
+			TSX,
+			'export const A = ({ href }) => <CopyButton text={href} label={t("common.copyLink")} />;'
+		);
+		expect(found).toEqual([]);
+	});
+
 	it("does not mistake an internal status-state setter for user-facing copy", async () => {
 		const found = await scanSource(
 			TSX,
