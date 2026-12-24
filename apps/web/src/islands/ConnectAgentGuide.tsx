@@ -67,12 +67,8 @@ const OPTIONAL_TEXT_CLASS = "m-0 mt-2 text-xs text-text-muted";
 const OPTION_CARD_CLASS =
 	"flex cursor-pointer items-center gap-2 rounded-md border px-3 py-2.5 text-sm text-text-base transition-colors";
 const GROUP_LABEL_CLASS = "m-0 text-xs font-semibold uppercase tracking-wider text-text-muted";
-
-function optionCardClass(selected: boolean): string {
-	return `${OPTION_CARD_CLASS} ${
-		selected ? "border-accent bg-accent-soft" : "border-border bg-surface hover:border-accent"
-	}`;
-}
+const OPTION_SELECTED_CLASS = "border-accent bg-accent-soft";
+const OPTION_IDLE_CLASS = "border-border bg-surface hover:border-accent";
 
 function copyTextFor(client: ClientId, url: string, auth: AuthMethod): string {
 	switch (client) {
@@ -317,7 +313,10 @@ function ClientPanel({
 							{(["oauth", "token"] as const).map((method) => {
 								const selected = effectiveAuth === method;
 								return (
-									<label key={method} class={optionCardClass(selected)}>
+									<label
+										key={method}
+										class={`${OPTION_CARD_CLASS} ${selected ? OPTION_SELECTED_CLASS : OPTION_IDLE_CLASS}`}
+									>
 										<input
 											type="radio"
 											name="connect-agent-auth"
@@ -420,7 +419,10 @@ export default function ConnectAgentGuide({ workspaceSlug: propWorkspaceSlug }: 
 									const definition = CLIENTS[client];
 									const selected = selectedClient === client;
 									return (
-										<label key={client} class={optionCardClass(selected)}>
+										<label
+											key={client}
+											class={`${OPTION_CARD_CLASS} ${selected ? OPTION_SELECTED_CLASS : OPTION_IDLE_CLASS}`}
+										>
 											<input
 												type="radio"
 												name="connect-agent-client"
