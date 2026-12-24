@@ -52,7 +52,7 @@ describe("ConnectorManager", () => {
 		stubFetch([]);
 		render(<ConnectorManager workspaceSlug="my-ws" />);
 		expect(await screen.findByText(/No connected applications/i)).toBeTruthy();
-		expect(screen.getByText(/Add this workspace as a connector in Claude/i)).toBeTruthy();
+		expect(screen.getByText(/Authorize this workspace from an MCP client/i)).toBeTruthy();
 	});
 
 	it("shows a friendly message instead of a raw ApiError for the public viewer's 403 (PROJ-580)", async () => {

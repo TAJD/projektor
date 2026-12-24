@@ -185,7 +185,7 @@ export default function ConnectorManager({ workspaceSlug: propWorkspaceSlug }: P
 			<EmptyState
 				class="bg-surface rounded-lg border border-border"
 				title="No connected applications."
-				description="Add this workspace as a connector in Claude to authorize one — it will appear here, and you can withdraw it at any time."
+				description="Authorize this workspace from an MCP client to connect it to your account — it will appear here, and you can withdraw it at any time."
 			/>
 		);
 	}
