@@ -92,7 +92,9 @@ describe("ConnectAgentGuide", () => {
 		).toBeTruthy();
 		expect(screen.getByText(/Other \/ custom client/i)).toBeTruthy();
 		expect(screen.getByText(/have not been verified/i)).toBeTruthy();
-		expect(screen.getByText(/does not advertise DCR \(yet\)/i)).toBeTruthy();
+		expect(screen.getByText(/does not support Dynamic Client Registration \(DCR\)/i)).toBeTruthy();
+		expect(screen.getByText(/signs itself up with the server to get a client ID/i)).toBeTruthy();
+		expect(screen.queryByText(/\(yet\)/i)).toBeNull();
 	});
 
 	it("shows the verified ChatGPT Plugins walkthrough", async () => {
@@ -100,6 +102,8 @@ describe("ConnectAgentGuide", () => {
 		render(<ConnectAgentGuide workspaceSlug="my-ws" />);
 		expect(await screen.findByText(/Add custom MCP server/i)).toBeTruthy();
 		expect(screen.getByText(/Client ID Metadata Document \(CIMD\)/i)).toBeTruthy();
+		expect(screen.getByText(/description of the client that ChatGPT hosts at a URL/i)).toBeTruthy();
+		expect(screen.getByText(/role-based access control \(RBAC\)/i)).toBeTruthy();
 		expect(screen.getByText(/Create as a plugin/i)).toBeTruthy();
 	});
 });

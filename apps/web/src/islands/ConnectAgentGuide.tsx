@@ -67,11 +67,13 @@ function VerifiedClientExamples() {
 					<strong>ChatGPT:</strong> on Business or Enterprise/Edu on the web, open{" "}
 					<strong>Plugins</strong> and select <strong>+ → Add custom MCP server</strong>. Enter a
 					name, put the server URL under <strong>Connection</strong>, and choose OAuth — ChatGPT
-					identifies itself with a Client ID Metadata Document (CIMD). Accept the risk warning,
-					select <strong>Create as a plugin</strong>, and review the discovered tools. Install the
-					plugin and type <code>@</code> in a new chat to select it. On older accounts the flow is{" "}
+					identifies itself with a Client ID Metadata Document (CIMD), a description of the client
+					that ChatGPT hosts at a URL and uses as its client ID. Accept the risk warning, select{" "}
+					<strong>Create as a plugin</strong>, and review the discovered tools. Install the plugin
+					and type <code>@</code> in a new chat to select it. On older accounts the flow is{" "}
 					<strong>Settings → Apps → Create</strong>. On Business only admins and owners can create
-					one; Enterprise/Edu admins can delegate that with RBAC.
+					one; Enterprise/Edu admins can delegate that permission to other people with role-based
+					access control (RBAC).
 				</li>
 			</ul>
 			<p class={OPTIONAL_TEXT_CLASS}>
@@ -89,8 +91,9 @@ function OtherClientNote() {
 			<p class="m-0 mt-2 text-sm text-text-base">
 				Follow the three steps above. Projektor speaks MCP over Streamable HTTP (JSON-RPC 2.0) and
 				accepts either an OAuth sign-in or an <code>Authorization: Bearer</code> token. It does not
-				advertise DCR (yet), so a client that can only register itself should use a token instead.
-				Setup instructions for other clients have not been verified.
+				support Dynamic Client Registration (DCR), the OAuth step where a client signs itself up
+				with the server to get a client ID, so a client that can only register itself should use a
+				token instead. Setup instructions for other clients have not been verified.
 			</p>
 		</details>
 	);
