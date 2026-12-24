@@ -25,7 +25,6 @@ function trackHydrationErrors(page: Page): string[] {
 async function waitForApp(page: Page) {
 	await waitForHydration(page, "AccountMenu");
 	await expect(page.locator("html")).not.toHaveAttribute("data-i18n-pending");
-	await expect(page.locator("html")).not.toHaveAttribute("data-i18n-hydrating");
 }
 
 async function openAccountMenu(page: Page) {
@@ -47,6 +46,129 @@ async function openIssues(page: Page) {
 	await page.goto(`/issues?project=${readCtx().grantedProjectKey}`);
 	await waitForHydration(page, "IssueList");
 	await waitForApp(page);
+}
+
+async function stubTurkishPreference(page: Page) {
+	await page.addInitScript(() => {
+		window.localStorage.setItem("projektor.locale", "tr");
+	});
+}
+
+/**
+ * Holds the ProjectList island chunk until `release()` is called, so a test can
+ * inspect exactly what the page shows while one hydrating boundary is delayed.
+ */
+async function holdProjectListChunk(page: Page) {
+	let release!: () => void;
+	let markSeen!: () => void;
+	const gate = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	const seen = new Promise<void>((resolve) => {
+		markSeen = resolve;
+	});
+	await page.route(/ProjectList/, async (route) => {
+		markSeen();
+		await gate;
+		await route.continue();
+	});
+	return { seen, release };
+}
+
+async function abortProjectListChunk(page: Page) {
+	await page.route(/ProjectList/, (route) => route.abort("failed"));
+}
+
+/** Visible body copy plus the accessible names currently exposed to assistive tech. */
+function visibleSnapshot(page: Page): Promise<{ text: string; labels: string[] }> {
+	return page.evaluate(() => {
+		const rendered = (element: Element) => {
+			const style = getComputedStyle(element);
+			if (style.display === "none" || style.visibility === "hidden") return false;
+			const box = element.getBoundingClientRect();
+			return box.width > 0 && box.height > 0;
+		};
+		return {
+			text: document.body.innerText,
+			labels: Array.from(document.querySelectorAll("[aria-label]"))
+				.filter(rendered)
+				.map((element) => element.getAttribute("aria-label") ?? ""),
+		};
+	});
+}
+
+async function waitForAllIslandsHydrated(page: Page, component: string) {
+	await expect
+		.poll(() =>
+			page
+				.locator(`astro-island[component-url*="${component}"]`)
+				.evaluateAll(
+					(islands) =>
+						islands.length > 0 &&
+						islands.every((island) => !island.hasAttribute("ssr"))
+				)
+		)
+		.toBe(true);
+}
+
+async function expectLocalizedShellWithoutEnglishLoadingLeak(page: Page) {
+	await expect(page.locator("html")).not.toHaveAttribute("data-i18n-pending");
+	await expect(page.locator("h1")).toHaveText("Projeler");
+	await waitForAllIslandsHydrated(page, "AccountMenu");
+	await waitForAllIslandsHydrated(page, "GlossaryHelp");
+	await expect(page.locator(".account-menu-trigger")).toBeVisible();
+	await expect(page.locator(".account-menu-trigger")).toHaveAttribute("aria-label", /^Hesap/);
+	await expect(page.locator('astro-island[component-url*="ProjectList"]').first()).toHaveAttribute(
+		"ssr",
+		""
+	);
+	await expect(page.getByText("Loading projects…")).toBeHidden();
+
+	const snapshot = await visibleSnapshot(page);
+	expect(snapshot.text).not.toContain("Loading projects");
+	expect(snapshot.text).not.toContain("Loading account");
+	expect(snapshot.text).not.toContain("My Issues");
+	expect(snapshot.labels).not.toContain("Loading account");
+	expect(snapshot.labels).not.toContain("Account");
+	expect(snapshot.labels).not.toContain("About Groups");
+	expect(snapshot.labels).not.toContain("About Tokens");
+	expect(snapshot.labels).toContain("Ana gezinme");
+	expect(snapshot.labels).toContain("Projeler");
+	expect(snapshot.labels).toContain("Gruplar hakkında");
+	expect(snapshot.labels).toContain("Token'lar hakkında");
+	expect(snapshot.labels.some((label) => label.startsWith("Hesap"))).toBe(true);
+}
+
+async function expectLoadedPageLocalized(page: Page) {
+	await waitForAllIslandsHydrated(page, "ProjectList");
+	await waitForAllIslandsHydrated(page, "AccountMenu");
+	await waitForAllIslandsHydrated(page, "GlossaryHelp");
+	await expect(page.locator("h1")).toHaveText("Projeler");
+	const snapshot = await visibleSnapshot(page);
+	expect(snapshot.text).not.toContain("Loading projects");
+	expect(snapshot.labels).toContain("Ana gezinme");
+	expect(snapshot.labels).toContain("Gruplar hakkında");
+	expect(snapshot.labels).toContain("Token'lar hakkında");
+	expect(snapshot.labels).not.toContain("About Groups");
+	expect(snapshot.labels).not.toContain("About Tokens");
+	expect(snapshot.labels.some((label) => label.startsWith("Hesap"))).toBe(true);
+}
+
+async function clickHomeFromSidebar(page: Page) {
+	await page.evaluate(() => {
+		(window as unknown as Record<string, string>).__e2eClientNav = "kept";
+	});
+	await page.locator('a.sidebar-link[href="/"]').first().click();
+	await page.waitForURL((url) => url.pathname === "/");
+	await expect(page.locator("h1")).toHaveText("Projeler");
+}
+
+async function expectNoFullReload(page: Page) {
+	expect(
+		await page.evaluate(
+			() => (window as unknown as Record<string, string>).__e2eClientNav ?? null
+		)
+	).toBe("kept");
 }
 
 test.describe("Web i18n", () => {
@@ -216,5 +338,89 @@ test.describe("Web i18n", () => {
 		// The first browser's preference is untouched.
 		await expect(page.locator("html")).toHaveAttribute("lang", "tr");
 		await other.close();
+	});
+});
+
+test.describe("Web i18n — hydration boundaries", { tag: "@desktop" }, () => {
+	test.beforeEach(() => {
+		test.skip(!process.env.E2E_BASE_URL, "E2E_BASE_URL not set — skipping live deployment test");
+	});
+
+	test("initial load: a delayed ProjectList never hides the shell or leaks its English render", async ({
+		page,
+	}) => {
+		await stubTurkishPreference(page);
+		const projectList = await holdProjectListChunk(page);
+		await page.goto("/", { waitUntil: "domcontentloaded" });
+		await projectList.seen;
+		await expectLocalizedShellWithoutEnglishLoadingLeak(page);
+
+		projectList.release();
+		await waitForHydration(page, "ProjectList");
+		await expect(page.getByText("E2E Project").first()).toBeVisible();
+		await expectLoadedPageLocalized(page);
+		await expect(page.getByText("Loading projects…")).toHaveCount(0);
+	});
+
+	test("initial load: a never-loaded ProjectList cannot hide the shell or leak English", async ({
+		page,
+	}) => {
+		await stubTurkishPreference(page);
+		await abortProjectListChunk(page);
+		await page.goto("/", { waitUntil: "domcontentloaded" });
+		await expectLocalizedShellWithoutEnglishLoadingLeak(page);
+	});
+
+	test("initial load: a normally loaded ProjectList appears in Turkish", async ({ page }) => {
+		await stubTurkishPreference(page);
+		await page.goto("/");
+		await expectLoadedPageLocalized(page);
+		await expect(page.getByText("E2E Project").first()).toBeVisible();
+	});
+
+	test("ClientRouter: a delayed ProjectList stays inside its boundary during the transition", async ({
+		page,
+	}) => {
+		await stubTurkishPreference(page);
+		await page.goto(`/issues?project=${readCtx().grantedProjectKey}`);
+		await waitForHydration(page, "IssueList");
+		await waitForApp(page);
+
+		const projectList = await holdProjectListChunk(page);
+		await clickHomeFromSidebar(page);
+		await expectNoFullReload(page);
+		await projectList.seen;
+		await expectLocalizedShellWithoutEnglishLoadingLeak(page);
+
+		projectList.release();
+		await waitForHydration(page, "ProjectList");
+		await expect(page.getByText("E2E Project").first()).toBeVisible();
+		await expectLoadedPageLocalized(page);
+	});
+
+	test("ClientRouter: a never-loaded ProjectList leaves the localized shell usable", async ({
+		page,
+	}) => {
+		await stubTurkishPreference(page);
+		await page.goto(`/issues?project=${readCtx().grantedProjectKey}`);
+		await waitForHydration(page, "IssueList");
+		await waitForApp(page);
+
+		await abortProjectListChunk(page);
+		await clickHomeFromSidebar(page);
+		await expectNoFullReload(page);
+		await expectLocalizedShellWithoutEnglishLoadingLeak(page);
+	});
+
+	test("ClientRouter: a normally loaded ProjectList appears in Turkish", async ({ page }) => {
+		await stubTurkishPreference(page);
+		await page.goto(`/issues?project=${readCtx().grantedProjectKey}`);
+		await waitForHydration(page, "IssueList");
+		await waitForApp(page);
+
+		await clickHomeFromSidebar(page);
+		await expectNoFullReload(page);
+		await expectLoadedPageLocalized(page);
+		await expect(page.getByText("E2E Project").first()).toBeVisible();
 	});
 });
