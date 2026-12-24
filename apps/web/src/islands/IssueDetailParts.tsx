@@ -100,7 +100,10 @@ export function SectionDivider({ title }: { title: string }) {
 function SidebarField({ label, children }: { label: string; children: preact.ComponentChildren }) {
 	return (
 		<div class="flex items-start gap-2 py-2">
-			<span class="text-xs font-medium uppercase tracking-wider text-text-muted w-[4.5rem] shrink-0 pt-[0.2rem]">
+			<span
+				data-sidebar-label
+				class="text-xs font-medium uppercase tracking-wider text-text-muted w-[6rem] shrink-0 pt-[0.2rem] break-words"
+			>
 				{label}
 			</span>
 			<div class="flex-1 min-w-0">{children}</div>
@@ -2013,7 +2016,7 @@ export function SidebarPanel({
 	const storyPointsField = (issue.customFields ?? []).find((f) => f.key === "story_points");
 
 	return (
-		<div class="w-[240px] shrink-0 max-sm:w-full sticky top-4 self-start">
+		<div class="w-[264px] shrink-0 max-sm:w-full sticky top-4 self-start">
 			<div class="rounded-lg border border-border bg-surface px-4 py-2 divide-y divide-border">
 				<SidebarField label={t("issueDetail.field.status")}>
 					<StatusField

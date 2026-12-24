@@ -74,6 +74,19 @@ test.describe("Web i18n", () => {
 		await openAccountMenu(page);
 		await expect(page.getByRole("menu", { name: "Hesap" })).toBeVisible();
 		await expect(page.getByRole("menuitem", { name: "Çıkış yap" })).toBeVisible();
+		// The language row's labels and toggle group share a narrow row; Turkish
+		// labels must stay on one line instead of wrapping and pushing the row taller.
+		const wrappedPreferenceLabels = await page
+			.locator(".preferences-row > span")
+			.evaluateAll((labels) =>
+				labels
+					.filter((label) => {
+						const lineHeight = Number.parseFloat(getComputedStyle(label).lineHeight) || 0;
+						return lineHeight > 0 && label.getBoundingClientRect().height > lineHeight * 1.5;
+					})
+					.map((label) => label.textContent ?? "")
+			);
+		expect(wrappedPreferenceLabels).toEqual([]);
 		await page.keyboard.press("Escape");
 		await expect(page.locator(".popover-account-menu")).toHaveCount(0);
 
@@ -145,6 +158,16 @@ test.describe("Web i18n", () => {
 			"aria-label",
 			/^Hesap: /
 		);
+		// Long Turkish field labels (Oluşturulma, Güncellenme) must stay inside their
+		// column instead of overlapping the values beside them.
+		const sidebarLabels = page.locator("[data-sidebar-label]");
+		await expect(sidebarLabels.first()).toBeVisible();
+		const overflowingLabels = await sidebarLabels.evaluateAll((labels) =>
+			labels
+				.filter((label) => label.scrollWidth > label.clientWidth)
+				.map((label) => label.textContent ?? "")
+		);
+		expect(overflowingLabels).toEqual([]);
 
 		await selectLanguage(page, "en");
 		await expect(page.locator("html")).toHaveAttribute("lang", "en");

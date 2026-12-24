@@ -12,8 +12,8 @@ export const account = {
 	"account.menu": "Hesap",
 	"account.refreshSession": "Oturumu yenile",
 	"account.sidebar": "Kenar çubuğu",
-	"account.sidebar.collapsed": "Daraltılmış",
-	"account.sidebar.expanded": "Genişletilmiş",
+	"account.sidebar.collapsed": "Dar",
+	"account.sidebar.expanded": "Geniş",
 	"account.theme": "Tema",
 	"account.trigger": "Hesap: {name}",
 } satisfies Record<AccountKey, string>;
