@@ -1,5 +1,5 @@
 import { drizzle, schema } from "@projektor/db";
-import { and, asc, eq, gt, or } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, or } from "drizzle-orm";
 import { refusePublicCaller } from "../auth/public-viewer";
 import {
 	ApproveAccessRequestSchema,
@@ -9,7 +9,9 @@ import {
 } from "../schemas/workspaces";
 import { recordActivity } from "./activity";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "./errors";
+import { inChunks } from "./sql";
 import type { ServiceCtx } from "./types";
+import { deleteDirectGrantsOfNonMember } from "./workspaces";
 
 const ALREADY_PENDING = "Access request already pending";
 const NO_LONGER_PENDING = "Access request is no longer pending";
@@ -199,7 +201,8 @@ export async function listAccessRequests(ctx: ServiceCtx, input: unknown = {}) {
 
 /**
  * Approve a pending access request in the current workspace and add the requester as a member.
- * Owner-only; clears any stale group rows and removal tombstone for this workspace.
+ * Owner-only; clears stale direct project grants/group rows and the removal tombstone, and can
+ * place the new member into selected workspace groups. All writes share one atomic D1 batch.
  */
 export async function approveAccessRequest(ctx: ServiceCtx, input: unknown) {
 	refusePublicCaller(ctx);
@@ -209,6 +212,7 @@ export async function approveAccessRequest(ctx: ServiceCtx, input: unknown) {
 	const parsed = ApproveAccessRequestSchema.safeParse(input);
 	if (!parsed.success) throw new ValidationError(parsed.error.flatten());
 	const { id, role } = parsed.data;
+	const groupIds = [...new Set(parsed.data.groupIds ?? [])];
 
 	const orm = drizzle(ctx.db, { schema });
 	const req = await orm
@@ -236,15 +240,45 @@ export async function approveAccessRequest(ctx: ServiceCtx, input: unknown) {
 	if (!req) throw new NotFoundError("Access request not found");
 	if (req.status !== "pending") throw new ConflictError(NO_LONGER_PENDING);
 
+	// Validate group selection against the current workspace before starting the batch.
+	if (groupIds.length > 0) {
+		const found = await inChunks(groupIds, (chunk) =>
+			orm
+				.select({ id: schema.userGroups.id })
+				.from(schema.userGroups)
+				.where(
+					and(
+						eq(schema.userGroups.workspaceId, ctx.workspaceId),
+						inArray(schema.userGroups.id, chunk)
+					)
+				)
+		);
+		const foundIds = new Set(found.map((group) => group.id));
+		const missing = groupIds.filter((groupId) => !foundIds.has(groupId));
+		if (missing.length > 0) {
+			throw new ValidationError({
+				formErrors: [],
+				fieldErrors: {
+					groupIds: [`Unknown groups for this workspace: ${missing.join(", ")}`],
+				},
+			});
+		}
+	}
+
 	const now = Math.floor(Date.now() / 1000);
 	// Execute decision + membership changes in a single atomic D1 batch.
 	// - Statement 1 records the actual role: if the user already became a member while
 	//   pending, preserve their existing role instead of recording a role change that
 	//   ON CONFLICT DO NOTHING will not apply.
-	// - Statements 2–3 gate on changes() > 0 so a lost race (0 rows updated by statement 1)
-	//   or a pre-existing membership (0 rows inserted by statement 2) never creates a
-	//   membership or wipes active group rows.
-	const [updateResult, , , , memberResult] = await ctx.db.batch([
+	// - Statement 2 clears stale direct project grants BEFORE the membership insert, so
+	//   deleteDirectGrantsOfNonMember still sees a non-member. It is gated on changes()
+	//   from statement 1 so a lost race cannot delete anything.
+	// - Statement 3 gates on the exact approval marker written by statement 1 and uses
+	//   ON CONFLICT DO NOTHING. Statement 4 reuses changes() from that insert to clear
+	//   stale group rows only for a genuinely new member.
+	// - Selected group memberships are inserted after that cleanup, gated on the same
+	//   approval marker, so a previously member's existing groups are preserved.
+	const statements: D1PreparedStatement[] = [
 		ctx.db
 			.prepare(
 				`UPDATE workspace_access_requests
@@ -258,14 +292,19 @@ export async function approveAccessRequest(ctx: ServiceCtx, input: unknown) {
 				 WHERE id = ?4 AND workspace_id = ?5 AND status = 'pending'`
 			)
 			.bind(ctx.userId, now, role, id, ctx.workspaceId, req.userId),
+		deleteDirectGrantsOfNonMember(ctx.db, ctx.workspaceId, req.userId, { gateOnChanges: true }),
 		ctx.db
 			.prepare(
 				`INSERT INTO workspace_members (workspace_id, user_id, role, joined_at)
 				 SELECT ?1, ?2, ?3, ?4
-				 WHERE changes() > 0
+				 WHERE EXISTS (
+				   SELECT 1 FROM workspace_access_requests
+				   WHERE id = ?5 AND workspace_id = ?1 AND status = 'approved'
+				     AND reviewed_by = ?6 AND reviewed_at = ?7
+				 )
 				 ON CONFLICT (workspace_id, user_id) DO NOTHING`
 			)
-			.bind(ctx.workspaceId, req.userId, role, now),
+			.bind(ctx.workspaceId, req.userId, role, now, id, ctx.userId, now),
 		ctx.db
 			.prepare(
 				`DELETE FROM user_group_members
@@ -274,6 +313,20 @@ export async function approveAccessRequest(ctx: ServiceCtx, input: unknown) {
 				   AND changes() > 0`
 			)
 			.bind(req.userId, ctx.workspaceId),
+		...groupIds.map((groupId) =>
+			ctx.db
+				.prepare(
+					`INSERT INTO user_group_members (group_id, user_id, added_by, added_at)
+					 SELECT ?1, ?2, ?3, ?4
+					 WHERE EXISTS (
+					   SELECT 1 FROM workspace_access_requests
+					   WHERE id = ?5 AND workspace_id = ?6 AND status = 'approved'
+					     AND reviewed_by = ?7 AND reviewed_at = ?8
+					 )
+					 ON CONFLICT (group_id, user_id) DO NOTHING`
+				)
+				.bind(groupId, req.userId, ctx.userId, now, id, ctx.workspaceId, ctx.userId, now)
+		),
 		ctx.db
 			.prepare(
 				`DELETE FROM provisioning_removals
@@ -287,9 +340,12 @@ export async function approveAccessRequest(ctx: ServiceCtx, input: unknown) {
 		ctx.db
 			.prepare("SELECT role FROM workspace_members WHERE workspace_id = ?1 AND user_id = ?2")
 			.bind(ctx.workspaceId, req.userId),
-	]);
+	];
+	const results = await ctx.db.batch(statements);
+	const updateResult = results[0] as D1Result;
 	if (updateResult.meta.changes === 0) throw new ConflictError(NO_LONGER_PENDING);
 
+	const memberResult = results[5 + groupIds.length] as D1Result;
 	const actualRole =
 		(memberResult.results as Array<{ role: "owner" | "admin" | "member" | "viewer" }>)[0]?.role ??
 		role;
@@ -304,6 +360,7 @@ export async function approveAccessRequest(ctx: ServiceCtx, input: unknown) {
 		diff: {
 			addedMember: req.userId,
 			role: actualRole,
+			groupIds,
 			via: "access_request",
 			requestId: id,
 			...(req.previouslyRemovedAt != null ? { previouslyRemovedAt: req.previouslyRemovedAt } : {}),
@@ -316,6 +373,7 @@ export async function approveAccessRequest(ctx: ServiceCtx, input: unknown) {
 		userId: req.userId,
 		status: "approved" as const,
 		role: actualRole,
+		groupIds,
 		reviewedBy: ctx.userId,
 		reviewedAt: now,
 	};

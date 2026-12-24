@@ -16,6 +16,7 @@ import {
 	type JsonRpcError,
 	type JsonRpcResult,
 	seedMember,
+	seedProject,
 	seedToken,
 	seedUser,
 	seedUserToken,
@@ -426,6 +427,197 @@ describe("Workspace access requests", () => {
 		expect(reApprove.status).toBe(409);
 	});
 
+	it("clears stale direct project grants before approving a previously removed user", async () => {
+		const suffix = crypto.randomUUID().slice(0, 8);
+		const alice = await seedNamedUser(`alice-grants-${suffix}@example.com`, "Alice Grants");
+		const aliceToken = await seedUserToken(alice.id);
+		const project = await seedProject(wsA.id);
+		await env.DB.prepare(
+			"INSERT INTO project_access_grants (project_id, user_id, role) VALUES (?, ?, ?)"
+		)
+			.bind(project.id, alice.id, "member")
+			.run();
+		await env.DB.prepare(
+			"INSERT INTO provisioning_removals (workspace_id, user_id, removed_at) VALUES (?, ?, ?)"
+		)
+			.bind(wsA.id, alice.id, 100)
+			.run();
+
+		const reqRes = await SELF.fetch(`${HOST}/api/access-requests`, {
+			method: "POST",
+			headers: { Authorization: `Bearer ${aliceToken}`, "Content-Type": "application/json" },
+			body: JSON.stringify({ workspaceSlug: wsA.slug }),
+		});
+		expect(reqRes.status).toBe(201);
+		const { id: reqId } = (await reqRes.json()) as { id: string };
+
+		const approveRes = await SELF.fetch(
+			`${HOST}/api/workspaces/${wsA.slug}/access-requests/${reqId}/approve`,
+			{
+				method: "POST",
+				headers: authHeaders(ownerAToken, wsA.slug),
+				body: JSON.stringify({ role: "member" }),
+			}
+		);
+		expect(approveRes.status).toBe(200);
+		expect(await approveRes.json()).toMatchObject({ role: "member", groupIds: [] });
+
+		expect(
+			await env.DB.prepare(
+				"SELECT 1 FROM project_access_grants WHERE project_id = ? AND user_id = ?"
+			)
+				.bind(project.id, alice.id)
+				.first()
+		).toBeNull();
+		expect(
+			await env.DB.prepare("SELECT 1 FROM workspace_members WHERE workspace_id = ? AND user_id = ?")
+				.bind(wsA.id, alice.id)
+				.first()
+		).not.toBeNull();
+		const projectsRes = await SELF.fetch(`${HOST}/api/projects`, {
+			headers: authHeaders(aliceToken, wsA.slug),
+		});
+		expect(await projectsRes.json()).toEqual([]);
+	});
+
+	it("adds selected workspace groups on approval and records them over REST and MCP", async () => {
+		const suffix = crypto.randomUUID().slice(0, 8);
+		const alice = await seedNamedUser(`alice-groups-${suffix}@example.com`, "Alice Groups");
+		const aliceToken = await seedUserToken(alice.id);
+		const bob = await seedNamedUser(`bob-groups-${suffix}@example.com`, "Bob Groups");
+		const bobToken = await seedUserToken(bob.id);
+		const groupA = crypto.randomUUID();
+		const groupB = crypto.randomUUID();
+		await env.DB.prepare(
+			"INSERT INTO user_groups (id, workspace_id, name, created_at) VALUES (?, ?, ?, ?)"
+		)
+			.bind(groupA, wsA.id, `group-a-${suffix}`, 100)
+			.run();
+		await env.DB.prepare(
+			"INSERT INTO user_groups (id, workspace_id, name, created_at) VALUES (?, ?, ?, ?)"
+		)
+			.bind(groupB, wsA.id, `group-b-${suffix}`, 100)
+			.run();
+
+		const aliceReqRes = await SELF.fetch(`${HOST}/api/access-requests`, {
+			method: "POST",
+			headers: { Authorization: `Bearer ${aliceToken}`, "Content-Type": "application/json" },
+			body: JSON.stringify({ workspaceSlug: wsA.slug }),
+		});
+		expect(aliceReqRes.status).toBe(201);
+		const { id: aliceReqId } = (await aliceReqRes.json()) as { id: string };
+
+		const approveRes = await SELF.fetch(
+			`${HOST}/api/workspaces/${wsA.slug}/access-requests/${aliceReqId}/approve`,
+			{
+				method: "POST",
+				headers: authHeaders(ownerAToken, wsA.slug),
+				body: JSON.stringify({ role: "viewer", groupIds: [groupA] }),
+			}
+		);
+		expect(approveRes.status).toBe(200);
+		const approved = (await approveRes.json()) as {
+			role: string;
+			groupIds: string[];
+		};
+		expect(approved).toMatchObject({ role: "viewer", groupIds: [groupA] });
+		expect(
+			await env.DB.prepare("SELECT 1 FROM user_group_members WHERE group_id = ? AND user_id = ?")
+				.bind(groupA, alice.id)
+				.first()
+		).not.toBeNull();
+		expect(
+			await env.DB.prepare("SELECT 1 FROM user_group_members WHERE group_id = ? AND user_id = ?")
+				.bind(groupB, alice.id)
+				.first()
+		).toBeNull();
+		const activity = await env.DB.prepare(
+			`SELECT diff FROM activity
+			 WHERE workspace_id = ? AND entity_type = 'workspace' AND entity_id = ?`
+		)
+			.bind(wsA.id, wsA.id)
+			.first<{ diff: string | null }>();
+		expect(activity?.diff).toBeTruthy();
+		expect(JSON.parse(activity?.diff ?? "{}")).toMatchObject({
+			addedMember: alice.id,
+			role: "viewer",
+			groupIds: [groupA],
+		});
+
+		// Same selection over MCP for a second requester.
+		const bobReqRes = await SELF.fetch(`${HOST}/api/access-requests`, {
+			method: "POST",
+			headers: { Authorization: `Bearer ${bobToken}`, "Content-Type": "application/json" },
+			body: JSON.stringify({ workspaceSlug: wsA.slug }),
+		});
+		expect(bobReqRes.status).toBe(201);
+		const { id: bobReqId } = (await bobReqRes.json()) as { id: string };
+		const mcpApproved = mcpData<{ role: string; groupIds: string[] }>(
+			await mcpCall(
+				wsA.id,
+				"approve_access_request",
+				{ id: bobReqId, groupIds: [groupB] },
+				authHeaders(ownerAToken, wsA.slug)
+			)
+		);
+		expect(mcpApproved).toMatchObject({ role: "member", groupIds: [groupB] });
+		expect(
+			await env.DB.prepare("SELECT 1 FROM user_group_members WHERE group_id = ? AND user_id = ?")
+				.bind(groupB, bob.id)
+				.first()
+		).not.toBeNull();
+	});
+
+	it("rejects unknown or cross-workspace group selections without changing the request", async () => {
+		const suffix = crypto.randomUUID().slice(0, 8);
+		const alice = await seedNamedUser(`alice-badgroups-${suffix}@example.com`, "Alice BadGroups");
+		const aliceToken = await seedUserToken(alice.id);
+		const foreignGroup = crypto.randomUUID();
+		await env.DB.prepare(
+			"INSERT INTO user_groups (id, workspace_id, name, created_at) VALUES (?, ?, ?, ?)"
+		)
+			.bind(foreignGroup, wsB.id, `foreign-${suffix}`, 100)
+			.run();
+
+		const reqRes = await SELF.fetch(`${HOST}/api/access-requests`, {
+			method: "POST",
+			headers: { Authorization: `Bearer ${aliceToken}`, "Content-Type": "application/json" },
+			body: JSON.stringify({ workspaceSlug: wsA.slug }),
+		});
+		expect(reqRes.status).toBe(201);
+		const { id: reqId } = (await reqRes.json()) as { id: string };
+
+		for (const groupIds of [[foreignGroup], ["missing-group"]]) {
+			const approveRes = await SELF.fetch(
+				`${HOST}/api/workspaces/${wsA.slug}/access-requests/${reqId}/approve`,
+				{
+					method: "POST",
+					headers: authHeaders(ownerAToken, wsA.slug),
+					body: JSON.stringify({ role: "member", groupIds }),
+				}
+			);
+			expect(approveRes.status).toBe(400);
+			expect(JSON.stringify(await approveRes.json())).toContain(groupIds[0]);
+		}
+		expect(
+			await env.DB.prepare(
+				"SELECT status FROM workspace_access_requests WHERE id = ? AND workspace_id = ?"
+			)
+				.bind(reqId, wsA.id)
+				.first<{ status: string }>()
+		).toEqual({ status: "pending" });
+		expect(
+			await env.DB.prepare("SELECT 1 FROM workspace_members WHERE workspace_id = ? AND user_id = ?")
+				.bind(wsA.id, alice.id)
+				.first()
+		).toBeNull();
+		expect(
+			await env.DB.prepare("SELECT 1 FROM user_group_members WHERE group_id = ? AND user_id = ?")
+				.bind(foreignGroup, alice.id)
+				.first()
+		).toBeNull();
+	});
+
 	it("rejects immediate re-requests after a rejection and allows one once the cooldown has elapsed", async () => {
 		vi.useFakeTimers({ toFake: ["Date"] });
 		try {
@@ -783,6 +975,12 @@ describe("Workspace access requests", () => {
 		)
 			.bind(wsA.id, alice.id, 100)
 			.run();
+		const raceProject = await seedProject(wsA.id);
+		await env.DB.prepare(
+			"INSERT INTO project_access_grants (project_id, user_id, role) VALUES (?, ?, ?)"
+		)
+			.bind(raceProject.id, alice.id, "member")
+			.run();
 
 		// Interleave a rejection right before approveAccessRequest commits its batch
 		const racingDb = new Proxy(env.DB, {
@@ -824,6 +1022,13 @@ describe("Workspace access requests", () => {
 				.bind(wsA.id, alice.id)
 				.first()
 		).not.toBeNull();
+		expect(
+			await env.DB.prepare(
+				"SELECT 1 FROM project_access_grants WHERE project_id = ? AND user_id = ?"
+			)
+				.bind(raceProject.id, alice.id)
+				.first()
+		).not.toBeNull();
 	});
 
 	it("preserves existing membership role and active groups on approval, closes pending requests on provisioning, and blocks concurrent request/invite races", async () => {
@@ -859,12 +1064,20 @@ describe("Workspace access requests", () => {
 		)
 			.bind(activeGroupId, existingUser.id, ownerA.id, 100)
 			.run();
+		const selectedGroupId = crypto.randomUUID();
+		await env.DB.prepare(
+			"INSERT INTO user_groups (id, workspace_id, name, created_at) VALUES (?, ?, ?, ?)"
+		)
+			.bind(selectedGroupId, wsA.id, `selected-${suffix}`, 100)
+			.run();
 
 		const approved = await approveAccessRequest(ownerCtx, {
 			id: pendingReq.id,
 			role: "member",
+			groupIds: [selectedGroupId],
 		});
 		expect(approved.role).toBe("viewer");
+		expect(approved.groupIds).toEqual([selectedGroupId]);
 		const recordedReq = await env.DB.prepare(
 			"SELECT status, assigned_role FROM workspace_access_requests WHERE id = ?"
 		)
@@ -880,6 +1093,11 @@ describe("Workspace access requests", () => {
 		expect(
 			await env.DB.prepare("SELECT 1 FROM user_group_members WHERE group_id = ? AND user_id = ?")
 				.bind(activeGroupId, existingUser.id)
+				.first()
+		).not.toBeNull();
+		expect(
+			await env.DB.prepare("SELECT 1 FROM user_group_members WHERE group_id = ? AND user_id = ?")
+				.bind(selectedGroupId, existingUser.id)
 				.first()
 		).not.toBeNull();
 

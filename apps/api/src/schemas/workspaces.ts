@@ -88,6 +88,10 @@ export const ApproveAccessRequestSchema = z.object({
 	role: RoleEnum.default("member").meta({
 		description: "Workspace role to assign when approving the request",
 	}),
+	groupIds: z.array(z.string().min(1)).max(200).optional().meta({
+		description:
+			"Optional group IDs in this workspace to add the approved user to. Pass none to let the person join the workspace without any group access.",
+	}),
 });
 
 export const RejectAccessRequestSchema = z.object({

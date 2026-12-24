@@ -237,13 +237,19 @@ export function deleteGroupRowsOfNonMember(db: D1Database, workspaceId: string, 
 
 // Direct project grants end with workspace membership, like group rows (PROJ-1226),
 // so a removed member cannot regain project access on re-invite.
-export function deleteDirectGrantsOfNonMember(db: D1Database, workspaceId: string, userId: string) {
+export function deleteDirectGrantsOfNonMember(
+	db: D1Database,
+	workspaceId: string,
+	userId: string,
+	options?: Readonly<{ gateOnChanges?: boolean }>
+) {
 	return db
 		.prepare(
 			`DELETE FROM project_access_grants
 			 WHERE user_id = ?1
 			   AND project_id IN (SELECT id FROM projects WHERE workspace_id = ?2)
-			   AND NOT EXISTS (SELECT 1 FROM workspace_members WHERE workspace_id = ?2 AND user_id = ?1)`
+			   AND NOT EXISTS (SELECT 1 FROM workspace_members WHERE workspace_id = ?2 AND user_id = ?1)
+			   ${options?.gateOnChanges ? "AND changes() > 0" : ""}`
 		)
 		.bind(userId, workspaceId);
 }

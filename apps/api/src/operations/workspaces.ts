@@ -249,7 +249,7 @@ export const workspaceOperations = [
 		annotations: PLAIN_WRITE,
 		minRole: "owner",
 		summary:
-			"Approve a pending access request for the current workspace and add the requester as a member. Writes a workspace activity row for the approval (reviewer, time, assigned role) that also preserves any prior removal of the requester. Owner only.",
+			"Approve a pending access request for the current workspace and add the requester as a member with the chosen role and optional groupIds (groups in this workspace; none is allowed, and a member with no group or direct grant sees no projects). Clears stale direct project grants before the membership insert, plus stale group rows and the removal tombstone. Writes a workspace activity row for the approval (reviewer, time, assigned role, selected groups) that also preserves any prior removal of the requester. Owner only.",
 		input: ApproveAccessRequestSchema,
 		run: (ctx, input) => approveAccessRequest(ctx, input),
 	}),
