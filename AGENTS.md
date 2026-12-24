@@ -12,6 +12,7 @@ below; read the one that matches your task.
 |---|---|
 | Running one test, the end-to-end suite, or hitting the pre-commit hook | `apps/docs/src/content/docs/contributing/testing.md` |
 | Adding an island that needs the current project, or touching project tabs | `apps/docs/src/content/docs/contributing/frontend.md` |
+| Changing web interface copy or adding a language | `apps/docs/src/content/docs/contributing/i18n.md` |
 | Cutting a release, or asking what ships and how versions work | `apps/docs/src/content/docs/contributing/releasing.md` |
 | Splitting work across parallel workers and writing their spawn prompts | `apps/docs/src/content/docs/contributing/fleet-planning.md` |
 | Picking up a ticket: definition of ready, states, completion reports, audit | `get_workflow` (MCP), or the [workflow spec](https://tajd.github.io/projektor/agents/workflow-spec/) |
@@ -235,6 +236,7 @@ To run one test file or one test, see the testing reference.
 ```bash
 pnpm gen:docs                              # must leave no diff (catalog, specs, README stats, conventions page)
 pnpm lint
+pnpm check:i18n
 pnpm turbo type-check
 pnpm --filter @projektor/db test
 pnpm --filter @projektor/api test:coverage
