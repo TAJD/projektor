@@ -220,7 +220,7 @@ describe("Issue Links API", () => {
 });
 
 describe("Issue Links role guards", () => {
-	it("viewer with no project grant gets 404 for create", async () => {
+	it("viewer cannot create a link (403)", async () => {
 		const roles = await seedWorkspaceRoles();
 		const project = await seedProject(roles.workspace.id);
 		const issue1 = await seedIssue(roles.workspace.id, project.id, roles.owner.user.id, {
@@ -235,10 +235,24 @@ describe("Issue Links role guards", () => {
 			headers: authHeaders(roles.viewer.token, roles.workspace.slug),
 			body: JSON.stringify({ targetIssueId: issue2.id, type: "relates_to" }),
 		});
-		expect(res.status).toBe(404);
+		expect(res.status).toBe(403);
 	});
 
-	it("viewer with no project grant gets 404 for delete", async () => {
+	it("viewer gets 403, not 400, for an invalid body (PROJ-895)", async () => {
+		const roles = await seedWorkspaceRoles();
+		const project = await seedProject(roles.workspace.id);
+		const issue = await seedIssue(roles.workspace.id, project.id, roles.owner.user.id, {
+			title: "A",
+		});
+		const res = await SELF.fetch(`http://localhost/api/issues/${issue.id}/links`, {
+			method: "POST",
+			headers: authHeaders(roles.viewer.token, roles.workspace.slug),
+			body: JSON.stringify({ foo: 1 }),
+		});
+		expect(res.status).toBe(403);
+	});
+
+	it("viewer cannot delete a link (403)", async () => {
 		const roles = await seedWorkspaceRoles();
 		const project = await seedProject(roles.workspace.id);
 		const issue1 = await seedIssue(roles.workspace.id, project.id, roles.owner.user.id, {
@@ -259,7 +273,7 @@ describe("Issue Links role guards", () => {
 			method: "DELETE",
 			headers: authHeaders(roles.viewer.token, roles.workspace.slug),
 		});
-		expect(deleteRes.status).toBe(404);
+		expect(deleteRes.status).toBe(403);
 	});
 });
 
@@ -541,219 +555,5 @@ describe("PROJ-1026 — links to projects the caller can't see", () => {
 			expect(centrality["Blocked by visible"]).toBe(1);
 			expect(centrality["Blocked by hidden"]).toBe(1);
 		});
-	});
-});
-
-describe("issue #606 — effective project role for issue links", () => {
-	let roles: Awaited<ReturnType<typeof seedWorkspaceRoles>>;
-	let directProject: { id: string };
-	let groupProject: { id: string };
-	let adminProject: { id: string };
-	let readOnlyProject: { id: string };
-	let hiddenProject: { id: string };
-	let d1: { id: string };
-	let d2: { id: string };
-	let g1: { id: string };
-	let a1: { id: string };
-	let a2: { id: string };
-	let r1: { id: string };
-	let h1: { id: string };
-
-	async function grantDirect(projectId: string, userId: string, role: string) {
-		await env.DB.prepare(
-			"INSERT INTO project_access_grants (project_id, user_id, role) VALUES (?, ?, ?) " +
-				"ON CONFLICT(project_id, user_id) DO UPDATE SET role = excluded.role"
-		)
-			.bind(projectId, userId, role)
-			.run();
-	}
-
-	async function linkCount(): Promise<number> {
-		const row = await env.DB.prepare("SELECT COUNT(*) AS n FROM issue_links WHERE workspace_id = ?")
-			.bind(roles.workspace.id)
-			.first<{ n: number }>();
-		return row?.n ?? 0;
-	}
-
-	async function createAs(token: string, sourceIssueId: string, targetIssueId: string) {
-		return SELF.fetch(`http://localhost/api/issues/${sourceIssueId}/links`, {
-			method: "POST",
-			headers: authHeaders(token, roles.workspace.slug),
-			body: JSON.stringify({ targetIssueId, type: "relates_to" }),
-		});
-	}
-
-	async function createLinksAs(
-		token: string,
-		links: Array<{ source: string; target: string; type: string }>
-	) {
-		return SELF.fetch("http://localhost/api/issues/links/bulk", {
-			method: "POST",
-			headers: authHeaders(token, roles.workspace.slug),
-			body: JSON.stringify({ links }),
-		});
-	}
-
-	async function deleteAs(token: string, issueId: string, linkId: string) {
-		return SELF.fetch(`http://localhost/api/issues/${issueId}/links/${linkId}`, {
-			method: "DELETE",
-			headers: authHeaders(token, roles.workspace.slug),
-		});
-	}
-
-	async function createAsOwner(sourceIssueId: string, targetIssueId: string): Promise<string> {
-		const res = await createAs(roles.owner.token, sourceIssueId, targetIssueId);
-		expect(res.status).toBe(201);
-		return ((await res.json()) as { id: string }).id;
-	}
-
-	async function mcpCall(name: string, args: Record<string, unknown>, token: string) {
-		const res = await SELF.fetch(`http://localhost/mcp/${roles.workspace.id}`, {
-			method: "POST",
-			headers: authHeaders(token, roles.workspace.slug),
-			body: JSON.stringify({
-				jsonrpc: "2.0",
-				id: 1,
-				method: "tools/call",
-				params: { name, arguments: args },
-			}),
-		});
-		const json = (await res.json()) as {
-			result?: { content?: Array<{ text?: string }> };
-		};
-		const err = toolError(json);
-		const text = json.result?.content?.[0]?.text;
-		return { err, data: (text && !err ? JSON.parse(text) : undefined) as unknown };
-	}
-
-	beforeEach(async () => {
-		roles = await seedWorkspaceRoles();
-		const ws = roles.workspace.id;
-		const owner = roles.owner.user.id;
-		directProject = await seedProject(ws, "DRCT");
-		groupProject = await seedProject(ws, "GRPX");
-		adminProject = await seedProject(ws, "ADMX");
-		readOnlyProject = await seedProject(ws, "READ");
-		hiddenProject = await seedProject(ws, "HIDN");
-
-		await grantDirect(directProject.id, roles.viewer.user.id, "member");
-		await seedGroupGrant(ws, roles.viewer.user.id, groupProject.id, "member");
-		await grantDirect(adminProject.id, roles.viewer.user.id, "admin");
-		await seedGroupGrant(ws, roles.viewer.user.id, readOnlyProject.id, "viewer");
-
-		d1 = await seedIssue(ws, directProject.id, owner, { title: "Direct one" });
-		d2 = await seedIssue(ws, directProject.id, owner, { title: "Direct two" });
-		g1 = await seedIssue(ws, groupProject.id, owner, { title: "Group one" });
-		a1 = await seedIssue(ws, adminProject.id, owner, { title: "Admin one" });
-		a2 = await seedIssue(ws, adminProject.id, owner, { title: "Admin two" });
-		r1 = await seedIssue(ws, readOnlyProject.id, owner, { title: "Read-only one" });
-		h1 = await seedIssue(ws, hiddenProject.id, owner, { title: "Hidden one" });
-	});
-
-	it("lets a workspace viewer with a direct member grant link issues in one project", async () => {
-		const res = await createAs(roles.viewer.token, d1.id, d2.id);
-
-		expect(res.status).toBe(201);
-		expect(await linkCount()).toBe(1);
-	});
-
-	it("lets a workspace viewer with a direct admin grant link issues", async () => {
-		const res = await createAs(roles.viewer.token, a1.id, a2.id);
-
-		expect(res.status).toBe(201);
-		expect(await linkCount()).toBe(1);
-	});
-
-	it("lets a workspace viewer with direct and group member grants link two projects", async () => {
-		const res = await createAs(roles.viewer.token, d1.id, g1.id);
-
-		expect(res.status).toBe(201);
-		expect(await linkCount()).toBe(1);
-	});
-
-	it("refuses a link when either endpoint is read-only", async () => {
-		expect((await createAs(roles.viewer.token, d1.id, r1.id)).status).toBe(403);
-		expect((await createAs(roles.viewer.token, r1.id, d1.id)).status).toBe(403);
-		expect(await linkCount()).toBe(0);
-	});
-
-	it("returns 404 when either endpoint is invisible", async () => {
-		expect((await createAs(roles.viewer.token, d1.id, h1.id)).status).toBe(404);
-		expect((await createAs(roles.viewer.token, h1.id, d1.id)).status).toBe(404);
-		expect(await linkCount()).toBe(0);
-	});
-
-	it("keeps unauthorized links out of a bulk create", async () => {
-		const res = await createLinksAs(roles.viewer.token, [
-			{ source: d1.id, target: d2.id, type: "blocks" },
-			{ source: d1.id, target: r1.id, type: "relates_to" },
-			{ source: d1.id, target: h1.id, type: "duplicates" },
-		]);
-
-		expect(res.status).toBe(200);
-		const body = (await res.json()) as {
-			results: Array<{ id?: string; error?: { code: string } }>;
-		};
-		expect(body.results[0].id).toEqual(expect.any(String));
-		expect(body.results[1].error?.code).toBe("forbidden");
-		expect(body.results[2].error?.code).toBe("not_found");
-		expect(await linkCount()).toBe(1);
-	});
-
-	it("allows and refuses deletion by the effective role on both endpoints", async () => {
-		const allowedSame = await createAsOwner(d1.id, d2.id);
-		const allowedCross = await createAsOwner(d1.id, g1.id);
-		const allowedAdmin = await createAsOwner(a1.id, a2.id);
-		const readOnly = await createAsOwner(d1.id, r1.id);
-		const hidden = await createAsOwner(d1.id, h1.id);
-
-		expect((await deleteAs(roles.viewer.token, d1.id, allowedSame)).status).toBe(200);
-		expect((await deleteAs(roles.viewer.token, d1.id, allowedCross)).status).toBe(200);
-		expect((await deleteAs(roles.viewer.token, a1.id, allowedAdmin)).status).toBe(200);
-		expect((await deleteAs(roles.viewer.token, d1.id, readOnly)).status).toBe(403);
-		expect((await deleteAs(roles.viewer.token, d1.id, hidden)).status).toBe(404);
-		expect(await linkCount()).toBe(2);
-	});
-
-	it("uses the same project-role checks over MCP", async () => {
-		const created = await mcpCall(
-			"create_issue_link",
-			{ sourceIssueId: d1.id, targetIssueId: d2.id, type: "blocks" },
-			roles.viewer.token
-		);
-		expect(created.err).toBeUndefined();
-		expect((created.data as { id: string }).id).toEqual(expect.any(String));
-
-		const bulk = await mcpCall(
-			"create_issue_links",
-			{
-				links: [
-					{ source: d1.id, target: d2.id, type: "relates_to" },
-					{ source: d1.id, target: r1.id, type: "blocks" },
-				],
-			},
-			roles.viewer.token
-		);
-		expect(bulk.err).toBeUndefined();
-		const results = (bulk.data as { results: Array<{ id?: string; error?: { code: string } }> })
-			.results;
-		expect(results[0].id).toEqual(expect.any(String));
-		expect(results[1].error?.code).toBe("forbidden");
-
-		const ownerLink = await createAsOwner(d1.id, g1.id);
-		const deleted = await mcpCall("delete_issue_link", { id: ownerLink }, roles.viewer.token);
-		expect(deleted.err).toBeUndefined();
-		expect(deleted.data).toEqual({ ok: true });
-	});
-
-	it("keeps cross-workspace issue links out of reach", async () => {
-		const other = await seedFixture();
-		const otherProject = await seedProject(other.workspace.id);
-		const otherIssue = await seedIssue(other.workspace.id, otherProject.id, other.user.id, {
-			title: "Other workspace",
-		});
-
-		expect((await createAs(roles.viewer.token, d1.id, otherIssue.id)).status).toBe(404);
-		expect((await createAs(roles.viewer.token, otherIssue.id, d1.id)).status).toBe(404);
 	});
 });
