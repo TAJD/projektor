@@ -24,6 +24,9 @@ export interface AccessRequestBusy {
 
 interface AccessRequestsPanelProps {
 	requests: AccessRequestRow[];
+	groups: ReadonlyArray<{ id: string; name: string }>;
+	selectedGroupsFor: (requestId: string) => readonly string[];
+	onGroupToggle: (requestId: string, groupId: string, selected: boolean) => void;
 	busy: AccessRequestBusy | null;
 	roleFor: (requestId: string) => AccessRequestRole;
 	onRoleChange: (requestId: string, role: AccessRequestRole) => void;
@@ -38,15 +41,21 @@ interface AccessRequestsPanelProps {
 
 function RequestItem({
 	request,
+	groups,
+	selectedGroupIds,
 	role,
 	busy,
+	onGroupToggle,
 	onRoleChange,
 	onApprove,
 	onReject,
 }: Readonly<{
 	request: AccessRequestRow;
+	groups: ReadonlyArray<{ id: string; name: string }>;
+	selectedGroupIds: readonly string[];
 	role: AccessRequestRole;
 	busy: AccessRequestBusy | null;
+	onGroupToggle: (requestId: string, groupId: string, selected: boolean) => void;
 	onRoleChange: (requestId: string, role: AccessRequestRole) => void;
 	onApprove: (request: AccessRequestRow) => void;
 	onReject: (request: AccessRequestRow) => void;
@@ -128,6 +137,41 @@ function RequestItem({
 					</Button>
 				</div>
 			</div>
+			<fieldset class="mt-3">
+				<legend class="mb-1 text-xs font-semibold text-text-muted">Groups (optional)</legend>
+				{groups.length === 0 ? (
+					<p class="m-0 text-xs text-text-muted">No groups in this workspace yet.</p>
+				) : (
+					<div class="flex flex-wrap gap-x-3 gap-y-1">
+						{groups.map((group) => {
+							const checkboxId = `access-request-group-${request.id}-${group.id}`;
+							return (
+								<label
+									key={group.id}
+									for={checkboxId}
+									class="inline-flex cursor-pointer items-center gap-1.5 text-sm text-text-base"
+								>
+									<input
+										id={checkboxId}
+										type="checkbox"
+										checked={selectedGroupIds.includes(group.id)}
+										disabled={rowBusy}
+										aria-label={`Add ${name} to group ${group.name}`}
+										onChange={(e) =>
+											onGroupToggle(request.id, group.id, (e.target as HTMLInputElement).checked)
+										}
+									/>
+									<span>{group.name}</span>
+								</label>
+							);
+						})}
+					</div>
+				)}
+				<p class="m-0 mt-1 text-xs text-text-muted">
+					Selecting no group is allowed: the person will join the workspace but won't see any
+					projects until they're added to a group or given direct access.
+				</p>
+			</fieldset>
 		</li>
 	);
 }
@@ -161,8 +205,8 @@ export default function AccessRequestsPanel(props: AccessRequestsPanelProps) {
 				{count > 0 && <Badge class={COUNT_BADGE}>{count} pending</Badge>}
 			</div>
 			<p class="m-0 mb-3 text-xs text-text-muted">
-				People who asked to join this workspace. Approving adds them as a member; rejecting starts a
-				24-hour wait before they can ask again.
+				People who asked to join this workspace. Approving adds them to the workspace; rejecting
+				starts a 24-hour wait before they can ask again.
 			</p>
 
 			{props.error && <FormError class="mb-2">{props.error}</FormError>}
@@ -184,8 +228,11 @@ export default function AccessRequestsPanel(props: AccessRequestsPanelProps) {
 						<RequestItem
 							key={request.id}
 							request={request}
+							groups={props.groups}
+							selectedGroupIds={props.selectedGroupsFor(request.id)}
 							role={props.roleFor(request.id)}
 							busy={props.busy}
+							onGroupToggle={props.onGroupToggle}
 							onRoleChange={props.onRoleChange}
 							onApprove={props.onApprove}
 							onReject={(req) => void confirmReject(req)}

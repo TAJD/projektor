@@ -265,6 +265,9 @@ describe("GroupManager access requests (owner)", () => {
 		expect(screen.getByText(/Removed from this workspace on/i)).toBeTruthy();
 		expect(screen.getByText("Bob Applicant")).toBeTruthy();
 		expect(screen.getAllByText(/Requested/i).length).toBe(2);
+		expect(screen.getByText(/Approving adds them to the workspace/i)).toBeTruthy();
+		expect(screen.getAllByText(/Selecting no group is allowed/i).length).toBe(2);
+		expect(screen.getByLabelText("Add Alice Applicant to group Engineering")).toBeTruthy();
 
 		const role = screen.getByLabelText("Role for Alice Applicant") as HTMLSelectElement;
 		expect(role.value).toBe("member");
@@ -296,11 +299,36 @@ describe("GroupManager access requests (owner)", () => {
 		});
 		expect(approveCall).toBeTruthy();
 		const approveInit = approveCall?.[1] as RequestInit | undefined;
-		expect(JSON.parse(String(approveInit?.body))).toEqual({ role: "viewer" });
+		expect(JSON.parse(String(approveInit?.body))).toEqual({ role: "viewer", groupIds: [] });
 
 		fireEvent.click(screen.getByRole("tab", { name: "Members" }));
 		expect((await screen.findAllByText("Alice Applicant")).length).toBeGreaterThan(0);
 		expect((await screen.findAllByText("alice@example.com")).length).toBeGreaterThan(0);
+	});
+
+	it("sends the selected groups on approval and reports them", async () => {
+		const flow = mockOwnerFlow();
+		render(<GroupManager workspaceSlug="my-ws" />);
+		fireEvent.click(await screen.findByRole("tab", { name: /Access requests/i }));
+
+		fireEvent.click(screen.getByLabelText("Add Alice Applicant to group Engineering"));
+		fireEvent.click(screen.getByRole("button", { name: "Approve Alice Applicant" }));
+
+		expect(
+			await screen.findByText(/Approved Alice Applicant as Member and added to 1 group/i)
+		).toBeTruthy();
+		const approveCall = flow.fetchMock.mock.calls.find(([url, init]) => {
+			return (
+				String(url).endsWith("/access-requests/req-1/approve") &&
+				(init as RequestInit | undefined)?.method === "POST"
+			);
+		});
+		expect(approveCall).toBeTruthy();
+		const approveInit = approveCall?.[1] as RequestInit | undefined;
+		expect(JSON.parse(String(approveInit?.body))).toEqual({
+			role: "member",
+			groupIds: ["g1"],
+		});
 	});
 
 	it("rejects after confirmation and refreshes the pending list", async () => {

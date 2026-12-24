@@ -301,6 +301,7 @@ function useAccessRequestActions(slug: string, refreshOwnerData: () => Promise<v
 	const [error, setError] = useState<string | null>(null);
 	const [notice, setNotice] = useState<string | null>(null);
 	const [roles, setRoles] = useState<Record<string, AccessRequestRole>>({});
+	const [groupsByRequest, setGroupsByRequest] = useState<Record<string, string[]>>({});
 
 	const roleFor = useCallback(
 		(requestId: string): AccessRequestRole => roles[requestId] ?? "member",
@@ -309,9 +310,28 @@ function useAccessRequestActions(slug: string, refreshOwnerData: () => Promise<v
 	const setRole = useCallback((requestId: string, role: AccessRequestRole) => {
 		setRoles((prev) => ({ ...prev, [requestId]: role }));
 	}, []);
+	const selectedGroupsFor = useCallback(
+		(requestId: string): readonly string[] => groupsByRequest[requestId] ?? [],
+		[groupsByRequest]
+	);
+	const toggleGroup = useCallback((requestId: string, groupId: string, selected: boolean) => {
+		setGroupsByRequest((prev) => {
+			const current = prev[requestId] ?? [];
+			const next = selected
+				? [...new Set([...current, groupId])]
+				: current.filter((id) => id !== groupId);
+			return { ...prev, [requestId]: next };
+		});
+	}, []);
 
-	function clearRole(requestId: string) {
+	function clearSelection(requestId: string) {
 		setRoles((prev) => {
+			if (!(requestId in prev)) return prev;
+			const next = { ...prev };
+			delete next[requestId];
+			return next;
+		});
+		setGroupsByRequest((prev) => {
 			if (!(requestId in prev)) return prev;
 			const next = { ...prev };
 			delete next[requestId];
@@ -321,19 +341,24 @@ function useAccessRequestActions(slug: string, refreshOwnerData: () => Promise<v
 
 	async function approve(request: AccessRequestRow) {
 		const role = roleFor(request.id);
+		const groupIds = [...selectedGroupsFor(request.id)];
 		setBusy({ id: request.id, action: "approve" });
 		setError(null);
 		setNotice(null);
 		try {
 			const result = await apiFetch<{ role?: string }>(
 				`/api/workspaces/${slug}/access-requests/${request.id}/approve`,
-				{ method: "POST", workspaceSlug: slug, body: { role } }
+				{ method: "POST", workspaceSlug: slug, body: { role, groupIds } }
 			);
 			announceAccessRequestsChanged();
 			await refreshOwnerData();
-			clearRole(request.id);
+			clearSelection(request.id);
 			setNotice(
-				`Approved ${requestDisplayName(request)} as ${accessRequestRoleLabel(result?.role ?? role)}.`
+				`Approved ${requestDisplayName(request)} as ${accessRequestRoleLabel(result?.role ?? role)}${
+					groupIds.length > 0
+						? ` and added to ${groupIds.length} group${groupIds.length === 1 ? "" : "s"}`
+						: ""
+				}.`
 			);
 		} catch (e) {
 			if (e instanceof ApiError && e.status === 409) {
@@ -360,7 +385,7 @@ function useAccessRequestActions(slug: string, refreshOwnerData: () => Promise<v
 			});
 			announceAccessRequestsChanged();
 			await refreshOwnerData();
-			clearRole(request.id);
+			clearSelection(request.id);
 			setNotice(`Rejected the request from ${requestDisplayName(request)}.`);
 		} catch (e) {
 			if (e instanceof ApiError && e.status === 409) {
@@ -375,7 +400,17 @@ function useAccessRequestActions(slug: string, refreshOwnerData: () => Promise<v
 		}
 	}
 
-	return { busy, error, notice, roleFor, setRole, approve, reject };
+	return {
+		busy,
+		error,
+		notice,
+		roleFor,
+		setRole,
+		selectedGroupsFor,
+		toggleGroup,
+		approve,
+		reject,
+	};
 }
 
 function useGroupActions(
@@ -1389,6 +1424,9 @@ function GroupManagerBody(props: BodyProps) {
 				<div role="tabpanel" id="group-tabpanel-requests" aria-labelledby="group-tab-requests">
 					<AccessRequestsPanel
 						requests={data.accessRequests}
+						groups={data.groups}
+						selectedGroupsFor={props.accessActions.selectedGroupsFor}
+						onGroupToggle={props.accessActions.toggleGroup}
 						busy={props.accessActions.busy}
 						roleFor={props.accessActions.roleFor}
 						onRoleChange={props.accessActions.setRole}
