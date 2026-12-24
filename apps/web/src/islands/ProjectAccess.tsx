@@ -25,7 +25,10 @@ interface Member {
 
 const GRANT_ROLES: GrantRole[] = ["viewer", "member", "admin"];
 const HEADING_CLASS = "subsection-title m-0 mb-2";
-const ROW_CLASS = "flex items-start gap-2 justify-between py-1";
+// Stacked on phones so a long name or email can never run under the role select
+// and Remove button; the single-line layout returns from `sm` up.
+const ROW_CLASS =
+	"flex flex-col gap-2 py-2 sm:flex-row sm:items-start sm:justify-between sm:gap-2 sm:py-1";
 
 function errorText(e: unknown): string {
 	if (e instanceof ApiError && e.detail && e.detail !== String(e.status)) return e.detail;
@@ -219,11 +222,11 @@ export default function ProjectAccess({
 								const label = grant.name || grant.email;
 								return (
 									<li key={grant.userId} class={ROW_CLASS}>
-										<span class="min-w-0">
+										<span class="min-w-0 [overflow-wrap:anywhere]">
 											<span class="block text-ui text-text-base">{label}</span>
 											<span class="block text-xs text-text-muted">{grant.email}</span>
 										</span>
-										<span class="flex items-center gap-2">
+										<span class="flex items-center gap-2 shrink-0">
 											<select
 												class="select-native"
 												aria-label={`Role for ${label}`}
