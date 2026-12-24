@@ -22,6 +22,24 @@ export function isWorkspaceAdmin(role: Role | undefined): boolean {
 	return role === "owner" || role === "admin";
 }
 
+/**
+ * True when the caller may create new projects in the workspace: workspace
+ * owner/admin, or a member who was explicitly granted `can_create_projects` by an
+ * admin. Public read-only callers never qualify, whatever their row carries.
+ */
+export async function canCreateProjects(ctx: ServiceCtx): Promise<boolean> {
+	if (isPublicCaller(ctx)) return false;
+	if (isWorkspaceAdmin(ctx.role)) return true;
+	if (!ctx.role) return false;
+	const row = await ctx.db
+		.prepare(
+			"SELECT can_create_projects AS canCreate FROM workspace_members WHERE workspace_id = ? AND user_id = ?"
+		)
+		.bind(ctx.workspaceId, ctx.userId)
+		.first<{ canCreate: number }>();
+	return row?.canCreate === 1;
+}
+
 function bypassesGroups(ctx: ServiceCtx): boolean {
 	return !isPublicCaller(ctx) && isWorkspaceAdmin(ctx.role);
 }
@@ -56,27 +74,26 @@ export async function effectiveProjectRole(
 ): Promise<Role | null> {
 	if (bypassesGroups(ctx)) return ctx.role ?? null;
 
-	const orm = drizzle(ctx.db, { schema });
-	const rows = await orm
-		.select({ role: schema.groupProjectGrants.role })
-		.from(schema.groupProjectGrants)
-		.innerJoin(
-			schema.userGroupMembers,
-			eq(schema.userGroupMembers.groupId, schema.groupProjectGrants.groupId)
+	// Group grants and direct project grants are independent sources; the effective
+	// role is the strongest of any grant the user holds on the project.
+	const { results } = await ctx.db
+		.prepare(
+			`SELECT role FROM group_project_grants gpg
+			   JOIN user_group_members ugm ON ugm.group_id = gpg.group_id
+			  WHERE ugm.user_id = ?1 AND gpg.project_id = ?2
+			 UNION ALL
+			 SELECT role FROM project_access_grants
+			  WHERE user_id = ?1 AND project_id = ?2`
 		)
-		.where(
-			and(
-				eq(schema.userGroupMembers.userId, ctx.userId),
-				eq(schema.groupProjectGrants.projectId, projectId)
-			)
-		);
+		.bind(ctx.userId, projectId)
+		.all<{ role: "viewer" | "member" | "admin" }>();
 
-	if (rows.length === 0) return null;
+	if (results.length === 0) return null;
 	// PROJ-581: the anonymous PUBLIC_READ_ONLY viewer is read-only everywhere, whatever
 	// role a group grant carries — publishing a project to the "Public viewers" group with
 	// the grant picker's default (`member`) must never let the internet write to it.
 	if (isPublicCaller(ctx)) return "viewer";
-	return strongestGrant(rows.map((r) => r.role));
+	return strongestGrant(results.map((r) => r.role));
 }
 
 /**
@@ -212,11 +229,14 @@ export function visibleProjectPredicate(
 	projectColumn: Column | SQL
 ): SQL | undefined {
 	if (bypassesGroups(ctx)) return undefined;
-	return sql`EXISTS (
+	return sql`(EXISTS (
 		SELECT 1 FROM user_group_members ugm
 		JOIN group_project_grants gpg ON gpg.group_id = ugm.group_id
 		WHERE ugm.user_id = ${ctx.userId} AND gpg.project_id = ${projectColumn}
-	)`;
+	) OR EXISTS (
+		SELECT 1 FROM project_access_grants pag
+		WHERE pag.user_id = ${ctx.userId} AND pag.project_id = ${projectColumn}
+	))`;
 }
 
 export function writableProjectPredicate(
@@ -225,12 +245,16 @@ export function writableProjectPredicate(
 ): SQL | undefined {
 	if (isPublicCaller(ctx)) return sql`0`;
 	if (bypassesGroups(ctx)) return undefined;
-	return sql`EXISTS (
+	return sql`(EXISTS (
 		SELECT 1 FROM user_group_members ugm
 		JOIN group_project_grants gpg ON gpg.group_id = ugm.group_id
 		WHERE ugm.user_id = ${ctx.userId} AND gpg.project_id = ${projectColumn}
 			AND gpg.role <> 'viewer'
-	)`;
+	) OR EXISTS (
+		SELECT 1 FROM project_access_grants pag
+		WHERE pag.user_id = ${ctx.userId} AND pag.project_id = ${projectColumn}
+			AND pag.role <> 'viewer'
+	))`;
 }
 
 /**
@@ -256,18 +280,20 @@ export function visibleProjectSqlFragment(
 	}
 	if (bypassesGroups(ctx)) return null;
 	return {
-		sql: `EXISTS (SELECT 1 FROM user_group_members ugm
+		sql: `(EXISTS (SELECT 1 FROM user_group_members ugm
 			JOIN group_project_grants gpg ON gpg.group_id = ugm.group_id
-			WHERE ugm.user_id = ? AND gpg.project_id = ${projectColExpr})`,
-		params: [ctx.userId],
+			WHERE ugm.user_id = ? AND gpg.project_id = ${projectColExpr})
+			OR EXISTS (SELECT 1 FROM project_access_grants pag
+			WHERE pag.user_id = ? AND pag.project_id = ${projectColExpr}))`,
+		params: [ctx.userId, ctx.userId],
 	};
 }
 
 /**
  * Return every project ID visible to the caller inside their workspace.
  * - owner/admin: every project in the workspace.
- * - everyone else: the union of project grants held by the caller's groups
- *   (default-deny; scoped by workspace_id through both user_groups and projects).
+ * - everyone else: the union of group grants and direct project grants held by the
+ *   caller (default-deny; scoped by workspace_id through both projects and groups).
  */
 export async function visibleProjectIds(ctx: ServiceCtx): Promise<string[]> {
 	const orm = drizzle(ctx.db, { schema });
@@ -281,24 +307,25 @@ export async function visibleProjectIds(ctx: ServiceCtx): Promise<string[]> {
 		return rows.map((r) => r.id);
 	}
 
-	const rows = await orm
-		.selectDistinct({ id: schema.groupProjectGrants.projectId })
-		.from(schema.groupProjectGrants)
-		.innerJoin(
-			schema.userGroupMembers,
-			eq(schema.userGroupMembers.groupId, schema.groupProjectGrants.groupId)
+	const { results } = await ctx.db
+		.prepare(
+			`SELECT DISTINCT project_id FROM (
+			   SELECT gpg.project_id AS project_id
+			     FROM group_project_grants gpg
+			     JOIN user_group_members ugm ON ugm.group_id = gpg.group_id
+			     JOIN user_groups ug ON ug.id = gpg.group_id
+			     JOIN projects p ON p.id = gpg.project_id
+			    WHERE ugm.user_id = ?1 AND ug.workspace_id = ?2 AND p.workspace_id = ?2
+			   UNION ALL
+			   SELECT pag.project_id AS project_id
+			     FROM project_access_grants pag
+			     JOIN projects p ON p.id = pag.project_id
+			    WHERE pag.user_id = ?1 AND p.workspace_id = ?2
+			 )`
 		)
-		.innerJoin(schema.userGroups, eq(schema.userGroups.id, schema.groupProjectGrants.groupId))
-		.innerJoin(schema.projects, eq(schema.projects.id, schema.groupProjectGrants.projectId))
-		.where(
-			and(
-				eq(schema.userGroupMembers.userId, ctx.userId),
-				eq(schema.userGroups.workspaceId, ctx.workspaceId),
-				eq(schema.projects.workspaceId, ctx.workspaceId)
-			)
-		)
-		.all();
-	return rows.map((r) => r.id);
+		.bind(ctx.userId, ctx.workspaceId)
+		.all<{ project_id: string }>();
+	return results.map((r) => r.project_id);
 }
 
 /**
@@ -330,29 +357,32 @@ export async function projectAccessByUser(
 					.all()
 			).map((p) => p.id)
 		: [];
-	const grants = await inChunks(
-		members.filter((m) => !isWorkspaceAdmin(m.role)).map((m) => m.userId),
-		(chunk) =>
-			orm
-				.selectDistinct({
-					userId: schema.userGroupMembers.userId,
-					projectId: schema.groupProjectGrants.projectId,
-				})
-				.from(schema.groupProjectGrants)
-				.innerJoin(
-					schema.userGroupMembers,
-					eq(schema.userGroupMembers.groupId, schema.groupProjectGrants.groupId)
-				)
-				.innerJoin(schema.userGroups, eq(schema.userGroups.id, schema.groupProjectGrants.groupId))
-				.innerJoin(schema.projects, eq(schema.projects.id, schema.groupProjectGrants.projectId))
-				.where(
-					and(
-						inArray(schema.userGroupMembers.userId, chunk),
-						eq(schema.userGroups.workspaceId, ctx.workspaceId),
-						eq(schema.projects.workspaceId, ctx.workspaceId)
-					)
-				)
-	);
+	const nonAdminIds = members.filter((m) => !isWorkspaceAdmin(m.role)).map((m) => m.userId);
+	const grants = await inChunks(nonAdminIds, async (chunk) => {
+		// One query covers both grant sources; the CTE binds the chunk once so the
+		// 90-user chunk still stays under D1's 100-parameter cap (90 + 3 workspace ids).
+		const values = chunk.map(() => "(?)").join(", ");
+		const { results } = await ctx.db
+			.prepare(
+				`WITH target(user_id) AS (VALUES ${values})
+				 SELECT ugm.user_id AS userId, gpg.project_id AS projectId
+				   FROM target t
+				   JOIN user_group_members ugm ON ugm.user_id = t.user_id
+				   JOIN group_project_grants gpg ON gpg.group_id = ugm.group_id
+				   JOIN user_groups ug ON ug.id = gpg.group_id
+				   JOIN projects p ON p.id = gpg.project_id
+				  WHERE ug.workspace_id = ? AND p.workspace_id = ?
+				 UNION
+				 SELECT pag.user_id AS userId, pag.project_id AS projectId
+				   FROM target t
+				   JOIN project_access_grants pag ON pag.user_id = t.user_id
+				   JOIN projects p ON p.id = pag.project_id
+				  WHERE p.workspace_id = ?`
+			)
+			.bind(...chunk, ctx.workspaceId, ctx.workspaceId, ctx.workspaceId)
+			.all<{ userId: string; projectId: string }>();
+		return results;
+	});
 
 	const access = new Map(
 		members.map((m) => [
@@ -438,7 +468,8 @@ export async function requireWorkspaceMembers(
  * (`null` = no project: admins only), when acting on behalf of OTHER users.
  * - Not a member of ctx.workspaceId any more → excluded.
  * - Workspace owner/admin → included (admin bypass, as for the caller).
- * - Anyone else, project-scoped → included only with a group grant on that project.
+ * - Anyone else, project-scoped → included only with a group grant or direct grant
+ *   on that project.
  */
 export async function usersWithProjectReadAccess(
 	// Only db + workspaceId are read, so unauthenticated paths (public share links,
@@ -479,5 +510,17 @@ export async function usersWithProjectReadAccess(
 			)
 	);
 	for (const g of granted) allowed.add(g.userId);
+	const direct = await inChunks(needGrant, (chunk) =>
+		orm
+			.select({ userId: schema.projectAccessGrants.userId })
+			.from(schema.projectAccessGrants)
+			.where(
+				and(
+					eq(schema.projectAccessGrants.projectId, projectId),
+					inArray(schema.projectAccessGrants.userId, chunk)
+				)
+			)
+	);
+	for (const d of direct) allowed.add(d.userId);
 	return allowed;
 }

@@ -12,7 +12,7 @@ running server.
 
 <!-- gen-mcp-catalog:start - generated block; run `pnpm --filter @projektor/api gen:catalog` to refresh -->
 
-**134 tools across 26 domains.**
+**138 tools across 26 domains.**
 
 ## Coordination
 
@@ -78,6 +78,7 @@ running server.
 | `invite_member` | Invite a user to the workspace by email. Admin+ only: an admin can invite only a member or viewer, an owner any role. Only an owner can re-invite someone who was removed. Creates the user record if they do not exist yet. | write |
 | `remove_member` | Remove a member from the workspace. Owner only. Cannot remove yourself or the last owner. | destructive |
 | `update_member_role` | Change a workspace member's role. Owner only. The last owner can't be demoted. | destructive |
+| `update_member_permissions` | Grant or revoke a workspace member's ability to create projects (owner/admin only). Does not change their role, groups, or existing project access; off by default. | write |
 | `get_workspace_brand` | Get the current workspace's white-label branding overrides (display name, accent colors, logo, font). Unset fields are null. | read-only |
 | `update_workspace_brand` | Update the current workspace's white-label branding overrides. Admin+ only. Pass a field as null to clear it back to the deploy-level default; omit a field to leave it unchanged. | write |
 
@@ -101,10 +102,13 @@ running server.
 | Tool | Description | Kind |
 |------|-------------|------|
 | `list_projects` | List projects in the workspace. Archived projects are excluded by default. | read-only |
-| `create_project` | Create a new project in the workspace | write |
+| `create_project` | Create a new project in the workspace (workspace owner/admin or a member granted project creation). A delegated creator gets an admin grant on the new project. | write |
 | `get_project` | Get a project by ID (or by its URL slug) | read-only |
-| `update_project` | Update a project name, description, color, archived state, or epic-closing behaviour (owner/admin only). Set archived: true to hide it from the default project list, false to restore it. epicAutoClose: true closes an epic automatically when its last child is done/cancelled; false (default) makes update_issue/finish_work return parentReadyToClose:{ref} instead. | write |
+| `update_project` | Update a project name, description, color, archived state, or epic-closing behaviour (workspace owner/admin or project admin). Set archived: true to hide it from the default project list, false to restore it. epicAutoClose: true closes an epic automatically when its last child is done/cancelled; false (default) makes update_issue/finish_work return parentReadyToClose:{ref} instead. | write |
 | `delete_project` | Delete a project and all its issues (owner only) | destructive |
+| `list_project_access` | List the direct user grants on a project (workspace owner/admin or project admin). Group grants are managed separately through the groups domain. | read-only |
+| `set_project_access` | Grant or change a workspace member's direct role on a project (workspace owner/admin or project admin). Independent of group grants; only applies to this project. | write |
+| `remove_project_access` | Remove a workspace member's direct grant on a project (workspace owner/admin or project admin). Group grants and access through other projects are unaffected. | destructive |
 
 ### Project activity (`project-activity`)
 

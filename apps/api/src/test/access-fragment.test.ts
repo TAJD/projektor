@@ -13,8 +13,10 @@ describe("visibleProjectSqlFragment column-expression guard", () => {
 	it("accepts a bare or table-qualified column identifier", () => {
 		expect(visibleProjectSqlFragment(memberCtx, "project_id")).not.toBeNull();
 		const frag = visibleProjectSqlFragment(memberCtx, "i.project_id");
-		expect(frag?.params).toEqual(["u1"]);
+		// One user-id bind for the group grant branch and one for the direct grant branch.
+		expect(frag?.params).toEqual(["u1", "u1"]);
 		expect(frag?.sql).toContain("gpg.project_id = i.project_id");
+		expect(frag?.sql).toContain("pag.project_id = i.project_id");
 	});
 
 	it("returns null for owner/admin (no filter) but still validates the expression", () => {

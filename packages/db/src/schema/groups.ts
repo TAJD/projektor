@@ -62,3 +62,23 @@ export const groupProjectGrants = sqliteTable(
 		projectIdx: index("group_project_grants_project_idx").on(t.projectId),
 	})
 );
+
+// Delegated project creation: direct user-to-project grants, independent of groups.
+// A project's creator gets an admin grant here; project admins manage these rows for
+// their own project without touching workspace-wide groups.
+export const projectAccessGrants = sqliteTable(
+	"project_access_grants",
+	{
+		projectId: text("project_id")
+			.notNull()
+			.references(() => projects.id, { onDelete: "cascade" }),
+		userId: text("user_id")
+			.notNull()
+			.references(() => users.id, { onDelete: "cascade" }),
+		role: text("role", { enum: ["viewer", "member", "admin"] }).notNull(),
+	},
+	(t) => ({
+		pk: primaryKey({ columns: [t.projectId, t.userId] }),
+		userIdx: index("project_access_grants_user_idx").on(t.userId),
+	})
+);

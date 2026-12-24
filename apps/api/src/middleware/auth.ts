@@ -2,7 +2,7 @@ import type { Env, HonoEnv } from "@projektor/types";
 import type { Context, Next } from "hono";
 import { z } from "zod";
 import { unauthorizedChallenge } from "../auth/challenge";
-import { PUBLIC_VIEWER_READ_ONLY } from "../auth/public-viewer";
+import { PUBLIC_VIEWER_EMAIL, PUBLIC_VIEWER_READ_ONLY } from "../auth/public-viewer";
 import type { Capability } from "../auth/scopes";
 import {
 	capabilityForMethod,
@@ -15,11 +15,6 @@ import { ensureUserProvisioned, provisionPublicViewer } from "../services/provis
 import { extractProviderDisplayName, type UserNameSource } from "../services/user-profile";
 import { bumpRateCounter, tokenHashFor } from "./rate-limit";
 import { mcpWorkspaceIdFromPath, mcpWorkspaceTarget, prefetchWorkspaceLookup } from "./workspace";
-
-// PROJ-373: the shared identity anonymous requests are provisioned as when
-// PUBLIC_READ_ONLY is on. Fixed and well-known — there's exactly one, since
-// anonymous callers share no session to distinguish them by.
-const PUBLIC_VIEWER_EMAIL = "public-viewer@projektor.local";
 
 // PROJ-656: the shared viewer is one identity for every anonymous visitor on the
 // internet, so it must never be treated as a person who can agree to something —

@@ -178,6 +178,12 @@ export const FK_CLEANUP_ALLOWLIST: Record<string, FkCleanupEntry> = {
 		guarded:
 			"deleteWorkspace refuses while the workspace has projects, and every issue belongs to a project (removed by deleteProject)",
 	},
+	"project_access_grants -> projects (CASCADE)": {
+		cleanedBy: ["services/projects.ts#PROJECT_CLEANUP_SQL"],
+	},
+	"project_access_grants -> users (CASCADE)": {
+		guarded: "users are never deleted: removeMember only removes the workspace membership row",
+	},
 	"project_views -> projects (CASCADE)": {
 		cleanedBy: ["services/projects.ts#PROJECT_CLEANUP_SQL"],
 	},

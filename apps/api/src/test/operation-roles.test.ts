@@ -256,6 +256,15 @@ const CALLS: Record<string, (f: Fixture) => object | Promise<object>> = {
 	create_project: () => ({ name: "P", key: "NEW" }),
 	update_project: async (f) => ({ id: await f.project(), name: "Q" }),
 	delete_project: async (f) => ({ id: await f.project() }),
+	set_project_access: async (f) => ({
+		projectId: await f.project(),
+		userId: (await f.person("member")).userId,
+		role: "member",
+	}),
+	remove_project_access: async (f) => ({
+		projectId: await f.project(),
+		userId: (await f.person("member")).userId,
+	}),
 	create_sprint: async (f) => ({ projectId: await f.project(), name: "s" }),
 	update_sprint: async (f) => ({ id: await f.sprint(), name: "r" }),
 	complete_sprint: async (f) => {
@@ -298,6 +307,10 @@ const CALLS: Record<string, (f: Fixture) => object | Promise<object>> = {
 	update_member_role: async (f) => ({
 		userId: (await f.person("member")).userId,
 		role: "viewer",
+	}),
+	update_member_permissions: async (f) => ({
+		userId: (await f.person("member")).userId,
+		canCreateProjects: true,
 	}),
 	update_workspace_brand: () => ({ displayName: "B" }),
 };

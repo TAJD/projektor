@@ -340,7 +340,9 @@ export const activity = sqliteTable(
 		workspaceId: text("workspace_id")
 			.notNull()
 			.references(() => workspaces.id, { onDelete: "cascade" }),
-		entityType: text("entity_type", { enum: ["issue", "wiki_page", "project", "group"] }).notNull(),
+		entityType: text("entity_type", {
+			enum: ["issue", "wiki_page", "project", "group", "workspace"],
+		}).notNull(),
 		entityId: text("entity_id").notNull(),
 		actorId: text("actor_id").references(() => users.id, { onDelete: "set null" }),
 		authorKind: text("author_kind", { enum: ["human", "agent"] }),

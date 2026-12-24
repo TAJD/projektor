@@ -11,35 +11,52 @@ import { resolveWorkspaceSlug } from "./workspace";
 export interface AccessGate {
 	loading: boolean;
 	pending: boolean;
+	/** True when the server allows this caller to create projects in the workspace. */
+	canCreateProjects: boolean;
 }
 
 export function useAccessGate(workspaceSlug?: string): AccessGate {
-	const [state, setState] = useState<AccessGate>({ loading: true, pending: false });
+	const [state, setState] = useState<AccessGate>({
+		loading: true,
+		pending: false,
+		canCreateProjects: false,
+	});
 
 	useEffect(() => {
 		let cancelled = false;
 		const slug = resolveWorkspaceSlug(workspaceSlug);
 
-		Promise.all([
-			apiFetch<unknown[]>(PROJECTS_PATH, { workspaceSlug }),
-			slug
-				? apiFetch<{ currentUserRole?: string }>(`/api/workspaces/${slug}`, {
-						workspaceSlug: slug,
-					})
-				: Promise.resolve({ currentUserRole: undefined }),
-		])
+		const workspace = slug
+			? apiFetch<{ currentUserRole?: string; currentUserCanCreateProjects?: boolean }>(
+					`/api/workspaces/${slug}`,
+					{ workspaceSlug: slug }
+				)
+			: Promise.resolve<{ currentUserRole?: string; currentUserCanCreateProjects?: boolean }>({});
+
+		Promise.all([apiFetch<unknown[]>(PROJECTS_PATH, { workspaceSlug }), workspace])
 			.then(([projects, ws]) => {
 				if (cancelled) return;
 				const role = ws?.currentUserRole;
 				const isAdmin = role === "owner" || role === "admin";
 				const noProjects = Array.isArray(projects) && projects.length === 0;
+				// Older server responses have no flag; admin keep their existing ability.
+				const canCreateProjects =
+					typeof ws?.currentUserCanCreateProjects === "boolean"
+						? ws.currentUserCanCreateProjects
+						: isAdmin;
 				// Only claim "pending" when we positively know a non-admin role: an
 				// unresolved role (missing slug, request failure) fails open to the
 				// surface's own empty state rather than a misleading pending panel.
-				setState({ loading: false, pending: !!role && !isAdmin && noProjects });
+				setState({
+					loading: false,
+					pending: !!role && !isAdmin && noProjects,
+					canCreateProjects,
+				});
 			})
 			.catch(() => {
-				if (!cancelled) setState({ loading: false, pending: false });
+				if (!cancelled) {
+					setState({ loading: false, pending: false, canCreateProjects: false });
+				}
 			});
 
 		return () => {
