@@ -7,6 +7,14 @@ function uniqueRequesterEmail() {
 	return `requester-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.com`;
 }
 
+function cfAccessHeaders(headers: Record<string, string> | undefined): Record<string, string> {
+	const preserved: Record<string, string> = {};
+	for (const [name, value] of Object.entries(headers ?? {})) {
+		if (name.toLowerCase().startsWith("cf-access-")) preserved[name] = value;
+	}
+	return preserved;
+}
+
 test("a workspace-less visitor requests access and an owner approves with and without a group", async ({
 	page,
 	request,
@@ -15,6 +23,16 @@ test("a workspace-less visitor requests access and an owner approves with and wi
 	test.skip(!process.env.E2E_BASE_URL, "E2E_BASE_URL not set — skipping live deployment test");
 	test.setTimeout(90_000);
 	const ctx = readCtx();
+	const projectUse = test.info().project.use;
+	const deviceOptions = {
+		...(projectUse.viewport !== undefined ? { viewport: projectUse.viewport } : {}),
+		...(projectUse.isMobile !== undefined ? { isMobile: projectUse.isMobile } : {}),
+		...(projectUse.hasTouch !== undefined ? { hasTouch: projectUse.hasTouch } : {}),
+		...(projectUse.deviceScaleFactor !== undefined
+			? { deviceScaleFactor: projectUse.deviceScaleFactor }
+			: {}),
+		...(projectUse.userAgent !== undefined ? { userAgent: projectUse.userAgent } : {}),
+	};
 
 	const groupName = `Access group ${Date.now()}-${Math.floor(Math.random() * 1000)}`;
 	const groupRes = await request.post(`/api/workspaces/${ctx.workspaceSlug}/groups`, {
@@ -25,11 +43,20 @@ test("a workspace-less visitor requests access and an owner approves with and wi
 
 	async function submitRequest(email: string, note?: string) {
 		const context = await browser.newContext({
-			baseURL: process.env.E2E_BASE_URL,
-			extraHTTPHeaders: { "X-Dev-User-Email": email },
+			baseURL: projectUse.baseURL ?? process.env.E2E_BASE_URL,
+			...deviceOptions,
+			// Keep this context as the requester identity: only CF Access headers from
+			// the project survive, never the shared bearer token or workspace header.
+			extraHTTPHeaders: {
+				...cfAccessHeaders(projectUse.extraHTTPHeaders),
+				"X-Dev-User-Email": email,
+			},
 			serviceWorkers: "block",
 		});
 		const requester = await context.newPage();
+		if (projectUse.viewport) {
+			expect(requester.viewportSize()).toEqual(projectUse.viewport);
+		}
 		await requester.goto("/");
 		await waitForHydration(requester, "WorkspaceHome");
 		// A brand-new identity starts with the optional display-name prompt.
