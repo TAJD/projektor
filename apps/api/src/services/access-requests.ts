@@ -1,5 +1,5 @@
 import { drizzle, schema } from "@projektor/db";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, gt, or } from "drizzle-orm";
 import { refusePublicCaller } from "../auth/public-viewer";
 import {
 	ApproveAccessRequestSchema,
@@ -7,11 +7,26 @@ import {
 	RejectAccessRequestSchema,
 	RequestWorkspaceAccessSchema,
 } from "../schemas/workspaces";
+import { recordActivity } from "./activity";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "./errors";
 import type { ServiceCtx } from "./types";
 
 const ALREADY_PENDING = "Access request already pending";
 const NO_LONGER_PENDING = "Access request is no longer pending";
+
+/**
+ * A rejected requester must wait this long after the latest rejection before
+ * submitting another request to the same workspace. The clock restarts on every
+ * rejection, so an immediate re-request is refused. Owners can still invite the
+ * person directly.
+ */
+export const ACCESS_REQUEST_REJECTION_COOLDOWN_SECONDS = 24 * 60 * 60;
+
+// Calls only arrive after ListAccessRequestsSchema has validated the `<created_at>:<id>` shape.
+function parseAccessRequestCursor(cursor: string): { createdAt: number; id: string } {
+	const sep = cursor.indexOf(":");
+	return { createdAt: Number(cursor.slice(0, sep)), id: cursor.slice(sep + 1) };
+}
 
 function isUniqueConstraintError(err: unknown): boolean {
 	return err instanceof Error && /UNIQUE constraint failed/i.test(err.message);
@@ -64,8 +79,24 @@ export async function requestWorkspaceAccess(ctx: ServiceCtx, input: unknown) {
 		.get();
 	if (existingPending) throw new ConflictError(ALREADY_PENDING);
 
-	const id = crypto.randomUUID();
 	const now = Math.floor(Date.now() / 1000);
+	const lastRejected = await ctx.db
+		.prepare(
+			`SELECT COALESCE(MAX(COALESCE(reviewed_at, created_at)), 0) AS last_rejected_at
+			 FROM workspace_access_requests
+			 WHERE workspace_id = ?1 AND user_id = ?2 AND status = 'rejected'`
+		)
+		.bind(ws.id, ctx.userId)
+		.first<{ last_rejected_at: number }>();
+	const retryAt = (lastRejected?.last_rejected_at ?? 0) + ACCESS_REQUEST_REJECTION_COOLDOWN_SECONDS;
+	if (now < retryAt) {
+		throw new ConflictError(
+			`Access request was rejected recently; try again after ${new Date(retryAt * 1000).toISOString()}`,
+			{ retryAt, retryAfterSeconds: retryAt - now }
+		);
+	}
+
+	const id = crypto.randomUUID();
 	let inserted: D1Result;
 	try {
 		inserted = await ctx.db
@@ -100,6 +131,8 @@ export async function requestWorkspaceAccess(ctx: ServiceCtx, input: unknown) {
 /**
  * List access requests for the current workspace. Owner-only and strictly scoped to ctx.workspaceId.
  * Defaults to pending requests so resolved requests drop out of the review queue.
+ * Paged oldest-first; each row carries `previouslyRemovedAt` when the requester was
+ * explicitly removed from this workspace before, so owners can see that history.
  */
 export async function listAccessRequests(ctx: ServiceCtx, input: unknown = {}) {
 	refusePublicCaller(ctx);
@@ -108,10 +141,21 @@ export async function listAccessRequests(ctx: ServiceCtx, input: unknown = {}) {
 	}
 	const parsed = ListAccessRequestsSchema.safeParse(input ?? {});
 	if (!parsed.success) throw new ValidationError(parsed.error.flatten());
-	const { status } = parsed.data;
+	const { status, cursor, limit } = parsed.data;
+
+	const parsedCursor = cursor === undefined ? null : parseAccessRequestCursor(cursor);
+	const cursorFilter = parsedCursor
+		? or(
+				gt(schema.workspaceAccessRequests.createdAt, parsedCursor.createdAt),
+				and(
+					eq(schema.workspaceAccessRequests.createdAt, parsedCursor.createdAt),
+					gt(schema.workspaceAccessRequests.id, parsedCursor.id)
+				)
+			)
+		: undefined;
 
 	const orm = drizzle(ctx.db, { schema });
-	return orm
+	const rows = await orm
 		.select({
 			id: schema.workspaceAccessRequests.id,
 			workspaceId: schema.workspaceAccessRequests.workspaceId,
@@ -125,16 +169,32 @@ export async function listAccessRequests(ctx: ServiceCtx, input: unknown = {}) {
 			reviewedBy: schema.workspaceAccessRequests.reviewedBy,
 			reviewedAt: schema.workspaceAccessRequests.reviewedAt,
 			assignedRole: schema.workspaceAccessRequests.assignedRole,
+			previouslyRemovedAt: schema.provisioningRemovals.removedAt,
 		})
 		.from(schema.workspaceAccessRequests)
 		.innerJoin(schema.users, eq(schema.users.id, schema.workspaceAccessRequests.userId))
+		.leftJoin(
+			schema.provisioningRemovals,
+			and(
+				eq(schema.provisioningRemovals.workspaceId, schema.workspaceAccessRequests.workspaceId),
+				eq(schema.provisioningRemovals.userId, schema.workspaceAccessRequests.userId)
+			)
+		)
 		.where(
 			and(
 				eq(schema.workspaceAccessRequests.workspaceId, ctx.workspaceId),
-				eq(schema.workspaceAccessRequests.status, status)
+				eq(schema.workspaceAccessRequests.status, status),
+				cursorFilter
 			)
 		)
-		.orderBy(asc(schema.workspaceAccessRequests.createdAt));
+		.orderBy(asc(schema.workspaceAccessRequests.createdAt), asc(schema.workspaceAccessRequests.id))
+		.limit(limit + 1);
+
+	const hasMore = rows.length > limit;
+	const items = hasMore ? rows.slice(0, limit) : rows;
+	const last = items[items.length - 1];
+	const nextCursor = hasMore && last ? `${last.createdAt}:${last.id}` : null;
+	return { items, nextCursor };
 }
 
 /**
@@ -156,8 +216,16 @@ export async function approveAccessRequest(ctx: ServiceCtx, input: unknown) {
 			id: schema.workspaceAccessRequests.id,
 			userId: schema.workspaceAccessRequests.userId,
 			status: schema.workspaceAccessRequests.status,
+			previouslyRemovedAt: schema.provisioningRemovals.removedAt,
 		})
 		.from(schema.workspaceAccessRequests)
+		.leftJoin(
+			schema.provisioningRemovals,
+			and(
+				eq(schema.provisioningRemovals.workspaceId, schema.workspaceAccessRequests.workspaceId),
+				eq(schema.provisioningRemovals.userId, schema.workspaceAccessRequests.userId)
+			)
+		)
 		.where(
 			and(
 				eq(schema.workspaceAccessRequests.id, id),
@@ -225,6 +293,22 @@ export async function approveAccessRequest(ctx: ServiceCtx, input: unknown) {
 	const actualRole =
 		(memberResult.results as Array<{ role: "owner" | "admin" | "member" | "viewer" }>)[0]?.role ??
 		role;
+
+	// Record the approval in the workspace activity log (actorId is the reviewer and
+	// createdAt is when it happened). A prior removal is carried into the diff so
+	// deleting the removal tombstone above never silently erases that history.
+	await recordActivity(ctx, {
+		entityType: "workspace",
+		entityId: ctx.workspaceId,
+		action: "updated",
+		diff: {
+			addedMember: req.userId,
+			role: actualRole,
+			via: "access_request",
+			requestId: id,
+			...(req.previouslyRemovedAt != null ? { previouslyRemovedAt: req.previouslyRemovedAt } : {}),
+		},
+	});
 
 	return {
 		id,

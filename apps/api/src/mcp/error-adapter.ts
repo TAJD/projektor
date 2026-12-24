@@ -237,6 +237,9 @@ function conflictHint(message: string, details: Record<string, unknown> | undefi
 	if (details && "heldBySelf" in details) {
 		return "This session already holds the lease. Carry on working on the issue.";
 	}
+	if (details && "retryAt" in details) {
+		return "This access request was rejected recently. Wait until retryAt before requesting again, or ask a workspace owner to invite you.";
+	}
 	if ((details && "leaseAgeMinutes" in details) || /just leased by another agent/i.test(message)) {
 		return "Another agent is working on this issue. Pick another issue with get_prioritized_issues.";
 	}

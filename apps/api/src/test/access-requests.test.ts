@@ -1,6 +1,7 @@
 import { env, SELF } from "cloudflare:test";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+	ACCESS_REQUEST_REJECTION_COOLDOWN_SECONDS,
 	approveAccessRequest,
 	listAccessRequests,
 	rejectAccessRequest,
@@ -104,7 +105,7 @@ describe("Workspace access requests", () => {
 			headers: authHeaders(ownerAToken, wsA.slug),
 		});
 		expect(restPending.status).toBe(200);
-		expect(await restPending.json()).toEqual([]);
+		expect(await restPending.json()).toEqual({ items: [], nextCursor: null });
 
 		const mcpPending = await mcpCall<{ content: Array<{ text: string }> }>(
 			wsA.id,
@@ -112,7 +113,7 @@ describe("Workspace access requests", () => {
 			{},
 			authHeaders(ownerAToken, wsA.slug)
 		);
-		expect(mcpData(mcpPending)).toEqual([]);
+		expect(mcpData(mcpPending)).toEqual({ items: [] });
 	});
 
 	it("creates explicit pending requests without granting membership and rejects duplicates", async () => {
@@ -232,14 +233,19 @@ describe("Workspace access requests", () => {
 			headers: authHeaders(ownerAToken, wsA.slug),
 		});
 		expect(restListRes.status).toBe(200);
-		const restList = (await restListRes.json()) as Array<{
-			id: string;
-			userId: string;
-			email: string;
-			name: string;
-			status: string;
-			message: string | null;
-		}>;
+		const restPage = (await restListRes.json()) as {
+			items: Array<{
+				id: string;
+				userId: string;
+				email: string;
+				name: string;
+				status: string;
+				message: string | null;
+			}>;
+			nextCursor: string | null;
+		};
+		const restList = restPage.items;
+		expect(restPage.nextCursor).toBeNull();
 
 		const mcpListRes = await mcpCall<{ content: Array<{ text: string }> }>(
 			wsA.id,
@@ -247,7 +253,8 @@ describe("Workspace access requests", () => {
 			{},
 			authHeaders(ownerAToken, wsA.slug)
 		);
-		const mcpList = mcpData<typeof restList>(mcpListRes);
+		const mcpPage = mcpData<{ items: typeof restList; next?: string }>(mcpListRes);
+		const mcpList = mcpPage.items;
 
 		expect(restList).toHaveLength(1);
 		expect(restList[0]).toMatchObject({
@@ -258,6 +265,7 @@ describe("Workspace access requests", () => {
 			status: "pending",
 			message: "Please add me to A",
 		});
+		expect(mcpPage).not.toHaveProperty("next");
 		expect(mcpList).toEqual(restList);
 
 		// Admin, member, and viewer cannot list, approve, or reject
@@ -328,10 +336,10 @@ describe("Workspace access requests", () => {
 		expect(toolError(crossRejectMcp)).toMatchObject({ code: "not_found" });
 
 		// Bob's request in wsB is still pending
-		const wsBPending = mcpData<Array<{ id: string }>>(
+		const wsBPending = mcpData<{ items: Array<{ id: string }> }>(
 			await mcpCall(wsB.id, "list_access_requests", {}, authHeaders(ownerBToken, wsB.slug))
 		);
-		expect(wsBPending.map((r) => r.id)).toEqual([reqB.id]);
+		expect(wsBPending.items.map((r) => r.id)).toEqual([reqB.id]);
 	});
 
 	it("approving grants membership, clears removal tombstones/stale groups, and removes request from pending list", async () => {
@@ -401,10 +409,10 @@ describe("Workspace access requests", () => {
 		const restPending = await SELF.fetch(`${HOST}/api/workspaces/${wsA.slug}/access-requests`, {
 			headers: authHeaders(ownerAToken, wsA.slug),
 		});
-		expect(await restPending.json()).toEqual([]);
+		expect(await restPending.json()).toEqual({ items: [], nextCursor: null });
 		expect(
 			mcpData(await mcpCall(wsA.id, "list_access_requests", {}, authHeaders(ownerAToken, wsA.slug)))
-		).toEqual([]);
+		).toEqual({ items: [] });
 
 		// Re-resolving returns 409
 		const reApprove = await SELF.fetch(
@@ -418,79 +426,188 @@ describe("Workspace access requests", () => {
 		expect(reApprove.status).toBe(409);
 	});
 
-	it("rejecting removes request from pending without granting membership and allows a later re-request", async () => {
-		const suffix = crypto.randomUUID().slice(0, 8);
-		const bob = await seedNamedUser(`bob-reject-${suffix}@example.com`, "Bob");
-		const bobToken = await seedUserToken(bob.id);
+	it("rejects immediate re-requests after a rejection and allows one once the cooldown has elapsed", async () => {
+		vi.useFakeTimers({ toFake: ["Date"] });
+		try {
+			vi.setSystemTime(new Date("2026-12-24T12:00:00.000Z"));
+			const suffix = crypto.randomUUID().slice(0, 8);
+			const bob = await seedNamedUser(`bob-reject-${suffix}@example.com`, "Bob");
+			const bobToken = await seedUserToken(bob.id);
 
-		const req1Res = await SELF.fetch(`${HOST}/api/access-requests`, {
-			method: "POST",
-			headers: { Authorization: `Bearer ${bobToken}`, "Content-Type": "application/json" },
-			body: JSON.stringify({ workspaceSlug: wsB.slug, message: "First try" }),
-		});
-		expect(req1Res.status).toBe(201);
-		const { id: req1Id } = (await req1Res.json()) as { id: string };
-
-		const rejectRes = await SELF.fetch(
-			`${HOST}/api/workspaces/${wsB.slug}/access-requests/${req1Id}/reject`,
-			{
+			const req1Res = await SELF.fetch(`${HOST}/api/access-requests`, {
 				method: "POST",
-				headers: authHeaders(ownerBToken, wsB.slug),
-			}
-		);
-		expect(rejectRes.status).toBe(200);
-		expect(await rejectRes.json()).toMatchObject({ id: req1Id, status: "rejected" });
+				headers: { Authorization: `Bearer ${bobToken}`, "Content-Type": "application/json" },
+				body: JSON.stringify({ workspaceSlug: wsB.slug, message: "First try" }),
+			});
+			expect(req1Res.status).toBe(201);
+			const { id: req1Id } = (await req1Res.json()) as { id: string };
 
-		// Bob still has no access
-		expect(
-			(
-				await SELF.fetch(`${HOST}/api/workspaces/${wsB.slug}`, {
-					headers: authHeaders(bobToken, wsB.slug),
-				})
-			).status
-		).toBe(403);
+			const rejectRes = await SELF.fetch(
+				`${HOST}/api/workspaces/${wsB.slug}/access-requests/${req1Id}/reject`,
+				{
+					method: "POST",
+					headers: authHeaders(ownerBToken, wsB.slug),
+				}
+			);
+			expect(rejectRes.status).toBe(200);
+			const rejectedReq = (await rejectRes.json()) as {
+				id: string;
+				status: string;
+				reviewedAt: number;
+			};
+			expect(rejectedReq).toMatchObject({ id: req1Id, status: "rejected" });
 
-		// Pending list is empty, rejected list contains req1
-		expect(
-			mcpData(await mcpCall(wsB.id, "list_access_requests", {}, authHeaders(ownerBToken, wsB.slug)))
-		).toEqual([]);
-		const rejected = mcpData<Array<{ id: string; status: string }>>(
-			await mcpCall(
-				wsB.id,
-				"list_access_requests",
-				{ status: "rejected" },
-				authHeaders(ownerBToken, wsB.slug)
-			)
-		);
-		expect(rejected).toHaveLength(1);
-		expect(rejected[0].id).toBe(req1Id);
+			// Bob still has no access
+			expect(
+				(
+					await SELF.fetch(`${HOST}/api/workspaces/${wsB.slug}`, {
+						headers: authHeaders(bobToken, wsB.slug),
+					})
+				).status
+			).toBe(403);
 
-		// Cannot approve an already rejected request
-		expect(
-			toolError(
+			// Pending list is empty, rejected list contains req1
+			expect(
+				mcpData(
+					await mcpCall(wsB.id, "list_access_requests", {}, authHeaders(ownerBToken, wsB.slug))
+				)
+			).toEqual({ items: [] });
+			const rejected = mcpData<{ items: Array<{ id: string; status: string }> }>(
 				await mcpCall(
 					wsB.id,
-					"approve_access_request",
-					{ id: req1Id },
+					"list_access_requests",
+					{ status: "rejected" },
 					authHeaders(ownerBToken, wsB.slug)
 				)
+			);
+			expect(rejected.items).toHaveLength(1);
+			expect(rejected.items[0].id).toBe(req1Id);
+
+			// Cannot approve an already rejected request
+			expect(
+				toolError(
+					await mcpCall(
+						wsB.id,
+						"approve_access_request",
+						{ id: req1Id },
+						authHeaders(ownerBToken, wsB.slug)
+					)
+				)
+			).toMatchObject({ code: "conflict" });
+
+			const requestAgain = () =>
+				SELF.fetch(`${HOST}/api/access-requests`, {
+					method: "POST",
+					headers: { Authorization: `Bearer ${bobToken}`, "Content-Type": "application/json" },
+					body: JSON.stringify({ workspaceSlug: wsB.slug, message: "Too soon" }),
+				});
+
+			// Immediately after the rejection Bob is refused with a retry time
+			const blockedRes = await requestAgain();
+			expect(blockedRes.status).toBe(409);
+			const blocked = (await blockedRes.json()) as {
+				error: string;
+				retryAt: number;
+				retryAfterSeconds: number;
+			};
+			expect(blocked).toMatchObject({
+				retryAt: rejectedReq.reviewedAt + ACCESS_REQUEST_REJECTION_COOLDOWN_SECONDS,
+				retryAfterSeconds: ACCESS_REQUEST_REJECTION_COOLDOWN_SECONDS,
+			});
+			expect(blocked.error).toMatch(/rejected recently/i);
+			const countAfterBlocked = await env.DB.prepare(
+				"SELECT COUNT(*) AS n FROM workspace_access_requests WHERE workspace_id = ? AND user_id = ?"
 			)
-		).toMatchObject({ code: "conflict" });
+				.bind(wsB.id, bob.id)
+				.first<{ n: number }>();
+			expect(countAfterBlocked?.n).toBe(1);
 
-		// Bob can submit a new request later
-		const req2Res = await SELF.fetch(`${HOST}/api/access-requests`, {
-			method: "POST",
-			headers: { Authorization: `Bearer ${bobToken}`, "Content-Type": "application/json" },
-			body: JSON.stringify({ workspaceSlug: wsB.slug, message: "Second try" }),
-		});
-		expect(req2Res.status).toBe(201);
-		const { id: req2Id } = (await req2Res.json()) as { id: string };
-		expect(req2Id).not.toBe(req1Id);
+			// Still blocked one second before the cooldown ends
+			vi.setSystemTime(
+				new Date((rejectedReq.reviewedAt + ACCESS_REQUEST_REJECTION_COOLDOWN_SECONDS - 1) * 1000)
+			);
+			expect((await requestAgain()).status).toBe(409);
 
-		const pendingAfter = mcpData<Array<{ id: string }>>(
-			await mcpCall(wsB.id, "list_access_requests", {}, authHeaders(ownerBToken, wsB.slug))
+			// Once the cooldown has elapsed a new request is accepted
+			vi.setSystemTime(
+				new Date((rejectedReq.reviewedAt + ACCESS_REQUEST_REJECTION_COOLDOWN_SECONDS) * 1000)
+			);
+			const req2Res = await SELF.fetch(`${HOST}/api/access-requests`, {
+				method: "POST",
+				headers: { Authorization: `Bearer ${bobToken}`, "Content-Type": "application/json" },
+				body: JSON.stringify({ workspaceSlug: wsB.slug, message: "Second try" }),
+			});
+			expect(req2Res.status).toBe(201);
+			const { id: req2Id } = (await req2Res.json()) as { id: string };
+			expect(req2Id).not.toBe(req1Id);
+
+			const pendingAfter = mcpData<{ items: Array<{ id: string }> }>(
+				await mcpCall(wsB.id, "list_access_requests", {}, authHeaders(ownerBToken, wsB.slug))
+			);
+			expect(pendingAfter.items.map((r) => r.id)).toEqual([req2Id]);
+
+			// A second rejection restarts the waiting period
+			const reject2Res = await SELF.fetch(
+				`${HOST}/api/workspaces/${wsB.slug}/access-requests/${req2Id}/reject`,
+				{ method: "POST", headers: authHeaders(ownerBToken, wsB.slug) }
+			);
+			expect(reject2Res.status).toBe(200);
+			const rejectedAgain = (await reject2Res.json()) as { reviewedAt: number };
+			const retryAgainRes = await requestAgain();
+			expect(retryAgainRes.status).toBe(409);
+			expect(await retryAgainRes.json()).toMatchObject({
+				retryAt: rejectedAgain.reviewedAt + ACCESS_REQUEST_REJECTION_COOLDOWN_SECONDS,
+			});
+
+			// A rejection in one workspace does not block a request to another workspace
+			const otherWorkspaceRes = await SELF.fetch(`${HOST}/api/access-requests`, {
+				method: "POST",
+				headers: { Authorization: `Bearer ${bobToken}`, "Content-Type": "application/json" },
+				body: JSON.stringify({ workspaceSlug: wsA.slug }),
+			});
+			expect(otherWorkspaceRes.status).toBe(201);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it("refuses an MCP re-request during the rejection cooldown with structured retry details", async () => {
+		const suffix = crypto.randomUUID().slice(0, 8);
+		const member = await seedNamedUser(`cooldown-mcp-${suffix}@example.com`, "Cooldown MCP");
+		const memberToken = await seedUserToken(member.id);
+		await seedMember(wsA.id, member.id, "member");
+
+		const created = mcpData<{ id: string }>(
+			await mcpCall(
+				wsA.id,
+				"request_workspace_access",
+				{ workspaceSlug: wsB.slug },
+				authHeaders(memberToken, wsA.slug)
+			)
 		);
-		expect(pendingAfter.map((r) => r.id)).toEqual([req2Id]);
+		const rejectRes = await SELF.fetch(
+			`${HOST}/api/workspaces/${wsB.slug}/access-requests/${created.id}/reject`,
+			{ method: "POST", headers: authHeaders(ownerBToken, wsB.slug) }
+		);
+		expect(rejectRes.status).toBe(200);
+		const rejected = (await rejectRes.json()) as { reviewedAt: number };
+
+		const blocked = toolError(
+			await mcpCall(
+				wsA.id,
+				"request_workspace_access",
+				{ workspaceSlug: wsB.slug },
+				authHeaders(memberToken, wsA.slug)
+			)
+		);
+		expect(blocked).toMatchObject({
+			code: "conflict",
+			details: {
+				retryAt: rejected.reviewedAt + ACCESS_REQUEST_REJECTION_COOLDOWN_SECONDS,
+				retryAfterSeconds: ACCESS_REQUEST_REJECTION_COOLDOWN_SECONDS,
+			},
+		});
+		expect(blocked?.hint).toContain("retryAt");
 	});
 
 	it("inviting a user with a pending request resolves that pending request and deleting a workspace cleans up requests", async () => {
@@ -513,10 +630,10 @@ describe("Workspace access requests", () => {
 		expect(inviteRes.status).toBe(201);
 
 		// Pending list should now be empty
-		const pending = mcpData<unknown[]>(
+		const pending = mcpData<{ items: unknown[] }>(
 			await mcpCall(wsA.id, "list_access_requests", {}, authHeaders(ownerAToken, wsA.slug))
 		);
-		expect(pending).toEqual([]);
+		expect(pending).toEqual({ items: [] });
 
 		// Deleting wsA cleans up its access request rows cleanly
 		const delRes = await SELF.fetch(`${HOST}/api/workspaces/${wsA.slug}`, {
@@ -776,7 +893,7 @@ describe("Workspace access requests", () => {
 		env.AUTO_JOIN_ROLE = "viewer";
 		await ensureUserProvisioned(env, autoUser);
 
-		expect(await listAccessRequests(ownerCtx, {})).toEqual([]);
+		expect(await listAccessRequests(ownerCtx, {})).toEqual({ items: [], nextCursor: null });
 		const autoRow = await env.DB.prepare(
 			"SELECT status, assigned_role, reviewed_by FROM workspace_access_requests WHERE id = ?"
 		)
@@ -819,7 +936,7 @@ describe("Workspace access requests", () => {
 				{ workspaceSlug: wsA.slug }
 			)
 		).rejects.toBeInstanceOf(ConflictError);
-		expect(await listAccessRequests(ownerCtx, {})).toEqual([]);
+		expect(await listAccessRequests(ownerCtx, {})).toEqual({ items: [], nextCursor: null });
 	});
 
 	it("requires existing workspace membership for MCP request_workspace_access while allowing initial requests over REST", async () => {
@@ -883,13 +1000,247 @@ describe("Workspace access requests", () => {
 		).toMatchObject({ code: "forbidden" });
 
 		// Owner B sees wsAMember's pending request
-		const wsBPending = mcpData<Array<{ userId: string; message: string | null }>>(
+		const wsBPending = mcpData<{ items: Array<{ userId: string; message: string | null }> }>(
 			await mcpCall(wsB.id, "list_access_requests", {}, authHeaders(ownerBToken, wsB.slug))
 		);
-		expect(wsBPending).toHaveLength(1);
-		expect(wsBPending[0]).toMatchObject({
+		expect(wsBPending.items).toHaveLength(1);
+		expect(wsBPending.items[0]).toMatchObject({
 			userId: wsAMember.id,
 			message: "Joining wsB from wsA",
 		});
+	});
+
+	it("pages access requests with a limit and cursor, identically on REST and MCP", async () => {
+		const suffix = crypto.randomUUID().slice(0, 8);
+		const requesters = [];
+		for (let i = 0; i < 3; i++) {
+			const user = await seedNamedUser(`paged-${i}-${suffix}@example.com`, `Paged ${i}`);
+			const token = await seedUserToken(user.id);
+			requesters.push({ user, token });
+		}
+		const base = Math.floor(Date.now() / 1000);
+
+		vi.useFakeTimers({ toFake: ["Date"] });
+		try {
+			for (let i = 0; i < requesters.length; i++) {
+				vi.setSystemTime(new Date((base + i) * 1000));
+				const res = await SELF.fetch(`${HOST}/api/access-requests`, {
+					method: "POST",
+					headers: {
+						Authorization: `Bearer ${requesters[i].token}`,
+						"Content-Type": "application/json",
+					},
+					body: JSON.stringify({ workspaceSlug: wsA.slug }),
+				});
+				expect(res.status).toBe(201);
+			}
+
+			const listUrl = `${HOST}/api/workspaces/${wsA.slug}/access-requests`;
+			const p1Res = await SELF.fetch(`${listUrl}?limit=2`, {
+				headers: authHeaders(ownerAToken, wsA.slug),
+			});
+			expect(p1Res.status).toBe(200);
+			const p1 = (await p1Res.json()) as {
+				items: Array<{ id: string; userId: string; createdAt: number }>;
+				nextCursor: string | null;
+			};
+			expect(p1.items.map((i) => i.userId)).toEqual([requesters[0].user.id, requesters[1].user.id]);
+			expect(p1.nextCursor).toBe(`${base + 1}:${p1.items[1].id}`);
+
+			const p2Res = await SELF.fetch(
+				`${listUrl}?limit=2&cursor=${encodeURIComponent(p1.nextCursor!)}`,
+				{ headers: authHeaders(ownerAToken, wsA.slug) }
+			);
+			expect(p2Res.status).toBe(200);
+			const p2 = (await p2Res.json()) as {
+				items: Array<{ id: string; userId: string; createdAt: number }>;
+				nextCursor: string | null;
+			};
+			expect(p2.items.map((i) => i.userId)).toEqual([requesters[2].user.id]);
+			expect(p2.nextCursor).toBeNull();
+
+			const mcp1 = mcpData<{ items: typeof p1.items; next?: string }>(
+				await mcpCall(
+					wsA.id,
+					"list_access_requests",
+					{ limit: 2 },
+					authHeaders(ownerAToken, wsA.slug)
+				)
+			);
+			expect(mcp1.items).toEqual(p1.items);
+			expect(mcp1.next).toBe(p1.nextCursor!);
+			expect(mcp1).not.toHaveProperty("nextCursor");
+
+			const mcp2 = mcpData<{ items: typeof p2.items; next?: string }>(
+				await mcpCall(
+					wsA.id,
+					"list_access_requests",
+					{ limit: 2, cursor: mcp1.next },
+					authHeaders(ownerAToken, wsA.slug)
+				)
+			);
+			expect(mcp2.items).toEqual(p2.items);
+			expect(mcp2).not.toHaveProperty("next");
+
+			const overMax = await SELF.fetch(`${listUrl}?limit=101`, {
+				headers: authHeaders(ownerAToken, wsA.slug),
+			});
+			expect(overMax.status).toBe(400);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it("shows a prior removal in the access-request list and preserves it in the approval activity row", async () => {
+		const suffix = crypto.randomUUID().slice(0, 8);
+		const alice = await seedNamedUser(`alice-removed-${suffix}@example.com`, "Alice Removed");
+		const aliceToken = await seedUserToken(alice.id);
+		const fresh = await seedNamedUser(`fresh-${suffix}@example.com`, "Fresh");
+		const freshToken = await seedUserToken(fresh.id);
+		const removedAt = 5000;
+
+		await env.DB.prepare(
+			"INSERT INTO provisioning_removals (workspace_id, user_id, removed_at) VALUES (?, ?, ?)"
+		)
+			.bind(wsA.id, alice.id, removedAt)
+			.run();
+
+		const aliceReqRes = await SELF.fetch(`${HOST}/api/access-requests`, {
+			method: "POST",
+			headers: { Authorization: `Bearer ${aliceToken}`, "Content-Type": "application/json" },
+			body: JSON.stringify({ workspaceSlug: wsA.slug, message: "Back again" }),
+		});
+		expect(aliceReqRes.status).toBe(201);
+		const aliceReq = (await aliceReqRes.json()) as { id: string };
+
+		const freshReqRes = await SELF.fetch(`${HOST}/api/access-requests`, {
+			method: "POST",
+			headers: { Authorization: `Bearer ${freshToken}`, "Content-Type": "application/json" },
+			body: JSON.stringify({ workspaceSlug: wsA.slug }),
+		});
+		expect(freshReqRes.status).toBe(201);
+		const freshReq = (await freshReqRes.json()) as { id: string };
+
+		const listRes = await SELF.fetch(`${HOST}/api/workspaces/${wsA.slug}/access-requests`, {
+			headers: authHeaders(ownerAToken, wsA.slug),
+		});
+		expect(listRes.status).toBe(200);
+		const list = (await listRes.json()) as {
+			items: Array<{
+				id: string;
+				userId: string;
+				status: string;
+				message: string | null;
+				previouslyRemovedAt: number | null;
+			}>;
+			nextCursor: string | null;
+		};
+		expect(list.items).toHaveLength(2);
+		expect(list.items.find((r) => r.id === aliceReq.id)).toMatchObject({
+			userId: alice.id,
+			status: "pending",
+			message: "Back again",
+			previouslyRemovedAt: removedAt,
+		});
+		expect(list.items.find((r) => r.id === freshReq.id)?.previouslyRemovedAt).toBeNull();
+
+		// Same rows and removal history over MCP
+		const mcpList = mcpData<{ items: typeof list.items }>(
+			await mcpCall(wsA.id, "list_access_requests", {}, authHeaders(ownerAToken, wsA.slug))
+		);
+		expect(mcpList.items).toEqual(list.items);
+
+		const approveRes = await SELF.fetch(
+			`${HOST}/api/workspaces/${wsA.slug}/access-requests/${aliceReq.id}/approve`,
+			{
+				method: "POST",
+				headers: authHeaders(ownerAToken, wsA.slug),
+				body: JSON.stringify({ role: "viewer" }),
+			}
+		);
+		expect(approveRes.status).toBe(200);
+		const approved = (await approveRes.json()) as { reviewedAt: number; role: string };
+		expect(approved.role).toBe("viewer");
+
+		// The tombstone is cleared on approval, but the removal history is not silently lost:
+		// the approval's activity row carries it.
+		expect(
+			await env.DB.prepare(
+				"SELECT 1 FROM provisioning_removals WHERE workspace_id = ? AND user_id = ?"
+			)
+				.bind(wsA.id, alice.id)
+				.first()
+		).toBeNull();
+		const activityRows = await env.DB.prepare(
+			`SELECT entity_type, entity_id, actor_id, action, diff, created_at
+			 FROM activity
+			 WHERE workspace_id = ? AND entity_type = 'workspace' AND entity_id = ?`
+		)
+			.bind(wsA.id, wsA.id)
+			.all<{
+				entity_type: string;
+				entity_id: string;
+				actor_id: string | null;
+				action: string;
+				diff: string | null;
+				created_at: number;
+			}>();
+		expect(activityRows.results).toHaveLength(1);
+		const row = activityRows.results[0];
+		expect(row.entity_type).toBe("workspace");
+		expect(row.entity_id).toBe(wsA.id);
+		expect(row.actor_id).toBe(ownerA.id);
+		expect(row.action).toBe("updated");
+		expect(row.created_at).toBeGreaterThanOrEqual(approved.reviewedAt);
+		expect(JSON.parse(row.diff ?? "{}")).toMatchObject({
+			addedMember: alice.id,
+			role: "viewer",
+			via: "access_request",
+			requestId: aliceReq.id,
+			previouslyRemovedAt: removedAt,
+		});
+	});
+
+	it("caps the access-request list at the default page size", async () => {
+		const suffix = crypto.randomUUID().slice(0, 8);
+		const base = 1_800_000_000;
+		const statements: D1PreparedStatement[] = [];
+		for (let i = 0; i < 51; i++) {
+			const userId = crypto.randomUUID();
+			statements.push(
+				env.DB.prepare(
+					"INSERT INTO users (id, email, name, created_at) VALUES (?1, ?2, ?3, ?4)"
+				).bind(userId, `bulk-${i}-${suffix}@example.com`, `Bulk ${i}`, base + i),
+				env.DB.prepare(
+					`INSERT INTO workspace_access_requests (id, workspace_id, user_id, status, created_at)
+					 VALUES (?1, ?2, ?3, 'pending', ?4)`
+				).bind(crypto.randomUUID(), wsA.id, userId, base + i)
+			);
+		}
+		await env.DB.batch(statements);
+
+		const listUrl = `${HOST}/api/workspaces/${wsA.slug}/access-requests`;
+		const firstRes = await SELF.fetch(listUrl, {
+			headers: authHeaders(ownerAToken, wsA.slug),
+		});
+		expect(firstRes.status).toBe(200);
+		const first = (await firstRes.json()) as {
+			items: Array<{ createdAt: number; id: string }>;
+			nextCursor: string | null;
+		};
+		expect(first.items).toHaveLength(50);
+		expect(first.nextCursor).not.toBeNull();
+
+		const secondRes = await SELF.fetch(
+			`${listUrl}?cursor=${encodeURIComponent(first.nextCursor!)}`,
+			{ headers: authHeaders(ownerAToken, wsA.slug) }
+		);
+		expect(secondRes.status).toBe(200);
+		const second = (await secondRes.json()) as {
+			items: Array<{ createdAt: number; id: string }>;
+			nextCursor: string | null;
+		};
+		expect(second.items).toHaveLength(1);
+		expect(second.nextCursor).toBeNull();
 	});
 });

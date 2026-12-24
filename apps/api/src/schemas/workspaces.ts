@@ -60,6 +60,21 @@ export const ListAccessRequestsSchema = z.object({
 	status: AccessRequestStatusEnum.default("pending").meta({
 		description: "Filter requests by status (defaults to pending)",
 	}),
+	cursor: z
+		.string()
+		.regex(/^\d+:[A-Za-z0-9-]+$/)
+		.optional()
+		.meta({
+			description:
+				"Pagination cursor: pass the previous page's `nextCursor` (REST) or `next` (MCP) unchanged",
+		}),
+	limit: z.coerce
+		.number()
+		.int()
+		.min(1)
+		.max(100)
+		.default(50)
+		.meta({ description: "Max requests to return (1–100, default 50)" }),
 });
 
 export const ApproveAccessRequestSchema = z.object({
