@@ -268,7 +268,8 @@ function useGroupManagerData(slug: string) {
 	}, [slug]);
 
 	// While an owner is on this screen, pick up new requests and requests resolved
-	// elsewhere (e.g. an invite) without a manual page refresh.
+	// elsewhere (e.g. an invite) when the page regains focus/visibility, without
+	// polling the full list continuously.
 	useEffect(() => {
 		if (!data?.isOwner) return;
 		const refresh = () => {
@@ -276,11 +277,9 @@ function useGroupManagerData(slug: string) {
 		};
 		window.addEventListener("focus", refresh);
 		document.addEventListener("visibilitychange", refresh);
-		const timer = window.setInterval(refresh, 30_000);
 		return () => {
 			window.removeEventListener("focus", refresh);
 			document.removeEventListener("visibilitychange", refresh);
-			window.clearInterval(timer);
 		};
 	}, [data?.isOwner, refreshOwnerData]);
 

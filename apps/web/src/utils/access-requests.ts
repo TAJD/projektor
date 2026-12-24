@@ -38,6 +38,10 @@ export interface AccessRequestPage {
 	nextCursor: string | null;
 }
 
+export interface AccessRequestCountResponse {
+	count: number;
+}
+
 export interface RequestAccessResponse {
 	id: string;
 	workspaceId: string;
@@ -58,6 +62,10 @@ export function listAccessRequestsPath(workspaceSlug: string, cursor?: string | 
 	});
 	if (cursor) params.set("cursor", cursor);
 	return `/api/workspaces/${encodeURIComponent(workspaceSlug)}/access-requests?${params.toString()}`;
+}
+
+export function accessRequestCountPath(workspaceSlug: string): string {
+	return `/api/workspaces/${encodeURIComponent(workspaceSlug)}/access-requests/count`;
 }
 
 export function announceAccessRequestsChanged(): void {
