@@ -12,6 +12,7 @@ import {
 } from "../auth/scopes";
 import { setBounded } from "../lib/bounded-map";
 import { ensureUserProvisioned, provisionPublicViewer } from "../services/provisioning";
+import { extractProviderDisplayName, type UserNameSource } from "../services/user-profile";
 import { bumpRateCounter, tokenHashFor } from "./rate-limit";
 import { mcpWorkspaceIdFromPath, mcpWorkspaceTarget, prefetchWorkspaceLookup } from "./workspace";
 
@@ -79,6 +80,7 @@ export interface AuthUser {
 	id: string;
 	email: string;
 	name: string;
+	nameSource?: UserNameSource | null;
 }
 
 type AuthOutcome = { kind: "skip" } | { kind: "deny"; response: Response } | { kind: "allow" };
@@ -403,6 +405,10 @@ const JwtPayloadSchema = z.object({
 	aud: z.union([z.string(), z.array(z.string())]),
 	iss: z.string(),
 	email: z.string().min(1).optional(),
+	name: z.unknown().optional(),
+	given_name: z.unknown().optional(),
+	family_name: z.unknown().optional(),
+	custom: z.unknown().optional(),
 });
 type JwtHeader = z.infer<typeof JwtHeaderSchema>;
 type JwtPayload = z.infer<typeof JwtPayloadSchema>;
@@ -411,8 +417,8 @@ function decodeJwtFields(
 	parts: readonly string[]
 ): { header: JwtHeader; payload: JwtPayload } | null {
 	try {
-		const header = JwtHeaderSchema.safeParse(JSON.parse(base64urlDecode(parts[0])));
-		const payload = JwtPayloadSchema.safeParse(JSON.parse(base64urlDecode(parts[1])));
+		const header = JwtHeaderSchema.safeParse(JSON.parse(base64urlDecodeUtf8(parts[0])));
+		const payload = JwtPayloadSchema.safeParse(JSON.parse(base64urlDecodeUtf8(parts[1])));
 		if (!header.success || !payload.success) return null;
 		return { header: header.data, payload: payload.data };
 	} catch {
@@ -492,7 +498,7 @@ export async function verifyJwtPayload(
 	keys: JsonWebKey[],
 	audience: string,
 	issuer: string
-): Promise<{ email: string } | null> {
+): Promise<{ email: string; displayName?: string } | null> {
 	const parts = jwt.split(".");
 	if (parts.length !== 3) return null;
 
@@ -503,7 +509,9 @@ export async function verifyJwtPayload(
 	if (!jwtClaimsValid(header, payload, audience, issuer)) return null;
 
 	const valid = await verifySignatureAgainstKeys(parts, keys);
-	return valid ? { email: payload.email } : null;
+	if (!valid) return null;
+	const displayName = extractProviderDisplayName(payload);
+	return displayName ? { email: payload.email, displayName } : { email: payload.email };
 }
 
 // Pre-screen without keys: avoids a JWKS fetch for obviously-invalid tokens.
@@ -548,7 +556,7 @@ async function validateCfAccessJwt(jwt: string, env: Env): Promise<AuthUser | nu
 		}
 	}
 	if (!result) return null;
-	return upsertUserByEmail(result.email, env.DB, env.KV);
+	return upsertUserByEmail(result.email, env.DB, env.KV, result.displayName);
 }
 
 // PROJ-354: both caches below are read on every authenticated CF Access request.
@@ -637,13 +645,31 @@ export function resetAuthCachesForTests(): void {
 	inMemoryUserCache.clear();
 }
 
+export async function invalidateUserCache(email: string, kv?: KVNamespace): Promise<void> {
+	inMemoryUserCache.delete(email);
+	if (kv) {
+		try {
+			await kv.delete(`user-by-email:${email}`);
+		} catch (err) {
+			console.error(`[auth] failed to delete user-by-email:${email} from KV:`, err);
+		}
+	}
+}
+
 async function upsertUserByEmail(
 	email: string,
 	db: D1Database,
-	kv?: KVNamespace
+	kv?: KVNamespace,
+	providerName?: string
 ): Promise<AuthUser> {
 	const local = inMemoryUserCache.get(email);
-	if (local && local.expiresAt > Date.now()) return local.user;
+	if (
+		local &&
+		local.expiresAt > Date.now() &&
+		(!providerName || local.user.nameSource !== "fallback")
+	) {
+		return local.user;
+	}
 
 	if (kv) {
 		let cached: unknown;
@@ -654,29 +680,43 @@ async function upsertUserByEmail(
 		}
 		if (cached) {
 			const user = cached as AuthUser;
-			setBounded(inMemoryUserCache, email, { user, expiresAt: Date.now() + USER_LOCAL_TTL_MS });
-			return user;
+			if (!providerName || user.nameSource !== "fallback") {
+				setBounded(inMemoryUserCache, email, { user, expiresAt: Date.now() + USER_LOCAL_TTL_MS });
+				return user;
+			}
 		}
 	}
 
 	const id = crypto.randomUUID();
-	const name = email.split("@")[0];
+	const name = providerName ?? email.split("@")[0];
+	const nameSource: UserNameSource = providerName ? "provider" : "fallback";
 	const now = Math.floor(Date.now() / 1000);
 
-	// A stored display name is authoritative: a rename (e.g. kiwiyaaa -> Kiwi)
-	// must survive the next login, so the conflict arm inserts nothing.
-	// New users still get the email-prefix name from the INSERT itself.
+	// A stored display name chosen by the person (or a pre-migration row with NULL
+	// name_source) is authoritative and must survive the next login. An auto-generated
+	// email-prefix placeholder (`name_source = 'fallback'`, including invited accounts)
+	// upgrades once a verified provider supplies a non-blank name.
 	await db
 		.prepare(
-			`INSERT INTO users (id, email, name, created_at)
-     VALUES (?, ?, ?, ?)
+			`INSERT INTO users (id, email, name, name_source, created_at)
+     VALUES (?, ?, ?, ?, ?)
      ON CONFLICT(email) DO NOTHING`
 		)
-		.bind(id, email, name, now)
+		.bind(id, email, name, nameSource, now)
 		.run();
 
+	if (providerName) {
+		await db
+			.prepare(
+				`UPDATE users SET name = ?, name_source = 'provider'
+         WHERE email = ? AND name_source = 'fallback'`
+			)
+			.bind(providerName, email)
+			.run();
+	}
+
 	const user = await db
-		.prepare("SELECT id, email, name FROM users WHERE email = ?")
+		.prepare("SELECT id, email, name, name_source AS nameSource FROM users WHERE email = ?")
 		.bind(email)
 		.first<AuthUser>();
 
@@ -713,4 +753,8 @@ function base64urlDecode(s: string): string {
 function base64urlToUint8Array(s: string): Uint8Array {
 	const binary = base64urlDecode(s);
 	return Uint8Array.from(binary, (c) => c.charCodeAt(0));
+}
+
+function base64urlDecodeUtf8(s: string): string {
+	return new TextDecoder().decode(base64urlToUint8Array(s));
 }

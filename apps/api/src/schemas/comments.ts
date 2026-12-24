@@ -10,6 +10,11 @@ export const ListCommentsSchema = z.object({
 export const AddCommentSchema = z.object({
 	issueId,
 	body,
+	agentSessionId: z
+		.string()
+		.uuid()
+		.optional()
+		.meta({ description: "Agent session UUID writing this comment (optional)" }),
 });
 
 export const UpdateCommentSchema = z.object({

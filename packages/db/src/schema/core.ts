@@ -24,6 +24,7 @@ export const users = sqliteTable("users", {
 	id: text("id").primaryKey(),
 	email: text("email").notNull().unique(),
 	name: text("name").notNull(),
+	nameSource: text("name_source", { enum: ["fallback", "provider", "user", "skipped"] }),
 	avatarUrl: text("avatar_url"),
 	createdAt: integer("created_at").notNull(),
 });
