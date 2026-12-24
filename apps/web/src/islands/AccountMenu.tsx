@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "preact/hooks";
-import { apiFetch } from "../utils/api-client";
+import { ApiError, apiFetch } from "../utils/api-client";
 import { clearAllDrafts } from "../utils/drafts";
 import {
 	applyPrefsToDocument,
@@ -17,7 +17,7 @@ import { Field } from "./ui/Field";
 import { FormError } from "./ui/FormError";
 import { Input } from "./ui/Input";
 import { ChevronDownIcon } from "./ui/icons";
-import { Popover } from "./ui/Popover";
+import { Popover, Portal } from "./ui/Popover";
 
 interface Props {
 	workspaceSlug?: string;
@@ -35,6 +35,11 @@ function initials(name: string, email: string): string {
 	const parts = source.split(/\s+/).filter(Boolean);
 	if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
 	return source.slice(0, 2).toUpperCase();
+}
+
+function apiErrorMessage(err: unknown): string {
+	if (err instanceof ApiError && err.detail && err.detail !== String(err.status)) return err.detail;
+	return err instanceof Error ? err.message : String(err);
 }
 
 function PreferencesSection() {
@@ -172,7 +177,7 @@ function DisplayNameDialog({
 			});
 			onSaved(res.user.name);
 		} catch (err) {
-			setError(err instanceof Error ? err.message : String(err));
+			setError(apiErrorMessage(err));
 		} finally {
 			setBusy(false);
 		}
@@ -189,7 +194,7 @@ function DisplayNameDialog({
 			});
 			onSkipped();
 		} catch (err) {
-			setError(err instanceof Error ? err.message : String(err));
+			setError(apiErrorMessage(err));
 		} finally {
 			setBusy(false);
 		}
@@ -197,44 +202,54 @@ function DisplayNameDialog({
 
 	const title = mode === "prompt" ? "What should we call you?" : "Edit display name";
 
+	// The top bar gets a CSS `transform` when it hides on scroll (Base.astro's
+	// `.topbar-hidden`). A transformed ancestor becomes the containing block for a
+	// `position: fixed` descendant, so a dialog rendered inside the top bar would
+	// be moved off screen with it while the modal locks page scrolling — leaving
+	// the person stuck. Portal to `document.body`, the same way Popover does.
 	return (
-		<Dialog open onClose={busy ? () => {} : onClose} ariaLabel={title}>
-			<form onSubmit={handleSave}>
-				<h2 class="text-lg font-semibold m-0 mb-1 text-text-base">{title}</h2>
-				<p class="text-sm text-text-muted m-0 mb-4">
-					This name appears next to your comments and activity.
-				</p>
-				<Field label="Display name" htmlFor={inputId} class="flex flex-col gap-1 mb-4">
-					<Input
-						id={inputId}
-						type="text"
-						placeholder={currentName}
-						value={name}
-						onInput={(e) => {
-							setName((e.target as HTMLInputElement).value);
-							setError(null);
-						}}
-						maxLength={100}
-						disabled={busy}
-					/>
-				</Field>
-				{error && <FormError class="mb-3">{error}</FormError>}
-				<div class="flex gap-2 justify-end">
-					{mode === "prompt" ? (
-						<Button type="button" variant="outline" disabled={busy} onClick={handleSkip}>
-							Skip for now
-						</Button>
-					) : (
-						<Button type="button" variant="outline" disabled={busy} onClick={onClose}>
-							Cancel
-						</Button>
-					)}
-					<Button type="submit" variant="primary" disabled={busy || !name.trim()}>
-						{busy ? "Saving…" : "Save"}
-					</Button>
-				</div>
-			</form>
-		</Dialog>
+		<Portal
+			into={document.body}
+			vnode={
+				<Dialog open onClose={busy ? () => {} : onClose} ariaLabel={title}>
+					<form onSubmit={handleSave}>
+						<h2 class="text-lg font-semibold m-0 mb-1 text-text-base">{title}</h2>
+						<p class="text-sm text-text-muted m-0 mb-4">
+							This name appears next to your comments and activity.
+						</p>
+						<Field label="Display name" htmlFor={inputId} class="flex flex-col gap-1 mb-4">
+							<Input
+								id={inputId}
+								type="text"
+								placeholder={currentName}
+								value={name}
+								onInput={(e) => {
+									setName((e.target as HTMLInputElement).value);
+									setError(null);
+								}}
+								maxLength={100}
+								disabled={busy}
+							/>
+						</Field>
+						{error && <FormError class="mb-3">{error}</FormError>}
+						<div class="flex gap-2 justify-end">
+							{mode === "prompt" ? (
+								<Button type="button" variant="outline" disabled={busy} onClick={handleSkip}>
+									Skip for now
+								</Button>
+							) : (
+								<Button type="button" variant="outline" disabled={busy} onClick={onClose}>
+									Cancel
+								</Button>
+							)}
+							<Button type="submit" variant="primary" disabled={busy || !name.trim()}>
+								{busy ? "Saving…" : "Save"}
+							</Button>
+						</div>
+					</form>
+				</Dialog>
+			}
+		/>
 	);
 }
 

@@ -308,4 +308,72 @@ describe("AccountMenu — first-sign-in display name prompt and profile editing"
 		expect(await screen.findByRole("button", { name: /Sam/ })).toBeTruthy();
 		expect(screen.queryByRole("dialog")).toBeNull();
 	});
+
+	it("portals the display-name prompt onto document.body, outside the account menu and top bar", async () => {
+		vi.stubGlobal(
+			"fetch",
+			vi.fn().mockResolvedValue({
+				ok: true,
+				json: () =>
+					Promise.resolve({
+						user: { id: "u1", email: "opaque123@example.com", name: "opaque123" },
+						needsDisplayName: true,
+					}),
+			})
+		);
+
+		const { container } = render(<AccountMenu />);
+		const dialog = await screen.findByRole("dialog", { name: "What should we call you?" });
+
+		// The top bar gets a transform when it hides on scroll, which would become
+		// the containing block for a fixed descendant; the dialog must not live in it.
+		expect(dialog.closest(".account-menu")).toBeNull();
+		expect(container.contains(dialog)).toBe(false);
+		expect(dialog.parentElement?.parentElement).toBe(document.body);
+
+		await vi.waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
+		expect(document.body.style.overflow).toBe("hidden");
+	});
+
+	it("shows the server's reason when the display name is rejected", async () => {
+		const fetchMock = vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+			if (String(url).includes("/auth/me") && init?.method === "PATCH") {
+				return Promise.resolve({
+					ok: false,
+					status: 400,
+					json: () =>
+						Promise.resolve({
+							error: {
+								formErrors: ["Display name must contain at least one visible character"],
+								fieldErrors: {
+									name: ["Display name must contain at least one visible character"],
+								},
+							},
+						}),
+				});
+			}
+			if (String(url).includes("/auth/me")) {
+				return Promise.resolve({
+					ok: true,
+					json: () =>
+						Promise.resolve({
+							user: { id: "u1", email: "opaque123@example.com", name: "opaque123" },
+							needsDisplayName: true,
+						}),
+				});
+			}
+			return Promise.reject(new Error(`unexpected fetch: ${url}`));
+		});
+		vi.stubGlobal("fetch", fetchMock);
+
+		render(<AccountMenu />);
+		await screen.findByRole("dialog", { name: "What should we call you?" });
+		const input = screen.getByLabelText("Display name");
+		fireEvent.input(input, { target: { value: "Ada" } });
+		fireEvent.submit(input.closest("form") as HTMLFormElement);
+
+		expect(
+			await screen.findByText("Display name must contain at least one visible character")
+		).toBeTruthy();
+	});
 });
