@@ -269,13 +269,17 @@ function NewTokenPanel({
 
 			{(mcpCommandTemplate || mcpUrl) && (
 				<div class="mt-4">
-					<p class="m-0 mb-[0.375rem] text-ui font-semibold text-text-muted">Connect to Claude:</p>
+					<p class="m-0 mb-[0.375rem] text-ui font-semibold text-text-muted">
+						Connect with this token:
+					</p>
 					<div class={MCP_COMMAND_CLASS}>{command}</div>
 					<Button variant="outline" class="mt-2" onClick={() => copyToClipboard(command)}>
 						Copy command
 					</Button>
 					<p class="m-0 mt-[0.375rem] text-xs text-text-muted">
-						Run this command in your terminal to connect Claude Code to this workspace.
+						Run this command in a terminal to connect Claude Code to this workspace. In another
+						client, add the same MCP server URL and send the token as an{" "}
+						<code>Authorization: Bearer &lt;token&gt;</code> header.
 					</p>
 				</div>
 			)}
