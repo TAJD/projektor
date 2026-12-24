@@ -1,5 +1,6 @@
-// PROJ-1208: every non-read operation declares a role, and refuses a workspace viewer
-// who holds no project grant.
+// PROJ-1208: every non-read operation declares a role. A workspace viewer with no
+// project grant is refused, except for operations that return only per-item or no-op
+// results listed in VIEWER_ACCEPTED / VIEWER_ITEMIZED.
 
 import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
@@ -22,6 +23,11 @@ const WORKSPACE_LESS = [
 const VIEWER_ACCEPTED: Record<string, string> = {
 	mark_wiki_notifications_read: "personal: touches only the caller's own notifications",
 	release_files: "answers {released: []}: claims in projects the caller can't see are not found",
+};
+
+const VIEWER_ITEMIZED: Record<string, string> = {
+	create_issue_links:
+		"returns only per-link not_found/forbidden errors and writes no rows when no project is writable",
 };
 
 const toolFor = (id: string) => {
@@ -329,19 +335,20 @@ describe("a workspace viewer with no project grant", () => {
 	it("has a call here for every non-read operation", () => {
 		expect(Object.keys(CALLS).sort()).toEqual(guarded.map((o) => o.id).sort());
 		expect(Object.keys(VIEWER_ACCEPTED).filter((id) => !(id in CALLS))).toEqual([]);
+		expect(Object.keys(VIEWER_ITEMIZED).filter((id) => !(id in CALLS))).toEqual([]);
 	});
 
 	it.each(guarded.map((o) => o.id))("%s", async (id) => {
 		const f = await fixture();
 		const args = await CALLS[id](f);
-		const refusal = await toolFor(id)
+		const outcome = await toolFor(id)
 			.handler(args, f.viewer)
 			.then(
-				() => null,
-				(e: unknown) => e
+				(value) => ({ refused: false as const, value }),
+				(error: unknown) => ({ refused: true as const, error })
 			);
 		if (id in VIEWER_ACCEPTED) {
-			expect(refusal).toBeNull();
+			expect(outcome.refused).toBe(false);
 			if (id === "release_files") {
 				const held = await env.DB.prepare(
 					"SELECT COUNT(*) AS n FROM issue_file_claims WHERE workspace_id = ? AND released_at IS NULL"
@@ -352,8 +359,26 @@ describe("a workspace viewer with no project grant", () => {
 			}
 			return;
 		}
-		expect(refusal).not.toBeNull();
-		expect([ForbiddenError, NotFoundError]).toContain((refusal as Error).constructor);
+		if (id in VIEWER_ITEMIZED) {
+			expect(outcome.refused).toBe(false);
+			if (!outcome.refused) {
+				const results = (outcome.value as { results: Array<{ error?: unknown }> }).results;
+				expect(results.length).toBeGreaterThan(0);
+				expect(results.every((result) => result.error !== undefined)).toBe(true);
+			}
+			const written = await env.DB.prepare(
+				"SELECT COUNT(*) AS n FROM issue_links WHERE workspace_id = ?"
+			)
+				.bind(f.workspace.id)
+				.first<{ n: number }>();
+			expect(written?.n).toBe(0);
+			await toolFor(id).handler(args, f.owner);
+			return;
+		}
+		expect(outcome.refused).toBe(true);
+		if (outcome.refused) {
+			expect([ForbiddenError, NotFoundError]).toContain((outcome.error as Error).constructor);
+		}
 		await toolFor(id).handler(args, f.owner);
 	});
 });

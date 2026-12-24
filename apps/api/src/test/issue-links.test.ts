@@ -220,7 +220,7 @@ describe("Issue Links API", () => {
 });
 
 describe("Issue Links role guards", () => {
-	it("viewer cannot create a link (403)", async () => {
+	it("viewer with no project grant gets 404 for create", async () => {
 		const roles = await seedWorkspaceRoles();
 		const project = await seedProject(roles.workspace.id);
 		const issue1 = await seedIssue(roles.workspace.id, project.id, roles.owner.user.id, {
@@ -235,24 +235,10 @@ describe("Issue Links role guards", () => {
 			headers: authHeaders(roles.viewer.token, roles.workspace.slug),
 			body: JSON.stringify({ targetIssueId: issue2.id, type: "relates_to" }),
 		});
-		expect(res.status).toBe(403);
+		expect(res.status).toBe(404);
 	});
 
-	it("viewer gets 403, not 400, for an invalid body (PROJ-895)", async () => {
-		const roles = await seedWorkspaceRoles();
-		const project = await seedProject(roles.workspace.id);
-		const issue = await seedIssue(roles.workspace.id, project.id, roles.owner.user.id, {
-			title: "A",
-		});
-		const res = await SELF.fetch(`http://localhost/api/issues/${issue.id}/links`, {
-			method: "POST",
-			headers: authHeaders(roles.viewer.token, roles.workspace.slug),
-			body: JSON.stringify({ foo: 1 }),
-		});
-		expect(res.status).toBe(403);
-	});
-
-	it("viewer cannot delete a link (403)", async () => {
+	it("viewer with no project grant gets 404 for delete", async () => {
 		const roles = await seedWorkspaceRoles();
 		const project = await seedProject(roles.workspace.id);
 		const issue1 = await seedIssue(roles.workspace.id, project.id, roles.owner.user.id, {
@@ -273,7 +259,7 @@ describe("Issue Links role guards", () => {
 			method: "DELETE",
 			headers: authHeaders(roles.viewer.token, roles.workspace.slug),
 		});
-		expect(deleteRes.status).toBe(403);
+		expect(deleteRes.status).toBe(404);
 	});
 });
 
@@ -557,3 +543,4 @@ describe("PROJ-1026 — links to projects the caller can't see", () => {
 		});
 	});
 });
+

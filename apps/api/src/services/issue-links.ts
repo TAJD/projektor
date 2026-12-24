@@ -74,7 +74,6 @@ function canonicalize(
 }
 
 export async function createLink(ctx: ServiceCtx, raw: unknown) {
-	if (ctx.role === "viewer") throw new ForbiddenError("Insufficient permissions");
 	const result = CreateIssueLinkSchema.safeParse(raw);
 	if (!result.success) throw new ValidationError(result.error.flatten());
 	const { type } = result.data;
@@ -215,7 +214,6 @@ export async function prepareNewIssueLinks(
 }
 
 export async function createLinks(ctx: ServiceCtx, raw: unknown) {
-	if (ctx.role === "viewer") throw new ForbiddenError("Insufficient permissions");
 	const result = CreateIssueLinksSchema.safeParse(raw);
 	if (!result.success) throw new ValidationError(result.error.flatten());
 	const { links } = result.data;
@@ -332,7 +330,6 @@ export async function createLinks(ctx: ServiceCtx, raw: unknown) {
 }
 
 export async function deleteLink(ctx: ServiceCtx, raw: unknown) {
-	if (ctx.role === "viewer") throw new ForbiddenError("Insufficient permissions");
 	const result = DeleteIssueLinkSchema.safeParse(raw);
 	if (!result.success) throw new ValidationError(result.error.flatten());
 	const { id } = result.data;
