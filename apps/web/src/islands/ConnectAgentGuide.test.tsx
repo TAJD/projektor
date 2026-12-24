@@ -1,14 +1,21 @@
-import { fireEvent, render, screen, within } from "@testing-library/preact";
+import { fireEvent, render, screen } from "@testing-library/preact";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import ConnectAgentGuide from "./ConnectAgentGuide";
 
 const MCP_URL = "https://projektor.example.workers.dev/mcp/w1";
+const MCP_URL_2 = "https://projektor.example.workers.dev/mcp/w2";
 
 function stubFetch(mcpUrl = MCP_URL) {
 	vi.stubGlobal(
 		"fetch",
 		vi.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve({ mcpUrl }) })
 	);
+}
+
+function stubClipboard() {
+	const writeText = vi.fn().mockResolvedValue(undefined);
+	Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+	return writeText;
 }
 
 describe("ConnectAgentGuide", () => {
@@ -21,105 +28,177 @@ describe("ConnectAgentGuide", () => {
 		expect(container.textContent).toBe("");
 	});
 
-	it("shows client-neutral steps before the server URL loads", () => {
+	it("starts with the client question, no default selection, and a prompt", () => {
+		vi.stubGlobal("fetch", vi.fn().mockReturnValue(new Promise(() => {})));
+		render(<ConnectAgentGuide workspaceSlug="my-ws" />);
+		expect(screen.getByText("Which client are you using?")).toBeTruthy();
+		const radios = screen.getAllByRole("radio");
+		expect(radios).toHaveLength(6);
+		expect(radios.every((radio) => !(radio as HTMLInputElement).checked)).toBe(true);
+		expect(screen.getByText("Select a client above to see its setup steps.")).toBeTruthy();
+	});
+
+	it("groups options by product family without company names", () => {
 		vi.stubGlobal("fetch", vi.fn().mockReturnValue(new Promise(() => {})));
 		const { container } = render(<ConnectAgentGuide workspaceSlug="my-ws" />);
-		const steps = container.querySelector("ol") as HTMLOListElement;
-		expect(within(steps).getByText(/Copy the MCP server URL/i)).toBeTruthy();
-		expect(within(steps).getByText(/add a remote MCP server/i)).toBeTruthy();
-		expect(within(steps).getAllByText(/Streamable HTTP/i).length).toBeGreaterThan(0);
-		expect(within(steps).getByText(/Choose how to sign in/i)).toBeTruthy();
-		expect(within(steps).getByText(/Check the connection/i)).toBeTruthy();
-		expect(screen.getByText(/Loading server URL/i)).toBeTruthy();
+		const groupLabels = Array.from(container.querySelectorAll("[id^='connect-agent-group-']")).map(
+			(label) => label.textContent?.trim()
+		);
+		expect(groupLabels).toEqual([
+			"ChatGPT & Codex",
+			"Claude & Claude Code",
+			"Antigravity",
+			"Others / custom",
+		]);
+		const optionLabels = screen
+			.getAllByRole("radio")
+			.map((radio) => radio.closest("label")?.textContent?.trim());
+		expect(optionLabels).toEqual([
+			"ChatGPT",
+			"Codex CLI",
+			"Claude app",
+			"Claude Code",
+			"Antigravity CLI",
+			"Other / custom",
+		]);
+		expect(container.textContent).not.toMatch(/OpenAI|Anthropic|Google/i);
 	});
 
-	it("keeps client menu paths out of the shared steps", async () => {
-		stubFetch();
-		const { container } = render(<ConnectAgentGuide workspaceSlug="my-ws" />);
-		await screen.findByText(MCP_URL);
-		const steps = container.querySelector("ol") as HTMLOListElement;
-		expect(within(steps).queryByText(/Add custom connector/i)).toBeNull();
-		expect(within(steps).queryByText(/Settings → Connectors/i)).toBeNull();
-		expect(within(steps).queryByText(/Claude/i)).toBeNull();
-	});
-
-	it("copies the server URL and confirms it", async () => {
-		const writeText = vi.fn().mockResolvedValue(undefined);
-		Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
-		stubFetch();
-		render(<ConnectAgentGuide workspaceSlug="my-ws" />);
-		await screen.findByText(MCP_URL);
-		fireEvent.click(screen.getByRole("button", { name: "Copy" }));
-		expect(await screen.findByRole("button", { name: "Copied" })).toBeTruthy();
-		expect(writeText).toHaveBeenCalledWith(MCP_URL);
-	});
-
-	it("returns the Copy button from Copied to Copy after a couple of seconds", async () => {
-		const writeText = vi.fn().mockResolvedValue(undefined);
-		Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+	it("selects a client and replaces the prompt with its panel", async () => {
 		stubFetch();
 		render(<ConnectAgentGuide workspaceSlug="my-ws" />);
-		await screen.findByText(MCP_URL);
-		vi.useFakeTimers();
-		fireEvent.click(screen.getByRole("button", { name: "Copy" }));
-		await vi.advanceTimersByTimeAsync(0);
-		expect(screen.getByRole("button", { name: "Copied" })).toBeTruthy();
-		await vi.advanceTimersByTimeAsync(2000);
-		expect(screen.getByRole("button", { name: "Copy" })).toBeTruthy();
+		const chatgpt = screen.getByRole("radio", { name: "ChatGPT" });
+		expect((chatgpt as HTMLInputElement).checked).toBe(false);
+		fireEvent.click(chatgpt);
+		expect((chatgpt as HTMLInputElement).checked).toBe(true);
+		expect(await screen.findByRole("heading", { name: "ChatGPT" })).toBeTruthy();
+		expect(screen.queryByText("Select a client above to see its setup steps.")).toBeNull();
 	});
 
-	it("restarts the Copied timer when the Copy button is clicked again", async () => {
-		const writeText = vi.fn().mockResolvedValue(undefined);
-		Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+	it("shows a verified badge, server URL and OAuth-only steps for ChatGPT", async () => {
 		stubFetch();
 		render(<ConnectAgentGuide workspaceSlug="my-ws" />);
-		await screen.findByText(MCP_URL);
-		vi.useFakeTimers();
-		fireEvent.click(screen.getByRole("button", { name: "Copy" }));
-		await vi.advanceTimersByTimeAsync(0);
-		await vi.advanceTimersByTimeAsync(1500);
-		fireEvent.click(screen.getByRole("button", { name: "Copied" }));
-		await vi.advanceTimersByTimeAsync(0);
-		await vi.advanceTimersByTimeAsync(1500);
-		expect(screen.getByRole("button", { name: "Copied" })).toBeTruthy();
-		await vi.advanceTimersByTimeAsync(500);
-		expect(screen.getByRole("button", { name: "Copy" })).toBeTruthy();
-		expect(writeText).toHaveBeenCalledTimes(2);
+		fireEvent.click(screen.getByRole("radio", { name: "ChatGPT" }));
+		expect(await screen.findByText(MCP_URL)).toBeTruthy();
+		expect(screen.getByText("Verified")).toBeTruthy();
+		expect(screen.getByRole("button", { name: "Copy server URL" })).toBeTruthy();
+		expect(screen.queryByRole("radio", { name: "API token" })).toBeNull();
+		expect(screen.getByText(/Add custom MCP server/i)).toBeTruthy();
+		expect(screen.getByText(/list_workspaces/)).toBeTruthy();
+		expect(screen.queryByText("<MCP URL>")).toBeNull();
 	});
 
-	it("clears the Copied timer when unmounted", async () => {
-		const writeText = vi.fn().mockResolvedValue(undefined);
-		Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+	it("shows a verified badge and OAuth-only steps for Claude app", async () => {
 		stubFetch();
-		const { unmount } = render(<ConnectAgentGuide workspaceSlug="my-ws" />);
-		await screen.findByText(MCP_URL);
-		vi.useFakeTimers();
-		fireEvent.click(screen.getByRole("button", { name: "Copy" }));
-		await vi.advanceTimersByTimeAsync(0);
-		expect(screen.getByRole("button", { name: "Copied" })).toBeTruthy();
-		expect(vi.getTimerCount()).toBe(1);
-		unmount();
-		expect(vi.getTimerCount()).toBe(0);
+		render(<ConnectAgentGuide workspaceSlug="my-ws" />);
+		fireEvent.click(screen.getByRole("radio", { name: "Claude app" }));
+		expect(await screen.findByText(MCP_URL)).toBeTruthy();
+		expect(screen.getByText("Verified")).toBeTruthy();
+		expect(screen.queryByRole("radio", { name: "API token" })).toBeNull();
+		expect(screen.getByText(/Add custom connector/i)).toBeTruthy();
+		expect(screen.getByText(/list_workspaces/)).toBeTruthy();
 	});
 
-	it("resets Copied when the workspace changes", async () => {
-		const writeText = vi.fn().mockResolvedValue(undefined);
-		Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+	it("generates Codex CLI OAuth and token commands with the real URL", async () => {
 		stubFetch();
-		const { rerender } = render(<ConnectAgentGuide workspaceSlug="my-ws" />);
-		await screen.findByText(MCP_URL);
-		vi.useFakeTimers();
-		fireEvent.click(screen.getByRole("button", { name: "Copy" }));
-		await vi.advanceTimersByTimeAsync(0);
-		expect(screen.getByRole("button", { name: "Copied" })).toBeTruthy();
-		rerender(<ConnectAgentGuide workspaceSlug="other-ws" />);
-		await vi.advanceTimersByTimeAsync(0);
-		expect(screen.getByRole("button", { name: "Copy" })).toBeTruthy();
-		await vi.advanceTimersByTimeAsync(2000);
-		expect(screen.getByRole("button", { name: "Copy" })).toBeTruthy();
+		render(<ConnectAgentGuide workspaceSlug="my-ws" />);
+		fireEvent.click(screen.getByRole("radio", { name: "Codex CLI" }));
+		const oauthCommand = `codex mcp add projektor --url "${MCP_URL}"`;
+		expect(await screen.findByText(oauthCommand)).toBeTruthy();
+		expect(screen.getByText("Not verified")).toBeTruthy();
+		expect(screen.getByRole("button", { name: "Copy command" })).toBeTruthy();
+		expect(screen.getByText(/codex mcp login projektor/)).toBeTruthy();
+		expect((screen.getByRole("radio", { name: "OAuth" }) as HTMLInputElement).checked).toBe(true);
+		expect(screen.queryByText("<MCP URL>")).toBeNull();
+
+		fireEvent.click(screen.getByRole("radio", { name: "API token" }));
+		const tokenCommand = `codex mcp add projektor --url "${MCP_URL}" --bearer-token-env-var PROJEKTOR_TOKEN`;
+		expect(await screen.findByText(tokenCommand)).toBeTruthy();
+		expect((screen.getByRole("radio", { name: "API token" }) as HTMLInputElement).checked).toBe(
+			true
+		);
+		expect(screen.getByText(/export PROJEKTOR_TOKEN/)).toBeTruthy();
+		expect(screen.getByText(/no OAuth sign-in is needed/i)).toBeTruthy();
 	});
 
-	it("shows a failure message and retries loading the server URL", async () => {
+	it("generates Claude Code OAuth and token commands with the real URL", async () => {
+		stubFetch();
+		render(<ConnectAgentGuide workspaceSlug="my-ws" />);
+		fireEvent.click(screen.getByRole("radio", { name: "Claude Code" }));
+		const oauthCommand = `claude mcp add --transport http projektor "${MCP_URL}"`;
+		expect(await screen.findByText(oauthCommand)).toBeTruthy();
+		expect(screen.getByText("Verified")).toBeTruthy();
+		expect(screen.getByRole("button", { name: "Copy command" })).toBeTruthy();
+		expect(screen.queryByText("<MCP URL>")).toBeNull();
+
+		fireEvent.click(screen.getByRole("radio", { name: "API token" }));
+		const tokenCommand = `claude mcp add --transport http projektor "${MCP_URL}" --header "Authorization: Bearer <token>"`;
+		expect(await screen.findByText(tokenCommand)).toBeTruthy();
+		expect(screen.getByText(/Authorization: Bearer <token>/)).toBeTruthy();
+	});
+
+	it("generates Antigravity CLI OAuth and token commands with the real URL", async () => {
+		stubFetch();
+		render(<ConnectAgentGuide workspaceSlug="my-ws" />);
+		fireEvent.click(screen.getByRole("radio", { name: "Antigravity CLI" }));
+		const oauthCommand = `agy mcp add --type http projektor "${MCP_URL}"`;
+		expect(await screen.findByText(oauthCommand)).toBeTruthy();
+		expect(screen.getByText("Not verified")).toBeTruthy();
+		expect(screen.getByRole("button", { name: "Copy command" })).toBeTruthy();
+		expect(screen.getByText(/\[Auth Needed\]/)).toBeTruthy();
+		expect(screen.getByText("Authenticate")).toBeTruthy();
+		expect(screen.getByText(/agy mcp list/)).toBeTruthy();
+		expect(screen.queryByText("<MCP URL>")).toBeNull();
+
+		fireEvent.click(screen.getByRole("radio", { name: "API token" }));
+		const tokenCommand = `agy mcp add --type http -H "Authorization: Bearer <token>" projektor "${MCP_URL}"`;
+		expect(await screen.findByText(tokenCommand)).toBeTruthy();
+		expect(screen.getByText(/~\/\.gemini\/config\/mcp_config\.json/)).toBeTruthy();
+	});
+
+	it("shows Other / custom URL, both sign-in options and the DCR note", async () => {
+		stubFetch();
+		render(<ConnectAgentGuide workspaceSlug="my-ws" />);
+		fireEvent.click(screen.getByRole("radio", { name: "Other / custom" }));
+		expect(await screen.findByText(MCP_URL)).toBeTruthy();
+		expect(screen.getByText("Not verified")).toBeTruthy();
+		expect(screen.getByRole("button", { name: "Copy server URL" })).toBeTruthy();
+		expect((screen.getByRole("radio", { name: "OAuth" }) as HTMLInputElement).checked).toBe(true);
+		expect(screen.getByText(/does not support Dynamic Client Registration \(DCR\)/i)).toBeTruthy();
+		expect(screen.getByText(/signs itself up with the server to get a client ID/i)).toBeTruthy();
+		expect(screen.queryByText(/\(yet\)/i)).toBeNull();
+		expect(screen.getByText(/Streamable HTTP/i)).toBeTruthy();
+		expect(screen.getByText(/list_workspaces/)).toBeTruthy();
+
+		fireEvent.click(screen.getByRole("radio", { name: "API token" }));
+		expect(await screen.findByText("Authorization: Bearer <token>")).toBeTruthy();
+		expect(screen.getByText(/custom header or secret setting/i)).toBeTruthy();
+	});
+
+	it("resets the sign-in method to OAuth when another client is selected", async () => {
+		stubFetch();
+		render(<ConnectAgentGuide workspaceSlug="my-ws" />);
+		fireEvent.click(screen.getByRole("radio", { name: "Codex CLI" }));
+		await screen.findByText(`codex mcp add projektor --url "${MCP_URL}"`);
+		fireEvent.click(screen.getByRole("radio", { name: "API token" }));
+		await screen.findByText(
+			`codex mcp add projektor --url "${MCP_URL}" --bearer-token-env-var PROJEKTOR_TOKEN`
+		);
+		fireEvent.click(screen.getByRole("radio", { name: "Antigravity CLI" }));
+		expect((screen.getByRole("radio", { name: "OAuth" }) as HTMLInputElement).checked).toBe(true);
+		expect(await screen.findByText(`agy mcp add --type http projektor "${MCP_URL}"`)).toBeTruthy();
+	});
+
+	it("shows a loading state and no copyable command until the URL arrives", () => {
+		vi.stubGlobal("fetch", vi.fn().mockReturnValue(new Promise(() => {})));
+		render(<ConnectAgentGuide workspaceSlug="my-ws" />);
+		fireEvent.click(screen.getByRole("radio", { name: "Codex CLI" }));
+		expect(screen.getByText("Loading server URL…")).toBeTruthy();
+		expect(screen.queryByRole("button", { name: "Copy command" })).toBeNull();
+		expect(screen.queryByText(/codex mcp add/)).toBeNull();
+	});
+
+	it("shows a failure message, retries, and then renders the command", async () => {
 		const fetchMock = vi
 			.fn()
 			.mockResolvedValueOnce({
@@ -132,72 +211,139 @@ describe("ConnectAgentGuide", () => {
 		render(<ConnectAgentGuide workspaceSlug="my-ws" />);
 		expect(await screen.findByRole("alert")).toBeTruthy();
 		expect(screen.getByText(/Couldn't load the server URL/i)).toBeTruthy();
+		fireEvent.click(screen.getByRole("radio", { name: "Codex CLI" }));
+		expect(screen.getByRole("alert")).toBeTruthy();
+		expect(screen.queryByRole("button", { name: "Copy command" })).toBeNull();
 		fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-		expect(await screen.findByText(MCP_URL)).toBeTruthy();
+		expect(await screen.findByText(`codex mcp add projektor --url "${MCP_URL}"`)).toBeTruthy();
 		expect(screen.queryByRole("alert")).toBeNull();
 		expect(fetchMock).toHaveBeenCalledTimes(2);
 	});
 
-	it("explains both the OAuth and custom-header sign-in paths", async () => {
+	it("copies the server URL and confirms it", async () => {
+		const writeText = stubClipboard();
 		stubFetch();
 		render(<ConnectAgentGuide workspaceSlug="my-ws" />);
-		expect(await screen.findByText(/supports OAuth/i)).toBeTruthy();
-		expect(screen.getByText(/custom authorization headers/i)).toBeTruthy();
-		expect(screen.getAllByText(/Authorization: Bearer/i).length).toBeGreaterThan(0);
+		fireEvent.click(screen.getByRole("radio", { name: "Claude app" }));
+		await screen.findByText(MCP_URL);
+		vi.useFakeTimers();
+		const button = screen.getByRole("button", { name: "Copy server URL" });
+		fireEvent.click(button);
+		expect(writeText).toHaveBeenCalledWith(MCP_URL);
+		await vi.advanceTimersByTimeAsync(0);
+		expect(screen.getByRole("button", { name: "Copy server URL" }).textContent).toBe("Copied");
+		await vi.advanceTimersByTimeAsync(2000);
+		expect(button.textContent).toBe("Copy");
 	});
 
-	it("shows how to verify the connection with list_workspaces", async () => {
+	it("copies the selected CLI command and resets after two seconds", async () => {
+		const writeText = stubClipboard();
 		stubFetch();
 		render(<ConnectAgentGuide workspaceSlug="my-ws" />);
-		expect(await screen.findByText(/list_workspaces/)).toBeTruthy();
-		expect(screen.getByText(/read-only call/i)).toBeTruthy();
+		fireEvent.click(screen.getByRole("radio", { name: "Codex CLI" }));
+		const command = `codex mcp add projektor --url "${MCP_URL}"`;
+		await screen.findByText(command);
+		vi.useFakeTimers();
+		const button = screen.getByRole("button", { name: "Copy command" });
+		fireEvent.click(button);
+		await vi.advanceTimersByTimeAsync(0);
+		expect(button.textContent).toBe("Copied");
+		expect(writeText).toHaveBeenCalledWith(command);
+		await vi.advanceTimersByTimeAsync(2000);
+		expect(button.textContent).toBe("Copy");
 	});
 
-	it("separates verified client walkthroughs from untested clients", async () => {
+	it("restarts the Copied timer on repeated clicks", async () => {
+		const writeText = stubClipboard();
 		stubFetch();
 		render(<ConnectAgentGuide workspaceSlug="my-ws" />);
-		expect(
-			await screen.findByText(/Claude app, Claude Code and ChatGPT \(verified\)/i)
-		).toBeTruthy();
-		expect(screen.getByText(/Other \/ custom client/i)).toBeTruthy();
-		expect(screen.getByText(/have not been verified/i)).toBeTruthy();
-		expect(screen.getByText(/does not support Dynamic Client Registration \(DCR\)/i)).toBeTruthy();
-		expect(screen.getByText(/signs itself up with the server to get a client ID/i)).toBeTruthy();
-		expect(screen.queryByText(/\(yet\)/i)).toBeNull();
+		fireEvent.click(screen.getByRole("radio", { name: "Codex CLI" }));
+		await screen.findByText(`codex mcp add projektor --url "${MCP_URL}"`);
+		vi.useFakeTimers();
+		const button = screen.getByRole("button", { name: "Copy command" });
+		fireEvent.click(button);
+		await vi.advanceTimersByTimeAsync(0);
+		await vi.advanceTimersByTimeAsync(1500);
+		expect(button.textContent).toBe("Copied");
+		fireEvent.click(button);
+		await vi.advanceTimersByTimeAsync(0);
+		await vi.advanceTimersByTimeAsync(1500);
+		expect(button.textContent).toBe("Copied");
+		await vi.advanceTimersByTimeAsync(500);
+		expect(button.textContent).toBe("Copy");
+		expect(writeText).toHaveBeenCalledTimes(2);
 	});
 
-	it("shows a concise verified ChatGPT Plugins walkthrough", async () => {
+	it("clears the Copied timer when unmounted", async () => {
+		stubClipboard();
 		stubFetch();
-		render(<ConnectAgentGuide workspaceSlug="my-ws" />);
-		expect(await screen.findByText(/Add custom MCP server/i)).toBeTruthy();
-		expect(screen.getByText(/Create as a plugin/i)).toBeTruthy();
-		expect(screen.queryByText(/CIMD|RBAC|Client ID Metadata Document/i)).toBeNull();
+		const { unmount } = render(<ConnectAgentGuide workspaceSlug="my-ws" />);
+		fireEvent.click(screen.getByRole("radio", { name: "Codex CLI" }));
+		await screen.findByText(`codex mcp add projektor --url "${MCP_URL}"`);
+		vi.useFakeTimers();
+		const button = screen.getByRole("button", { name: "Copy command" });
+		fireEvent.click(button);
+		await vi.advanceTimersByTimeAsync(0);
+		expect(button.textContent).toBe("Copied");
+		expect(vi.getTimerCount()).toBe(1);
+		unmount();
+		expect(vi.getTimerCount()).toBe(0);
 	});
 
-	it("shows the Codex CLI walkthrough as not verified", async () => {
+	it("resets Copied when the client changes", async () => {
+		stubClipboard();
 		stubFetch();
 		render(<ConnectAgentGuide workspaceSlug="my-ws" />);
-		const summary = await screen.findByText(/Codex CLI \(not verified\)/i);
-		const codex = summary.closest("details") as HTMLDetailsElement;
-		expect(within(codex).getByText(/codex mcp add projektor --url/)).toBeTruthy();
-		expect(within(codex).getByText(/codex mcp login projektor/)).toBeTruthy();
-		expect(within(codex).getByText(/--bearer-token-env-var/)).toBeTruthy();
-		expect(within(codex).getByText(/bearer_token_env_var/)).toBeTruthy();
-		expect(within(codex).getByText("/mcp")).toBeTruthy();
-		expect(within(codex).getByText(/has not been checked against projektor/i)).toBeTruthy();
+		fireEvent.click(screen.getByRole("radio", { name: "Codex CLI" }));
+		await screen.findByText(`codex mcp add projektor --url "${MCP_URL}"`);
+		vi.useFakeTimers();
+		const button = screen.getByRole("button", { name: "Copy command" });
+		fireEvent.click(button);
+		await vi.advanceTimersByTimeAsync(0);
+		expect(button.textContent).toBe("Copied");
+		fireEvent.click(screen.getByRole("radio", { name: "ChatGPT" }));
+		const nextButton = screen.getByRole("button", { name: "Copy server URL" });
+		expect(nextButton.textContent).toBe("Copy");
+		expect(vi.getTimerCount()).toBe(0);
+		await vi.advanceTimersByTimeAsync(2000);
+		expect(nextButton.textContent).toBe("Copy");
 	});
 
-	it("shows the Antigravity CLI walkthrough as not verified", async () => {
+	it("resets Copied when the auth method changes", async () => {
+		stubClipboard();
 		stubFetch();
 		render(<ConnectAgentGuide workspaceSlug="my-ws" />);
-		const summary = await screen.findByText(/Antigravity CLI \(not verified\)/i);
-		const antigravity = summary.closest("details") as HTMLDetailsElement;
-		expect(within(antigravity).getByText(/agy mcp add --type http projektor/)).toBeTruthy();
-		expect(within(antigravity).getByText(/\[Auth Needed\]/)).toBeTruthy();
-		expect(within(antigravity).getByText("Authenticate")).toBeTruthy();
-		expect(within(antigravity).getByText(/-H "Authorization: Bearer/)).toBeTruthy();
-		expect(within(antigravity).getByText(/~\/\.gemini\/config\/mcp_config\.json/)).toBeTruthy();
-		expect(within(antigravity).getByText(/agy mcp list/)).toBeTruthy();
-		expect(within(antigravity).getByText(/has not been checked against projektor/i)).toBeTruthy();
+		fireEvent.click(screen.getByRole("radio", { name: "Codex CLI" }));
+		await screen.findByText(`codex mcp add projektor --url "${MCP_URL}"`);
+		vi.useFakeTimers();
+		fireEvent.click(screen.getByRole("button", { name: "Copy command" }));
+		await vi.advanceTimersByTimeAsync(0);
+		expect(screen.getByRole("button", { name: "Copy command" }).textContent).toBe("Copied");
+		fireEvent.click(screen.getByRole("radio", { name: "API token" }));
+		expect(screen.getByRole("button", { name: "Copy command" }).textContent).toBe("Copy");
+		expect(vi.getTimerCount()).toBe(0);
+	});
+
+	it("resets Copied when the URL changes", async () => {
+		stubClipboard();
+		const fetchMock = vi
+			.fn()
+			.mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ mcpUrl: MCP_URL }) })
+			.mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ mcpUrl: MCP_URL_2 }) });
+		vi.stubGlobal("fetch", fetchMock);
+		const { rerender } = render(<ConnectAgentGuide workspaceSlug="my-ws" />);
+		fireEvent.click(screen.getByRole("radio", { name: "ChatGPT" }));
+		await screen.findByText(MCP_URL);
+		vi.useFakeTimers();
+		fireEvent.click(screen.getByRole("button", { name: "Copy server URL" }));
+		await vi.advanceTimersByTimeAsync(0);
+		expect(screen.getByRole("button", { name: "Copy server URL" }).textContent).toBe("Copied");
+		rerender(<ConnectAgentGuide workspaceSlug="other-ws" />);
+		expect(vi.getTimerCount()).toBe(0);
+		expect(screen.getByText("Loading server URL…")).toBeTruthy();
+		expect(screen.queryByRole("button", { name: "Copy server URL" })).toBeNull();
+		vi.useRealTimers();
+		expect(await screen.findByText(MCP_URL_2)).toBeTruthy();
+		expect(screen.getByRole("button", { name: "Copy server URL" }).textContent).toBe("Copy");
 	});
 });
