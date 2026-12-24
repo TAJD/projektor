@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, within } from "@testing-library/preact";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import ConnectAgentGuide from "./ConnectAgentGuide";
 
 const MCP_URL = "https://projektor.example.workers.dev/mcp/w1";
@@ -12,6 +12,10 @@ function stubFetch(mcpUrl = MCP_URL) {
 }
 
 describe("ConnectAgentGuide", () => {
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
 	it("renders nothing without a workspace slug", () => {
 		const { container } = render(<ConnectAgentGuide />);
 		expect(container.textContent).toBe("");
@@ -48,6 +52,71 @@ describe("ConnectAgentGuide", () => {
 		fireEvent.click(screen.getByRole("button", { name: "Copy" }));
 		expect(await screen.findByRole("button", { name: "Copied" })).toBeTruthy();
 		expect(writeText).toHaveBeenCalledWith(MCP_URL);
+	});
+
+	it("returns the Copy button from Copied to Copy after a couple of seconds", async () => {
+		const writeText = vi.fn().mockResolvedValue(undefined);
+		Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+		stubFetch();
+		render(<ConnectAgentGuide workspaceSlug="my-ws" />);
+		await screen.findByText(MCP_URL);
+		vi.useFakeTimers();
+		fireEvent.click(screen.getByRole("button", { name: "Copy" }));
+		await vi.advanceTimersByTimeAsync(0);
+		expect(screen.getByRole("button", { name: "Copied" })).toBeTruthy();
+		await vi.advanceTimersByTimeAsync(2000);
+		expect(screen.getByRole("button", { name: "Copy" })).toBeTruthy();
+	});
+
+	it("restarts the Copied timer when the Copy button is clicked again", async () => {
+		const writeText = vi.fn().mockResolvedValue(undefined);
+		Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+		stubFetch();
+		render(<ConnectAgentGuide workspaceSlug="my-ws" />);
+		await screen.findByText(MCP_URL);
+		vi.useFakeTimers();
+		fireEvent.click(screen.getByRole("button", { name: "Copy" }));
+		await vi.advanceTimersByTimeAsync(0);
+		await vi.advanceTimersByTimeAsync(1500);
+		fireEvent.click(screen.getByRole("button", { name: "Copied" }));
+		await vi.advanceTimersByTimeAsync(0);
+		await vi.advanceTimersByTimeAsync(1500);
+		expect(screen.getByRole("button", { name: "Copied" })).toBeTruthy();
+		await vi.advanceTimersByTimeAsync(500);
+		expect(screen.getByRole("button", { name: "Copy" })).toBeTruthy();
+		expect(writeText).toHaveBeenCalledTimes(2);
+	});
+
+	it("clears the Copied timer when unmounted", async () => {
+		const writeText = vi.fn().mockResolvedValue(undefined);
+		Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+		stubFetch();
+		const { unmount } = render(<ConnectAgentGuide workspaceSlug="my-ws" />);
+		await screen.findByText(MCP_URL);
+		vi.useFakeTimers();
+		fireEvent.click(screen.getByRole("button", { name: "Copy" }));
+		await vi.advanceTimersByTimeAsync(0);
+		expect(screen.getByRole("button", { name: "Copied" })).toBeTruthy();
+		expect(vi.getTimerCount()).toBe(1);
+		unmount();
+		expect(vi.getTimerCount()).toBe(0);
+	});
+
+	it("resets Copied when the workspace changes", async () => {
+		const writeText = vi.fn().mockResolvedValue(undefined);
+		Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+		stubFetch();
+		const { rerender } = render(<ConnectAgentGuide workspaceSlug="my-ws" />);
+		await screen.findByText(MCP_URL);
+		vi.useFakeTimers();
+		fireEvent.click(screen.getByRole("button", { name: "Copy" }));
+		await vi.advanceTimersByTimeAsync(0);
+		expect(screen.getByRole("button", { name: "Copied" })).toBeTruthy();
+		rerender(<ConnectAgentGuide workspaceSlug="other-ws" />);
+		await vi.advanceTimersByTimeAsync(0);
+		expect(screen.getByRole("button", { name: "Copy" })).toBeTruthy();
+		await vi.advanceTimersByTimeAsync(2000);
+		expect(screen.getByRole("button", { name: "Copy" })).toBeTruthy();
 	});
 
 	it("shows a failure message and retries loading the server URL", async () => {

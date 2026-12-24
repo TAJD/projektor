@@ -1,4 +1,4 @@
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { apiFetch } from "../utils/api-client";
 import { resolveWorkspaceSlug } from "../utils/workspace";
 import { Button } from "./ui/Button";
@@ -18,6 +18,14 @@ const STEP_LIST_CLASS = "m-0 mb-4 pl-5 list-decimal text-sm text-text-base [&>li
 const DETAILS_CLASS = "border-t border-border pt-3 mt-3";
 const DETAILS_SUMMARY_CLASS = "cursor-pointer text-sm font-semibold text-text-base";
 const OPTIONAL_TEXT_CLASS = "m-0 mt-2 text-xs text-text-muted";
+const COPY_FEEDBACK_MS = 2000;
+
+function clearResetTimer(timer: { current: ReturnType<typeof setTimeout> | null }) {
+	if (timer.current !== null) {
+		clearTimeout(timer.current);
+		timer.current = null;
+	}
+}
 
 async function copyToClipboard(text: string): Promise<boolean> {
 	try {
@@ -105,13 +113,26 @@ export default function ConnectAgentGuide({ workspaceSlug: propWorkspaceSlug }: 
 	const [failed, setFailed] = useState(false);
 	const [attempt, setAttempt] = useState(0);
 	const [copied, setCopied] = useState(false);
+	const resetTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+	const mounted = useRef(true);
+	const target = useRef({ workspaceSlug, mcpUrl });
+	target.current = { workspaceSlug, mcpUrl };
 
 	useEffect(() => {
+		mounted.current = true;
+		return () => {
+			mounted.current = false;
+			clearResetTimer(resetTimer);
+		};
+	}, []);
+
+	useEffect(() => {
+		clearResetTimer(resetTimer);
+		setCopied(false);
 		if (!workspaceSlug) return;
 		let cancelled = false;
 		setMcpUrl(null);
 		setFailed(false);
-		setCopied(false);
 		apiFetch<McpInfo>(`/api/workspaces/${workspaceSlug}/mcp-info`, { workspaceSlug })
 			.then((data) => {
 				if (!cancelled) setMcpUrl(data.mcpUrl);
@@ -121,6 +142,7 @@ export default function ConnectAgentGuide({ workspaceSlug: propWorkspaceSlug }: 
 			});
 		return () => {
 			cancelled = true;
+			clearResetTimer(resetTimer);
 		};
 	}, [workspaceSlug, attempt]);
 
@@ -128,7 +150,21 @@ export default function ConnectAgentGuide({ workspaceSlug: propWorkspaceSlug }: 
 
 	async function handleCopy() {
 		if (!mcpUrl) return;
-		if (await copyToClipboard(mcpUrl)) setCopied(true);
+		const url = mcpUrl;
+		const slug = workspaceSlug;
+		const ok = await copyToClipboard(url);
+		if (!mounted.current) return;
+		if (target.current.workspaceSlug !== slug || target.current.mcpUrl !== url) return;
+		clearResetTimer(resetTimer);
+		if (!ok) {
+			setCopied(false);
+			return;
+		}
+		setCopied(true);
+		resetTimer.current = setTimeout(() => {
+			resetTimer.current = null;
+			if (mounted.current) setCopied(false);
+		}, COPY_FEEDBACK_MS);
 	}
 
 	return (
