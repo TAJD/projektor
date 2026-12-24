@@ -1,6 +1,12 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/preact";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { LOCALE_STORAGE_KEY, registerLocale, resetLocalesForTests } from "../i18n/locales";
+import {
+	getLocales,
+	getProductLocales,
+	LOCALE_STORAGE_KEY,
+	registerLocale,
+	resetLocalesForTests,
+} from "../i18n/locales";
 import { resetI18nForTests } from "../i18n/runtime";
 import { AccountMenu } from "./AccountMenu";
 
@@ -59,12 +65,13 @@ describe("AccountMenu — language selector", () => {
 
 		const select = screen.getByLabelText("Language") as HTMLSelectElement;
 		expect(select.tagName).toBe("SELECT");
-		expect([...select.options].map((option) => option.value)).toEqual(["en", "tr", "eo"]);
-		expect([...select.options].map((option) => option.textContent)).toEqual([
-			"English",
-			"Türkçe",
-			"Esperanto",
-		]);
+		const registered = getLocales();
+		expect([...select.options].map((option) => option.value)).toEqual(
+			registered.map((locale) => locale.code)
+		);
+		expect([...select.options].map((option) => option.textContent)).toEqual(
+			registered.map((locale) => locale.label)
+		);
 
 		fireEvent.change(select, { target: { value: "eo" } });
 
@@ -81,8 +88,9 @@ describe("AccountMenu — language selector", () => {
 		expect(screen.getByText("Language")).toBeTruthy();
 	});
 
-	it("keeps the test-only language out of the product registry", async () => {
-		const { getProductLocales } = await import("../i18n/locales");
-		expect(getProductLocales().map((locale) => locale.code)).toEqual(["en", "tr"]);
+	it("keeps the test-only language out of the product registry", () => {
+		const productCodes = getProductLocales().map((locale) => locale.code);
+		expect(productCodes).not.toContain("eo");
+		expect(getLocales().map((locale) => locale.code)).toEqual([...productCodes, "eo"]);
 	});
 });

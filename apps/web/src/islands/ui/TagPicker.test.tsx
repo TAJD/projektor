@@ -1,6 +1,9 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/preact";
 import { useState } from "preact/hooks";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { setLocale } from "../../i18n/client";
+import { resetLocalesForTests } from "../../i18n/locales";
+import { resetI18nForTests } from "../../i18n/runtime";
 import TagPicker from "./TagPicker";
 
 const TAGS = [
@@ -167,4 +170,53 @@ describe("TagPicker — the API's name rules (PROJ-1165 review)", () => {
 		fireEvent.click(screen.getByRole("option", { name: /^Create/ }));
 		expect(onChange).toHaveBeenCalledWith(["perf\u00a0"]);
 	});
+});
+
+describe("TagPicker — tag search keeps the API's ASCII folding in every locale", () => {
+	const PAIRS = [
+		["API", "api"],
+		["UI", "ui"],
+		["CI", "ci"],
+	] as const;
+
+	afterEach(() => {
+		localStorage.clear();
+		resetLocalesForTests();
+		resetI18nForTests();
+	});
+
+	it.each(["en", "tr"] as const)(
+		"offers the known spelling once and selects it for equivalent casing in %s",
+		async (locale) => {
+			localStorage.clear();
+			resetLocalesForTests();
+			resetI18nForTests();
+			expect(await setLocale(locale)).toBe(true);
+
+			for (const [known, typed] of PAIRS) {
+				const onChange = vi.fn();
+				const { unmount } = render(
+					<TagPicker
+						ariaLabel="Tags"
+						values={[]}
+						knownTags={[{ name: known, color: "#0090ff" }]}
+						onChange={onChange}
+					/>
+				);
+				fireEvent.click(screen.getByRole("combobox", { name: "Tags" }));
+				const filter = screen
+					.getAllByRole("combobox")
+					.find((element) => element.tagName === "INPUT") as HTMLInputElement;
+				expect(filter).toBeTruthy();
+				fireEvent.input(filter, { target: { value: typed } });
+
+				const options = screen.getAllByRole("option");
+				expect(options.map((option) => option.textContent)).toEqual([known]);
+				expect(screen.queryByRole("option", { name: /Create|oluştur/i })).toBeNull();
+				fireEvent.click(options[0]);
+				expect(onChange).toHaveBeenCalledWith([known]);
+				unmount();
+			}
+		}
+	);
 });

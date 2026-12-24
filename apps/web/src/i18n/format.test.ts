@@ -28,6 +28,12 @@ describe("formatMessage", () => {
 		expect(formatMessage(message, { count: 1250 }, "tr")).toBe("1.250 iş");
 	});
 
+	it("selects the plural branch by template locale and formats the number separately", () => {
+		const message = "{count, plural, one {# issue} other {# issues}}";
+		expect(formatMessage(message, { count: 1 }, "en", "ja")).toBe("1 issue");
+		expect(formatMessage(message, { count: 1250 }, "en", "tr")).toBe("1.250 issues");
+	});
+
 	it("supports exact plural branches and offset", () => {
 		const message = "{count, plural, offset:1 =0 {No issues} =1 {You} other {# others}}";
 		expect(formatMessage(message, { count: 0 }, "en")).toBe("No issues");
@@ -57,6 +63,9 @@ describe("formatMessage", () => {
 	it("throws on malformed messages so the caller can fall back to English", () => {
 		expect(() => formatMessage("Hello {name", {}, "en")).toThrow(MessageFormatError);
 		expect(() => formatMessage("{count, plural, one {# issue}}", { count: 2 }, "en")).toThrow(
+			MessageFormatError
+		);
+		expect(() => formatMessage("{count, plural, one {# issue}}", { count: 1 }, "en")).toThrow(
 			MessageFormatError
 		);
 		expect(() => formatMessage("{count, plural, bogus {x} other {y}}", { count: 2 }, "en")).toThrow(

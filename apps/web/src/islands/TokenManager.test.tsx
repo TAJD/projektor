@@ -7,6 +7,7 @@
 import { buildMcpAddCommandMultiline } from "@projektor/types";
 import { fireEvent, render, screen } from "@testing-library/preact";
 import { describe, expect, it, vi } from "vitest";
+import { renderUiError } from "../i18n";
 import TokenManager, { validateExpiryDays } from "./TokenManager";
 
 const TOKEN = {
@@ -116,11 +117,11 @@ describe("validateExpiryDays", () => {
 	});
 
 	it("rejects non-numbers, decimals and out-of-range values with a message", () => {
-		expect(validateExpiryDays("abc")).toMatch(/whole number of days/);
-		expect(validateExpiryDays("1e3")).toMatch(/whole number of days/);
-		expect(validateExpiryDays("2.5")).toMatch(/whole number of days/);
-		expect(validateExpiryDays("0")).toMatch(/between 1 and 365/);
-		expect(validateExpiryDays("400")).toMatch(/between 1 and 365/);
+		expect(renderUiError(validateExpiryDays("abc"))).toMatch(/whole number of days/);
+		expect(renderUiError(validateExpiryDays("1e3"))).toMatch(/whole number of days/);
+		expect(renderUiError(validateExpiryDays("2.5"))).toMatch(/whole number of days/);
+		expect(renderUiError(validateExpiryDays("0"))).toMatch(/between 1 and 365/);
+		expect(renderUiError(validateExpiryDays("400"))).toMatch(/between 1 and 365/);
 	});
 });
 

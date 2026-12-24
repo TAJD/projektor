@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { renderUiError } from "../i18n";
 import {
 	__resetProjectStoreForTests,
 	currentProject,
@@ -47,7 +48,7 @@ describe("resolvedProjectId (PROJ-1151)", () => {
 		);
 		await ensureProjectResolved(undefined, "p-zulu");
 		expect(resolvedProjectId("p-zulu")).toBeNull();
-		expect(projectError.value).toBe("Project not found");
+		expect(renderUiError(projectError.value)).toBe("Project not found");
 	});
 
 	it("reports a not-found error only for the URL it was resolved for (PROJ-1155)", async () => {
@@ -56,13 +57,13 @@ describe("resolvedProjectId (PROJ-1151)", () => {
 			vi.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve([ALPHA]) })
 		);
 		await ensureProjectResolved(undefined, "gone1", undefined, false);
-		expect(resolvedProjectError("gone1")).toBe("Project not found");
+		expect(renderUiError(resolvedProjectError("gone1"))).toBe("Project not found");
 		expect(resolvedProjectError("gone2")).toBeNull();
 		expect(resolvedProjectId(null)).toBeUndefined();
 		expect(resolvedProjectError(null)).toBeNull();
 		await ensureProjectResolved(undefined, "gone2", undefined, false);
 		expect(resolvedProjectId("gone2")).toBeNull();
-		expect(resolvedProjectError("gone2")).toBe("Project not found");
+		expect(renderUiError(resolvedProjectError("gone2"))).toBe("Project not found");
 	});
 
 	it("is still resolving when the store's no-project result was for another URL (PROJ-1155)", async () => {

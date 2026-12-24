@@ -1,7 +1,7 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import type uPlot from "uplot";
-import { formatNumber, formattingLocale, t } from "../i18n";
+import { formatNumber, formattingLocale, renderUiError, t } from "../i18n";
 import { formatDate } from "../lib/date";
 import {
 	ensureProjectResolved,
@@ -922,7 +922,7 @@ export default function MetricsDashboard({ workspaceSlug }: Props) {
 			<RangeControls range={range} setRange={setRange} />
 
 			{loading && <Loading text={t("planning.metrics.loading")} />}
-			{!loading && error && <FormError>{error}</FormError>}
+			{!loading && error && <FormError>{renderUiError(error)}</FormError>}
 			{!loading && !error && metrics && (
 				<>
 					<FlowBand metrics={metrics} />

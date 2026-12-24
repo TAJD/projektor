@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "preact/hooks";
-import { type MessageKey, t } from "../i18n";
+import { type MessageKey, setDocumentTitle, t } from "../i18n";
 import { formatDate } from "../lib/date";
 import { apiFetch } from "../utils/api-client";
-import { applyShareBrand, type WorkspaceBrandDto } from "../utils/brand";
+import { applyShareBrand, getBrandName, type WorkspaceBrandDto } from "../utils/brand";
 import { renderMd, renderMermaidDiagrams } from "../utils/markdown";
 import { Badge } from "./ui/Badge";
 import { ArrowLeftIcon, ArrowRightIcon, ExclamationTriangleIcon, LinkIcon } from "./ui/icons";
@@ -183,12 +183,14 @@ function CustomFieldsSection({ fields }: { fields: SharedIssue["customFields"] }
 export default function ShareView() {
 	const [issue, setIssue] = useState<SharedIssue | SharedWiki | null>(null);
 	const [loading, setLoading] = useState(true);
-	const [error, setError] = useState<string | null>(null);
+	const [errorMode, setErrorMode] = useState<string | null>(null);
 
 	useEffect(() => {
 		const m = window.location.pathname.match(/^\/share\/([^/]+)$/);
 		if (!m) {
-			setError(t("share.invalidLink"));
+			// ErrorState renders its own localized title and body; keeping the state
+			// as a mode rather than a translated string lets that follow a language change.
+			setErrorMode("invalid");
 			setLoading(false);
 			return;
 		}
@@ -197,20 +199,23 @@ export default function ShareView() {
 		// missing workspace header are both no-ops here since /api/share is open.
 		apiFetch<SharedIssue | SharedWiki>(`/api/share/${token}`)
 			.then((data) => {
-				document.title = `${data.title} — Projektor`;
+				setDocumentTitle("share.documentTitle", {
+					title: data.title,
+					brand: getBrandName(),
+				});
 				applyShareBrand(data.brand);
 				setIssue(data);
 				setLoading(false);
 			})
 			.catch((e) => {
-				setError(String(e.message?.includes("404") ? "not_found" : "error"));
+				setErrorMode(String(e.message?.includes("404") ? "not_found" : "error"));
 				setLoading(false);
 			});
 	}, []);
 
 	if (loading) return <Loading class="p-8" />;
 
-	if (error) return <ErrorState error={error} />;
+	if (errorMode) return <ErrorState error={errorMode} />;
 
 	if (!issue) return null;
 

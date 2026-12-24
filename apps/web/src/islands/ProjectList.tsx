@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "preact/hooks";
-import { t } from "../i18n";
+import { messageRef, renderUiError, t, type UiError } from "../i18n";
 import { useAccessGate } from "../utils/access-gate";
 import { apiFetch, PROJECTS_PATH } from "../utils/api-client";
 import { projectBadgeStyle } from "../utils/project-color";
@@ -52,7 +52,7 @@ interface ProjectCreateFormProps {
 	onKeyInput: (v: string) => void;
 	formDesc: string;
 	onDescInput: (v: string) => void;
-	formError: string | null;
+	formError: UiError | null;
 	submitting: boolean;
 	onSubmit: (e: Event) => void;
 	onCancel: () => void;
@@ -127,7 +127,7 @@ function ProjectCreateForm({
 				</Field>
 			</div>
 
-			{formError && <FormError class="m-0">{formError}</FormError>}
+			{formError && <FormError class="m-0">{renderUiError(formError)}</FormError>}
 
 			<div class="flex gap-2 justify-end">
 				<Button type="button" variant="outline" onClick={onCancel} disabled={submitting}>
@@ -148,7 +148,7 @@ function useProjectCreateForm(workspaceSlug: string | undefined, onCreated: (p: 
 	const [formKeyTouched, setFormKeyTouched] = useState(false);
 	const [formDesc, setFormDesc] = useState("");
 	const [submitting, setSubmitting] = useState(false);
-	const [formError, setFormError] = useState<string | null>(null);
+	const [formError, setFormError] = useState<UiError | null>(null);
 	const nameRef = useRef<HTMLInputElement>(null);
 
 	// Auto-derive key from name unless the user has manually edited it
@@ -188,11 +188,11 @@ function useProjectCreateForm(workspaceSlug: string | undefined, onCreated: (p: 
 		const description = formDesc.trim() || undefined;
 
 		if (!name) {
-			setFormError(t("projects.create.errorName"));
+			setFormError(messageRef("projects.create.errorName"));
 			return;
 		}
 		if (!key || !/^[A-Z0-9]+$/.test(key) || key.length > 10) {
-			setFormError(t("projects.create.errorKey"));
+			setFormError(messageRef("projects.create.errorKey"));
 			return;
 		}
 

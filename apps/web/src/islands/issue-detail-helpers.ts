@@ -1,4 +1,4 @@
-import { type MessageKey, t } from "../i18n";
+import { formatNumber, type MessageKey, t } from "../i18n";
 import { formatDate as formatDateLocale, formatRelative } from "../lib/date";
 import type { AssigneeRef, CustomFieldValue, TaskStatus } from "./board-utils";
 
@@ -219,6 +219,14 @@ export { formatRelative as relativeTime };
 
 export function formatBytes(bytes: number): string {
 	if (bytes < 1024) return `${bytes} B`;
-	if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-	return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+	if (bytes < 1024 * 1024) {
+		return `${formatNumber(bytes / 1024, {
+			minimumFractionDigits: 1,
+			maximumFractionDigits: 1,
+		})} KB`;
+	}
+	return `${formatNumber(bytes / (1024 * 1024), {
+		minimumFractionDigits: 1,
+		maximumFractionDigits: 1,
+	})} MB`;
 }

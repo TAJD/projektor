@@ -379,6 +379,30 @@ async function scanAstro(filePath, source, allowlist) {
 		};
 	}
 
+	/**
+	 * Scans the JavaScript half of an Astro `{expression}`. The compiler's AST
+	 * splits markup out of the expression, so nested elements are replaced by
+	 * `null` here (they are scanned as markup below) and the remaining source is
+	 * parsed as an expression. This is what catches literal strings inside
+	 * conditionals such as `{busy ? "Saving" : "Save"}`.
+	 */
+	function expressionLiteralViolations(raw, position, kind, extra = {}) {
+		if (!raw.trim()) return [];
+		const sourceFile = ts.createSourceFile(
+			"astro-expression.ts",
+			`(${raw})`,
+			ts.ScriptTarget.Latest,
+			true,
+			ts.ScriptKind.TS
+		);
+		const statement = sourceFile.statements[0];
+		if (!statement || !ts.isExpressionStatement(statement)) return [];
+		const at = lineOf(position);
+		return checkRenderedExpression(statement.expression, sourceFile, filePath, kind, extra).map(
+			(found) => ({ ...found, line: at.line + 1, column: at.character + 1 })
+		);
+	}
+
 	async function visit(node, inheritedSkip = false) {
 		if (!node || typeof node !== "object") return;
 		if (Array.isArray(node)) {
@@ -403,12 +427,22 @@ async function scanAstro(filePath, source, allowlist) {
 		}
 
 		if (node.type === "expression") {
-			const raw = (node.children ?? []).map((child) => child.value ?? "").join("");
-			const bare = bareRenderedExpression(raw);
-			if (bare.rendered && hasLetters(bare.text) && !inheritedSkip) {
-				const found = violation(filePath, null, lineOf(node.position), "text", bare.text);
-				if (!isAllowed(found, allowlist)) violations.push(found);
+			let raw = "";
+			const nested = [];
+			for (const child of node.children ?? []) {
+				if (child.type === "text") {
+					raw += child.value ?? "";
+				} else {
+					raw += "null";
+					nested.push(child);
+				}
 			}
+			if (!inheritedSkip) {
+				for (const found of expressionLiteralViolations(raw, node.position, "text")) {
+					if (!isAllowed(found, allowlist)) violations.push(found);
+				}
+			}
+			for (const child of nested) await visit(child, inheritedSkip);
 			return;
 		}
 
@@ -431,8 +465,15 @@ async function scanAstro(filePath, source, allowlist) {
 			const rawValue = typeof attribute.value === "string" ? attribute.value : "";
 			let text = "";
 			if (attribute.kind === "expression") {
-				const bare = bareRenderedExpression(rawValue);
-				if (bare.rendered) text = bare.text;
+				for (const found of expressionLiteralViolations(
+					rawValue,
+					attribute.position ?? node.position,
+					"attribute",
+					{ attribute: attribute.name }
+				)) {
+					if (!isAllowed(found, allowlist)) violations.push(found);
+				}
+				continue;
 			} else {
 				text = rawValue;
 			}

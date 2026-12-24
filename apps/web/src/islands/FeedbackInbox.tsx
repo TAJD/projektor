@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
-import { t } from "../i18n";
+import { renderUiError, t } from "../i18n";
 import { formatDate } from "../lib/date";
 import {
 	ensureProjectResolved,
@@ -223,7 +223,9 @@ export default function FeedbackInbox({ workspaceSlug, projectId: projectIdProp 
 	if (redirecting) return null;
 	if (loading) return <Loading text={t("feedback.loading")} />;
 	if (error) {
-		return <FormError>{t("feedback.inbox.loadError", { error })}</FormError>;
+		return (
+			<FormError>{t("feedback.inbox.loadError", { error: renderUiError(error) ?? "" })}</FormError>
+		);
 	}
 
 	const summaryBySource = new Map(summaries.map((s) => [s.sourceId, s]));

@@ -2,6 +2,7 @@
 import { ClientRouter } from 'astro:transitions';
 import { type MessageKey, t } from '../i18n';
 import { localeBootstrapData } from '../i18n/locales';
+import { getBrandName } from '../utils/brand';
 import { AccountMenu } from '../islands/AccountMenu';
 import { GlossaryHelp } from '../islands/GlossaryHelp';
 import { OfflineBanner } from '../islands/OfflineBanner';
@@ -22,12 +23,15 @@ const {
   description,
   descriptionKey,
 } = Astro.props;
-const resolvedTitle = titleKey ? t(titleKey) : (title ?? t('pages.home.title'));
+const brandName = getBrandName();
+const resolvedTitle = titleKey
+  ? t(titleKey, { brand: brandName })
+  : (title ?? t('pages.home.title', { brand: brandName }));
 const effectiveDescriptionKey =
   descriptionKey ?? (description ? undefined : 'pages.meta.description');
 const resolvedDescription = effectiveDescriptionKey
-  ? t(effectiveDescriptionKey)
-  : (description ?? t('pages.meta.description'));
+  ? t(effectiveDescriptionKey, { brand: brandName })
+  : (description ?? t('pages.meta.description', { brand: brandName }));
 const appVersion = pkg.version;
 const ogUrl = Astro.url.toString();
 const localeData = localeBootstrapData();
@@ -53,7 +57,12 @@ const navItems: Array<{ href: string; labelKey: MessageKey; icon: NavIcon; gloss
 ];
 ---
 <!DOCTYPE html>
-<html lang="en" dir="ltr">
+<html
+  lang="en"
+  dir="ltr"
+  data-page-title-key={titleKey}
+  data-page-description-key={effectiveDescriptionKey}
+>
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -72,23 +81,18 @@ const navItems: Array<{ href: string; labelKey: MessageKey; icon: NavIcon; gloss
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="Projektor" />
-    <title data-i18n={titleKey}>{resolvedTitle}</title>
+    <title>{resolvedTitle}</title>
     <meta
       name="description"
       content={resolvedDescription}
-      data-i18n-attr={effectiveDescriptionKey ? `content:${effectiveDescriptionKey}` : undefined}
     />
     <meta
       property="og:title"
       content={resolvedTitle}
-      data-i18n-attr={titleKey ? `content:${titleKey}` : undefined}
     />
     <meta
       property="og:description"
       content={resolvedDescription}
-      data-i18n-attr={
-        effectiveDescriptionKey ? `content:${effectiveDescriptionKey}` : undefined
-      }
     />
     <meta property="og:url" content={ogUrl} />
     <meta property="og:type" content="website" />
@@ -169,7 +173,8 @@ const navItems: Array<{ href: string; labelKey: MessageKey; icon: NavIcon; gloss
         root.dir = (localeDirs && localeDirs[code]) || 'ltr';
         root.setAttribute('data-locale', code);
         // A non-English preference hides the English static paint until the client
-        // runtime has applied the translated markup and re-rendered hydrated islands.
+        // runtime has applied the translated markup. Islands still hydrating stay
+        // hidden in their own boundaries by the web i18n styles.
         if (code !== defaultLocale) root.setAttribute('data-i18n-pending', '');
       })();
     </script>

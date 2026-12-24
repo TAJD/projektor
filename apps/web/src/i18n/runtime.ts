@@ -8,9 +8,9 @@ export type { MessageKey } from "./messages/en";
 
 /**
  * `locale` and `catalog` describe the language the next client render should
- * use. During hydration they stay on English so the first client render matches
- * the statically built HTML; `hydrating` is a plain flag (not a signal) so
- * turning it off does not by itself schedule work.
+ * use. Until the first catalog is activated they stay on English so the initial
+ * render matches the statically built HTML; `hydrating` is a plain flag (not a
+ * signal) so turning it off does not by itself schedule work.
  */
 export const locale = signal<string>(DEFAULT_LOCALE);
 export const catalog = signal<MessageCatalog>(en);
@@ -30,29 +30,8 @@ export function isHydrating(): boolean {
 }
 
 /**
- * Starts a navigation hydration window. The replacement page's islands render
- * English first (matching their static HTML), then the selected locale is
- * applied once every island has hydrated.
- */
-export function beginHydration(): void {
-	hydrating = true;
-}
-
-/**
- * Ends a navigation hydration window. Signals already hold the selected locale,
- * so a non-English locale needs one revision bump to re-render islands after
- * hydration; English needs no extra render.
- */
-export function endHydration(): void {
-	if (!hydrating) return;
-	const needsRender = locale.value !== DEFAULT_LOCALE;
-	hydrating = false;
-	if (needsRender) revision.value++;
-}
-
-/**
- * Applies a locale/catalog pair once it is safe to render it. Keeps the signal
- * writes in one tick and avoids a second render for the default English case.
+ * Applies a locale/catalog pair. Ends the initial hydration window and keeps the
+ * signal writes in one tick, avoiding a second render for the default English case.
  */
 export function activateLocale(code: string, nextCatalog: MessageCatalog): void {
 	const wasHydrating = hydrating;
@@ -84,8 +63,9 @@ export function formatNumber(value: number, options?: Intl.NumberFormatOptions):
 /**
  * The one translation entry point. Missing catalogue entries fall back to the
  * English source message; a malformed translation falls back to the English
- * message with locale-aware number formatting. Unknown keys render nothing
- * (never the key) and warn in development.
+ * message. The template's language selects plural branches, while numbers are
+ * formatted for the reader's language. Unknown keys render nothing (never the
+ * key) and warn in development.
  */
 export function t(key: MessageKey, params?: MessageParams): string {
 	revision.value;
@@ -96,14 +76,20 @@ export function t(key: MessageKey, params?: MessageParams): string {
 		warn(`Unknown message key "${String(key)}"`);
 		return "";
 	}
-	const targetLocale = hydrating ? DEFAULT_LOCALE : currentLocale;
-	const message = hydrating ? english : (currentCatalog[key] ?? english);
+	const activeLocale = hydrating ? DEFAULT_LOCALE : currentLocale;
+	const translated = hydrating ? undefined : currentCatalog[key];
+	const message = translated ?? english;
 	try {
-		return formatMessage(message, params ?? {}, targetLocale);
+		return formatMessage(
+			message,
+			params ?? {},
+			translated !== undefined ? activeLocale : DEFAULT_LOCALE,
+			activeLocale
+		);
 	} catch (error) {
-		if (message !== english) {
+		if (translated !== undefined) {
 			try {
-				return formatMessage(english, params ?? {}, targetLocale);
+				return formatMessage(english, params ?? {}, DEFAULT_LOCALE, activeLocale);
 			} catch {}
 		}
 		warn(`Could not format "${key}": ${(error as Error).message}`);
@@ -122,13 +108,18 @@ export function translateInLocale(code: string, key: MessageKey, params?: Messag
 		warn(`Unknown message key "${String(key)}"`);
 		return "";
 	}
-	const current = loadedCatalogs.get(code) ?? en;
-	const message = current[key] ?? english;
+	const translated = loadedCatalogs.get(code)?.[key];
+	const message = translated ?? english;
 	try {
-		return formatMessage(message, params ?? {}, code);
+		return formatMessage(
+			message,
+			params ?? {},
+			translated !== undefined ? code : DEFAULT_LOCALE,
+			code
+		);
 	} catch {
 		try {
-			return formatMessage(english, params ?? {}, code);
+			return formatMessage(english, params ?? {}, DEFAULT_LOCALE, code);
 		} catch {
 			return "";
 		}

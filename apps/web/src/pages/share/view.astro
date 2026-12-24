@@ -2,6 +2,7 @@
 import ShareView from '../../islands/ShareView';
 import { t } from '../../i18n';
 import { localeBootstrapData } from '../../i18n/locales';
+import { getBrandName } from '../../utils/brand';
 // This page deliberately bypasses Base.astro (no sidebar, no auth chrome), so it has to
 // pull the Tailwind entry point in itself — ShareView renders its body into `.prose`.
 import '../../styles/tokens.css';
@@ -14,33 +15,36 @@ const localeDirs = Object.fromEntries(
 );
 const localeStorageKey = localeData.key;
 const defaultLocale = localeData.defaultLocale;
+const brandName = getBrandName();
 ---
 <!DOCTYPE html>
-<html lang="en" dir="ltr">
+<html
+  lang="en"
+  dir="ltr"
+  data-page-title-key="share.pageTitle"
+  data-page-description-key="share.meta.description"
+>
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="robots" content="noindex" />
     <meta
       name="description"
-      content={t('share.meta.description')}
-      data-i18n-attr="content:share.meta.description"
+      content={t('share.meta.description', { brand: brandName })}
     />
     <meta
       property="og:title"
-      content={t('share.pageTitle')}
-      data-i18n-attr="content:share.pageTitle"
+      content={t('share.pageTitle', { brand: brandName })}
     />
     <meta
       property="og:description"
-      content={t('share.meta.description')}
-      data-i18n-attr="content:share.meta.description"
+      content={t('share.meta.description', { brand: brandName })}
     />
     <meta name="theme-color" content="#007a87" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#1fbdcb" media="(prefers-color-scheme: dark)" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="apple-touch-icon" href="/icon-192.png" />
-    <title data-i18n="share.pageTitle">{t('share.pageTitle')}</title>
+    <title>{t('share.pageTitle', { brand: brandName })}</title>
     <script is:inline>
       (function () {
         try {

@@ -6,6 +6,7 @@
 // The pattern: set the URL, override the stub, await findBy*.
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/preact";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { renderUiError } from "../i18n";
 import {
 	__resetProjectStoreForTests,
 	currentProject,
@@ -102,7 +103,7 @@ describe("ProjectLanding", () => {
 	it("shows Project not found for a second missing project opened in-app, not Loading forever (PROJ-1155)", async () => {
 		mockFetchProject();
 		await ensureProjectResolved(undefined, "gone1", undefined, false);
-		expect(projectError.value).toBe("Project not found");
+		expect(renderUiError(projectError.value)).toBe("Project not found");
 		history.replaceState(null, "", "/projects/view/gone2");
 		render(<ProjectLanding />);
 		expect((await screen.findByRole("alert")).textContent).toBe("Project not found");

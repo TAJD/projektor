@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "preact/hooks";
-import { t } from "../i18n";
+import { messageRef, renderUiError, t, type UiError } from "../i18n";
 import {
 	foldTagName,
 	type ProjectTag,
@@ -183,7 +183,7 @@ function TagEditForm({
 	const [color, setColor] = useState(tag.color);
 	const [merge, setMerge] = useState<MergePlan | null>(null);
 	const [busy, setBusy] = useState(false);
-	const [error, setError] = useState<string | null>(null);
+	const [error, setError] = useState<UiError | null>(null);
 	const inputRef = useRef<HTMLInputElement>(null);
 	const confirmRef = useRef<HTMLDivElement>(null);
 	const formRef = useRef<HTMLFormElement>(null);
@@ -210,7 +210,7 @@ function TagEditForm({
 	async function submit(confirmed: MergePlan | null) {
 		const trimmed = trimTagName(name);
 		if (!trimmed) {
-			setError(t("settings.tags.nameRequired"));
+			setError(messageRef("settings.tags.nameRequired"));
 			return;
 		}
 		const body: { name?: string; color?: string } = {};
@@ -312,7 +312,7 @@ function TagEditForm({
 					</Button>
 				</div>
 			)}
-			{error && <FormError class="m-0 mt-1">{error}</FormError>}
+			{error && <FormError class="m-0 mt-1">{renderUiError(error)}</FormError>}
 		</form>
 	);
 }

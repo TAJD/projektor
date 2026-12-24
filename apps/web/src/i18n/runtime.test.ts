@@ -8,7 +8,7 @@ import {
 	resetLocalesForTests,
 } from "./locales";
 import type { MessageKey } from "./messages/en";
-import { formatNumber, readStoredLocale, resetI18nForTests, t } from "./runtime";
+import { formatNumber, readStoredLocale, resetI18nForTests, t, translateInLocale } from "./runtime";
 
 const ESPERANTO = "eo";
 
@@ -112,5 +112,44 @@ describe("locale-aware plural and number messages", () => {
 		expect(t("shared.issueCount", { count: 2 })).toBe("2 iş");
 		expect(t("shared.issueCount", { count: 1250 })).toBe("1.250 iş");
 		expect(formatNumber(1250)).toBe("1.250");
+	});
+});
+
+describe("English fallback uses English plural rules", () => {
+	it("selects English plural branches for a missing catalog", async () => {
+		registerLocale({ code: "ja", label: "日本語", load: () => ({}) });
+		expect(await setLocale("ja")).toBe(true);
+
+		expect(t("shared.issueCount", { count: 0 })).toBe("0 issues");
+		expect(t("shared.issueCount", { count: 1 })).toBe("1 issue");
+		expect(t("shared.issueCount", { count: 2 })).toBe("2 issues");
+		expect(translateInLocale("ja", "shared.issueCount", { count: 0 })).toBe("0 issues");
+		expect(translateInLocale("ja", "shared.issueCount", { count: 1 })).toBe("1 issue");
+		expect(translateInLocale("ja", "shared.issueCount", { count: 2 })).toBe("2 issues");
+	});
+
+	it("selects English plural branches for a malformed translation", async () => {
+		registerLocale({
+			code: "fr",
+			label: "Français",
+			load: () => ({
+				"shared.issueCount": "{count, plural, one {# problème}}",
+			}),
+		});
+		expect(await setLocale("fr")).toBe(true);
+
+		expect(t("shared.issueCount", { count: 0 })).toBe("0 issues");
+		expect(t("shared.issueCount", { count: 1 })).toBe("1 issue");
+		expect(t("shared.issueCount", { count: 2 })).toBe("2 issues");
+		expect(translateInLocale("fr", "shared.issueCount", { count: 1 })).toBe("1 issue");
+	});
+
+	it("formats fallback numbers for the active locale, not the template locale", async () => {
+		registerLocale({ code: "fr", label: "Français", load: () => ({}) });
+		expect(await setLocale("fr")).toBe(true);
+
+		const expected = `${new Intl.NumberFormat("fr").format(1250)} issues`;
+		expect(t("shared.issueCount", { count: 1250 })).toBe(expected);
+		expect(translateInLocale("fr", "shared.issueCount", { count: 1250 })).toBe(expected);
 	});
 });

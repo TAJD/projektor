@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
-import { formatNumber, t } from "../i18n";
+import { formatNumber, messageRef, renderUiError, t, type UiError } from "../i18n";
 import {
 	ensureProjectResolved,
 	resolvedProjectError,
@@ -281,7 +281,7 @@ function useSprintData(workspaceSlug: string | undefined) {
 	const [project, setProject] = useState<Project | null>(null);
 	const [sprints, setSprints] = useState<Sprint[]>([]);
 	const [loading, setLoading] = useState(true);
-	const [fetchError, setFetchError] = useState<string | null>(null);
+	const [fetchError, setFetchError] = useState<UiError | null>(null);
 
 	useEffect(() => {
 		ensureProjectResolved(workspaceSlug);
@@ -310,7 +310,7 @@ function useSprintData(workspaceSlug: string | undefined) {
 				setSprints(Array.isArray(sprintData?.items) ? sprintData.items : []);
 			} catch {
 				if (ticket === requestRef.current) {
-					setFetchError(t("planning.sprints.loadError"));
+					setFetchError(messageRef("planning.sprints.loadError"));
 				}
 			} finally {
 				if (ticket === requestRef.current) setLoading(false);
@@ -611,7 +611,7 @@ export default function SprintManager({ workspaceSlug }: Props) {
 	const complete = useSprintComplete(sprints, workspaceSlug, refetch);
 
 	if (redirecting) return null;
-	if (error) return <FormError>{error}</FormError>;
+	if (error) return <FormError>{renderUiError(error)}</FormError>;
 	if (loading || !project) return <Loading text={t("planning.sprints.loading")} />;
 
 	return (

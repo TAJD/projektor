@@ -1,6 +1,6 @@
 import type { RefObject } from "preact";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
-import { t } from "../i18n";
+import { messageRef, renderUiError, t, type UiError } from "../i18n";
 import { formatDate } from "../lib/date";
 import {
 	currentProject,
@@ -126,7 +126,7 @@ function useDescriptionEditing(
 	const [editingDesc, setEditingDesc] = useState(false);
 	const [editDesc, setEditDesc] = useState("");
 	const [saving, setSaving] = useState(false);
-	const [saveError, setSaveError] = useState<string | null>(null);
+	const [saveError, setSaveError] = useState<UiError | null>(null);
 	const textareaRef = useRef<HTMLTextAreaElement>(null);
 
 	function startEditDesc() {
@@ -156,7 +156,7 @@ function useDescriptionEditing(
 			onSaved(description);
 			setEditingDesc(false);
 		} catch (e) {
-			setSaveError(t("projects.saveFailed", { error: String(e) }));
+			setSaveError(messageRef("projects.saveFailed", { error: String(e) }));
 		} finally {
 			setSaving(false);
 		}
@@ -182,7 +182,7 @@ function useProjectColor(
 	onSaved: (color: string | null) => void
 ) {
 	const [saving, setSaving] = useState(false);
-	const [saveError, setSaveError] = useState<string | null>(null);
+	const [saveError, setSaveError] = useState<UiError | null>(null);
 
 	async function saveColor(color: string | null) {
 		if (!project || saving) return;
@@ -196,7 +196,7 @@ function useProjectColor(
 			});
 			onSaved(color);
 		} catch (e) {
-			setSaveError(t("projects.saveFailed", { error: String(e) }));
+			setSaveError(messageRef("projects.saveFailed", { error: String(e) }));
 		} finally {
 			setSaving(false);
 		}
@@ -215,7 +215,7 @@ function ProjectColorPicker({
 }: {
 	color: string | null;
 	saving: boolean;
-	saveError: string | null;
+	saveError: UiError | null;
 	onPick: (color: string | null) => void;
 }) {
 	return (
@@ -271,7 +271,7 @@ function ProjectColorPicker({
 					{t("common.none")}
 				</button>
 			</div>
-			{saveError && <FormError class="m-0 mt-1">{saveError}</FormError>}
+			{saveError && <FormError class="m-0 mt-1">{renderUiError(saveError)}</FormError>}
 		</fieldset>
 	);
 }
@@ -318,7 +318,7 @@ function ProjectSettingsModal({
 	project: Project;
 	workspaceSlug: string | undefined;
 	colorSaving: boolean;
-	colorSaveError: string | null;
+	colorSaveError: UiError | null;
 	saveColor: (color: string | null) => void;
 	onClose: () => void;
 }) {
@@ -368,7 +368,7 @@ function DescriptionEditor({
 	editDesc: string;
 	setEditDesc: (value: string) => void;
 	saving: boolean;
-	saveError: string | null;
+	saveError: UiError | null;
 	textareaRef: RefObject<HTMLTextAreaElement>;
 	onSave: () => void;
 	onCancel: () => void;
@@ -403,7 +403,7 @@ function DescriptionEditForm({
 	editDesc: string;
 	setEditDesc: (value: string) => void;
 	saving: boolean;
-	saveError: string | null;
+	saveError: UiError | null;
 	textareaRef: RefObject<HTMLTextAreaElement>;
 	onSave: () => void;
 	onCancel: () => void;
@@ -419,7 +419,7 @@ function DescriptionEditForm({
 				maxLength={500}
 				aria-label={t("projects.description.label")}
 			/>
-			{saveError && <FormError class="my-1">{saveError}</FormError>}
+			{saveError && <FormError class="my-1">{renderUiError(saveError)}</FormError>}
 			<div class="flex gap-2 mt-2">
 				<Button type="button" variant="primary" onClick={onSave} disabled={saving}>
 					{saving ? t("common.saving") : t("common.save")}
@@ -657,7 +657,7 @@ export default function ProjectLanding({ workspaceSlug }: Props) {
 
 	if (redirecting) return null;
 	if (loading) return <Loading />;
-	if (error) return <FormError>{error}</FormError>;
+	if (error) return <FormError>{renderUiError(error)}</FormError>;
 	if (!project) return null;
 
 	return (

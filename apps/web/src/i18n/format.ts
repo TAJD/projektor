@@ -122,7 +122,8 @@ function formatPlural(
 	value: MessageParams[string],
 	body: string,
 	params: MessageParams,
-	locale: string
+	templateLocale: string,
+	numberLocale: string
 ): string {
 	if (value === undefined || value === null || value === "") return "";
 	const numeric = typeof value === "number" ? value : Number(value);
@@ -134,24 +135,34 @@ function formatPlural(
 			throw new MessageFormatError(`Unknown plural selector "${branch.selector}"`);
 		}
 	}
+	if (!branches.some((b) => b.selector === "other")) {
+		throw new MessageFormatError(
+			`Message for ${name} has no "other" plural branch (locale ${templateLocale})`
+		);
+	}
 	// ICU's offset subtracts from the value for plural-rule selection and for `#`,
 	// but explicit `=N` selectors match the original input value.
 	const exact = branches.find((b) => b.selector === `=${numeric}`);
-	const category = pluralRule(locale).select(adjusted);
+	const category = pluralRule(templateLocale).select(adjusted);
 	const chosen =
 		exact ??
 		branches.find((b) => b.selector === category) ??
 		branches.find((b) => b.selector === "other");
 	if (!chosen) {
 		throw new MessageFormatError(
-			`Message for ${name} has no "other" plural branch (locale ${locale})`
+			`Message for ${name} has no "other" plural branch (locale ${templateLocale})`
 		);
 	}
-	const count = numberFormatter(locale).format(adjusted);
-	return formatTemplate(chosen.content.replace(/#/g, count), params, locale);
+	const count = numberFormatter(numberLocale).format(adjusted);
+	return formatTemplate(chosen.content.replace(/#/g, count), params, templateLocale, numberLocale);
 }
 
-function formatPlaceholder(expr: string, params: MessageParams, locale: string): string {
+function formatPlaceholder(
+	expr: string,
+	params: MessageParams,
+	templateLocale: string,
+	numberLocale: string
+): string {
 	const firstComma = findTopLevelComma(expr, 0);
 	const name = (firstComma === -1 ? expr : expr.slice(0, firstComma)).trim();
 	if (!name) throw new MessageFormatError(`Empty placeholder in "${expr}"`);
@@ -168,7 +179,7 @@ function formatPlaceholder(expr: string, params: MessageParams, locale: string):
 		if (secondComma === -1 || !rest) {
 			throw new MessageFormatError(`Missing plural body for "${name}"`);
 		}
-		return formatPlural(name, params[name], rest, params, locale);
+		return formatPlural(name, params[name], rest, params, templateLocale, numberLocale);
 	}
 	if (type === "number") {
 		const value = params[name];
@@ -177,17 +188,32 @@ function formatPlaceholder(expr: string, params: MessageParams, locale: string):
 		if (!Number.isFinite(numeric)) return "";
 		const style = NUMBER_STYLES[rest];
 		if (!style) throw new MessageFormatError(`Unknown number style "${rest}"`);
-		return numberFormatter(locale, style).format(numeric);
+		return numberFormatter(numberLocale, style).format(numeric);
 	}
 	throw new MessageFormatError(`Unknown placeholder type "${type}" for "${name}"`);
 }
 
-/** Formats one message. Throws on malformed syntax; callers fall back to English. */
-export function formatMessage(template: string, params: MessageParams, locale: string): string {
-	return formatTemplate(template, params, locale);
+/**
+ * Formats one message. Throws on malformed syntax; callers fall back to English.
+ * `templateLocale` chooses the plural branch; `numberLocale` (defaulting to the
+ * same language) formats numbers and `#`. An English fallback can therefore keep
+ * English plural rules while formatting numbers for the reader's language.
+ */
+export function formatMessage(
+	template: string,
+	params: MessageParams,
+	templateLocale: string,
+	numberLocale = templateLocale
+): string {
+	return formatTemplate(template, params, templateLocale, numberLocale);
 }
 
-function formatTemplate(template: string, params: MessageParams, locale: string): string {
+function formatTemplate(
+	template: string,
+	params: MessageParams,
+	templateLocale: string,
+	numberLocale: string
+): string {
 	let out = "";
 	let index = 0;
 	while (index < template.length) {
@@ -200,7 +226,12 @@ function formatTemplate(template: string, params: MessageParams, locale: string)
 			}
 			const close = findClosingBrace(template, index);
 			if (close === -1) throw new MessageFormatError(`Unclosed placeholder in "${template}"`);
-			out += formatPlaceholder(template.slice(index + 1, close), params, locale);
+			out += formatPlaceholder(
+				template.slice(index + 1, close),
+				params,
+				templateLocale,
+				numberLocale
+			);
 			index = close + 1;
 		} else if (char === "}") {
 			if (template[index + 1] === "}") {

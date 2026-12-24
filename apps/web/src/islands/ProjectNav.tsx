@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { locale, type MessageKey, t } from "../i18n";
+import { locale, type MessageKey, renderUiError, setDocumentTitle, t } from "../i18n";
 import {
 	currentProject,
 	ensureProjectResolved,
@@ -175,7 +175,7 @@ export default function ProjectNav({ workspaceSlug, pageLabel, pageLabelKey }: P
 			if (!cancelled && (pageLabel || pageLabelKey) && !sprintPathKey && currentProject.value) {
 				const label = pageLabelKey ? t(pageLabelKey) : pageLabel;
 				if (label) {
-					document.title = t("pages.projectTitle", {
+					setDocumentTitle("pages.projectTitle", {
 						page: label,
 						project: currentProject.value.name,
 					});
@@ -278,7 +278,7 @@ export default function ProjectNav({ workspaceSlug, pageLabel, pageLabelKey }: P
 	if (hint && project && !matchesHint(project, hint)) return null;
 
 	if (!project) {
-		return error ? <FormError class="px-3 py-2">{error}</FormError> : null;
+		return error ? <FormError class="px-3 py-2">{renderUiError(error)}</FormError> : null;
 	}
 
 	const overviewHref = project.slug

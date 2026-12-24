@@ -1,6 +1,6 @@
 import { buildMcpAddCommandMultiline } from "@projektor/types";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
-import { t } from "../i18n";
+import { messageRef, renderUiError, t, type UiError } from "../i18n";
 import { apiFetch } from "../utils/api-client";
 import { formatUnixDate } from "../utils/date-input";
 import { resolveWorkspaceSlug } from "../utils/workspace";
@@ -153,12 +153,12 @@ function buildCreateTokenBody(
 	return body;
 }
 
-export function validateExpiryDays(expiryDays: string): string | null {
+export function validateExpiryDays(expiryDays: string): UiError | null {
 	const v = expiryDays.trim();
 	if (v === "") return null;
-	if (!/^\d+$/.test(v)) return t("settings.tokens.expiryNumber");
+	if (!/^\d+$/.test(v)) return messageRef("settings.tokens.expiryNumber");
 	const n = Number(v);
-	if (n < 1 || n > 365) return t("settings.tokens.expiryRange");
+	if (n < 1 || n > 365) return messageRef("settings.tokens.expiryRange");
 	return null;
 }
 
@@ -171,7 +171,7 @@ interface CreateTokenInput {
 
 interface CreateTokenSetters {
 	setCreating: (v: boolean) => void;
-	setCreateError: (v: string | null) => void;
+	setCreateError: (v: UiError | null) => void;
 	setNewToken: (v: NewTokenResult | null) => void;
 }
 
@@ -302,7 +302,7 @@ interface CreateTokenFormProps {
 	setCreateScope: (v: TokenScope) => void;
 	createExpiry: string;
 	setCreateExpiry: (v: string) => void;
-	createError: string | null;
+	createError: UiError | null;
 	creating: boolean;
 	onSubmit: (e: Event) => void;
 	onCancel: () => void;
@@ -385,7 +385,7 @@ function CreateTokenForm({
 				/>
 			</Field>
 
-			{createError && <FormError class="m-0 mb-3">{createError}</FormError>}
+			{createError && <FormError class="m-0 mb-3">{renderUiError(createError)}</FormError>}
 
 			<div class="flex gap-2">
 				<Button type="submit" variant="primary" disabled={creating || !createName.trim()}>
@@ -411,7 +411,7 @@ interface CreateTokenSectionProps {
 	setCreateScope: (v: TokenScope) => void;
 	createExpiry: string;
 	setCreateExpiry: (v: string) => void;
-	createError: string | null;
+	createError: UiError | null;
 	creating: boolean;
 	onSubmit: (e: Event) => void;
 	onCancel: () => void;
@@ -564,7 +564,7 @@ interface TokenManagerContentProps {
 	setCreateScope: (v: TokenScope) => void;
 	createExpiry: string;
 	setCreateExpiry: (v: string) => void;
-	createError: string | null;
+	createError: UiError | null;
 	creating: boolean;
 	onSubmit: (e: Event) => void;
 	closeCreate: () => void;
@@ -661,7 +661,7 @@ export default function TokenManager({ workspaceSlug: propWorkspaceSlug }: Props
 	const [createScope, setCreateScope] = useState<TokenScope>("readwrite");
 	const [createExpiry, setCreateExpiry] = useState("");
 	const [creating, setCreating] = useState(false);
-	const [createError, setCreateError] = useState<string | null>(null);
+	const [createError, setCreateError] = useState<UiError | null>(null);
 	const [newToken, setNewToken] = useState<NewTokenResult | null>(null);
 
 	const [revokeId, setRevokeId] = useState<string | null>(null);

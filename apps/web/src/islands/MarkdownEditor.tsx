@@ -1,6 +1,6 @@
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { markdown } from "@codemirror/lang-markdown";
-import { EditorSelection, EditorState } from "@codemirror/state";
+import { Compartment, EditorSelection, EditorState } from "@codemirror/state";
 import { EditorView, keymap, type ViewUpdate } from "@codemirror/view";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { t } from "../i18n";
@@ -43,6 +43,20 @@ export interface Props {
 // API will actually serve inline (SVG is excluded there for script-execution risk, so
 // pasting one falls through to a manual "Attach file" upload instead of auto-embedding).
 export const PASTE_IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
+
+// The editing surface's accessible name can change while the editor stays mounted (a
+// language switch, or a caller changing its caption). CodeMirror extensions are fixed at
+// construction, so route the content attributes through a compartment and reconfigure
+// it in place; replacing the view would discard the draft, selection and undo history.
+const contentAttributesCompartment = new Compartment();
+
+function contentAttributesFor(ariaLabel: string) {
+	return EditorView.contentAttributes.of({
+		"aria-label": ariaLabel,
+		role: "textbox",
+		"aria-multiline": "true",
+	});
+}
 
 const MAX_UNECHOED = 32;
 
@@ -552,11 +566,7 @@ function useMarkdownEditorView(
 					".cm-cursor": { borderLeftColor: "var(--text)" },
 				}),
 				EditorView.lineWrapping,
-				EditorView.contentAttributes.of({
-					"aria-label": ariaLabel,
-					role: "textbox",
-					"aria-multiline": "true",
-				}),
+				contentAttributesCompartment.of(contentAttributesFor(ariaLabel)),
 				EditorView.domEventHandlers({
 					paste(event, view) {
 						const handler = onImageFileRef.current;
@@ -590,6 +600,15 @@ function useMarkdownEditorView(
 		};
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, []);
+
+	// Update the accessible name without touching the document, selection or history.
+	useEffect(() => {
+		const view = viewRef.current;
+		if (!view) return;
+		view.dispatch({
+			effects: contentAttributesCompartment.reconfigure(contentAttributesFor(ariaLabel)),
+		});
+	}, [ariaLabel]);
 
 	// Sync externally-driven value changes (e.g. switching issues); skip echoes of our own.
 	useEffect(() => {

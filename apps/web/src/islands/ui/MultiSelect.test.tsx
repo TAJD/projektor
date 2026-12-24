@@ -4,7 +4,10 @@
 // assert on rendered text and the onChange spy. Cleanup + global restore happen
 // in src/test/setup.ts.
 import { fireEvent, render, screen } from "@testing-library/preact";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { setLocale } from "../../i18n/client";
+import { resetLocalesForTests } from "../../i18n/locales";
+import { resetI18nForTests } from "../../i18n/runtime";
 import MultiSelect from "./MultiSelect";
 import type { SelectOption } from "./Select";
 
@@ -283,5 +286,43 @@ describe("MultiSelect — searchable menu placement (PROJ-1165)", () => {
 		fireEvent.click(screen.getByRole("button", { name: "Done" }));
 		expect(screen.queryByRole("listbox")).toBeNull();
 		expect(document.activeElement).toBe(screen.getByRole("combobox", { name: "Tags" }));
+	});
+});
+
+describe("MultiSelect — locale-aware people search", () => {
+	afterEach(() => {
+		localStorage.clear();
+		resetLocalesForTests();
+		resetI18nForTests();
+	});
+
+	it("keeps Turkish casing when matching person names", async () => {
+		localStorage.clear();
+		resetLocalesForTests();
+		resetI18nForTests();
+		expect(await setLocale("tr")).toBe(true);
+
+		render(
+			<MultiSelect
+				values={[]}
+				options={[
+					{ value: "ipek", label: "İPEK" },
+					{ value: "ayse", label: "AYŞE" },
+				]}
+				onChange={() => {}}
+				ariaLabel="Assignees"
+				searchable
+			/>
+		);
+		fireEvent.click(screen.getByRole("combobox", { name: "Assignees" }));
+		const filter = screen
+			.getAllByRole("combobox")
+			.find((element) => element.tagName === "INPUT") as HTMLInputElement;
+		expect(filter).toBeTruthy();
+
+		fireEvent.input(filter, { target: { value: "ipek" } });
+		expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual(["İPEK"]);
+		fireEvent.input(filter, { target: { value: "ayşe" } });
+		expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual(["AYŞE"]);
 	});
 });

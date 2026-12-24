@@ -1,5 +1,5 @@
 import { useEffect, useState } from "preact/hooks";
-import { t } from "../i18n";
+import { setDocumentTitleText, t } from "../i18n";
 import { redirectToProjectPicker } from "../lib/project-context";
 import { useAccessGate } from "../utils/access-gate";
 import { apiFetch } from "../utils/api-client";
@@ -85,7 +85,7 @@ function useIssueListScope(workspaceSlug: string | undefined): IssueListScope {
 					setScope({ kind: "sprint-not-found" });
 					return;
 				}
-				document.title = `${routeSprint.name} — ${routeSprint.projectKey}`;
+				setDocumentTitleText(`${routeSprint.name} — ${routeSprint.projectKey}`);
 				setScope({ kind: "ready", routeSprint });
 			});
 			return () => {

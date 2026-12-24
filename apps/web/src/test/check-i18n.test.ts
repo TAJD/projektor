@@ -63,6 +63,18 @@ describe("check-i18n — TSX islands", () => {
 		expect(found.map((v: { text: string }) => v.text)).toEqual(["Save"]);
 	});
 
+	it("allows technical string constants in a conditional and localized branches", async () => {
+		const found = await scanSource(
+			TSX,
+			`export const A = ({ mode, issue }) => (
+				<button aria-label={mode === "menu" ? t("common.close") : t("common.save")}>
+					{issue.title}
+				</button>
+			);`
+		);
+		expect(found).toEqual([]);
+	});
+
 	it("rejects a literal error message passed to a setter", async () => {
 		const found = await scanSource(
 			TSX,
@@ -121,6 +133,42 @@ describe("check-i18n — Astro pages", () => {
 	it("rejects a literal expression child but accepts t() and dynamic values", async () => {
 		const found = await scanSource(ASTRO, '<p>{"Close"}{t("common.close")}{issue.title}</p>');
 		expect(found.map((v: { text: string }) => v.text)).toEqual(["Close"]);
+	});
+
+	it("rejects literal branches inside an Astro expression", async () => {
+		const found = await scanSource(ASTRO, '<button>{busy ? "Saving" : "Save"}</button>');
+		expect(found.map((v: { text: string }) => v.text)).toEqual(["Saving", "Save"]);
+		expect(found.every((v: { kind: string }) => v.kind === "text")).toBe(true);
+	});
+
+	it("rejects literal branches inside a user-facing Astro attribute", async () => {
+		const found = await scanSource(ASTRO, '<button aria-label={busy ? "Saving" : "Save"} />');
+		expect(found.map((v: { text: string }) => v.text)).toEqual(["Saving", "Save"]);
+		expect(found.every((v: { kind: string }) => v.kind === "attribute")).toBe(true);
+	});
+
+	it("scans markup inside an Astro conditional expression", async () => {
+		const found = await scanSource(ASTRO, "{ok && <button>Save</button>}");
+		expect(found.map((v: { text: string }) => v.text)).toEqual(["Save"]);
+	});
+
+	it("scans nested markup and literal branches in Astro expressions", async () => {
+		const found = await scanSource(
+			ASTRO,
+			'{ok ? <button>{busy ? "Saving" : "Save"}</button> : <span>Cancel</span>}'
+		);
+		expect(found.map((v: { text: string }) => v.text).sort()).toEqual(["Cancel", "Save", "Saving"]);
+	});
+
+	it("allows t(), user content and technical constants in Astro expressions", async () => {
+		const found = await scanSource(
+			ASTRO,
+			`<button aria-label={t("common.save")}>{t("common.save")}</button>
+			 <h1>{issue.title}</h1>
+			 <button aria-label={mode === "menu" ? t("common.close") : t("common.save")} />
+			 {ok && <button>{t("common.save")}</button>}`
+		);
+		expect(found).toEqual([]);
 	});
 
 	it("ignores inline script and style bodies", async () => {

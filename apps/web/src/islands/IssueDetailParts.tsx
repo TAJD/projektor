@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "preact/hooks";
-import { type MessageKey, t } from "../i18n";
+import { type MessageKey, messageRef, renderUiError, t, type UiError } from "../i18n";
 import { formatIssueRef, isValidIssueRef, normalizeIssueRef } from "../lib/issue-ref";
 import { parseStoryPoints } from "../lib/story-points";
 import { ApiError, apiFetch } from "../utils/api-client";
@@ -171,7 +171,7 @@ export function DeleteIssueButton({
 	const [confirming, setConfirming] = useState(false);
 	const menuRef = useRef<HTMLDivElement>(null);
 	const [menuOpen, setMenuOpen] = useState(false);
-	const [deleteError, setDeleteError] = useState<string | null>(null);
+	const [deleteError, setDeleteError] = useState<UiError | null>(null);
 
 	function goBack() {
 		window.location.href =
@@ -197,7 +197,7 @@ export function DeleteIssueButton({
 				goBack();
 				return;
 			}
-			setDeleteError(t("issueDetail.deleteFailed", { error: String(e) }));
+			setDeleteError(messageRef("issueDetail.deleteFailed", { error: String(e) }));
 		} finally {
 			setDeleting(false);
 		}
@@ -257,7 +257,7 @@ export function DeleteIssueButton({
 				onCancel={() => setConfirming(false)}
 			>
 				{t("issueDetail.deleteIrreversible")}
-				{deleteError && <FormError class="mt-2">{deleteError}</FormError>}
+				{deleteError && <FormError class="mt-2">{renderUiError(deleteError)}</FormError>}
 			</ConfirmDialog>
 		</div>
 	);
@@ -306,7 +306,7 @@ export function TitleSection({
 	const [editingTitle, setEditingTitle] = useState(false);
 	const [editTitle, setEditTitle] = useState("");
 	const [savingTitle, setSavingTitle] = useState(false);
-	const [saveTitleError, setSaveTitleError] = useState<string | null>(null);
+	const [saveTitleError, setSaveTitleError] = useState<UiError | null>(null);
 
 	function startEditTitle() {
 		setEditTitle(issue.title);
@@ -332,7 +332,7 @@ export function TitleSection({
 			await fetchIssue();
 			setEditingTitle(false);
 		} catch (e) {
-			setSaveTitleError(t("issueDetail.saveFailed", { error: String(e) }));
+			setSaveTitleError(messageRef("issueDetail.saveFailed", { error: String(e) }));
 		} finally {
 			setSavingTitle(false);
 		}
@@ -341,7 +341,7 @@ export function TitleSection({
 	if (editingTitle) {
 		return (
 			<div>
-				{saveTitleError && <FormError class="mb-2">{saveTitleError}</FormError>}
+				{saveTitleError && <FormError class="mb-2">{renderUiError(saveTitleError)}</FormError>}
 				<Input
 					type="text"
 					value={editTitle}
@@ -401,7 +401,7 @@ function useBodyEditor(
 	const [editingBody, setEditingBody] = useState(false);
 	const [editBody, setEditBody] = useState("");
 	const [savingBody, setSavingBody] = useState(false);
-	const [saveBodyError, setSaveBodyError] = useState<string | null>(null);
+	const [saveBodyError, setSaveBodyError] = useState<UiError | null>(null);
 	const key = draftKey(workspaceSlug, issueId, "body");
 	const [hasDraft, setHasDraft] = useState(false);
 	const bodyRef = useRef<HTMLDivElement>(null);
@@ -457,7 +457,7 @@ function useBodyEditor(
 			await fetchIssue();
 			setEditingBody(false);
 		} catch (e) {
-			setSaveBodyError(t("issueDetail.saveFailed", { error: String(e) }));
+			setSaveBodyError(messageRef("issueDetail.saveFailed", { error: String(e) }));
 		} finally {
 			setSavingBody(false);
 		}
@@ -558,7 +558,7 @@ export function BodySection({
 				)}
 			</div>
 
-			{saveBodyError && <FormError class="mb-2">{saveBodyError}</FormError>}
+			{saveBodyError && <FormError class="mb-2">{renderUiError(saveBodyError)}</FormError>}
 
 			{!editingBody && hasDraft && (
 				<p class="mb-3 text-sm text-text-muted">
@@ -723,8 +723,8 @@ function LinkForm({
 	setLinkFormType: (v: string) => void;
 	linkFormRef: string;
 	setLinkFormRef: (v: string) => void;
-	linkFormError: string | null;
-	setLinkFormError: (v: string | null) => void;
+	linkFormError: UiError | null;
+	setLinkFormError: (v: UiError | null) => void;
 	addingLink: boolean;
 	onAdd: () => void;
 	onCancel: () => void;
@@ -760,7 +760,7 @@ function LinkForm({
 			</Button>
 			{linkFormError && (
 				<FormError as="span" class="self-center">
-					{linkFormError}
+					{renderUiError(linkFormError)}
 				</FormError>
 			)}
 		</div>
@@ -787,7 +787,7 @@ export function RelationsSection({
 	const [linkFormType, setLinkFormType] = useState<string>("relates_to");
 	const [linkFormRef, setLinkFormRef] = useState("");
 	const [addingLink, setAddingLink] = useState(false);
-	const [linkFormError, setLinkFormError] = useState<string | null>(null);
+	const [linkFormError, setLinkFormError] = useState<UiError | null>(null);
 
 	const linksByType = (
 		["blocked_by", "blocks", "relates_to", "duplicates", "follows_from", "followed_by"] as const
@@ -805,11 +805,11 @@ export function RelationsSection({
 	async function addLink() {
 		const ref = normalizeIssueRef(linkFormRef);
 		if (!ref) {
-			setLinkFormError(t("issueDetail.linkError.empty"));
+			setLinkFormError(messageRef("issueDetail.linkError.empty"));
 			return;
 		}
 		if (!isValidIssueRef(ref)) {
-			setLinkFormError(t("issueDetail.linkError.format"));
+			setLinkFormError(messageRef("issueDetail.linkError.format"));
 			return;
 		}
 
@@ -820,7 +820,7 @@ export function RelationsSection({
 			try {
 				resolved = await apiFetch<{ id: string }>(`/api/issues/${ref}`, { workspaceSlug });
 			} catch {
-				setLinkFormError(t("issueDetail.linkError.notFound", { ref }));
+				setLinkFormError(messageRef("issueDetail.linkError.notFound", { ref }));
 				return;
 			}
 
@@ -1343,13 +1343,13 @@ function useAttachmentForms(
 	const links = useAttachmentLinks(issueId, workspaceSlug, resetForms, fetchAttachments);
 
 	// PROJ-876: a failed delete is shown, not swallowed.
-	const [deleteError, setDeleteError] = useState<string | null>(null);
+	const [deleteError, setDeleteError] = useState<UiError | null>(null);
 	async function deleteAttachment(attachmentId: string) {
 		setDeleteError(null);
 		try {
 			await apiFetch(`/api/files/${attachmentId}`, { workspaceSlug, method: "DELETE" });
 		} catch (e) {
-			setDeleteError(t("issueDetail.deleteAttachmentFailed", { error: String(e) }));
+			setDeleteError(messageRef("issueDetail.deleteAttachmentFailed", { error: String(e) }));
 			return;
 		}
 		await fetchAttachments();
@@ -1376,7 +1376,7 @@ export function AttachmentsSection({
 		<section class="mb-8">
 			<SectionDivider title={t("issueDetail.attachments", { count: attachments.length })} />
 
-			{deleteError && <FormError class="mb-2">{deleteError}</FormError>}
+			{deleteError && <FormError class="mb-2">{renderUiError(deleteError)}</FormError>}
 			{attachments.length > 0 && (
 				<div class="mb-4 flex flex-col gap-2">
 					{attachments.map((a) => (
@@ -1465,7 +1465,7 @@ function CommentItem({
 	workspaceSlug?: string;
 	isEditing: boolean;
 	editBody: string;
-	editError: string | null;
+	editError: UiError | null;
 	saving: boolean;
 	canModify: boolean;
 	onStartEdit: () => void;
@@ -1515,7 +1515,7 @@ function CommentItem({
 			</div>
 			{isEditing ? (
 				<div>
-					{editError && <FormError class="mb-2">{editError}</FormError>}
+					{editError && <FormError class="mb-2">{renderUiError(editError)}</FormError>}
 					{/* PROJ-1037: the markdown editor, so a pasted link becomes a card here too. */}
 					<div class="mb-2">
 						<MarkdownEditor
@@ -1555,7 +1555,7 @@ function useCommentEditing(
 	const [editingCommentId, setEditingCommentId] = useState<string | null>(null);
 	const [editCommentBody, setEditCommentBody] = useState("");
 	const [savingComment, setSavingComment] = useState(false);
-	const [editCommentError, setEditCommentError] = useState<string | null>(null);
+	const [editCommentError, setEditCommentError] = useState<UiError | null>(null);
 
 	function startEditComment(comment: Comment) {
 		setEditingCommentId(comment.id);
@@ -1580,7 +1580,7 @@ function useCommentEditing(
 			setEditingCommentId(null);
 			await fetchComments();
 		} catch (e) {
-			setEditCommentError(t("issueDetail.saveFailed", { error: String(e) }));
+			setEditCommentError(messageRef("issueDetail.saveFailed", { error: String(e) }));
 		} finally {
 			setSavingComment(false);
 		}
@@ -1625,7 +1625,7 @@ function useNewCommentForm(
 ) {
 	const [newComment, setNewComment] = useState("");
 	const [postingComment, setPostingComment] = useState(false);
-	const [commentError, setCommentError] = useState<string | null>(null);
+	const [commentError, setCommentError] = useState<UiError | null>(null);
 	const key = draftKey(workspaceSlug, issueId, "comment");
 
 	// Restore any unsent comment. Keyed on issueId so switching issues picks up that
@@ -1655,7 +1655,7 @@ function useNewCommentForm(
 			setNewComment("");
 			await fetchComments();
 		} catch (e) {
-			setCommentError(t("issueDetail.postCommentFailed", { error: String(e) }));
+			setCommentError(messageRef("issueDetail.postCommentFailed", { error: String(e) }));
 		} finally {
 			setPostingComment(false);
 		}
@@ -1727,7 +1727,7 @@ export function CommentsSection({
 			)}
 
 			<form onSubmit={submitComment}>
-				{commentError && <FormError class="mb-2">{commentError}</FormError>}
+				{commentError && <FormError class="mb-2">{renderUiError(commentError)}</FormError>}
 				{composing ? (
 					<>
 						{/* PROJ-1037: the markdown editor (16px text on phones, like the textarea it
@@ -1868,7 +1868,7 @@ function PointsField({
 	const [editingPoints, setEditingPoints] = useState(false);
 	const [pointsValue, setPointsValue] = useState("");
 	const [savingPoints, setSavingPoints] = useState(false);
-	const [pointsError, setPointsError] = useState<string | null>(null);
+	const [pointsError, setPointsError] = useState<UiError | null>(null);
 
 	function startEditPoints() {
 		setPointsValue(storyPointsValue);
@@ -1882,7 +1882,7 @@ function PointsField({
 		if (savingRef.current) return;
 		const parsed = parseStoryPoints(pointsValue);
 		if (pointsValue.trim() !== "" && parsed === null) {
-			setPointsError(t("issueDetail.pointsErrorInvalid"));
+			setPointsError(messageRef("issueDetail.pointsErrorInvalid"));
 			return;
 		}
 		setPointsError(null);
@@ -1897,7 +1897,7 @@ function PointsField({
 			setEditingPoints(false);
 			await fetchIssue();
 		} catch {
-			setPointsError(t("issueDetail.pointsErrorSave"));
+			setPointsError(messageRef("issueDetail.pointsErrorSave"));
 		} finally {
 			savingRef.current = false;
 			setSavingPoints(false);
@@ -1934,7 +1934,7 @@ function PointsField({
 				</span>
 				{pointsError && (
 					<FormError as="span" id="points-error">
-						{pointsError}
+						{renderUiError(pointsError)}
 					</FormError>
 				)}
 			</span>

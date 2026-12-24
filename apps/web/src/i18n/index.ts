@@ -14,7 +14,17 @@ export {
 	LOCALE_STORAGE_KEY,
 	normalizeLocaleCode,
 } from "./locales";
-export { clearDocumentTitle, refreshDocumentTitle, setDocumentTitle } from "./page-title";
+export type { DocumentMetaProperty } from "./page-title";
+export {
+	clearDocumentTitle,
+	initDocumentMetadata,
+	refreshDocumentMetadata,
+	refreshDocumentTitle,
+	resetDocumentMetadata,
+	setDocumentMetaText,
+	setDocumentTitle,
+	setDocumentTitleText,
+} from "./page-title";
 export type { MessageKey } from "./runtime";
 export {
 	formatNumber,
@@ -30,3 +40,9 @@ export {
 	translateInLocale,
 } from "./runtime";
 export type { MessageParams } from "./types";
+export {
+	type MessageRef,
+	messageRef,
+	renderUiError,
+	type UiError,
+} from "./ui-message";

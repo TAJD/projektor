@@ -1,6 +1,6 @@
 import { signal } from "@preact/signals";
 import { useEffect } from "preact/hooks";
-import { t } from "../i18n";
+import { messageRef, type UiError } from "../i18n";
 import { apiFetch } from "../utils/api-client";
 import {
 	fetchProjects,
@@ -22,7 +22,7 @@ export const URL_CANONICALISED = "projektor:url-canonicalised";
 
 export const currentProject = signal<ProjectSummary | null>(null);
 export const projectsList = signal<ProjectSummary[]>([]);
-export const projectError = signal<string | null>(null);
+export const projectError = signal<UiError | null>(null);
 export const projectReady = signal(false);
 
 let projectsPromise: Promise<ProjectSummary[]> | null = null;
@@ -60,7 +60,7 @@ export async function ensureProjectResolved(
 		currentProject.value = project;
 		projectError.value = error;
 	} catch {
-		projectError.value = t("shared.projectLoadFailed");
+		projectError.value = messageRef("shared.projectLoadFailed");
 	}
 	resolvedForHint.value = urlHint;
 	projectReady.value = true;
@@ -103,7 +103,7 @@ export function resolvedProjectId(
 	return project?.id ?? null;
 }
 
-export function resolvedProjectError(urlHint: string | null = readUrlProjectId()): string | null {
+export function resolvedProjectError(urlHint: string | null = readUrlProjectId()): UiError | null {
 	return urlHint === resolvedForHint.value ? projectError.value : null;
 }
 

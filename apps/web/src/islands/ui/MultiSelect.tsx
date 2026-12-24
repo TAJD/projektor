@@ -39,7 +39,12 @@ interface Props {
 	onCreate?: (text: string) => void;
 	/** Turns the filter text into the name offered for "Create"; defaults to trimming whitespace. */
 	normalizeCreate?: (text: string) => string;
-	/** The key two labels share when they are the same name; defaults to lower case. */
+	/**
+	 * The key two labels share when they are the same name. Used for both the
+	 * filter comparison and the Create-row deduplication; defaults to locale-aware
+	 * lower case. Tag callers pass the API's ASCII fold so "API" and "api" are the
+	 * same tag, while people search keeps Turkish casing.
+	 */
 	foldName?: (label: string) => string;
 	/** Longer filter text gets a hint instead of the "Create" row. */
 	maxCreateLength?: number;
@@ -57,16 +62,17 @@ const trimWhitespace = (s: string) => s.trim();
 function visibleRows(
 	options: SelectOption[],
 	query: string,
-	create: { normalize: (text: string) => string; fold: (label: string) => string } | null
+	fold: (label: string) => string,
+	create: { normalize: (text: string) => string } | null
 ): ReadonlyArray<Row> {
-	const q = localeLower(query.trim());
+	const q = fold(query.trim());
 	const rows: Row[] = options
-		.filter((o) => q === "" || localeLower(o.label).includes(q))
+		.filter((o) => q === "" || fold(o.label).includes(q))
 		.map((opt) => ({ kind: "option", opt }));
 	const text = create ? create.normalize(query) : "";
 	if (create && text !== "") {
-		const key = create.fold(text);
-		if (!options.some((o) => create.fold(o.label) === key)) rows.push({ kind: "create", text });
+		const key = fold(text);
+		if (!options.some((o) => fold(o.label) === key)) rows.push({ kind: "create", text });
 	}
 	return rows;
 }
@@ -99,7 +105,7 @@ export default function MultiSelect({
 	searchable = false,
 	onCreate,
 	normalizeCreate = trimWhitespace,
-	foldName = lowerName,
+	foldName,
 	maxCreateLength,
 	notice,
 	renderOption,
@@ -114,11 +120,13 @@ export default function MultiSelect({
 	const baseId = useId();
 	const pointerStart = useRef<{ x: number; y: number } | null>(null);
 	const dragged = useRef(false);
+	const fold = foldName ?? lowerName;
 
 	const allRows = visibleRows(
 		options,
 		searchable ? query : "",
-		searchable && onCreate ? { normalize: normalizeCreate, fold: foldName } : null
+		fold,
+		searchable && onCreate ? { normalize: normalizeCreate } : null
 	);
 	const rows = withinCreateLimit(allRows, maxCreateLength);
 	const status =

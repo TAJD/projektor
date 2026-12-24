@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "preact/hooks";
-import { t } from "../i18n";
+import { messageRef, renderUiError, t, type UiError } from "../i18n";
 import {
 	ensureProjectResolved,
 	projectsList,
@@ -341,7 +341,7 @@ function useCreateEpicForm(
 	const [createProjectId, setCreateProjectId] = useState("");
 	const [createPriority, setCreatePriority] = useState("medium");
 	const [submitting, setSubmitting] = useState(false);
-	const [createError, setCreateError] = useState<string | null>(null);
+	const [createError, setCreateError] = useState<UiError | null>(null);
 
 	function openCreate() {
 		setCreateProjectId(defaultCreateProjectId(projectId, projects));
@@ -370,7 +370,7 @@ function useCreateEpicForm(
 			setShowCreate(false);
 			await fetchEpics();
 		} catch (e) {
-			setCreateError(t("planning.epics.createFailed", { error: String(e) }));
+			setCreateError(messageRef("planning.epics.createFailed", { error: String(e) }));
 		} finally {
 			setSubmitting(false);
 		}
@@ -450,9 +450,9 @@ export default function EpicList({ workspaceSlug }: Props) {
 	const derivedStatuses = computeDerivedStatuses(epics);
 
 	if (redirecting) return null;
-	if (projectError) return <FormError>{projectError}</FormError>;
+	if (projectError) return <FormError>{renderUiError(projectError)}</FormError>;
 	if (!projectIdReady || loading) return <Loading />;
-	if (error) return <FormError>{error}</FormError>;
+	if (error) return <FormError>{renderUiError(error)}</FormError>;
 
 	return (
 		<div>
@@ -634,7 +634,7 @@ interface CreateEpicModalProps {
 	createPriority: string;
 	setCreatePriority: (v: string) => void;
 	submitting: boolean;
-	createError: string | null;
+	createError: UiError | null;
 	projects: ProjectMeta[];
 	submitCreate: (e: Event) => void;
 }
@@ -658,7 +658,7 @@ function CreateEpicModal({
 		<Dialog open={showCreate} onClose={close} ariaLabel={t("planning.epics.createDialogLabel")}>
 			<h2 class="section-title mb-5">{t("planning.epics.new")}</h2>
 
-			{createError && <FormError class="mb-3">{createError}</FormError>}
+			{createError && <FormError class="mb-3">{renderUiError(createError)}</FormError>}
 
 			<form onSubmit={submitCreate}>
 				<Field

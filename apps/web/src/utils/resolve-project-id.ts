@@ -1,4 +1,4 @@
-import { t } from "../i18n";
+import { messageRef, type UiError } from "../i18n";
 import { apiFetch, PROJECTS_PATH } from "./api-client";
 import { compareLocale } from "./locale-text";
 
@@ -10,7 +10,7 @@ export interface ProjectIdCandidate {
 export interface ResolveProjectIdResult<T extends ProjectIdCandidate> {
 	project: T | null;
 	projects: T[];
-	error: string | null;
+	error: UiError | null;
 }
 
 export function readUrlProjectId(): string | null {
@@ -43,14 +43,14 @@ export function matchProjectId<T extends ProjectIdCandidate>(
 	urlHint: string | null,
 	matches: (project: T, hint: string) => boolean = (p, hint) => p.id === hint,
 	updateUrl = true
-): { project: T | null; error: string | null } {
+): { project: T | null; error: UiError | null } {
 	if (urlHint) {
 		const matched = projects.find((p) => matches(p, urlHint)) ?? null;
 		if (matched) {
 			persistProjectId(matched.id, updateUrl);
 			return { project: matched, error: null };
 		}
-		return { project: null, error: t("shared.projectNotFound") };
+		return { project: null, error: messageRef("shared.projectNotFound") };
 	}
 	return { project: null, error: null };
 }
@@ -64,7 +64,7 @@ export async function resolveProjectId<T extends ProjectIdCandidate>(
 	try {
 		projects = await fetchProjects<T>(workspaceSlug);
 	} catch {
-		return { project: null, projects: [], error: t("shared.projectLoadFailed") };
+		return { project: null, projects: [], error: messageRef("shared.projectLoadFailed") };
 	}
 
 	const { project, error } = matchProjectId(projects, urlHint, matches);

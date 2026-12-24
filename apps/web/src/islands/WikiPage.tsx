@@ -1,6 +1,14 @@
 import { Fragment, type RefObject } from "preact";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
-import { formatNumber, setDocumentTitle, t } from "../i18n";
+import {
+	formatNumber,
+	messageRef,
+	renderUiError,
+	setDocumentMetaText,
+	setDocumentTitle,
+	t,
+	type UiError,
+} from "../i18n";
 import { formatDate, formatDateTime } from "../lib/date";
 import {
 	ensureProjectResolved,
@@ -344,7 +352,7 @@ function WikiVerifyControls({
 	hasVerificationSignal: boolean;
 	onVerify: () => void;
 	verifying: boolean;
-	verifyError: string | null;
+	verifyError: UiError | null;
 	isPublicViewer: boolean;
 }) {
 	return (
@@ -354,7 +362,7 @@ function WikiVerifyControls({
 					{verifying ? t("wiki.verifying") : t("wiki.verify")}
 				</Button>
 			)}
-			{verifyError && <FormError as="span">{verifyError}</FormError>}
+			{verifyError && <FormError as="span">{renderUiError(verifyError)}</FormError>}
 		</>
 	);
 }
@@ -369,7 +377,7 @@ function WikiMetadataCard({
 	page: WikiPageData;
 	onVerify: () => void;
 	verifying: boolean;
-	verifyError: string | null;
+	verifyError: UiError | null;
 	isPublicViewer: boolean;
 }) {
 	const hasMetadata =
@@ -1039,7 +1047,7 @@ function CreatePageForm({
 	title: string;
 	slug: string;
 	content: string;
-	error: string | null;
+	error: UiError | null;
 	saving: boolean;
 	templates: TemplateOption[];
 	templateSlug: string;
@@ -1061,7 +1069,7 @@ function CreatePageForm({
 			<h2 class="section-title mb-6">
 				{parentTitle ? t("wiki.newChildPage", { parent: parentTitle }) : t("wiki.newPage")}
 			</h2>
-			{error && <FormError class="mb-3">{error}</FormError>}
+			{error && <FormError class="mb-3">{renderUiError(error)}</FormError>}
 			<Field label={t("wiki.field.title")} htmlFor="create-title" required class="mb-4">
 				<Input
 					id="create-title"
@@ -1176,7 +1184,7 @@ function MovePageForm({
 	options: SelectOption[];
 	value: string;
 	saving: boolean;
-	error: string | null;
+	error: UiError | null;
 	onChange: (value: string) => void;
 	onSubmit: () => void;
 	onCancel: () => void;
@@ -1184,7 +1192,7 @@ function MovePageForm({
 	return (
 		<div class="mb-4 p-3 border border-border rounded-sm bg-surface">
 			<p class="m-0 mb-2 text-sm font-medium text-text-base">{t("wiki.moveToNewParent")}</p>
-			{error && <FormError class="mb-2">{error}</FormError>}
+			{error && <FormError class="mb-2">{renderUiError(error)}</FormError>}
 			<div class="flex flex-wrap gap-2 items-center">
 				<div class="min-w-[220px]">
 					<Select
@@ -1224,7 +1232,7 @@ export function MoveToProjectForm({
 	const [canMoveOut, setCanMoveOut] = useState(false);
 	const [targetId, setTargetId] = useState("");
 	const [saving, setSaving] = useState(false);
-	const [error, setError] = useState<string | null>(null);
+	const [error, setError] = useState<UiError | null>(null);
 
 	useEffect(() => {
 		const ws = encodeURIComponent(resolveWorkspaceSlug(workspaceSlug));
@@ -1247,7 +1255,7 @@ export function MoveToProjectForm({
 			})
 			.catch((e) => {
 				setProjects([]);
-				setError(t("wiki.loadProjectsFailed", { error: String(e) }));
+				setError(messageRef("wiki.loadProjectsFailed", { error: String(e) }));
 			});
 	}, [workspaceSlug, page.project_id]);
 
@@ -1267,7 +1275,9 @@ export function MoveToProjectForm({
 			const path = result?.url ?? `/wiki/${encodeURIComponent(page.slug)}`;
 			window.location.assign(`${path}?projectId=${encodeURIComponent(targetId)}`);
 		} catch (e) {
-			setError(t("wiki.moveFailed", { error: e instanceof ApiError ? e.detail : String(e) }));
+			setError(
+				messageRef("wiki.moveFailed", { error: e instanceof ApiError ? e.detail : String(e) })
+			);
 			setSaving(false);
 		}
 	}
@@ -1295,7 +1305,7 @@ export function MoveToProjectForm({
 		<div class="mb-4 p-3 border border-border rounded-sm bg-surface">
 			<p class="m-0 mb-1 text-sm font-medium text-text-base">{t("wiki.moveToProject")}</p>
 			<p class="m-0 mb-2 text-ui text-text-muted">{t("wiki.moveToProjectNote")}</p>
-			{error && <FormError class="mb-2">{error}</FormError>}
+			{error && <FormError class="mb-2">{renderUiError(error)}</FormError>}
 			{projects !== null && options.length === 0 && !error && (
 				<p class="m-0 mb-2 text-sm text-text-muted">{t("wiki.noOtherProjects")}</p>
 			)}
@@ -1542,7 +1552,7 @@ function WikiShareControl({ slug, workspaceSlug }: { slug: string; workspaceSlug
 }
 
 /** `at` is the revision being restored, or "delete". */
-type ActionError = { at: string; message: string };
+type ActionError = { at: string; message: UiError };
 
 function ArticleHeader({
 	editing,
@@ -1720,7 +1730,7 @@ function RevisionRow({
 	onRestore: (revision: WikiRevision) => void;
 	restoring: boolean;
 	editing: boolean;
-	error?: string;
+	error?: UiError;
 }) {
 	const [diffOpen, setDiffOpen] = useState(false);
 	const [diff, setDiff] = useState<string | null>(null);
@@ -1771,7 +1781,7 @@ function RevisionRow({
 					{restoring ? t("wiki.restoring") : t("wiki.restore")}
 				</Button>
 			</div>
-			{error && <FormError class="mt-2 mb-1">{error}</FormError>}
+			{error && <FormError class="mt-2 mb-1">{renderUiError(error)}</FormError>}
 			{revision.summary && <p class="mt-1 mb-0 italic">{revision.summary}</p>}
 			{diffOpen &&
 				(diffLoading ? (
@@ -1903,7 +1913,7 @@ function AttachmentUploadForm({
 }: {
 	uploadFile: File | null;
 	uploading: boolean;
-	uploadError: string | null;
+	uploadError: UiError | null;
 	onFileChange: (file: File | null) => void;
 	onUpload: () => void;
 	onCancel: () => void;
@@ -1928,7 +1938,7 @@ function AttachmentUploadForm({
 			</Button>
 			{uploadError && (
 				<FormError as="span" class="self-center">
-					{uploadError}
+					{renderUiError(uploadError)}
 				</FormError>
 			)}
 		</ButtonRow>
@@ -1955,7 +1965,7 @@ function AttachmentsPanel({
 	uploadFormOpen: boolean;
 	uploadFile: File | null;
 	uploading: boolean;
-	uploadError: string | null;
+	uploadError: UiError | null;
 	onToggleUploadForm: (open: boolean) => void;
 	onFileChange: (file: File | null) => void;
 	onUpload: () => void;
@@ -2027,18 +2037,18 @@ interface PageArticleProps {
 	// PROJ-489 (R7): the metadata header card's Verify button.
 	onVerify: () => void;
 	verifying: boolean;
-	verifyError: string | null;
+	verifyError: UiError | null;
 	moving: boolean;
 	moveOptions: SelectOption[];
 	moveTargetId: string;
 	moveSaving: boolean;
-	moveError: string | null;
+	moveError: UiError | null;
 	onStartMove: () => void;
 	onMoveTargetChange: (value: string) => void;
 	onSubmitMove: () => void;
 	onCancelMove: () => void;
 	latestRevision: WikiRevision | null;
-	saveError: string | null;
+	saveError: UiError | null;
 	// PROJ-797: set only after a 409 — rebases the user's text onto the current revision.
 	onOverwriteWithMine: (() => void) | null;
 	draftBanner: ServerDraft | null;
@@ -2061,7 +2071,7 @@ interface PageArticleProps {
 	uploadFormOpen: boolean;
 	uploadFile: File | null;
 	uploading: boolean;
-	uploadError: string | null;
+	uploadError: UiError | null;
 	onToggleUploadForm: (open: boolean) => void;
 	onFileChange: (file: File | null) => void;
 	onUpload: () => void;
@@ -2146,7 +2156,9 @@ function PageArticleMeta(
 				onDelete={props.onDelete}
 				isPublicViewer={isPublicViewer}
 			/>
-			{props.actionError?.at === "delete" && <FormError>{props.actionError.message}</FormError>}
+			{props.actionError?.at === "delete" && (
+				<FormError>{renderUiError(props.actionError.message)}</FormError>
+			)}
 
 			{!props.editing && (
 				<WikiMetadataCard
@@ -2196,7 +2208,7 @@ function PageArticleMeta(
 
 			{props.saveError && (
 				<FormError as="div" class="mb-3">
-					<p class="m-0">{props.saveError}</p>
+					<p class="m-0">{renderUiError(props.saveError)}</p>
 					{props.onOverwriteWithMine && (
 						<div class="mt-2 flex gap-2 flex-wrap items-center">
 							<Button variant="primary" onClick={props.onOverwriteWithMine}>
@@ -2323,7 +2335,7 @@ interface CreateFormProps {
 	title: string;
 	slug: string;
 	content: string;
-	error: string | null;
+	error: UiError | null;
 	saving: boolean;
 	templates: TemplateOption[];
 	templateSlug: string;
@@ -2793,16 +2805,6 @@ function useWikiPageData(workspaceSlug: string | undefined, slug: string) {
 	};
 }
 
-function setMetaTag(attr: "name" | "property", key: string, content: string) {
-	let el = document.head.querySelector<HTMLMetaElement>(`meta[${attr}="${key}"]`);
-	if (!el) {
-		el = document.createElement("meta");
-		el.setAttribute(attr, key);
-		document.head.appendChild(el);
-	}
-	el.setAttribute("content", content);
-}
-
 function excerptOf(content: string, maxLength = 200): string {
 	// PROJ-488: never let a page's frontmatter YAML become its og:description.
 	const plain = stripFrontmatter(content)
@@ -2820,10 +2822,9 @@ function useWikiPageMeta(page: WikiPageData | null) {
 	useEffect(() => {
 		if (!page) return;
 		setDocumentTitle("pages.wikiTitle", { title: page.title, brand: getBrandName() });
-		setMetaTag("property", "og:title", page.title);
-		setMetaTag("property", "og:description", excerptOf(page.content));
-		setMetaTag(
-			"property",
+		setDocumentMetaText("og:title", page.title);
+		setDocumentMetaText("og:description", excerptOf(page.content));
+		setDocumentMetaText(
 			"og:url",
 			`${window.location.origin}/wiki/${encodeURIComponent(page.slug)}`
 		);
@@ -3019,7 +3020,7 @@ function useWikiAttachments(workspaceSlug: string | undefined, page: WikiPageDat
 	const [uploadFormOpen, setUploadFormOpen] = useState(false);
 	const [uploadFile, setUploadFile] = useState<File | null>(null);
 	const [uploading, setUploading] = useState(false);
-	const [uploadError, setUploadError] = useState<string | null>(null);
+	const [uploadError, setUploadError] = useState<UiError | null>(null);
 
 	const fetchAttachments = useCallback(
 		async (pageId: string) => {
@@ -3073,7 +3074,7 @@ function useWikiAttachments(workspaceSlug: string | undefined, page: WikiPageDat
 			await apiFetch(`/api/files/${attachmentId}`, { workspaceSlug, method: "DELETE" });
 		} catch (e) {
 			setUploadFormOpen(true);
-			setUploadError(t("wiki.deleteAttachmentFailed", { error: String(e) }));
+			setUploadError(messageRef("wiki.deleteAttachmentFailed", { error: String(e) }));
 			return;
 		}
 		await fetchAttachments(page.id);
@@ -3306,11 +3307,11 @@ function isWikiSaveConflict(e: unknown): boolean {
 	return String(e).endsWith("failed: 409");
 }
 
-function wikiSaveErrorMessage(e: unknown): string {
+function wikiSaveErrorMessage(e: unknown): UiError {
 	if (isWikiSaveConflict(e)) {
-		return t("wiki.saveConflict");
+		return messageRef("wiki.saveConflict");
 	}
-	return t("wiki.saveFailed", { error: String(e) });
+	return messageRef("wiki.saveFailed", { error: String(e) });
 }
 
 function useWikiEditing(
@@ -3324,7 +3325,7 @@ function useWikiEditing(
 	const [editTitle, setEditTitle] = useState("");
 	const [editContent, setEditContent] = useState("");
 	const [saving, setSaving] = useState(false);
-	const [saveError, setSaveError] = useState<string | null>(null);
+	const [saveError, setSaveError] = useState<UiError | null>(null);
 	// PROJ-797: the last save hit a 409 (someone else saved first).
 	const [conflict, setConflict] = useState(false);
 	const [draftBanner, setDraftBanner] = useState<ServerDraft | null>(null);
@@ -3562,11 +3563,11 @@ function useWikiRestore(
 			await fetchRevisions(page.slug);
 		} catch (e) {
 			if (String(e).endsWith("failed: 409")) {
-				setActionError({ at: revision.id, message: t("wiki.restoreConflict") });
+				setActionError({ at: revision.id, message: messageRef("wiki.restoreConflict") });
 			} else {
 				setActionError({
 					at: revision.id,
-					message: t("wiki.restoreFailed", { error: String(e) }),
+					message: messageRef("wiki.restoreFailed", { error: String(e) }),
 				});
 			}
 		} finally {
@@ -3588,7 +3589,7 @@ function useMovePage(
 	const [moving, setMoving] = useState(false);
 	const [moveTargetId, setMoveTargetId] = useState("");
 	const [moveSaving, setMoveSaving] = useState(false);
-	const [moveError, setMoveError] = useState<string | null>(null);
+	const [moveError, setMoveError] = useState<UiError | null>(null);
 
 	function startMove() {
 		if (!page) return;
@@ -3616,7 +3617,7 @@ function useMovePage(
 			await fetchTree();
 			await fetchPage(page.slug);
 		} catch (e) {
-			setMoveError(t("wiki.moveFailed", { error: String(e) }));
+			setMoveError(messageRef("wiki.moveFailed", { error: String(e) }));
 		} finally {
 			setMoveSaving(false);
 		}
@@ -3643,7 +3644,7 @@ function useWikiVerify(
 	fetchPage: (s: string) => Promise<void>
 ) {
 	const [verifying, setVerifying] = useState(false);
-	const [verifyError, setVerifyError] = useState<string | null>(null);
+	const [verifyError, setVerifyError] = useState<UiError | null>(null);
 
 	async function verifyPage() {
 		if (!page) return;
@@ -3656,7 +3657,7 @@ function useWikiVerify(
 			});
 			await fetchPage(page.slug);
 		} catch (e) {
-			setVerifyError(t("wiki.verifyFailed", { error: String(e) }));
+			setVerifyError(messageRef("wiki.verifyFailed", { error: String(e) }));
 		} finally {
 			setVerifying(false);
 		}
@@ -3675,7 +3676,7 @@ function useCreatePageForm(
 	const [createSlug, setCreateSlug] = useState("");
 	const [createContent, setCreateContent] = useState("");
 	const [createParentId, setCreateParentId] = useState<string | null>(null);
-	const [createError, setCreateError] = useState<string | null>(null);
+	const [createError, setCreateError] = useState<UiError | null>(null);
 	const [createSaving, setCreateSaving] = useState(false);
 	const [slugManuallyEdited, setSlugManuallyEdited] = useState(false);
 	// PROJ-491 (R9): "" means no template selected — content is edited freely. Selecting a
@@ -3725,11 +3726,11 @@ function useCreatePageForm(
 
 	async function submitCreate(): Promise<string | undefined> {
 		if (!createTitle.trim()) {
-			setCreateError(t("wiki.titleRequired"));
+			setCreateError(messageRef("wiki.titleRequired"));
 			return;
 		}
 		if (!projectId) {
-			setCreateError(t("wiki.chooseProjectFirst"));
+			setCreateError(messageRef("wiki.chooseProjectFirst"));
 			return;
 		}
 		const finalSlug = createSlug.trim() || slugify(createTitle);
@@ -3752,7 +3753,7 @@ function useCreatePageForm(
 			await fetchTree();
 			return created.slug;
 		} catch (e) {
-			setCreateError(t("wiki.createFailed", { error: String(e) }));
+			setCreateError(messageRef("wiki.createFailed", { error: String(e) }));
 		} finally {
 			setCreateSaving(false);
 		}
@@ -3888,7 +3889,7 @@ function createWikiActions(
 		} catch (e) {
 			setActionError({
 				at: "delete",
-				message: t("wiki.deleteFailed", { error: String(e) }),
+				message: messageRef("wiki.deleteFailed", { error: String(e) }),
 			});
 		}
 	}
@@ -4235,7 +4236,7 @@ function buildCreateFormProps(
 		createTitle: string;
 		createSlug: string;
 		createContent: string;
-		createError: string | null;
+		createError: UiError | null;
 		createSaving: boolean;
 		templates: TemplateOption[];
 		createTemplateSlug: string;
@@ -4284,9 +4285,9 @@ function buildArticleProps(
 		deletePage: () => void;
 		onVerify: () => void;
 		verifying: boolean;
-		verifyError: string | null;
+		verifyError: UiError | null;
 		latestRevision: WikiRevision | null;
-		saveError: string | null;
+		saveError: UiError | null;
 		overwriteWithMine: (() => void) | null;
 		draftBanner: ServerDraft | null;
 		draftWarning: string | null;
@@ -4615,7 +4616,7 @@ function UndoToastView({ toast, onDismiss }: { toast: UndoToast | null; onDismis
 
 function UndoToastBar({ toast, onDismiss }: { toast: UndoToast; onDismiss: () => void }) {
 	const [undoing, setUndoing] = useState(false);
-	const [undoError, setUndoError] = useState<string | null>(null);
+	const [undoError, setUndoError] = useState<UiError | null>(null);
 	const [hovered, setHovered] = useState(false);
 	const [focusWithin, setFocusWithin] = useState(false);
 	// Don't pull the toast out from under someone who is reading it, reaching for Undo
@@ -4638,7 +4639,7 @@ function UndoToastBar({ toast, onDismiss }: { toast: UndoToast; onDismiss: () =>
 		try {
 			result = await current.undo();
 		} catch (e) {
-			setUndoError(t("wiki.undoFailed", { error: String(e) }));
+			setUndoError(messageRef("wiki.undoFailed", { error: String(e) }));
 			setUndoing(false);
 			return;
 		}
@@ -4665,7 +4666,7 @@ function UndoToastBar({ toast, onDismiss }: { toast: UndoToast; onDismiss: () =>
 				if (!(next instanceof Node) || !e.currentTarget.contains(next)) setFocusWithin(false);
 			}}
 		>
-			<span>{undoError ?? current.message}</span>
+			<span>{renderUiError(undoError) ?? current.message}</span>
 			{!undoError && (
 				<Button variant="outline" size="sm" onClick={handleUndo} disabled={undoing}>
 					{undoing ? t("wiki.undoing") : t("wiki.undo")}

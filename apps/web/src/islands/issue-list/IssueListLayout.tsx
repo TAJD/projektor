@@ -1,4 +1,4 @@
-import { t } from "../../i18n";
+import { renderUiError, t } from "../../i18n";
 import type { Issue } from "../board-utils";
 import { FormError } from "../ui/FormError";
 import CreateIssueModal from "./CreateIssueModal";
@@ -66,7 +66,7 @@ function IssueListTop({
 				issues={data.issues}
 			/>
 
-			{data.updateError && <FormError class="mb-2">{data.updateError}</FormError>}
+			{data.updateError && <FormError class="mb-2">{renderUiError(data.updateError)}</FormError>}
 
 			<Toolbar
 				searchQuery={search.searchQuery}
