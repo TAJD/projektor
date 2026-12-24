@@ -81,6 +81,18 @@ export default async function globalSetup(): Promise<void> {
 	// 1. Create workspace (auth: dev bypass on the server)
 	await post(`${base}/api/workspaces`, { name: "E2E Test Workspace", slug });
 
+	// The dev user is shared across specs. A fresh database may still need
+	// the optional display-name step before tests can interact with the page.
+	const me = (await wsGet(`${base}/auth/me`, slug)) as { needsDisplayName?: boolean };
+	if (me.needsDisplayName) {
+		const res = await fetch(`${base}/auth/me`, {
+			method: "PATCH",
+			headers: { "Content-Type": "application/json", "X-Workspace-Slug": slug },
+			body: JSON.stringify({ skip: true }),
+		});
+		if (!res.ok) throw new Error(`Could not skip the display-name prompt (HTTP ${res.status})`);
+	}
+
 	// 2. Workspace creation auto-seeds default task statuses, so read "todo" back.
 	const seededStatuses = (await wsGet(`${base}/api/task-statuses`, slug)) as Array<{
 		id: string;

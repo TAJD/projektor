@@ -3,7 +3,11 @@ import type { Env } from "@projektor/types";
 import { and, eq } from "drizzle-orm";
 import { setBounded } from "../lib/bounded-map";
 import { ConflictError } from "./errors";
-import { createWorkspace, deleteGroupRowsOfNonMember } from "./workspaces";
+import {
+	createWorkspace,
+	deleteDirectGrantsOfNonMember,
+	deleteGroupRowsOfNonMember,
+} from "./workspaces";
 
 // PROJ-436: an owner's explicit removeMember call is durable — provisioning must not
 // re-add a tombstoned (workspace, user) pair, even though ADMIN_EMAILS / AUTO_JOIN_ROLE /
@@ -115,8 +119,8 @@ function resolveDomainMapping(
 	return parseDomainMap(raw).get(email.slice(at + 1).toLowerCase()) ?? null;
 }
 
-// PROJ-1233: group rows left by an earlier removal must not give a new member old access.
-// Reads first so that an existing member costs no write.
+// PROJ-1233: group rows and direct project grants left by an earlier removal must not
+// give a new member old access. Reads first so that an existing member costs no write.
 async function joinWorkspace(
 	db: D1Database,
 	workspaceId: string,
@@ -131,6 +135,7 @@ async function joinWorkspace(
 	const now = Math.floor(Date.now() / 1000);
 	await db.batch([
 		deleteGroupRowsOfNonMember(db, workspaceId, userId),
+		deleteDirectGrantsOfNonMember(db, workspaceId, userId),
 		db
 			.prepare(
 				`INSERT INTO workspace_members (workspace_id, user_id, role, joined_at) VALUES (?, ?, ?, ?)
@@ -174,6 +179,7 @@ async function grantOwner(
 	const now = Math.floor(Date.now() / 1000);
 	await db.batch([
 		deleteGroupRowsOfNonMember(db, workspaceId, userId),
+		deleteDirectGrantsOfNonMember(db, workspaceId, userId),
 		db
 			.prepare(
 				`INSERT INTO workspace_members (workspace_id, user_id, role, joined_at) VALUES (?, ?, 'owner', ?)

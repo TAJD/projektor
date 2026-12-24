@@ -2,15 +2,19 @@ import type { WorkspaceBrand } from "@projektor/db";
 import { drizzle, schema } from "@projektor/db";
 import { buildMcpAddCommand } from "@projektor/types";
 import { and, asc, desc, eq, ne, or, sql } from "drizzle-orm";
+import { refusePublicCaller } from "../auth/public-viewer";
 import { IdSchema } from "../schemas/common";
 import {
 	CreateTokenSchema,
 	CreateWorkspaceSchema,
 	InviteMemberSchema,
+	UpdateMemberPermissionsSchema,
 	UpdateRoleSchema,
 	UpdateWorkspaceBrandSchema,
 	UpdateWorkspaceSchema,
 } from "../schemas/workspaces";
+import { canCreateProjects, isWorkspaceAdmin } from "./access";
+import { recordActivity } from "./activity";
 import { seedDefaultCustomFields } from "./custom-fields";
 import {
 	ConflictError,
@@ -34,13 +38,14 @@ async function sha256hex(s: string): Promise<string> {
 
 export async function listWorkspaces(db: D1Database, userId: string, onlyWorkspaceId?: string) {
 	const orm = drizzle(db, { schema });
-	return orm
+	const rows = await orm
 		.select({
 			id: schema.workspaces.id,
 			name: schema.workspaces.name,
 			slug: schema.workspaces.slug,
 			createdAt: schema.workspaces.createdAt,
 			role: schema.workspaceMembers.role,
+			canCreateProjects: schema.workspaceMembers.canCreateProjects,
 		})
 		.from(schema.workspaces)
 		.innerJoin(
@@ -54,6 +59,10 @@ export async function listWorkspaces(db: D1Database, userId: string, onlyWorkspa
 			)
 		)
 		.orderBy(asc(schema.workspaces.name));
+	return rows.map((row) => ({
+		...row,
+		canCreateProjects: isWorkspaceAdmin(row.role) || row.canCreateProjects,
+	}));
 }
 
 export async function createWorkspace(db: D1Database, userId: string, input: unknown) {
@@ -94,13 +103,19 @@ export async function getWorkspaceWithMembers(
 			name: schema.users.name,
 			avatarUrl: schema.users.avatarUrl,
 			role: schema.workspaceMembers.role,
+			canCreateProjects: schema.workspaceMembers.canCreateProjects,
 			joinedAt: schema.workspaceMembers.joinedAt,
 		})
 		.from(schema.workspaceMembers)
 		.innerJoin(schema.users, eq(schema.users.id, schema.workspaceMembers.userId))
 		.where(eq(schema.workspaceMembers.workspaceId, ctx.workspaceId))
 		.orderBy(asc(schema.workspaceMembers.joinedAt));
-	return { ...workspace, members, currentUserRole: ctx.role };
+	return {
+		...workspace,
+		members,
+		currentUserRole: ctx.role,
+		currentUserCanCreateProjects: await canCreateProjects(ctx),
+	};
 }
 
 export async function updateWorkspace(ctx: ServiceCtx, input: unknown) {
@@ -135,9 +150,13 @@ export async function inviteMember(ctx: ServiceCtx, input: unknown) {
 		.get();
 	if (!user) {
 		const newId = crypto.randomUUID();
-		await orm
-			.insert(schema.users)
-			.values({ id: newId, email, name: email.split("@")[0], createdAt: now });
+		await orm.insert(schema.users).values({
+			id: newId,
+			email,
+			name: email.split("@")[0],
+			nameSource: "fallback",
+			createdAt: now,
+		});
 		user = { id: newId };
 	}
 
@@ -168,6 +187,7 @@ export async function inviteMember(ctx: ServiceCtx, input: unknown) {
 	// Resolve any pending access request for this user in the same workspace.
 	await ctx.db.batch([
 		deleteGroupRowsOfNonMember(ctx.db, ctx.workspaceId, user.id),
+		deleteDirectGrantsOfNonMember(ctx.db, ctx.workspaceId, user.id),
 		ctx.db
 			.prepare(
 				"INSERT INTO workspace_members (workspace_id, user_id, role, joined_at) VALUES (?, ?, ?, ?)"
@@ -215,6 +235,19 @@ export function deleteGroupRowsOfNonMember(db: D1Database, workspaceId: string, 
 		.bind(userId, workspaceId);
 }
 
+// Direct project grants end with workspace membership, like group rows (PROJ-1226),
+// so a removed member cannot regain project access on re-invite.
+export function deleteDirectGrantsOfNonMember(db: D1Database, workspaceId: string, userId: string) {
+	return db
+		.prepare(
+			`DELETE FROM project_access_grants
+			 WHERE user_id = ?1
+			   AND project_id IN (SELECT id FROM projects WHERE workspace_id = ?2)
+			   AND NOT EXISTS (SELECT 1 FROM workspace_members WHERE workspace_id = ?2 AND user_id = ?1)`
+		)
+		.bind(userId, workspaceId);
+}
+
 // Workspace-scoped tokens only: a user-scoped token may serve other workspaces.
 function deleteTokensOfNonMember(ctx: ServiceCtx, userId: string) {
 	const theirs = `SELECT id FROM api_tokens
@@ -246,6 +279,7 @@ export async function removeMember(ctx: ServiceCtx, targetUserId: string) {
 	const [result] = await ctx.db.batch([
 		ctx.db.prepare(removal.sql).bind(...removal.params),
 		deleteGroupRowsOfNonMember(ctx.db, ctx.workspaceId, targetUserId),
+		deleteDirectGrantsOfNonMember(ctx.db, ctx.workspaceId, targetUserId),
 		...deleteTokensOfNonMember(ctx, targetUserId),
 	]);
 	if (result.meta.changes === 0 && (await orm.$count(schema.workspaceMembers, target)) > 0) {
@@ -293,6 +327,31 @@ export async function updateMemberRole(ctx: ServiceCtx, targetUserId: string, in
 		throw new ConflictError(LAST_OWNER);
 	}
 	await revalidateRealtimeAccess(ctx);
+	return { ok: true };
+}
+
+export async function updateMemberPermissions(
+	ctx: ServiceCtx,
+	targetUserId: string,
+	input: unknown
+) {
+	refusePublicCaller(ctx);
+	if (!isWorkspaceAdmin(ctx.role)) throw new ForbiddenError();
+	const parsed = UpdateMemberPermissionsSchema.safeParse(input);
+	if (!parsed.success) throw new ValidationError(parsed.error.flatten());
+	const orm = drizzle(ctx.db, { schema });
+	const target = memberRow(ctx, targetUserId);
+	const result = await orm
+		.update(schema.workspaceMembers)
+		.set({ canCreateProjects: parsed.data.canCreateProjects })
+		.where(target);
+	if (result.meta.changes === 0) throw new NotFoundError("Member not found");
+	await recordActivity(ctx, {
+		entityType: "workspace",
+		entityId: ctx.workspaceId,
+		action: "updated",
+		diff: { userId: targetUserId, canCreateProjects: parsed.data.canCreateProjects },
+	});
 	return { ok: true };
 }
 

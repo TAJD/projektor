@@ -29,6 +29,12 @@ export const UpdateRoleSchema = z.object({
 	role: RoleEnum.meta({ description: "New role to assign" }),
 });
 
+export const UpdateMemberPermissionsSchema = z.object({
+	canCreateProjects: z.boolean().meta({
+		description: "Allow this member to create projects in the workspace",
+	}),
+});
+
 export const CreateTokenSchema = z.object({
 	name: z.string().min(1).max(100),
 	scopes: z.array(ScopeSchema).min(1).default(["read", "write"]),

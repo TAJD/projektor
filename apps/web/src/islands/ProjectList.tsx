@@ -311,12 +311,15 @@ export default function ProjectList({ workspaceSlug }: { workspaceSlug?: string 
 
 	const gate = useAccessGate(workspaceSlug);
 	const isPublicViewer = usePublicViewer(workspaceSlug);
+	const canCreate = !isPublicViewer && gate.canCreateProjects;
 
 	const createForm = useProjectCreateForm(workspaceSlug, (p) =>
 		setProjects((prev) => [...prev, p])
 	);
 
-	if (gate.pending) return <AccessPending />;
+	// A delegated creator with no projects yet should get the empty state and the
+	// create action instead of the "access pending" panel.
+	if (gate.pending && !canCreate) return <AccessPending />;
 	if (loading) return <Loading text="Loading projects…" />;
 	if (error) return <FormError>Failed to load projects: {error}</FormError>;
 
@@ -328,16 +331,16 @@ export default function ProjectList({ workspaceSlug }: { workspaceSlug?: string 
 					<p class="text-xs text-text-muted m-0">
 						Read-only demo — projects can't be created here.
 					</p>
-				) : (
+				) : canCreate ? (
 					!createForm.formOpen && (
 						<Button type="button" variant="primary" onClick={createForm.open}>
 							<PlusIcon className="h-4 w-4" aria-hidden="true" /> New project
 						</Button>
 					)
-				)}
+				) : null}
 			</div>
 
-			{!isPublicViewer && createForm.formOpen && (
+			{canCreate && createForm.formOpen && (
 				<ProjectCreateForm
 					nameRef={createForm.nameRef}
 					formName={createForm.formName}

@@ -76,7 +76,7 @@ true, checked each time it's opened:
 
 - the issue still exists and its project isn't archived;
 - the person who created the link can still see the issue's project (they're still a
-  workspace member, and a workspace owner/admin or in a group with a grant on it).
+  workspace member, and a workspace owner/admin or hold a group or direct grant on it).
 
 Access is checked when the link is read, not by deleting links when access changes. So
 revoking a grant hides the link right away, and restoring the grant brings it back.

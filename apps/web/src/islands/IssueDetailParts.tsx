@@ -20,6 +20,7 @@ import type {
 } from "./issue-detail-helpers";
 import {
 	formatBytes,
+	formatCommentAttribution,
 	formatDate,
 	issueTagNames,
 	LINK_TYPE_LABELS,
@@ -1457,13 +1458,18 @@ function CommentItem({
 		void hydrateLinkCards(container, workspaceSlug);
 	}, [comment.body, isEditing, workspaceSlug]);
 
+	const attribution = formatCommentAttribution(comment);
+
 	return (
 		<div class="px-4 py-3 border border-border rounded-lg mb-3 bg-surface shadow-elevation-sm">
-			<div class="flex justify-between mb-[0.375rem]">
-				<span class="font-semibold text-sm text-text-base">
-					{comment.author_name || comment.author_email}
-				</span>
-				<div class="flex items-center gap-2">
+			<div class="flex justify-between gap-2 mb-[0.375rem]">
+				<div class="flex items-baseline flex-wrap gap-x-1.5 min-w-0">
+					<span class="font-semibold text-sm text-text-base">{attribution.primary}</span>
+					{attribution.onBehalfOf && (
+						<span class="text-xs text-text-muted">· on behalf of {attribution.onBehalfOf}</span>
+					)}
+				</div>
+				<div class="flex items-center gap-2 shrink-0">
 					<span class="text-xs text-text-muted" title={formatDate(comment.created_at)}>
 						{relativeTime(comment.created_at)}
 					</span>
