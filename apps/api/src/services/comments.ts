@@ -1,5 +1,5 @@
 import { drizzle, schema } from "@projektor/db";
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, sql } from "drizzle-orm";
 import {
 	AddCommentSchema,
 	DeleteCommentSchema,
@@ -47,7 +47,11 @@ async function assertIssueAccess(
 	return issue.projectId;
 }
 
-export async function listComments(ctx: ServiceCtx, input: unknown): Promise<CommentRow[]> {
+export async function listComments(
+	ctx: ServiceCtx,
+	input: unknown,
+	options: Readonly<{ tail?: number }> = {}
+): Promise<CommentRow[]> {
 	const parsed = ListCommentsSchema.safeParse(input);
 	if (!parsed.success) throw new ValidationError(parsed.error.flatten());
 	const issueId = await resolveIssueIdParam(ctx, parsed.data.issueId);
@@ -55,7 +59,7 @@ export async function listComments(ctx: ServiceCtx, input: unknown): Promise<Com
 	await assertIssueAccess(ctx, issueId, "read");
 
 	const orm = drizzle(ctx.db, { schema });
-	const rows = await orm
+	const query = orm
 		.select({
 			id: schema.issueComments.id,
 			body: schema.issueComments.body,
@@ -76,10 +80,20 @@ export async function listComments(ctx: ServiceCtx, input: unknown): Promise<Com
 		})
 		.from(schema.issueComments)
 		.innerJoin(schema.users, eq(schema.issueComments.authorId, schema.users.id))
-		.where(eq(schema.issueComments.issueId, issueId))
-		// rowid breaks same-second ties in insertion order, so the order is stable across
-		// calls — MCP list_comments pages by offset (PROJ-1053).
-		.orderBy(asc(schema.issueComments.createdAt), sql`${schema.issueComments}.rowid`);
+		.where(eq(schema.issueComments.issueId, issueId));
+	// rowid breaks same-second ties in insertion order, so the order is stable across calls —
+	// MCP list_comments pages by offset (PROJ-1053). `options.tail` is internal (the MCP
+	// comments resource): reverse that same order and fetch at most `tail` newest rows from
+	// SQL, still returned oldest-first. The public list_comments tool pages the whole thread
+	// by offset and never sets it, so its behavior is unchanged.
+	const rows =
+		options.tail === undefined
+			? await query.orderBy(asc(schema.issueComments.createdAt), sql`${schema.issueComments}.rowid`)
+			: (
+					await query
+						.orderBy(desc(schema.issueComments.createdAt), sql`${schema.issueComments}.rowid DESC`)
+						.limit(options.tail)
+				).reverse();
 
 	// Most comments have no session; leave the key out instead of sending a null per row.
 	return rows.map(({ agent_session_id, ...row }) =>

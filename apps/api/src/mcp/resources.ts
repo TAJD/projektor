@@ -1,6 +1,6 @@
 import { listComments } from "../services/comments";
 import { NotFoundError } from "../services/errors";
-import { getIssue, listIssues } from "../services/issues";
+import { getIssuesBatch, listIssues } from "../services/issues";
 import type { ServiceCtx } from "../services/types";
 
 // Read-only MCP resources for following one issue without polling its whole project.
@@ -23,6 +23,10 @@ const RESOURCE_URI_PATTERN = /^projektor:\/\/projects\/([^/]+)\/issues\/([^/]+)(
 
 const ISSUE_TEMPLATE = "projektor://projects/{projectId}/issues/{issueId}";
 const COMMENTS_TEMPLATE = "projektor://projects/{projectId}/issues/{issueId}/comments";
+
+// get_issues accepts at most 50 ids per call; a listen request can name at most 50 URIs, so
+// one chunk is the normal case. The chunk keeps a caller that bypasses the limit correct.
+const VISIBILITY_BATCH_SIZE = 50;
 
 // A large thread is not returned whole: the resource gives the most recent comments and
 // the existing list_comments tool remains the way to page the full history.
@@ -148,13 +152,19 @@ interface CommentRow {
 
 async function loadVisibleIssue(
 	ctx: ServiceCtx,
-	ref: Pick<ResourceRef, "projectId" | "issueId" | "uri">
+	ref: Pick<ResourceRef, "projectId" | "issueId" | "uri">,
+	opts: Readonly<{ includeAssignees?: boolean }> = {}
 ): Promise<Record<string, unknown>> {
-	const issue = await getIssue(ctx, { id: ref.issueId });
+	const { items } = await getIssuesBatch(
+		ctx,
+		{ ids: [ref.issueId] },
+		{ resource: true, ...(opts.includeAssignees ? { includeAssignees: true } : {}) }
+	);
+	const issue = items.find((item) => item.id === ref.issueId);
 	// The URI names the project; an issue from another project must not be readable
 	// through a guessed URI.
-	if (issue.project_id !== ref.projectId) throw resourceNotFound(ref.uri);
-	return issue as Record<string, unknown>;
+	if (!issue || issue.project_id !== ref.projectId) throw resourceNotFound(ref.uri);
+	return issue;
 }
 
 export async function readResource(
@@ -163,7 +173,7 @@ export async function readResource(
 ): Promise<{ contents: Array<{ uri: string; mimeType: string; text: string }> }> {
 	const ref = parseResourceUri(uri);
 	if (!ref) throw resourceNotFound(uri);
-	const issue = await loadVisibleIssue(ctx, ref);
+	const issue = await loadVisibleIssue(ctx, ref, { includeAssignees: ref.kind === "issue" });
 
 	if (ref.kind === "issue") {
 		const payload = {
@@ -177,7 +187,11 @@ export async function readResource(
 		};
 	}
 
-	const rows = (await listComments(ctx, { issueId: ref.issueId })) as unknown as CommentRow[];
+	const rows = (await listComments(
+		ctx,
+		{ issueId: ref.issueId },
+		{ tail: MAX_COMMENTS_IN_RESOURCE + 1 }
+	)) as unknown as CommentRow[];
 	const truncated = rows.length > MAX_COMMENTS_IN_RESOURCE;
 	const visibleRows = truncated ? rows.slice(-MAX_COMMENTS_IN_RESOURCE) : rows;
 	const comments = visibleRows.map((row) => ({
@@ -209,17 +223,51 @@ export async function readResource(
 }
 
 /**
+ * Resolve a batch of URIs for subscription acknowledgement: malformed or unreadable URIs
+ * are dropped, first-seen order is preserved, and duplicate URIs are collapsed. Each
+ * distinct issue is validated once, in batches of up to 50 via the same service query a
+ * single get_issue uses for visibility, so a 50-URI (25-issue) listen costs one D1 round
+ * trip instead of two full issue reads per URI.
+ */
+export async function visibleResources(
+	ctx: ServiceCtx,
+	uris: readonly string[]
+): Promise<ResourceRef[]> {
+	const seen = new Set<string>();
+	const refs: ResourceRef[] = [];
+	for (const uri of uris) {
+		if (seen.has(uri)) continue;
+		seen.add(uri);
+		const ref = parseResourceUri(uri);
+		if (ref) refs.push(ref);
+	}
+	if (refs.length === 0) return [];
+
+	const visibleProjectByIssue = new Map<string, string>();
+	const issueIds = [...new Set(refs.map((ref) => ref.issueId))];
+	for (let i = 0; i < issueIds.length; i += VISIBILITY_BATCH_SIZE) {
+		const { items } = await getIssuesBatch(
+			ctx,
+			{ ids: issueIds.slice(i, i + VISIBILITY_BATCH_SIZE) },
+			{ resource: true }
+		);
+		for (const item of items) {
+			const id = item.id;
+			const projectId = item.project_id;
+			if (typeof id === "string" && typeof projectId === "string") {
+				visibleProjectByIssue.set(id, projectId);
+			}
+		}
+	}
+	return refs.filter((ref) => visibleProjectByIssue.get(ref.issueId) === ref.projectId);
+}
+
+/**
  * Resolve a URI for subscription acknowledgement: null when it is malformed or its
  * issue is not readable by this caller. Used at stream open; each later read rechecks
  * access, so a stale acknowledgement cannot leak data.
  */
 export async function visibleResource(ctx: ServiceCtx, uri: string): Promise<ResourceRef | null> {
-	const ref = parseResourceUri(uri);
-	if (!ref) return null;
-	try {
-		await loadVisibleIssue(ctx, ref);
-		return ref;
-	} catch {
-		return null;
-	}
+	const [ref] = await visibleResources(ctx, [uri]);
+	return ref ?? null;
 }

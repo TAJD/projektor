@@ -96,6 +96,7 @@ import m0091 from "../../../../packages/db/migrations/0091_sprint_number.sql?raw
 import m0092 from "../../../../packages/db/migrations/0092_feedback_linked_issue_idx.sql?raw";
 import m0093 from "../../../../packages/db/migrations/0093_project_views.sql?raw";
 import m0094 from "../../../../packages/db/migrations/0094_agent_session_user.sql?raw";
+import m0095 from "../../../../packages/db/migrations/0095_issue_comments_created_idx.sql?raw";
 
 export const MIGRATIONS = [
 	m0000,
@@ -194,4 +195,5 @@ export const MIGRATIONS = [
 	m0092,
 	m0093,
 	m0094,
+	m0095,
 ];
