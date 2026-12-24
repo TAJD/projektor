@@ -370,11 +370,11 @@ export async function createProject(ctx: ServiceCtx, input: unknown) {
 				now,
 				now
 			),
-		...defaultWikiTemplateStatements(ctx.db, ctx.workspaceId, { id, key }, ctx.userId),
 	];
 	// Orphan workspace pages belong to the workspace, not to a delegated creator's project.
 	// Only a workspace admin may hand them over; a delegated admin must not gain pages they
-	// could not see before (PROJ-604 review).
+	// could not see before (PROJ-604 review). This runs before the template statements so
+	// an adopting admin keeps the unsuffixed template slugs.
 	if (isWorkspaceAdmin(ctx.role)) {
 		statements.push(
 			ctx.db
@@ -384,6 +384,9 @@ export async function createProject(ctx: ServiceCtx, input: unknown) {
 				.bind(id, ctx.workspaceId)
 		);
 	}
+	statements.push(
+		...defaultWikiTemplateStatements(ctx.db, ctx.workspaceId, { id, key }, ctx.userId)
+	);
 	// Delegated creators get an explicit admin grant on the new project, written in the
 	// same batch as the project row so a failed creation can never leave a stray grant
 	// (or a project the creator cannot see). Workspace admins already bypass grants.
