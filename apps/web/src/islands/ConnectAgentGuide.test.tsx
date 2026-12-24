@@ -166,13 +166,38 @@ describe("ConnectAgentGuide", () => {
 		expect(screen.queryByText(/\(yet\)/i)).toBeNull();
 	});
 
-	it("shows the verified ChatGPT Plugins walkthrough", async () => {
+	it("shows a concise verified ChatGPT Plugins walkthrough", async () => {
 		stubFetch();
 		render(<ConnectAgentGuide workspaceSlug="my-ws" />);
 		expect(await screen.findByText(/Add custom MCP server/i)).toBeTruthy();
-		expect(screen.getByText(/Client ID Metadata Document \(CIMD\)/i)).toBeTruthy();
-		expect(screen.getByText(/description of the client that ChatGPT hosts at a URL/i)).toBeTruthy();
-		expect(screen.getByText(/role-based access control \(RBAC\)/i)).toBeTruthy();
 		expect(screen.getByText(/Create as a plugin/i)).toBeTruthy();
+		expect(screen.queryByText(/CIMD|RBAC|Client ID Metadata Document/i)).toBeNull();
+	});
+
+	it("shows the Codex CLI walkthrough as not verified", async () => {
+		stubFetch();
+		render(<ConnectAgentGuide workspaceSlug="my-ws" />);
+		const summary = await screen.findByText(/Codex CLI \(not verified\)/i);
+		const codex = summary.closest("details") as HTMLDetailsElement;
+		expect(within(codex).getByText(/codex mcp add projektor --url/)).toBeTruthy();
+		expect(within(codex).getByText(/codex mcp login projektor/)).toBeTruthy();
+		expect(within(codex).getByText(/--bearer-token-env-var/)).toBeTruthy();
+		expect(within(codex).getByText(/bearer_token_env_var/)).toBeTruthy();
+		expect(within(codex).getByText("/mcp")).toBeTruthy();
+		expect(within(codex).getByText(/has not been checked against projektor/i)).toBeTruthy();
+	});
+
+	it("shows the Antigravity CLI walkthrough as not verified", async () => {
+		stubFetch();
+		render(<ConnectAgentGuide workspaceSlug="my-ws" />);
+		const summary = await screen.findByText(/Antigravity CLI \(not verified\)/i);
+		const antigravity = summary.closest("details") as HTMLDetailsElement;
+		expect(within(antigravity).getByText(/agy mcp add --type http projektor/)).toBeTruthy();
+		expect(within(antigravity).getByText(/\[Auth Needed\]/)).toBeTruthy();
+		expect(within(antigravity).getByText("Authenticate")).toBeTruthy();
+		expect(within(antigravity).getByText(/-H "Authorization: Bearer/)).toBeTruthy();
+		expect(within(antigravity).getByText(/~\/\.gemini\/config\/mcp_config\.json/)).toBeTruthy();
+		expect(within(antigravity).getByText(/agy mcp list/)).toBeTruthy();
+		expect(within(antigravity).getByText(/has not been checked against projektor/i)).toBeTruthy();
 	});
 });

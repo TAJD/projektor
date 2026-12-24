@@ -74,19 +74,74 @@ function VerifiedClientExamples() {
 				<li>
 					<strong>ChatGPT:</strong> on Business or Enterprise/Edu on the web, open{" "}
 					<strong>Plugins</strong> and select <strong>+ → Add custom MCP server</strong>. Enter a
-					name, put the server URL under <strong>Connection</strong>, and choose OAuth — ChatGPT
-					identifies itself with a Client ID Metadata Document (CIMD), a description of the client
-					that ChatGPT hosts at a URL and uses as its client ID. Accept the risk warning, select{" "}
-					<strong>Create as a plugin</strong>, and review the discovered tools. Install the plugin
-					and type <code>@</code> in a new chat to select it. On older accounts the flow is{" "}
-					<strong>Settings → Apps → Create</strong>. On Business only admins and owners can create
-					one; Enterprise/Edu admins can delegate that permission to other people with role-based
-					access control (RBAC).
+					name, put the server URL under <strong>Connection</strong>, and choose OAuth. Accept the
+					risk warning, select <strong>Create as a plugin</strong>, and review the discovered tools.
+					Install the plugin and type <code>@</code> in a new chat to select it. On Business only
+					admins and owners can create one; older accounts use{" "}
+					<strong>Settings → Apps → Create</strong>.
 				</li>
 			</ul>
 			<p class={OPTIONAL_TEXT_CLASS}>
 				These three walkthroughs were checked against projektor. Everything else follows the three
 				steps above.
+			</p>
+		</details>
+	);
+}
+
+function CodexExample() {
+	return (
+		<details class={DETAILS_CLASS}>
+			<summary class={DETAILS_SUMMARY_CLASS}>Codex CLI (not verified)</summary>
+			<ol class="m-0 mt-2 pl-5 list-decimal text-sm text-text-base [&>li]:mb-1.5">
+				<li>
+					Add the server: <code>codex mcp add projektor --url "&lt;MCP URL&gt;"</code>.
+				</li>
+				<li>
+					For OAuth, run <code>codex mcp login projektor</code>. To use a scoped workspace API token
+					instead, pass <code>--bearer-token-env-var &lt;ENV_VAR&gt;</code> to{" "}
+					<code>codex mcp add</code> or set <code>bearer_token_env_var</code> in{" "}
+					<code>~/.codex/config.toml</code>.
+				</li>
+				<li>
+					In the Codex TUI, type <code>/mcp</code> to check the connection.
+				</li>
+			</ol>
+			<p class={OPTIONAL_TEXT_CLASS}>
+				This walkthrough follows the Codex CLI MCP documentation and has not been checked against
+				projektor.
+			</p>
+		</details>
+	);
+}
+
+function AntigravityExample() {
+	return (
+		<details class={DETAILS_CLASS}>
+			<summary class={DETAILS_SUMMARY_CLASS}>Antigravity CLI (not verified)</summary>
+			<ol class="m-0 mt-2 pl-5 list-decimal text-sm text-text-base [&>li]:mb-1.5">
+				<li>
+					Add the remote server: <code>agy mcp add --type http projektor "&lt;MCP URL&gt;"</code>.
+					The URL is auto-detected if it starts with <code>http(s)</code>; <code>--type http</code>{" "}
+					makes the transport explicit.
+				</li>
+				<li>
+					For OAuth, open <code>/mcp</code> in Antigravity CLI, select the server marked{" "}
+					<code>[Auth Needed]</code>, press Enter, and choose <strong>Authenticate</strong>.
+				</li>
+				<li>
+					To use a scoped workspace API token or custom header instead, pass{" "}
+					<code>-H "Authorization: Bearer &lt;token&gt;"</code> to <code>agy mcp add</code>, or set{" "}
+					<code>serverUrl</code> (or <code>url</code>) and <code>headers</code> under{" "}
+					<code>mcpServers.&lt;name&gt;</code> in <code>~/.gemini/config/mcp_config.json</code>.
+				</li>
+				<li>
+					Check the connection with <code>agy mcp list</code> or <code>/mcp</code>.
+				</li>
+			</ol>
+			<p class={OPTIONAL_TEXT_CLASS}>
+				This walkthrough follows the Antigravity MCP documentation and has not been checked against
+				projektor.
 			</p>
 		</details>
 	);
@@ -208,6 +263,8 @@ export default function ConnectAgentGuide({ workspaceSlug: propWorkspaceSlug }: 
 				What you can see and do is automatically scoped to your workspace role and group access.
 			</p>
 			<VerifiedClientExamples />
+			<CodexExample />
+			<AntigravityExample />
 			<OtherClientNote />
 		</div>
 	);
