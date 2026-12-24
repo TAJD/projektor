@@ -370,11 +370,20 @@ export async function createProject(ctx: ServiceCtx, input: unknown) {
 				now,
 				now
 			),
-		ctx.db
-			.prepare("UPDATE wiki_pages SET project_id = ? WHERE workspace_id = ? AND project_id IS NULL")
-			.bind(id, ctx.workspaceId),
 		...defaultWikiTemplateStatements(ctx.db, ctx.workspaceId, { id, key }, ctx.userId),
 	];
+	// Orphan workspace pages belong to the workspace, not to a delegated creator's project.
+	// Only a workspace admin may hand them over; a delegated admin must not gain pages they
+	// could not see before (PROJ-604 review).
+	if (isWorkspaceAdmin(ctx.role)) {
+		statements.push(
+			ctx.db
+				.prepare(
+					"UPDATE wiki_pages SET project_id = ? WHERE workspace_id = ? AND project_id IS NULL"
+				)
+				.bind(id, ctx.workspaceId)
+		);
+	}
 	// Delegated creators get an explicit admin grant on the new project, written in the
 	// same batch as the project row so a failed creation can never leave a stray grant
 	// (or a project the creator cannot see). Workspace admins already bypass grants.

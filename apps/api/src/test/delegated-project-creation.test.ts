@@ -66,6 +66,20 @@ async function rest(
 	});
 }
 
+async function seedOrphanWikiPage(workspaceId: string, authorId: string) {
+	const id = crypto.randomUUID();
+	const now = Math.floor(Date.now() / 1000);
+	await env.DB.prepare(
+		`INSERT INTO wiki_pages
+			(id, workspace_id, project_id, slug, title, content, created_by_id, updated_by_id,
+			 created_at, updated_at, tags, owners, is_template)
+		 VALUES (?, ?, NULL, ?, 'Workspace page', '', ?, ?, ?, ?, '[]', '[]', 0)`
+	)
+		.bind(id, workspaceId, `orphan-${id.slice(0, 8)}`, authorId, authorId, now, now)
+		.run();
+	return { id };
+}
+
 describe("delegated project creation", () => {
 	let roles: Awaited<ReturnType<typeof seedWorkspaceRoles>>;
 	let slug: string;
@@ -242,6 +256,32 @@ describe("delegated project creation", () => {
 			.bind(workspaceId)
 			.first<{ n: number }>();
 		expect(groupCount?.n).toBe(0);
+	});
+
+	it("does not hand orphan workspace wiki pages to a delegated creator", async () => {
+		const page = await seedOrphanWikiPage(workspaceId, roles.owner.user.id);
+		const projectIdOfPage = async () =>
+			(
+				await env.DB.prepare("SELECT project_id FROM wiki_pages WHERE id = ?")
+					.bind(page.id)
+					.first<{ project_id: string | null }>()
+			)?.project_id ?? null;
+
+		expect((await setCapability(roles.member.user.id, true, admin.headers)).status).toBe(200);
+		const delegated = await rest("POST", "/api/projects", memberHeaders, {
+			name: "Delegated Project",
+			key: "DELE",
+		});
+		expect(delegated.status).toBe(201);
+		expect(await projectIdOfPage()).toBeNull();
+
+		const adminCreated = await rest("POST", "/api/projects", ownerHeaders, {
+			name: "Admin Project",
+			key: "ADMI",
+		});
+		expect(adminCreated.status).toBe(201);
+		const adminProject = (await adminCreated.json()) as { id: string };
+		expect(await projectIdOfPage()).toBe(adminProject.id);
 	});
 
 	it("supports creation and listing through MCP for a delegated member", async () => {
