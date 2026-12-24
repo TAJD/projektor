@@ -416,13 +416,14 @@ The playbooks are also exposed as MCP prompts (for example `epic-goal`, argument
 Two read-only resources expose one issue without a tool call:
 
 - `projektor://projects/<projectId>/issues/<issueId>` — issue state (status, assignees, priority and timestamps)
-- `projektor://projects/<projectId>/issues/<issueId>/comments` — the comment thread, oldest first
+- `projektor://projects/<projectId>/issues/<issueId>/comments` — the most recent 100 comments, oldest first; the payload sets `truncated: true` when older comments exist (use `list_comments` to page the full thread)
 
 `resources/list` pages through the issues you can see, `resources/templates/list`
 advertises both templates, and `resources/read` applies the same project access check as
 the issue and comment read tools. An unreadable or unknown URI answers
 `Resource not found`, so existence is not leaked. A read payload includes `viewer` (your
-user id) and a `cursor` you can save.
+user id) and a `cursor` you can save. Resources and subscriptions require the
+credential's `read` scope.
 
 To wait without polling, send a 2026-07-28 `subscriptions/listen` request with the URIs in
 `notifications.resourceSubscriptions` (headers:
@@ -449,12 +450,17 @@ The response is an SSE stream. It first sends
 carries only the URI: call `resources/read` to get the new state. Reconcile against your
 saved cursor, ignore comments whose `authorId` equals your `viewer`, and discard duplicate
 comment ids. After a disconnect, open a new `subscriptions/listen` request and read from
-the saved cursor; there is no server-side replay.
+the saved cursor; there is no server-side replay. A listen request accepts at most 50
+URIs (each up to 512 characters). Each credential may hold at most 50 subscription
+streams per workspace, and a stream ends after at most 30 minutes; clients reconnect from
+their cursor after either limit.
 
 Subscriptions need the opt-in `WORKSPACE_HUB` realtime binding. Without it,
 `resources/read` still works, `server/discover` does not advertise `subscribe`, and a
 listen request acknowledges no resources and ends so clients fall back to polling.
-Waiting is read-only: it does not renew issue leases or agent-session heartbeats.
+Anonymous visitors on a `PUBLIC_READ_ONLY` instance cannot open subscription streams and
+keep polling. Waiting is read-only: it does not renew issue leases or agent-session
+heartbeats.
 
 ### tools/call
 

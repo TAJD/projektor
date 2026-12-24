@@ -1,4 +1,6 @@
 import type { RealtimeEvent } from "@projektor/types";
+import { isPublicCaller } from "../auth/public-viewer";
+import { MAX_MCP_SUBSCRIPTIONS_PER_CREDENTIAL } from "../realtime/workspace-hub";
 import type { ServiceCtx } from "../services/types";
 import { type ResourceRef, visibleResource } from "./resources";
 
@@ -19,6 +21,12 @@ const INTERNAL_TOKEN_ID_HEADER = "X-Internal-Token-Id";
 
 const SUBSCRIPTION_ID_META = "io.modelcontextprotocol/subscriptionId";
 const SERVER_INFO_META = "io.modelcontextprotocol/serverInfo";
+
+// Bound the work one listen request can make the server do, and how long a single SSE
+// stream may stay open. Clients reconnect from their saved cursor when a stream ends.
+export const MAX_RESOURCE_SUBSCRIPTIONS = 50;
+export const MAX_RESOURCE_URI_LENGTH = 512;
+export const MAX_LISTEN_DURATION_MS = 30 * 60 * 1000;
 
 const EVENT_TYPES_BY_KIND: Record<ResourceRef["kind"], string[]> = {
 	comments: ["comment.*"],
@@ -53,6 +61,18 @@ export function parseListenParams(params: unknown): ListenParamsResult {
 			return {
 				ok: false,
 				message: "params.notifications.resourceSubscriptions must be an array of strings",
+			};
+		}
+		if (raw.length > MAX_RESOURCE_SUBSCRIPTIONS) {
+			return {
+				ok: false,
+				message: `params.notifications.resourceSubscriptions supports at most ${MAX_RESOURCE_SUBSCRIPTIONS} URIs`,
+			};
+		}
+		if (raw.some((uri) => uri.length > MAX_RESOURCE_URI_LENGTH)) {
+			return {
+				ok: false,
+				message: `each resource URI must be at most ${MAX_RESOURCE_URI_LENGTH} characters`,
 			};
 		}
 	}
@@ -154,7 +174,9 @@ function buildHubRequest(ctx: ServiceCtx): Request {
 	if (ctx.auth?.kind === "agent") {
 		headers.set(INTERNAL_TOKEN_ID_HEADER, ctx.auth.credentialId ?? "unknown");
 	}
-	return new Request("http://do/realtime", { headers });
+	// The /mcp-subscribe path marks this hub connection as an MCP subscription bridge, so
+	// the hub can bound them separately from browser realtime sockets.
+	return new Request("http://do/mcp-subscribe", { headers });
 }
 
 /**
@@ -196,6 +218,7 @@ export interface ListenResponseOptions {
 	params: unknown;
 	hub: DurableObjectNamespace | undefined;
 	serverVersion: string;
+	maxDurationMs?: number;
 }
 
 /**
@@ -206,7 +229,24 @@ export interface ListenResponseOptions {
  * empty subscription and closes gracefully so clients fall back to polling.
  */
 export async function createListenResponse(options: ListenResponseOptions): Promise<Response> {
-	const { ctx, subscriptionId, params, hub, serverVersion } = options;
+	const {
+		ctx,
+		subscriptionId,
+		params,
+		hub,
+		serverVersion,
+		maxDurationMs = MAX_LISTEN_DURATION_MS,
+	} = options;
+	if (isPublicCaller(ctx)) {
+		return jsonResponse(403, {
+			jsonrpc: "2.0",
+			id: subscriptionId,
+			error: {
+				code: -32003,
+				message: "Subscriptions are not available to anonymous visitors; use polling.",
+			},
+		});
+	}
 	const parsed = parseListenParams(params);
 	if (!parsed.ok) {
 		return jsonResponse(400, {
@@ -240,14 +280,26 @@ export async function createListenResponse(options: ListenResponseOptions): Prom
 	}
 
 	let ws: WebSocket | null = null;
+	let hubResponse: Response | null = null;
 	try {
 		const stub = hub.get(hub.idFromName(ctx.workspaceId));
-		const hubResponse = await stub.fetch(buildHubRequest(ctx));
+		hubResponse = await stub.fetch(buildHubRequest(ctx));
 		ws = (hubResponse as Response).webSocket ?? null;
 	} catch {
 		ws = null;
 	}
 	if (!ws) {
+		if (hubResponse?.status === 429) {
+			return jsonResponse(429, {
+				jsonrpc: "2.0",
+				id: subscriptionId,
+				error: {
+					code: -32000,
+					message: "Too many active subscriptions for this credential",
+				},
+				data: { limit: MAX_MCP_SUBSCRIPTIONS_PER_CREDENTIAL },
+			});
+		}
 		// The hub refused or failed the upgrade. Do not acknowledge subscriptions we
 		// cannot deliver: tell the client the stream accepted nothing and end it.
 		return sseResponseFromMessages([
@@ -271,8 +323,15 @@ export async function createListenResponse(options: ListenResponseOptions): Prom
 		...new Set([...refs.values()].flatMap((ref) => EVENT_TYPES_BY_KIND[ref.kind])),
 	];
 	let closed = false;
+	let lifetimeTimer: ReturnType<typeof setTimeout> | undefined;
 	const stream = new ReadableStream<Uint8Array>({
 		start(controller) {
+			const clearLifetime = () => {
+				if (lifetimeTimer !== undefined) {
+					clearTimeout(lifetimeTimer);
+					lifetimeTimer = undefined;
+				}
+			};
 			const send = (message: unknown) => {
 				if (closed) return;
 				try {
@@ -284,6 +343,7 @@ export async function createListenResponse(options: ListenResponseOptions): Prom
 			const end = () => {
 				if (closed) return;
 				closed = true;
+				clearLifetime();
 				try {
 					controller.close();
 				} catch {
@@ -309,13 +369,25 @@ export async function createListenResponse(options: ListenResponseOptions): Prom
 				}
 			});
 			socket.addEventListener("close", () => {
+				clearLifetime();
 				if (closed) return;
 				send(complete);
 				end();
 			});
 			socket.addEventListener("error", () => {
+				clearLifetime();
 				end();
 			});
+			lifetimeTimer = setTimeout(() => {
+				if (closed) return;
+				send(complete);
+				end();
+				try {
+					socket.close(1000, "Subscription lifetime reached");
+				} catch {
+					// Already closed
+				}
+			}, maxDurationMs);
 
 			try {
 				socket.send(
@@ -332,6 +404,10 @@ export async function createListenResponse(options: ListenResponseOptions): Prom
 		},
 		cancel() {
 			closed = true;
+			if (lifetimeTimer !== undefined) {
+				clearTimeout(lifetimeTimer);
+				lifetimeTimer = undefined;
+			}
 			try {
 				socket.close();
 			} catch {

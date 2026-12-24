@@ -1,7 +1,12 @@
 import { env, SELF } from "cloudflare:test";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { Env } from "@projektor/types";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createListenResponse, MAX_RESOURCE_SUBSCRIPTIONS } from "../mcp/subscriptions";
+import { MAX_MCP_SUBSCRIPTIONS_PER_CREDENTIAL, WorkspaceHub } from "../realtime/workspace-hub";
+import type { ServiceCtx } from "../services/types";
 import {
 	authHeaders,
+	hashToken,
 	type JsonRpcError,
 	type JsonRpcResult,
 	seedGroupGrant,
@@ -288,6 +293,8 @@ describe("MCP subscriptions (2026-07-28 subscriptions/listen)", () => {
 	let otherToken: string;
 
 	const originalHub = env.WORKSPACE_HUB;
+	const originalPublicReadOnly = env.PUBLIC_READ_ONLY;
+	const originalDefaultWorkspaceSlug = env.DEFAULT_WORKSPACE_SLUG;
 	beforeEach(async () => {
 		({ token, slug, workspaceId, userId, projectId, issueId } = await seedIssueFixture({
 			role: "member",
@@ -301,6 +308,8 @@ describe("MCP subscriptions (2026-07-28 subscriptions/listen)", () => {
 	});
 	afterEach(() => {
 		env.WORKSPACE_HUB = originalHub;
+		env.PUBLIC_READ_ONLY = originalPublicReadOnly;
+		env.DEFAULT_WORKSPACE_SLUG = originalDefaultWorkspaceSlug;
 	});
 
 	it("acknowledges a resource, delivers its update over SSE and ignores other issues", async () => {
@@ -642,5 +651,153 @@ describe("MCP subscriptions (2026-07-28 subscriptions/listen)", () => {
 			.first<{ claimed_at: number; released_at: number | null }>();
 		expect(sessionAfter).toEqual(sessionBefore);
 		expect(leaseAfter).toEqual(leaseBefore);
+	});
+
+	it("rejects too many resource URIs or an overlong URI", async () => {
+		const comments = commentsUri(projectId, issueId);
+		const tooMany = await openListen(
+			workspaceId,
+			token,
+			slug,
+			Array.from({ length: MAX_RESOURCE_SUBSCRIPTIONS + 1 }, () => comments)
+		);
+		expect(tooMany.status).toBe(400);
+		const tooManyBody = (await tooMany.json()) as JsonRpcError;
+		expect(tooManyBody.error.code).toBe(-32602);
+		expect(tooManyBody.error.message).toContain("at most");
+
+		const tooLong = await openListen(workspaceId, token, slug, [`${comments}?${"x".repeat(600)}`]);
+		expect(tooLong.status).toBe(400);
+		const tooLongBody = (await tooLong.json()) as JsonRpcError;
+		expect(tooLongBody.error.code).toBe(-32602);
+		expect(tooLongBody.error.message).toContain("512");
+	});
+
+	it("refuses anonymous public viewers for listen and hides subscribe in discover", async () => {
+		const comments = commentsUri(projectId, issueId);
+		env.PUBLIC_READ_ONLY = "true";
+		env.DEFAULT_WORKSPACE_SLUG = slug;
+
+		const listen = await SELF.fetch(`http://localhost/mcp/${workspaceId}`, {
+			method: "POST",
+			headers: {
+				"Content-Type": "application/json",
+				"MCP-Protocol-Version": MODERN_VERSION,
+				"Mcp-Method": "subscriptions/listen",
+			},
+			body: JSON.stringify({
+				jsonrpc: "2.0",
+				id: 1,
+				method: "subscriptions/listen",
+				params: {
+					_meta: modernMeta(),
+					notifications: { resourceSubscriptions: [comments] },
+				},
+			}),
+		});
+		expect(listen.status).toBe(403);
+		expect(((await listen.json()) as JsonRpcError).error.code).toBe(-32003);
+
+		const discover = await SELF.fetch(`http://localhost/mcp/${workspaceId}`, {
+			method: "POST",
+			headers: {
+				"Content-Type": "application/json",
+				"MCP-Protocol-Version": MODERN_VERSION,
+				"Mcp-Method": "server/discover",
+			},
+			body: JSON.stringify({
+				jsonrpc: "2.0",
+				id: 1,
+				method: "server/discover",
+				params: { _meta: modernMeta() },
+			}),
+		});
+		expect(discover.status).toBe(200);
+		const discoverBody = (await discover.json()) as JsonRpcResult<{
+			capabilities: { resources?: { subscribe?: boolean } };
+		}>;
+		expect(discoverBody.result.capabilities.resources?.subscribe).toBeUndefined();
+	});
+
+	it("ends a subscription when its maximum lifetime is reached", async () => {
+		const comments = commentsUri(projectId, issueId);
+		const ctx = {
+			db: env.DB,
+			kv: env.KV,
+			r2: env.R2,
+			workspaceId,
+			workspaceSlug: slug,
+			userId,
+			role: "member",
+			authKind: "human",
+			auth: { kind: "human", method: "access" },
+		} as unknown as ServiceCtx;
+		const res = await createListenResponse({
+			ctx,
+			subscriptionId: 77,
+			params: { notifications: { resourceSubscriptions: [comments] } },
+			hub: testHub(),
+			serverVersion: "test",
+			maxDurationMs: 50,
+		});
+		expect(res.status).toBe(200);
+		const sse = new SseReader(res);
+		const ack = await sse.next();
+		expect(ack.method).toBe("notifications/subscriptions/acknowledged");
+		const completion = await sse.next();
+		expect(completion.id).toBe(77);
+		expect((completion.result as { resultType: string }).resultType).toBe("complete");
+		await sse.expectEnd();
+	});
+
+	it("caps concurrent MCP subscription bridges per credential", async () => {
+		const tokenRow = await env.DB.prepare("SELECT id FROM api_tokens WHERE token_hash = ?")
+			.bind(await hashToken(token))
+			.first<{ id: string }>();
+		expect(tokenRow).not.toBeNull();
+		const tokenId = tokenRow?.id as string;
+		const makeSockets = (count: number) =>
+			Array.from({ length: count }, () => ({
+				deserializeAttachment: () => ({
+					userId,
+					workspaceId,
+					role: "member",
+					visibleProjectIds: [projectId],
+					subscribedAt: 0,
+					snapshotAt: Math.floor(Date.now() / 1000),
+					credential: { tokenId, expiresAt: null },
+					client: "mcp",
+				}),
+			}));
+		const makeRequest = () =>
+			new Request("http://localhost/mcp-subscribe", {
+				headers: {
+					Upgrade: "websocket",
+					"X-Internal-User-Id": userId,
+					"X-Internal-Workspace-Id": workspaceId,
+					"X-Internal-Token-Id": tokenId,
+				},
+			});
+
+		const belowState = {
+			acceptWebSocket: vi.fn(),
+			getWebSockets: () => makeSockets(MAX_MCP_SUBSCRIPTIONS_PER_CREDENTIAL - 1),
+		};
+		const below = await new WorkspaceHub(
+			belowState as unknown as DurableObjectState,
+			env as unknown as Env
+		).fetch(makeRequest());
+		expect(below.status).toBe(101);
+
+		const atCapState = {
+			acceptWebSocket: vi.fn(),
+			getWebSockets: () => makeSockets(MAX_MCP_SUBSCRIPTIONS_PER_CREDENTIAL),
+		};
+		const atCap = await new WorkspaceHub(
+			atCapState as unknown as DurableObjectState,
+			env as unknown as Env
+		).fetch(makeRequest());
+		expect(atCap.status).toBe(429);
+		expect(atCapState.acceptWebSocket).not.toHaveBeenCalled();
 	});
 });

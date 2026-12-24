@@ -6,8 +6,8 @@ import type { ServiceCtx } from "../services/types";
 // Read-only MCP resources for following one issue without polling its whole project.
 // A resource URI is the stable handle a client subscribes to and re-reads after a
 // notification; the payload is a JSON document with a `viewer` id and a `cursor` the
-// client can save. Access checks reuse the same services as REST/MCP issue reads, so
-// an inaccessible issue and a missing one are indistinguishable.
+// client can save. Access checks use the same project-visibility rule as REST/MCP issue
+// reads, so an inaccessible issue and a missing one are indistinguishable.
 
 export type ResourceKind = "issue" | "comments";
 
@@ -23,6 +23,10 @@ const RESOURCE_URI_PATTERN = /^projektor:\/\/projects\/([^/]+)\/issues\/([^/]+)(
 
 const ISSUE_TEMPLATE = "projektor://projects/{projectId}/issues/{issueId}";
 const COMMENTS_TEMPLATE = "projektor://projects/{projectId}/issues/{issueId}/comments";
+
+// A large thread is not returned whole: the resource gives the most recent comments and
+// the existing list_comments tool remains the way to page the full history.
+export const MAX_COMMENTS_IN_RESOURCE = 100;
 
 export const resourceTemplates = [
 	{
@@ -174,7 +178,9 @@ export async function readResource(
 	}
 
 	const rows = (await listComments(ctx, { issueId: ref.issueId })) as unknown as CommentRow[];
-	const comments = rows.map((row) => ({
+	const truncated = rows.length > MAX_COMMENTS_IN_RESOURCE;
+	const visibleRows = truncated ? rows.slice(-MAX_COMMENTS_IN_RESOURCE) : rows;
+	const comments = visibleRows.map((row) => ({
 		id: row.id,
 		authorId: row.author_id,
 		authorKind: row.author_kind,
@@ -194,6 +200,7 @@ export async function readResource(
 			ref: `${String(issue.project_key ?? "")}-${String(issue.number ?? "")}`,
 			updatedAt: issue.updated_at,
 		},
+		...(truncated ? { truncated: true } : {}),
 		comments,
 	};
 	return {

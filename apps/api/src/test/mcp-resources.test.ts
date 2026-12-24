@@ -1,6 +1,7 @@
 import { env, SELF } from "cloudflare:test";
 import type { Env } from "@projektor/types";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { MAX_COMMENTS_IN_RESOURCE } from "../mcp/resources";
 import {
 	authHeaders,
 	type JsonRpcError,
@@ -359,6 +360,52 @@ describe("MCP resources", () => {
 		const res = await modernCall(workspaceId, token, slug, "no/such-method");
 		expect(res.status).toBe(404);
 		expect((res.body as JsonRpcError).error.code).toBe(-32601);
+	});
+
+	it("bounds a large comment thread and flags the truncated payload", async () => {
+		const now = Math.floor(Date.now() / 1000);
+		const total = MAX_COMMENTS_IN_RESOURCE + 1;
+		await env.DB.batch(
+			Array.from({ length: total }, (_, i) =>
+				env.DB.prepare(
+					"INSERT INTO issue_comments (id, issue_id, author_id, body, created_at, updated_at, author_kind) VALUES (?, ?, ?, ?, ?, ?, ?)"
+				).bind(crypto.randomUUID(), issueId, userId, `comment ${i}`, now, now, "agent")
+			)
+		);
+
+		const commentsRes = await legacyCall(workspaceId, token, slug, "resources/read", {
+			uri: commentsUri(projectId, issueId),
+		});
+		const content = (commentsRes.body as JsonRpcResult<{ contents: Array<{ text: string }> }>)
+			.result.contents[0];
+		const payload = JSON.parse(content.text) as {
+			truncated?: boolean;
+			comments: Array<{ body: string }>;
+		};
+		expect(payload.comments).toHaveLength(MAX_COMMENTS_IN_RESOURCE);
+		expect(payload.truncated).toBe(true);
+		expect(payload.comments[0].body).toBe("comment 1");
+		expect(payload.comments[payload.comments.length - 1].body).toBe("comment 100");
+	});
+
+	it("requires the token read scope for resources and subscriptions", async () => {
+		const restricted = await seedToken(workspaceId, userId, { scopes: [] });
+
+		const list = await legacyCall(workspaceId, restricted, slug, "resources/list");
+		expect(list.status).toBe(403);
+		expect((list.body as JsonRpcError).error.code).toBe(-32003);
+
+		const read = await legacyCall(workspaceId, restricted, slug, "resources/read", {
+			uri: issueUri(projectId, issueId),
+		});
+		expect(read.status).toBe(403);
+		expect((read.body as JsonRpcError).error.code).toBe(-32003);
+
+		const listen = await modernCall(workspaceId, restricted, slug, "subscriptions/listen", {
+			notifications: { resourceSubscriptions: [commentsUri(projectId, issueId)] },
+		});
+		expect(listen.status).toBe(403);
+		expect((listen.body as JsonRpcError).error.code).toBe(-32003);
 	});
 
 	it("lets a project member be granted access through a group", async () => {

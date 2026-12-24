@@ -1,6 +1,7 @@
 import type { HonoEnv, MCPTool } from "@projektor/types";
 import { type Context, Hono } from "hono";
 import { insufficientScopeChallenge } from "../auth/challenge";
+import { isPublicCaller } from "../auth/public-viewer";
 import { type Capability, capabilityForMcpTool, tokenAllows } from "../auth/scopes";
 import { byteLength, emitCallEvent, type McpCallEvent, toolErrorCode } from "../lib/usage";
 import { agentMessagesTools } from "../mcp/agent-messages";
@@ -193,7 +194,7 @@ router.post("/:workspaceId", async (c) => {
 			return resourcesListResponse(c, body, ctx, false);
 
 		case "resources/templates/list":
-			return resourcesTemplatesResponse(c, body, false);
+			return resourcesTemplatesResponse(c, body, ctx, false);
 
 		case "resources/read":
 			return resourcesReadResponse(c, body, ctx, false);
@@ -241,7 +242,7 @@ async function handleModernRequest(
 
 	switch (body.method) {
 		case "server/discover":
-			return discoverResponse(c, body);
+			return discoverResponse(c, body, ctx);
 		case "tools/list":
 			return toolsListResponse(c, body, workspaceId, true);
 		case "tools/call":
@@ -253,7 +254,7 @@ async function handleModernRequest(
 		case "resources/list":
 			return resourcesListResponse(c, body, ctx, true);
 		case "resources/templates/list":
-			return resourcesTemplatesResponse(c, body, true);
+			return resourcesTemplatesResponse(c, body, ctx, true);
 		case "resources/read":
 			return resourcesReadResponse(c, body, ctx, true);
 		case "subscriptions/listen":
@@ -266,6 +267,10 @@ async function handleModernRequest(
 					}),
 					400
 				);
+			}
+			{
+				const denied = requireReadScope(c, workspaceId, body.id);
+				if (denied) return denied;
 			}
 			return createListenResponse({
 				ctx,
@@ -288,6 +293,15 @@ async function handleModernRequest(
 
 function wrapResult(result: Record<string, unknown>, modern: boolean): Record<string, unknown> {
 	return modern ? modernResult(result, SERVER_VERSION) : result;
+}
+
+// Resource reads and subscriptions are read-only; token-scoped credentials must still
+// carry "read" (or "write"/"*") for them, matching the per-tool check on tools/call.
+function requireReadScope(c: Context<HonoEnv>, workspaceId: string, id: unknown): Response | null {
+	const scopes = c.get("tokenScopes");
+	if (!scopes) return null;
+	if (tokenAllows(scopes, "read")) return null;
+	return insufficientScope(c, workspaceId, id, "read");
 }
 
 function toolsListResponse(
@@ -499,7 +513,11 @@ async function promptsGetResponse(
 	}
 }
 
-async function discoverResponse(c: Context<HonoEnv>, body: JsonRpcRequestBody): Promise<Response> {
+async function discoverResponse(
+	c: Context<HonoEnv>,
+	body: JsonRpcRequestBody,
+	ctx: ServiceCtx
+): Promise<Response> {
 	const instructions = buildServerInstructions(
 		await getWorkflow().then(
 			(w) => w.version,
@@ -510,7 +528,7 @@ async function discoverResponse(c: Context<HonoEnv>, body: JsonRpcRequestBody): 
 		tools: {},
 		prompts: {},
 		// Subscriptions need the opt-in WorkspaceHub that delivers their notifications.
-		resources: c.env.WORKSPACE_HUB ? { subscribe: true } : {},
+		resources: c.env.WORKSPACE_HUB && !isPublicCaller(ctx) ? { subscribe: true } : {},
 	};
 	return c.json(
 		jsonRpcResult(
@@ -535,6 +553,8 @@ async function resourcesListResponse(
 	ctx: ServiceCtx,
 	modern: boolean
 ): Promise<Response> {
+	const denied = requireReadScope(c, ctx.workspaceId, body.id);
+	if (denied) return denied;
 	const params = isPlainObject(body.params) ? body.params : {};
 	if (params.cursor !== undefined && typeof params.cursor !== "string") {
 		return c.json(jsonRpcError(body.id, -32602, "Invalid params: `cursor` must be a string"));
@@ -551,8 +571,11 @@ async function resourcesListResponse(
 function resourcesTemplatesResponse(
 	c: Context<HonoEnv>,
 	body: JsonRpcRequestBody,
+	ctx: ServiceCtx,
 	modern: boolean
 ): Response {
+	const denied = requireReadScope(c, ctx.workspaceId, body.id);
+	if (denied) return denied;
 	return c.json(
 		jsonRpcResult(body.id, wrapResult({ resourceTemplates: resourceTemplates }, modern))
 	);
@@ -564,6 +587,8 @@ async function resourcesReadResponse(
 	ctx: ServiceCtx,
 	modern: boolean
 ): Promise<Response> {
+	const denied = requireReadScope(c, ctx.workspaceId, body.id);
+	if (denied) return denied;
 	const params = isPlainObject(body.params) ? body.params : {};
 	const uri = params.uri;
 	if (typeof uri !== "string") {
