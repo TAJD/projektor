@@ -5,10 +5,22 @@ export type UserNameSource = "fallback" | "provider" | "user" | "skipped";
 
 export const MAX_DISPLAY_NAME_LENGTH = 100;
 
+// Unicode bidirectional control characters: embeddings/overrides (LRE, RLE, PDF,
+// LRO, RLO), isolates (LRI, RLI, FSI, PDI), and directional marks (LRM, RLM,
+// ALM). They carry no visible glyph and can make a name read in a different
+// order than it was stored, so strip them. ZWNJ/ZWJ are deliberately left out:
+// Persian, Indic scripts and emoji ZWJ sequences need those joiners.
+const DIRECTION_OVERRIDE_CHARS = /[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/g;
+
+// A name needs at least one character that renders a glyph of its own. Whitespace,
+// control, format characters (zero-width space, joiners, BOM) and combining marks
+// display nothing on their own.
+const HAS_VISIBLE_CHARACTER = /[^\s\p{Cc}\p{Cf}\p{Cs}\p{Mn}\p{Me}]/u;
+
 export function normalizeDisplayName(raw: unknown): string | null {
 	if (typeof raw !== "string") return null;
-	const collapsed = raw.replace(/\s+/g, " ").trim();
-	if (!collapsed) return null;
+	const collapsed = raw.replace(DIRECTION_OVERRIDE_CHARS, "").replace(/\s+/g, " ").trim();
+	if (!collapsed || !HAS_VISIBLE_CHARACTER.test(collapsed)) return null;
 	// Slice by Unicode code points so multi-byte / non-Latin scripts are never split mid-character.
 	return Array.from(collapsed).slice(0, MAX_DISPLAY_NAME_LENGTH).join("");
 }
@@ -53,6 +65,25 @@ export interface ProfileCtx {
 	userId: string;
 }
 
+export interface StoredUserDisplayName {
+	name: string;
+	nameSource: UserNameSource | null;
+}
+
+/**
+ * Read the display name and its source straight from D1. `GET /auth/me` uses this
+ * instead of the authenticated user from middleware/auth.ts: that copy is cached
+ * per isolate (and in KV) for five minutes, so a name saved by a request handled
+ * on another isolate would otherwise look unsaved, or prompt again, until it
+ * expired.
+ */
+export async function readUserDisplayName(ctx: ProfileCtx): Promise<StoredUserDisplayName | null> {
+	return ctx.db
+		.prepare("SELECT name, name_source AS nameSource FROM users WHERE id = ?")
+		.bind(ctx.userId)
+		.first<StoredUserDisplayName>();
+}
+
 export async function updateUserDisplayName(
 	ctx: ProfileCtx,
 	raw: unknown
@@ -69,12 +100,19 @@ export async function updateUserDisplayName(
 		const rawName = (parsed.data as { name: string }).name;
 		const normalized = normalizeDisplayName(rawName);
 		if (!normalized) {
+			const message =
+				rawName.replace(DIRECTION_OVERRIDE_CHARS, "").trim().length > 0
+					? "Display name must contain at least one visible character"
+					: "Display name cannot be empty";
 			throw new ValidationError({
-				formErrors: [],
-				fieldErrors: { name: ["Display name cannot be empty"] },
+				formErrors: [message],
+				fieldErrors: { name: [message] },
 			});
 		}
-		if (Array.from(rawName.replace(/\s+/g, " ").trim()).length > MAX_DISPLAY_NAME_LENGTH) {
+		const cleanedLength = Array.from(
+			rawName.replace(DIRECTION_OVERRIDE_CHARS, "").replace(/\s+/g, " ").trim()
+		).length;
+		if (cleanedLength > MAX_DISPLAY_NAME_LENGTH) {
 			throw new ValidationError({
 				formErrors: [],
 				fieldErrors: {

@@ -269,4 +269,61 @@ describe("Provider-agnostic profile display name", () => {
 		expect(legacyMe.user.name).toBe("Kiwi");
 		expect(legacyMe.needsDisplayName).toBe(false);
 	});
+
+	it("rejects names with no visible characters and strips direction overrides while keeping joiners", async () => {
+		const f = await seedFixture({ role: "owner" });
+		const jwt = await signAccessJwt({ email: f.user.email });
+		const patch = (name: string) =>
+			SELF.fetch("http://localhost/auth/me", {
+				method: "PATCH",
+				headers: { "Cf-Access-Jwt-Assertion": jwt, "Content-Type": "application/json" },
+				body: JSON.stringify({ name }),
+			});
+
+		// Zero-width characters, joiners alone, and direction overrides alone all display nothing.
+		for (const invisible of ["\u200B\u200C\u200D\uFEFF", "\u2060\u180E", "\u202E\u2066 "]) {
+			const res = await patch(invisible);
+			expect(res.status).toBe(400);
+			const body = (await res.json()) as { error: { formErrors: string[] } };
+			expect(body.error.formErrors[0]).toMatch(/visible character|empty/);
+		}
+
+		// Direction overrides are removed from an otherwise real name.
+		const stripped = await patch("Ay\u202Eşe\u2066\u200F");
+		expect(stripped.status).toBe(200);
+		expect(((await stripped.json()) as { user: { name: string } }).user.name).toBe("Ayşe");
+
+		// Joiners needed by real scripts and emoji ZWJ sequences survive.
+		for (const kept of ["علی\u200Cرضا", "👨\u200D👩\u200D👧"]) {
+			const res = await patch(kept);
+			expect(res.status).toBe(200);
+			expect(((await res.json()) as { user: { name: string } }).user.name).toBe(kept);
+		}
+	});
+
+	it("returns the name and name source straight from D1 so another isolate's save shows immediately", async () => {
+		const email = `stale-${crypto.randomUUID().slice(0, 6)}@example.com`;
+		const jwt = await signAccessJwt({ email });
+
+		// First request populates this isolate's five-minute user cache with the fallback row.
+		const first = await fetchMeWithJwt(jwt);
+		expect(first.user.name).toBe(email.split("@")[0]);
+		expect(first.needsDisplayName).toBe(true);
+
+		// Simulate another isolate saving a name: update D1 only, leaving this
+		// isolate's in-memory cache and KV entry untouched.
+		await env.DB.prepare("UPDATE users SET name_source = 'skipped' WHERE email = ?")
+			.bind(email)
+			.run();
+		const skipped = await fetchMeWithJwt(jwt);
+		expect(skipped.user.name).toBe(email.split("@")[0]);
+		expect(skipped.needsDisplayName).toBe(false);
+
+		await env.DB.prepare("UPDATE users SET name = ?, name_source = 'user' WHERE email = ?")
+			.bind("Deniz", email)
+			.run();
+		const renamed = await fetchMeWithJwt(jwt);
+		expect(renamed.user.name).toBe("Deniz");
+		expect(renamed.needsDisplayName).toBe(false);
+	});
 });
