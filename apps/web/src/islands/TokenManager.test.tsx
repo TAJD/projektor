@@ -149,6 +149,42 @@ describe("expiry field", () => {
 		expect(screen.getByRole("alert").textContent).toMatch(/whole number of days/);
 		expect(posts()).toHaveLength(0);
 	});
+
+	it("presents a new token with a client-neutral connect hint", async () => {
+		const created = {
+			id: "t2",
+			token: "pk_abc",
+			name: "ci",
+			scopes: ["read"],
+			expiresAt: null,
+		};
+		vi.stubGlobal(
+			"fetch",
+			vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+				const u = String(url);
+				if (u.includes("/tokens") && init?.method === "POST") {
+					return Promise.resolve({ ok: true, json: () => Promise.resolve(created) });
+				}
+				if (u.includes("/tokens")) {
+					return Promise.resolve({ ok: true, json: () => Promise.resolve([]) });
+				}
+				if (u.includes("/mcp-info")) {
+					return Promise.resolve({
+						ok: true,
+						json: () => Promise.resolve({ mcpAddCommandTemplate: null }),
+					});
+				}
+				return Promise.resolve({ ok: true, json: () => Promise.resolve({ id: "w1" }) });
+			})
+		);
+		render(<TokenManager workspaceSlug="ws" />);
+		fireEvent.click(await screen.findByRole("button", { name: /New token/i }));
+		fireEvent.input(screen.getByLabelText(/^Name/), { target: { value: "ci" } });
+		fireEvent.submit(screen.getByLabelText(/^Name/).closest("form") as HTMLFormElement);
+		expect(await screen.findByText(/Connect with this token/i)).toBeTruthy();
+		expect(screen.getByText(/add the same MCP server URL/i)).toBeTruthy();
+		expect(screen.queryByText(/Connect to Claude/i)).toBeNull();
+	});
 });
 
 describe("public display name and attribution preview", () => {

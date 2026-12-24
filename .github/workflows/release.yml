@@ -21,6 +21,8 @@ jobs:
   # release job below won't start unless this passes.
   ci:
     name: Release gate
+    permissions:
+      contents: read
     uses: ./.github/workflows/ci.yml
 
   release:
@@ -36,7 +38,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22.24.0'   # pinned; keep in step with ci.yml
-          cache: 'pnpm'
+          # No pnpm cache: the gate runs test and docs code that could write to it.
 
       - run: pnpm install --frozen-lockfile
 
