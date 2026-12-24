@@ -10677,14 +10677,85 @@
 				]
 			}
 		},
+		"/api/workspaces/{slug}/access-requests/count": {
+			"get": {
+				"operationId": "get_access_request_count",
+				"tags": [
+					"workspaces"
+				],
+				"summary": "Count access requests for the current workspace (defaults to pending) without returning the rows",
+				"description": "Count access requests for the current workspace (defaults to pending) without returning the rows. Owner only. Returns {count}.",
+				"parameters": [
+					{
+						"name": "slug",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					},
+					{
+						"name": "status",
+						"in": "query",
+						"required": false,
+						"description": "Count requests with this status (defaults to pending)",
+						"schema": {
+							"default": "pending",
+							"type": "string",
+							"enum": [
+								"pending",
+								"approved",
+								"rejected"
+							]
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "OK",
+						"content": {
+							"application/json": {
+								"schema": {}
+							}
+						}
+					},
+					"400": {
+						"$ref": "#/components/responses/Error"
+					},
+					"401": {
+						"$ref": "#/components/responses/Error"
+					},
+					"403": {
+						"$ref": "#/components/responses/Error"
+					},
+					"404": {
+						"$ref": "#/components/responses/Error"
+					},
+					"409": {
+						"$ref": "#/components/responses/Error"
+					}
+				},
+				"x-tier": "read",
+				"x-min-role": "owner",
+				"x-keywords": [
+					"workspace",
+					"organisation",
+					"tenant",
+					"member",
+					"invite",
+					"team",
+					"brand"
+				]
+			}
+		},
 		"/api/workspaces/{slug}/access-requests/{id}/approve": {
 			"post": {
 				"operationId": "approve_access_request",
 				"tags": [
 					"workspaces"
 				],
-				"summary": "Approve a pending access request for the current workspace and add the requester as a member",
-				"description": "Approve a pending access request for the current workspace and add the requester as a member. Writes a workspace activity row for the approval (reviewer, time, assigned role) that also preserves any prior removal of the requester. Owner only.",
+				"summary": "Approve a pending access request for the current workspace and add the requester as a member with the chosen role and optional groupIds (gr…",
+				"description": "Approve a pending access request for the current workspace and add the requester as a member with the chosen role and optional groupIds (groups in this workspace; none is allowed, and a member with no group or direct grant sees no projects). Clears stale direct project grants before the membership insert, plus stale group rows and the removal tombstone. Writes a workspace activity row for the approval (reviewer, time, assigned role, selected groups) that also preserves any prior removal of the requester. Owner only.",
 				"parameters": [
 					{
 						"name": "slug",
@@ -10722,6 +10793,15 @@
 											"member",
 											"viewer"
 										]
+									},
+									"groupIds": {
+										"description": "Optional group IDs in this workspace to add the approved user to. Pass none to let the person join the workspace without any group access.",
+										"maxItems": 200,
+										"type": "array",
+										"items": {
+											"type": "string",
+											"minLength": 1
+										}
 									}
 								}
 							}
