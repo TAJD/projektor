@@ -224,7 +224,7 @@ describe("Review gating (PROJ-254/287/289/292/293/375)", () => {
 
 	it("records the agent session on the completion-report comment, and only a real one", async () => {
 		const issue = await seedIssue(workspaceId, projectId, userId, { title: "Traceable" });
-		const { agentSessionId } = await seedAgentLease(workspaceId, issue.id);
+		const { agentSessionId } = await seedAgentLease(workspaceId, issue.id, { userId });
 		await patch(issue.id, { status: "done", agentSessionId, completionReport: report });
 
 		const other = await seedIssue(workspaceId, projectId, userId, { title: "Made-up session" });

@@ -6,7 +6,7 @@ import type { ServiceCtx } from "./types";
 
 export const SESSION_TTL_SECONDS = 120;
 
-interface SessionOwner {
+export interface SessionOwner {
 	userId: string | null;
 	credentialId: string | null;
 }
@@ -25,7 +25,10 @@ function callersSession(ctx: ServiceCtx): SQL {
 	) as SQL;
 }
 
-function isCallersSession(ctx: ServiceCtx, session: SessionOwner): boolean {
+// The single ownership rule: a session belongs to its recorded user, or (for sessions with no
+// recorded user) to the credential that registered it. Reused by action attribution so a
+// session keeps naming its agent when the same user carries on under a new token.
+export function isCallersSession(ctx: ServiceCtx, session: SessionOwner): boolean {
 	if (session.userId !== null) return session.userId === ctx.userId;
 	return session.credentialId !== null && session.credentialId === ctx.auth?.credentialId;
 }
