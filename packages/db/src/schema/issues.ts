@@ -156,6 +156,9 @@ export const issues = sqliteTable(
 		// as issueComments.authorKind (PROJ-328). NULL for issues created before this column
 		// existed — no reliable signal to backfill, so they're excluded rather than guessed.
 		authorKind: text("author_kind", { enum: ["human", "agent"] }),
+		// Immutable snapshot of the acting agent session's name at write time, when the call
+		// named one explicitly.
+		agentName: text("agent_name"),
 		createdAt: integer("created_at").notNull(),
 		updatedAt: integer("updated_at").notNull(),
 		// Stamped when the issue enters a done-category status, cleared when it
@@ -296,6 +299,9 @@ export const issueComments = sqliteTable(
 		// The agent session that wrote the comment, when the write carried one that exists
 		// in this workspace. No FK (migration 0082): it outlives the session's liveness.
 		agentSessionId: text("agent_session_id"),
+		// Immutable snapshot of the verified agent session name resolved at write time. NULL
+		// for human comments, legacy rows, or agents that did not name a session.
+		agentName: text("agent_name"),
 	},
 	(t) => ({
 		issueIdx: index("issue_comments_issue_idx").on(t.issueId),
@@ -335,9 +341,14 @@ export const activity = sqliteTable(
 		workspaceId: text("workspace_id")
 			.notNull()
 			.references(() => workspaces.id, { onDelete: "cascade" }),
-		entityType: text("entity_type", { enum: ["issue", "wiki_page", "project", "group"] }).notNull(),
+		entityType: text("entity_type", {
+			enum: ["issue", "wiki_page", "project", "group", "workspace"],
+		}).notNull(),
 		entityId: text("entity_id").notNull(),
 		actorId: text("actor_id").references(() => users.id, { onDelete: "set null" }),
+		authorKind: text("author_kind", { enum: ["human", "agent"] }),
+		// Immutable snapshot of the acting agent session's name at write time.
+		agentName: text("agent_name"),
 		action: text("action").notNull(),
 		diff: text("diff", { mode: "json" }).$type<Record<string, unknown>>(),
 		createdAt: integer("created_at").notNull(),

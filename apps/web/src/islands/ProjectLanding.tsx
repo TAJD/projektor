@@ -14,6 +14,7 @@ import { statusDisplayName } from "../lib/status";
 import { apiFetch } from "../utils/api-client";
 import { PROJECT_COLORS, projectBadgeStyle } from "../utils/project-color";
 import { usePublicViewer } from "../utils/public-viewer";
+import type ProjectAccessSection from "./ProjectAccess";
 import ProjectFlowCharts from "./ProjectFlowCharts";
 import type ProjectTagSettingsSection from "./ProjectTagSettings";
 import { Badge } from "./ui/Badge";
@@ -301,9 +302,36 @@ function ProjectTagSettings(props: Readonly<{ projectId: string; workspaceSlug?:
 	);
 }
 
+function ProjectAccess(props: Readonly<{ projectId: string; workspaceSlug?: string }>) {
+	const [Section, setSection] = useState<typeof ProjectAccessSection | null>(null);
+	const [failed, setFailed] = useState(false);
+
+	useEffect(() => {
+		let cancelled = false;
+		import("./ProjectAccess")
+			.then((m) => {
+				if (!cancelled) setSection(() => m.default);
+			})
+			.catch(() => {
+				if (!cancelled) setFailed(true);
+			});
+		return () => {
+			cancelled = true;
+		};
+	}, []);
+
+	if (Section) return <Section {...props} />;
+	return failed ? (
+		<FormError class="m-0 mt-6">Couldn't load project access.</FormError>
+	) : (
+		<Loading text="Loading access…" class="m-0 mt-6 text-sm text-text-muted" />
+	);
+}
+
 /**
  * Project settings modal: the colour picker (the one place a project's colour
- * is set) and the project's tags. Same dialog shell as the New issue modal
+ * is set), the project's tags and its direct access grants. Same dialog shell
+ * as the New issue modal
  * (backdrop click + Escape to close, focus trapped while open).
  */
 function ProjectSettingsModal({
@@ -337,6 +365,7 @@ function ProjectSettingsModal({
 					onPick={saveColor}
 				/>
 				<ProjectTagSettings projectId={project.id} workspaceSlug={workspaceSlug} />
+				<ProjectAccess projectId={project.id} workspaceSlug={workspaceSlug} />
 			</div>
 			<div class="shrink-0 sticky bottom-0 flex gap-2 border-t border-border bg-bg px-6 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
 				<Button type="button" variant="outline" onClick={onClose}>

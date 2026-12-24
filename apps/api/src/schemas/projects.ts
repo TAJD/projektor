@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { GrantRoleEnum } from "./groups";
 
 export const ProjectOrderBySchema = z.enum(["name", "recent"]);
 export type ProjectOrderBy = z.infer<typeof ProjectOrderBySchema>;
@@ -45,4 +46,19 @@ export const UpdateProjectSchema = CreateProjectSchema.partial().extend({
 		description:
 			"Auto-close an epic when its last child is done/cancelled (default false: hint only)",
 	}),
+});
+
+export const ListProjectAccessSchema = z.object({
+	projectId: z.string().min(1).meta({ description: "Project ID or key" }),
+});
+
+export const SetProjectAccessSchema = z.object({
+	projectId: z.string().min(1).meta({ description: "Project ID or key" }),
+	userId: z.string().min(1).meta({ description: "User ID of a workspace member" }),
+	role: GrantRoleEnum.meta({ description: "Role this user gets inside the project" }),
+});
+
+export const RemoveProjectAccessSchema = z.object({
+	projectId: z.string().min(1).meta({ description: "Project ID or key" }),
+	userId: z.string().min(1).meta({ description: "User ID whose direct grant is removed" }),
 });

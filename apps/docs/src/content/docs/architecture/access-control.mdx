@@ -12,8 +12,10 @@ the gate. Every access decision below that gate lives in Projektor's service
 layer, so it applies identically to a browser session (Access cookie) and to an
 agent's API token.
 
-The authorization model is **group-based and default-deny**: a member sees a
-project only if one of their groups holds a grant on it.
+The authorization model is **default-deny**: a member sees a project only if one
+of their groups holds a grant on it, or they hold a direct grant on it. Workspace
+groups carry team-wide grants; direct project grants cover per-project access and
+delegated project creation.
 
 ## The gate vs. the model
 
@@ -72,9 +74,10 @@ always someone who can hand out the first grant.
 
 ## Data model
 
-Three tables carry the model. No `projects.visibility` column exists: every
-project is restricted for non-admin members, and visibility is one indexed
-`EXISTS` over the join below.
+The access tables carry the model. No `projects.visibility` column exists: every
+project is restricted for non-admin members, and visibility is an indexed
+`EXISTS` over either grant source below. `workspace_members.can_create_projects`
+is a separate flag for delegated project creation.
 
 ```mermaid
 erDiagram
@@ -83,6 +86,8 @@ erDiagram
     user_groups ||--o{ user_group_members : "contains"
     user_groups ||--o{ group_project_grants : "carries"
     projects ||--o{ group_project_grants : "granted in"
+    projects ||--o{ project_access_grants : "directly granted in"
+    users ||--o{ project_access_grants : "holds"
 
     user_groups {
         text id PK
@@ -102,28 +107,36 @@ erDiagram
         text project_id PK,FK "INDEX"
         text role "viewer | member | admin"
     }
+    project_access_grants {
+        text project_id PK,FK
+        text user_id PK,FK "INDEX"
+        text role "viewer | member | admin"
+    }
 ```
 
-A **group** holds `(project, role)` grants and has a set of members. A user's
-visible projects are the union of grants across all groups they belong to.
-Deleting a group cascades its memberships and grants; deleting a project or user
-cascades the rows that reference it.
+A **group** holds `(project, role)` grants and has a set of members. A **direct
+grant** gives one user one role on one project and is independent of groups. A
+user's visible projects are the union of grants across all groups they belong to
+and their direct grants; the effective role takes the strongest grant from either
+source. Deleting a group cascades its memberships and grants; deleting a project or
+user cascades the rows that reference it.
 
 ## Effective project role
 
 Access is not one bit — each grant carries a role, and the role a user has
 *inside* a project can differ from their workspace role. The grant role
 **replaces** the workspace role within that project, so a workspace `viewer` can
-be a `member` in one project and see nothing in the next.
+be a `member` in one project and see nothing in the next. A direct grant has the
+same role scope as a group grant: it applies to one project only.
 
 ```mermaid
 flowchart TD
     start(["Request touches project P"])
     admin{"Workspace<br/>owner/admin?"}
-    grants{"Any group grant<br/>on P for this user?"}
+    grants{"Any group or direct<br/>grant on P for this user?"}
     full["Full access<br/>(workspace role)"]
     hidden["No access → 404<br/>(existence hidden)"]
-    strongest["Effective role =<br/>strongest grant across<br/>the user's groups"]
+    strongest["Effective role =<br/>strongest grant across<br/>the user's groups and direct grants"]
     write{"Mutating<br/>request?"}
     viewer{"Effective role<br/>= viewer?"}
     allow["Allowed"]
@@ -148,7 +161,8 @@ Two distinctions matter:
 
 - **Strongest wins.** A user in two groups — one granting `viewer`, one granting
   `member` on the same project — gets `member`. Grant roles rank
-  `viewer < member < admin`.
+  `viewer < member < admin`. The same ranking applies between a group grant and a
+  direct grant.
 - **404 vs. 403.** An *ungranted* project 404s: its existence is never leaked to
   someone who was never given it. A *granted* project the user can see but not
   write to (a viewer grant on a mutation) returns 403 — the resource is known to
@@ -157,20 +171,21 @@ Two distinctions matter:
 ## Enforcement
 
 All of this lives in `apps/api/src/services/access.ts`, and every project-scoped
-service routes through it — there is no per-route ACL logic to keep in sync.
+service routes through it — there is no per-route ACL logic to keep in sync. Each
+primitive below considers both group grants and direct grants.
 
 | Primitive | Used for | Behaviour for owner/admin |
 |-----------|----------|---------------------------|
-| `visibleProjectPredicate(ctx, col)` | Filter **list** queries — a drizzle `EXISTS` subquery added to the `WHERE` clause | Returns `undefined` (no filter — see all) |
+| `visibleProjectPredicate(ctx, col)` | Filter **list** queries — a drizzle `EXISTS` over group and direct grants added to the `WHERE` clause | Returns `undefined` (no filter — see all) |
 | `visibleProjectSqlFragment(ctx, expr)` | Same, for hand-written SQL (FTS search, flow metrics) | Returns `null` (no filter) |
 | `effectiveProjectRole(ctx, id)` | Resolve a **single** resource; `null` → hidden | Returns the workspace role |
 | `requireProjectAccess(ctx, id)` | As above, but throws `NotFoundError` on `null` | Never throws |
 | `canWriteProject(role)` | Gate a mutation (`role !== "viewer"`) | Always writable |
 
-The visibility check is deliberately an **indexed `EXISTS`** join
-(`user_group_members ⋈ group_project_grants`) rather than fetching a list of
-project ids and binding them — that keeps it a single query and avoids D1's
-100-bind-parameter ceiling on large workspaces.
+The visibility check is deliberately **indexed `EXISTS`** subqueries
+(`user_group_members ⋈ group_project_grants`, plus `project_access_grants`) rather
+than fetching a list of project ids and binding them — that keeps it bounded and
+avoids D1's 100-bind-parameter ceiling on large workspaces.
 
 Coverage spans every project-scoped surface: projects, issues, sprints, wiki
 pages (every page belongs to a project; there are no workspace-level pages),
@@ -180,7 +195,7 @@ comments, issue links, flow metrics, and project activity.
 
 Visibility is recomputed from the tables on **every request**. There is no cached
 permission set to invalidate, so a membership or grant change takes effect on the
-user's very next request.
+user's very next request. Direct grant changes use the same per-request path.
 
 ```mermaid
 sequenceDiagram
@@ -210,13 +225,43 @@ under `/api/workspaces/:slug/groups` and matching MCP tools (`create_group`,
 |--------|-----|
 | Create / rename / delete groups | owner, admin |
 | Add / remove group members | owner, admin |
-| Add / edit / remove project grants | owner, admin |
+| Add / edit / remove group project grants | owner, admin |
 | View all groups & memberships | owner, admin (members see only their own) |
 
 In the browser this is the **Groups** settings screen: a members overview (group
 chips per member, a "pending — no access" badge for the ungrouped) plus a
 per-group editor for members and project grants. The same loop is fully available
 over MCP, so an agent can provision access end-to-end.
+
+Direct project grants are a separate per-project list managed through the project
+access operations (`list_project_access`, `set_project_access`,
+`remove_project_access`). A workspace owner/admin or a project admin can change
+them for their project; workspace groups remain owner/admin-only.
+
+## Delegated project creation
+
+A workspace owner/admin can let a member create projects without making them a
+workspace admin. The permission is `workspace_members.can_create_projects`, off by
+default, and is set with `update_member_permissions` (REST:
+`PATCH /api/workspaces/:slug/members/:userId/permissions`).
+
+- Creation is allowed for workspace owners/admins and any non-admin member whose
+  permission is on; the permission can also be granted to a workspace `viewer`.
+  Without it, neither members nor viewers can create projects, as before.
+- Creating a project writes the project and the creator's direct `admin` grant in
+  one batch. No group is created or changed.
+- The creator can update the new project's settings and manage its direct grants.
+  They cannot manage workspace groups, members, roles or settings, and deleting a
+  project stays owner-only.
+- Revoking `can_create_projects` stops new project creation on the next request. It
+  does not remove project access the member already holds: existing direct grants
+  remain until an admin or project admin removes them (or the member is removed
+  from the workspace). Deleting a project removes its direct grants, and removing
+  a workspace member clears their direct grants in that workspace.
+
+Project settings updates (`update_project`) follow the effective project role:
+workspace owners/admins and effective project admins can update a project, and
+the creator receives that role through their direct grant.
 
 ## Migration & compatibility
 
@@ -235,6 +280,13 @@ worth a conscious sign-off when adopting the feature.
 
 Provisioning stays `onConflictDoNothing` and never touches groups, so a returning
 user re-logging in never has their admin-assigned groups clobbered.
+
+Direct grants and delegated creation are additive: existing members start with
+`can_create_projects` off, and creating a project as a delegated member never reuses an
+existing group. Existing projects keep their group-grant access. One existing role does
+gain scope: a member who already holds a project `admin` grant through a group can now
+update that project's settings (`update_project`), which previously required a workspace
+owner or admin.
 
 ## Out of scope
 

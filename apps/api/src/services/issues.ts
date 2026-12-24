@@ -30,6 +30,7 @@ import {
 } from "./access";
 import { recordActivity } from "./activity";
 import { SESSION_TTL_SECONDS } from "./agent-identity";
+import { type ActionAttribution, resolveActionAttribution } from "./attribution";
 import { buildAddCommentInsertStatement } from "./comments";
 import {
 	batchLoadCustomFields,
@@ -1265,6 +1266,7 @@ function buildInsertIssueStatement(
 		readyAt: number | null;
 		rank: string;
 		now: number;
+		attribution: ActionAttribution;
 	}>
 ): D1PreparedStatement {
 	// Atomic number allocation: the subquery for MAX(number) and the INSERT run as
@@ -1276,11 +1278,11 @@ function buildInsertIssueStatement(
 			`INSERT INTO issues
 			   (id, workspace_id, project_id, number, title, body, status, status_id,
 			    status_category, priority, assignee_id, sprint_id, parent_id, type_id,
-			    created_by_id, author_kind, created_at, updated_at, dor_ready, dor_missing, ready_at,
+			    created_by_id, author_kind, agent_name, created_at, updated_at, dor_ready, dor_missing, ready_at,
 			    rank)
 			 VALUES
 			   (?, ?, ?, (SELECT COALESCE(MAX(number), 0) + 1 FROM issues WHERE project_id = ?),
-			    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 			 RETURNING number`
 		)
 		.bind(
@@ -1301,7 +1303,8 @@ function buildInsertIssueStatement(
 			ctx.userId,
 			// PROJ-396: stamped from the authenticated principal type, not a caller-supplied
 			// field — see ServiceCtx.authKind and the issueComments.authorKind precedent (PROJ-328).
-			ctx.authKind ?? null,
+			params.attribution.authorKind,
+			params.attribution.agentName,
 			params.now,
 			params.now,
 			...dorColumns(params.resolvedBody),
@@ -1346,6 +1349,7 @@ function buildActivityInsertStatement(
 		action: "created" | "updated";
 		diff?: Record<string, unknown>;
 		id?: string;
+		attribution: ActionAttribution;
 	}>
 ): D1PreparedStatement {
 	const query = orm
@@ -1356,6 +1360,8 @@ function buildActivityInsertStatement(
 			entityType: opts.entityType,
 			entityId: opts.entityId,
 			actorId: ctx.userId,
+			authorKind: opts.attribution.authorKind,
+			agentName: opts.attribution.agentName,
 			action: opts.action,
 			diff: opts.diff ?? null,
 			createdAt: now(),
@@ -1570,9 +1576,10 @@ async function prepareCreateIssue(
 		});
 	}
 
-	const [linkPlan, agentWork] = await Promise.all([
+	const [linkPlan, agentWork, attribution] = await Promise.all([
 		data.links ? prepareNewIssueLinks(ctx, id, data.links, roles) : undefined,
 		agentSessionId && reporting ? readAgentWorkFlags(ctx, id, agentSessionId) : undefined,
+		resolveActionAttribution(ctx, agentSessionId),
 	]);
 
 	const blank: ExistingIssue = {
@@ -1640,6 +1647,7 @@ async function prepareCreateIssue(
 			readyAt,
 			rank,
 			now: nowTs,
+			attribution,
 		});
 	const statements: D1PreparedStatement[] = [
 		...buildFtsInsertStatements(ctx, id, title, resolvedBody),
@@ -1655,6 +1663,7 @@ async function prepareCreateIssue(
 			entityType: "issue",
 			entityId: id,
 			action: "created",
+			attribution,
 		}),
 	];
 	if (Object.keys(stamps).length > 0) {
@@ -1676,7 +1685,7 @@ async function prepareCreateIssue(
 				issueId: id,
 				body: completionReportCommentBody(completionReport, false),
 				now: nowTs,
-				agentSessionId,
+				attribution,
 			})
 		);
 	}
@@ -1687,7 +1696,7 @@ async function prepareCreateIssue(
 				issueId: id,
 				body: comment,
 				now: nowTs,
-				agentSessionId,
+				attribution,
 			})
 		);
 	}
@@ -2553,6 +2562,7 @@ export async function updateIssue(ctx: ServiceCtx, rawId: string, raw: unknown) 
 	} = await buildUpdateSetValues(ctx, orm, data, existing, statusReads);
 
 	const cfWrites = settledValue(customFieldsRead);
+	const attribution = await resolveActionAttribution(ctx, data.agentSessionId);
 
 	const commentId = crypto.randomUUID();
 	const commentNow = now();
@@ -2618,7 +2628,7 @@ export async function updateIssue(ctx: ServiceCtx, rawId: string, raw: unknown) 
 				issueId: id,
 				body: completionReportCommentBody(data.completionReport, reviseCompletionReport),
 				now: commentNow,
-				agentSessionId: data.agentSessionId,
+				attribution,
 			})
 		);
 	}
@@ -2631,7 +2641,7 @@ export async function updateIssue(ctx: ServiceCtx, rawId: string, raw: unknown) 
 				issueId: id,
 				body: data.comment,
 				now: commentNow,
-				agentSessionId: data.agentSessionId,
+				attribution,
 			})
 		);
 	}
@@ -2646,6 +2656,7 @@ export async function updateIssue(ctx: ServiceCtx, rawId: string, raw: unknown) 
 			action: "updated",
 			diff,
 			id: activityId,
+			attribution,
 		})
 	);
 	const resolvedLabelsAt =

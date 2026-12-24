@@ -100,7 +100,30 @@ export interface Comment {
 	author_id: string;
 	author_name: string;
 	author_email: string;
+	author_kind?: "human" | "agent" | null;
+	agent_name?: string;
+	agent_session_id?: string;
 	created_at: number;
+}
+
+export interface CommentAttribution {
+	primary: string;
+	onBehalfOf: string | null;
+}
+
+/**
+ * Format who wrote a comment while keeping the human account visible.
+ * Historical rows (`author_kind` null/absent) preserve the account name without guessing.
+ */
+export function formatCommentAttribution(
+	comment: Pick<Comment, "author_name" | "author_email" | "author_kind" | "agent_name">
+): CommentAttribution {
+	const person = comment.author_name || comment.author_email;
+	if (comment.author_kind === "agent") {
+		const actor = comment.agent_name?.trim() || "Agent";
+		return { primary: actor, onBehalfOf: person };
+	}
+	return { primary: person, onBehalfOf: null };
 }
 
 export interface Member {

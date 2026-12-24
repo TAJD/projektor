@@ -24,6 +24,7 @@ export const users = sqliteTable("users", {
 	id: text("id").primaryKey(),
 	email: text("email").notNull().unique(),
 	name: text("name").notNull(),
+	nameSource: text("name_source", { enum: ["fallback", "provider", "user", "skipped"] }),
 	avatarUrl: text("avatar_url"),
 	createdAt: integer("created_at").notNull(),
 });
@@ -40,6 +41,9 @@ export const workspaceMembers = sqliteTable(
 		role: text("role", { enum: ["owner", "admin", "member", "viewer"] })
 			.notNull()
 			.default("member"),
+		// Delegated project creation: owner/admin may let this member create projects
+		// without granting workspace administration. Off by default.
+		canCreateProjects: integer("can_create_projects", { mode: "boolean" }).notNull().default(false),
 		joinedAt: integer("joined_at").notNull(),
 	},
 	(t) => ({

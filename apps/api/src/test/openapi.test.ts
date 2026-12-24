@@ -23,6 +23,7 @@ const HAND_WRITTEN: Record<string, string> = {
 	"POST /oauth/authorize": "infrastructure: OAuth consent decision",
 	"GET /auth/login": "infrastructure: browser login redirect",
 	"GET /auth/me": "infrastructure: browser session identity",
+	"PATCH /auth/me": "profile: updating own display name is a browser action",
 	"GET /api/openapi.json": "infrastructure: this spec",
 	"POST /auth/tokens": "tokens: personal access tokens are minted in the UI",
 	"DELETE /auth/tokens/:id": "tokens: revoking a personal access token is a UI action",

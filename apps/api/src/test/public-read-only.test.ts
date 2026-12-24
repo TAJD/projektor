@@ -280,6 +280,7 @@ describe("hand-written routes", () => {
 	});
 
 	it.each([
+		["PATCH", "/auth/me"],
 		["POST", "/auth/tokens"],
 		["DELETE", "/auth/tokens/some-id"],
 		["POST", "/oauth/authorize"],
