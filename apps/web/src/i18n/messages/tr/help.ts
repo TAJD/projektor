@@ -18,6 +18,12 @@ export const help = {
 	"help.glossary.tokens.label": "Token'lar",
 	"help.heading": "Yardım",
 	"help.keyConcepts": "Temel kavramlar",
+	"help.quickCapture.afterButton": "düğmesini kullanın veya",
+	"help.quickCapture.afterEnter":
+		" tuşuna basın. Alan veya düzenleyicide yazarken kısayol çalışmaz.",
+	"help.quickCapture.afterMacShortcut": "Mac'te). Bir başlık yazıp",
+	"help.quickCapture.beforeButton":
+		"Sayfadan ayrılmadan bir düşünceyi kaydetmek için üst çubuktaki",
 	"help.term.comments.definition":
 		"Bir işe eklenen tartışma ve güncellemeler — bir ajan veya ekip arkadaşının işi kontrol edilmeye hazır olduğunda bıraktığı tamamlama raporu dahil.",
 	"help.term.comments.label": "Yorumlar",

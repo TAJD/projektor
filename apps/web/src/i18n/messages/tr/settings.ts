@@ -108,6 +108,16 @@ export const settings = {
 	"settings.members.groupsColumn": "Gruplar",
 	"settings.members.heading": "Üyeler",
 	"settings.members.noMembers": "Henüz üye yok.",
+	"settings.members.projectCreation": "Proje oluşturma",
+	"settings.members.projectCreation.allowed": "İzin verildi",
+	"settings.members.projectCreation.always": "Her zaman",
+	"settings.members.projectCreation.changeForbidden":
+		"Proje oluşturma iznini yalnızca çalışma alanı sahipleri ve yöneticileri değiştirebilir.",
+	"settings.members.projectCreation.grant": "{name} için proje oluşturma izni ver",
+	"settings.members.projectCreation.hint":
+		"Bir sahip veya yönetici izin vermedikçe proje oluşturma kapalıdır.",
+	"settings.members.projectCreation.notAllowed": "İzin verilmedi",
+	"settings.members.projectCreation.revoke": "{name} için proje oluşturma iznini kaldır",
 	"settings.members.roleLabel": "Rol: {role}",
 	"settings.members.workspaceRoleColumn": "Çalışma alanı rolü",
 	"settings.name": "Ad",

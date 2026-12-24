@@ -57,12 +57,17 @@ const workflowSteps: MessageKey[] = [
     </section>
 
     <section style="margin-bottom: 2rem;">
-      <h2 class="section-title" style="margin: 0 0 0.75rem;">Quick capture</h2>
+      <h2 class="section-title" style="margin: 0 0 0.75rem;" data-i18n="quickCapture.label">
+        {t('quickCapture.label')}
+      </h2>
       <p class="text-sm" style="margin: 0; color: var(--text); line-height: 1.5;">
-        To save a thought without leaving the page, use the <strong>Quick capture</strong> button in
-        the top bar, or press <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd> (<kbd>Option</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd>
-        on a Mac). Type a title and press <kbd>Enter</kbd>. The shortcut does nothing while you are
-        typing in a field or editor.
+        <span data-i18n="help.quickCapture.beforeButton">{t('help.quickCapture.beforeButton')}</span>{' '}
+        <strong data-i18n="quickCapture.label">{t('quickCapture.label')}</strong>{' '}
+        <span data-i18n="help.quickCapture.afterButton">{t('help.quickCapture.afterButton')}</span>{' '}
+        <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd>{' '}
+        (<kbd>Option</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd>{' '}
+        <span data-i18n="help.quickCapture.afterMacShortcut">{t('help.quickCapture.afterMacShortcut')}</span>{' '}
+        <kbd>Enter</kbd><span data-i18n="help.quickCapture.afterEnter">{t('help.quickCapture.afterEnter')}</span>
       </p>
     </section>
 

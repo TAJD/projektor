@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "preact/hooks";
-import { getLocales, locale, t } from "../i18n";
+import { getLocales, locale, messageRef, renderUiError, t, type UiError } from "../i18n";
 import { setLocale } from "../i18n/client";
 import { ApiError, apiFetch } from "../utils/api-client";
 import { clearAllDrafts } from "../utils/drafts";
@@ -210,14 +210,14 @@ function DisplayNameDialog({
 }) {
 	const [name, setName] = useState(() => (mode === "edit" ? currentName : ""));
 	const [busy, setBusy] = useState(false);
-	const [error, setError] = useState<string | null>(null);
+	const [error, setError] = useState<UiError | null>(null);
 	const inputId = useId();
 
 	async function handleSave(e: Event) {
 		e.preventDefault();
 		const trimmed = name.trim();
 		if (!trimmed) {
-			setError("Enter a display name.");
+			setError(messageRef("account.displayName.required"));
 			return;
 		}
 		setBusy(true);
@@ -253,7 +253,8 @@ function DisplayNameDialog({
 		}
 	}
 
-	const title = mode === "prompt" ? "What should we call you?" : "Edit display name";
+	const title =
+		mode === "prompt" ? t("account.displayName.promptTitle") : t("account.displayName.edit");
 
 	// The top bar gets a CSS `transform` when it hides on scroll (Base.astro's
 	// `.topbar-hidden`). A transformed ancestor becomes the containing block for a
@@ -267,10 +268,12 @@ function DisplayNameDialog({
 				<Dialog open onClose={busy ? () => {} : onClose} ariaLabel={title}>
 					<form onSubmit={handleSave}>
 						<h2 class="text-lg font-semibold m-0 mb-1 text-text-base">{title}</h2>
-						<p class="text-sm text-text-muted m-0 mb-4">
-							This name appears next to your comments and activity.
-						</p>
-						<Field label="Display name" htmlFor={inputId} class="flex flex-col gap-1 mb-4">
+						<p class="text-sm text-text-muted m-0 mb-4">{t("account.displayName.description")}</p>
+						<Field
+							label={t("account.displayName.label")}
+							htmlFor={inputId}
+							class="flex flex-col gap-1 mb-4"
+						>
 							<Input
 								id={inputId}
 								type="text"
@@ -284,19 +287,19 @@ function DisplayNameDialog({
 								disabled={busy}
 							/>
 						</Field>
-						{error && <FormError class="mb-3">{error}</FormError>}
+						{error && <FormError class="mb-3">{renderUiError(error)}</FormError>}
 						<div class="flex gap-2 justify-end">
 							{mode === "prompt" ? (
 								<Button type="button" variant="outline" disabled={busy} onClick={handleSkip}>
-									Skip for now
+									{t("account.displayName.skip")}
 								</Button>
 							) : (
 								<Button type="button" variant="outline" disabled={busy} onClick={onClose}>
-									Cancel
+									{t("common.cancel")}
 								</Button>
 							)}
 							<Button type="submit" variant="primary" disabled={busy || !name.trim()}>
-								{busy ? "Saving…" : "Save"}
+								{busy ? t("common.saving") : t("common.save")}
 							</Button>
 						</div>
 					</form>
@@ -340,7 +343,7 @@ function AccountMenuPopover({
 					class="account-menu-item w-full text-left bg-transparent border-0 cursor-pointer font-[inherit]"
 					onClick={onEditDisplayName}
 				>
-					Edit display name
+					{t("account.displayName.edit")}
 				</button>
 				<a
 					role="menuitem"

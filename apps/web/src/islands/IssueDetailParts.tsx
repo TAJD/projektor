@@ -1488,7 +1488,7 @@ function CommentItem({
 		void hydrateLinkCards(container, workspaceSlug);
 	}, [comment.body, isEditing, workspaceSlug]);
 
-	const attribution = formatCommentAttribution(comment);
+	const attribution = formatCommentAttribution(comment, t("issueDetail.attribution.agent"));
 
 	return (
 		<div class="px-4 py-3 border border-border rounded-lg mb-3 bg-surface shadow-elevation-sm">
@@ -1496,7 +1496,9 @@ function CommentItem({
 				<div class="flex items-baseline flex-wrap gap-x-1.5 min-w-0">
 					<span class="font-semibold text-sm text-text-base">{attribution.primary}</span>
 					{attribution.onBehalfOf && (
-						<span class="text-xs text-text-muted">· on behalf of {attribution.onBehalfOf}</span>
+						<span class="text-xs text-text-muted">
+							{t("issueDetail.attribution.onBehalfOf", { name: attribution.onBehalfOf })}
+						</span>
 					)}
 				</div>
 				<div class="flex items-center gap-2 shrink-0">

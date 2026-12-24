@@ -1,6 +1,7 @@
 // Loaded separately, once the button shows. Holds the dialog and the confirmation, both portalled to <body> because
 // the top bar's scroll-hide transform would carry anything inside it off screen.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { messageRef, renderUiError, t, type UiError } from "../../i18n";
 import { formatIssueRef } from "../../lib/issue-ref";
 import { currentProject } from "../../lib/project-context";
 import { ApiError, ApiOfflineError, apiFetch } from "../../utils/api-client";
@@ -29,7 +30,7 @@ interface State {
 	// Memory only: project ids are never stored (localStorage policy).
 	pickedId: string | null;
 	saving: boolean;
-	error: string | null;
+	error: UiError | null;
 	saved: { ref: string; href: string } | null;
 }
 
@@ -63,10 +64,10 @@ function useStore(): State {
 	return state;
 }
 
-function errorMessage(e: unknown): string {
-	if (e instanceof ApiOfflineError) return "Not saved: you're offline. Your title is kept.";
+function errorMessage(e: unknown): UiError {
+	if (e instanceof ApiOfflineError) return messageRef("quickCapture.offline");
 	const detail = e instanceof ApiError ? e.detail : e instanceof Error ? e.message : String(e);
-	return `Not saved (${detail}). Your title is kept.`;
+	return messageRef("quickCapture.saveFailed", { error: detail });
 }
 
 async function save(
@@ -135,14 +136,14 @@ export function QuickCaptureLayer({ open, onClose, projects, workspaceSlug }: La
 					<Dialog
 						open={open}
 						onClose={close}
-						ariaLabel="Quick capture"
+						ariaLabel={t("quickCapture.label")}
 						panelClass="bg-bg border border-border rounded-lg p-4 w-full max-w-[480px] max-h-[90dvh] overflow-y-auto mx-4 max-sm:self-start max-sm:mx-2 max-sm:mt-2"
 					>
 						<form ref={formRef} onSubmit={submit} class="flex flex-col gap-3">
 							<Input
 								type="text"
-								aria-label="Title"
-								placeholder="What's on your mind?"
+								aria-label={t("quickCapture.field.title")}
+								placeholder={t("quickCapture.placeholder")}
 								maxLength={500}
 								autoComplete="off"
 								enterKeyHint="done"
@@ -159,10 +160,10 @@ export function QuickCaptureLayer({ open, onClose, projects, workspaceSlug }: La
 							/>
 							{error && (
 								<p role="alert" class="m-0 text-sm" style={{ color: "var(--danger-text)" }}>
-									{error}
+									{renderUiError(error)}
 								</p>
 							)}
-							<Field label="Project" htmlFor="quick-capture-project" flush>
+							<Field label={t("quickCapture.field.project")} htmlFor="quick-capture-project" flush>
 								<select
 									id="quick-capture-project"
 									class="select-native w-full"
@@ -179,10 +180,10 @@ export function QuickCaptureLayer({ open, onClose, projects, workspaceSlug }: La
 							</Field>
 							<div class="flex justify-end gap-2">
 								<button type="button" class="btn btn-ghost" onClick={close}>
-									Close
+									{t("common.close")}
 								</button>
 								<button type="submit" class="btn btn-primary" disabled={saving || !title?.trim()}>
-									{saving ? "Saving…" : "Save"}
+									{saving ? t("common.saving") : t("common.save")}
 								</button>
 							</div>
 						</form>
@@ -192,20 +193,20 @@ export function QuickCaptureLayer({ open, onClose, projects, workspaceSlug }: La
 						{saved && (
 							<div class="quick-capture-toast">
 								<span>
-									Saved <a href={saved.href}>{saved.ref}</a>
+									{t("quickCapture.saved")} <a href={saved.href}>{saved.ref}</a>
 								</span>
-								<a href={saved.href}>Add details</a>
+								<a href={saved.href}>{t("quickCapture.addDetails")}</a>
 								<button
 									type="button"
 									class="btn btn-ghost btn-icon"
-									aria-label="Dismiss"
+									aria-label={t("common.dismiss")}
 									onClick={() => update({ saved: null })}
 								>
 									×
 								</button>
 							</div>
 						)}
-						{error && !open && <div class="quick-capture-toast">{error}</div>}
+						{error && !open && <div class="quick-capture-toast">{renderUiError(error)}</div>}
 					</div>
 				</div>
 			}

@@ -106,6 +106,16 @@ export const settings = {
 	"settings.members.groupsColumn": "Groups",
 	"settings.members.heading": "Members",
 	"settings.members.noMembers": "No members yet.",
+	"settings.members.projectCreation": "Project creation",
+	"settings.members.projectCreation.allowed": "Allowed",
+	"settings.members.projectCreation.always": "Always",
+	"settings.members.projectCreation.changeForbidden":
+		"Only workspace owners and admins can change project creation.",
+	"settings.members.projectCreation.grant": "Grant project creation for {name}",
+	"settings.members.projectCreation.hint":
+		"Project creation is off unless an owner or admin allows it.",
+	"settings.members.projectCreation.notAllowed": "Not allowed",
+	"settings.members.projectCreation.revoke": "Revoke project creation for {name}",
 	"settings.members.roleLabel": "Role: {role}",
 	"settings.members.workspaceRoleColumn": "Workspace role",
 	"settings.name": "Name",

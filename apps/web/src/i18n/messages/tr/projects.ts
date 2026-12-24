@@ -1,6 +1,35 @@
 import type { ProjectsKey } from "../en/projects";
 
 export const projects = {
+	"projects.access.add": "Erişim ekle",
+	"projects.access.addHeading": "Proje erişimi ekle",
+	"projects.access.allGranted": "Her çalışma alanı üyesinin zaten doğrudan erişimi var.",
+	"projects.access.changeRoleTitle": "Proje rolü değiştirilsin mi?",
+	"projects.access.changeSelfRoleTitle": "Proje rolünüz değiştirilsin mi?",
+	"projects.access.chooseMember": "Bir çalışma alanı üyesi seçin…",
+	"projects.access.confirmChangeRole": "{role} olarak değiştir",
+	"projects.access.confirmRemove": "Erişimi kaldır",
+	"projects.access.description":
+		"Bu projedeki doğrudan erişimler. Grup erişimleri çalışma alanı yöneticileri tarafından yönetilir.",
+	"projects.access.empty": "Henüz doğrudan erişim yok.",
+	"projects.access.forbidden": "Erişimi yalnızca proje yöneticileri yönetebilir.",
+	"projects.access.heading": "Erişim",
+	"projects.access.loadFailed": "Proje erişimi yüklenemedi.",
+	"projects.access.loadFailedDetail": "Proje erişimi yüklenemedi: {error}.",
+	"projects.access.loading": "Erişim yükleniyor…",
+	"projects.access.memberToAdd": "Eklenecek üye",
+	"projects.access.removeFor": "{name} için erişimi kaldır",
+	"projects.access.removePrompt":
+		"{name} adlı kullanıcının bu projedeki doğrudan erişimi kaldırılsın mı?",
+	"projects.access.removeSelfTitle": "Proje erişiminiz kaldırılsın mı?",
+	"projects.access.removeSelfWarning":
+		"Kendi erişiminizi kaldırmak, bu projeyi görememenize veya yönetememenize neden olabilir. Bu tek yönetici erişiminizse, yalnızca bir çalışma alanı yöneticisi geri yükleyebilir.",
+	"projects.access.removeTitle": "Proje erişimi kaldırılsın mı?",
+	"projects.access.roleFor": "{name} için rol",
+	"projects.access.roleForNewMember": "Yeni üye için rol",
+	"projects.access.rolePrompt": "{name} adlı kullanıcının rolü {role} olarak değiştirilsin mi?",
+	"projects.access.roleSelfWarning":
+		"Kendi rolünüzü {role} olarak değiştirmek, bu projenin ayarlarını ve erişimini yönetememenize neden olabilir. Bu tek yönetici erişiminizse, yalnızca bir çalışma alanı yöneticisi geri yükleyebilir.",
 	"projects.archive": "Arşivle",
 	"projects.archived": "Arşivlendi",
 	"projects.color.label": "Renk",

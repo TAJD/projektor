@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
-import { t } from "../i18n";
+import { messageRef, renderUiError, t, type UiError } from "../i18n";
 import { apiFetch } from "../utils/api-client";
 import { resolveWorkspaceSlug } from "../utils/workspace";
 import type { ProjectLookup as ProjectLite } from "./board-utils";
@@ -123,7 +123,7 @@ async function loadAll(slug: string): Promise<Loaded> {
 function useGroupManagerData(slug: string) {
 	const [data, setData] = useState<Loaded | null>(null);
 	const [loading, setLoading] = useState(true);
-	const [error, setError] = useState<string | null>(null);
+	const [error, setError] = useState<UiError | null>(null);
 	const [forbidden, setForbidden] = useState(false);
 
 	const refetch = useCallback(async () => {
@@ -151,11 +151,11 @@ function useGroupManagerData(slug: string) {
 function useGroupActions(
 	slug: string,
 	refetch: () => Promise<void>,
-	setError: (e: string | null) => void,
+	setError: (e: UiError | null) => void,
 	onDeleted: (id: string) => void
 ) {
 	const [newName, setNewName] = useState("");
-	const [createErr, setCreateErr] = useState<string | null>(null);
+	const [createErr, setCreateErr] = useState<UiError | null>(null);
 	const [busy, setBusy] = useState(false);
 
 	async function createGroup() {
@@ -172,7 +172,7 @@ function useGroupActions(
 			setNewName("");
 			await refetch();
 		} catch (e) {
-			setCreateErr(isForbidden(e) ? t("settings.groups.createForbidden") : String(e));
+			setCreateErr(isForbidden(e) ? messageRef("settings.groups.createForbidden") : String(e));
 		} finally {
 			setBusy(false);
 		}
@@ -206,7 +206,7 @@ function useGroupActions(
 			await refetch();
 		} catch (e) {
 			setError(
-				isForbidden(e) ? "Only workspace owners and admins can change project creation." : String(e)
+				isForbidden(e) ? messageRef("settings.members.projectCreation.changeForbidden") : String(e)
 			);
 		} finally {
 			setBusy(false);
@@ -297,7 +297,9 @@ function CreatorToggle({
 }>) {
 	const label = member.name || member.email;
 	if (member.role === "owner" || member.role === "admin") {
-		return <span class="text-ui text-text-muted">Always</span>;
+		return (
+			<span class="text-ui text-text-muted">{t("settings.members.projectCreation.always")}</span>
+		);
 	}
 	const allowed = Boolean(member.canCreateProjects);
 	return (
@@ -307,10 +309,17 @@ function CreatorToggle({
 			size="sm"
 			disabled={busy}
 			aria-pressed={allowed}
-			aria-label={`${allowed ? "Revoke" : "Grant"} project creation for ${label}`}
+			aria-label={t(
+				allowed
+					? "settings.members.projectCreation.revoke"
+					: "settings.members.projectCreation.grant",
+				{ name: label }
+			)}
 			onClick={() => onToggle(member.id, !allowed)}
 		>
-			{allowed ? "Allowed" : "Not allowed"}
+			{allowed
+				? t("settings.members.projectCreation.allowed")
+				: t("settings.members.projectCreation.notAllowed")}
 		</Button>
 	);
 }
@@ -333,7 +342,7 @@ function MembersMobileCards(
 						{t("settings.members.roleLabel", { role: m.role })}
 					</div>
 					<div class="text-xs text-text-muted mb-2">
-						Project creation:{" "}
+						{t("settings.members.projectCreation")}:{" "}
 						<CreatorToggle member={m} busy={props.busy} onToggle={props.onToggleCreator} />
 					</div>
 					<div>
@@ -357,16 +366,14 @@ function MembersOverview(
 	return (
 		<section class={CARD}>
 			<h2 class={H2}>{t("settings.members.heading")}</h2>
-			<p class="m-0 mb-3 text-xs text-text-muted">
-				Project creation is off unless an owner or admin allows it.
-			</p>
+			<p class="m-0 mb-3 text-xs text-text-muted">{t("settings.members.projectCreation.hint")}</p>
 			<div class="overflow-x-auto max-sm:hidden">
 				<Table class="text-ui">
 					<TableHead>
 						<TableRow>
 							<TableHeaderCell>{t("settings.members.column")}</TableHeaderCell>
 							<TableHeaderCell>{t("settings.members.workspaceRoleColumn")}</TableHeaderCell>
-							<TableHeaderCell>Project creation</TableHeaderCell>
+							<TableHeaderCell>{t("settings.members.projectCreation")}</TableHeaderCell>
 							<TableHeaderCell>{t("settings.members.groupsColumn")}</TableHeaderCell>
 						</TableRow>
 					</TableHead>
@@ -918,7 +925,7 @@ interface GroupsSectionProps {
 	data: Loaded;
 	newName: string;
 	setNewName: (v: string) => void;
-	createErr: string | null;
+	createErr: UiError | null;
 	busy: boolean;
 	createGroup: () => void;
 	deleteGroup: (id: string) => void;
@@ -957,7 +964,7 @@ function GroupsSection(props: GroupsSectionProps) {
 						</div>
 					</Field>
 				)}
-				{props.createErr && <FormError class="mb-2">{props.createErr}</FormError>}
+				{props.createErr && <FormError class="mb-2">{renderUiError(props.createErr)}</FormError>}
 
 				{data.groups.length === 0 ? (
 					<EmptyState
@@ -1044,7 +1051,7 @@ interface GuardProps {
 	slug: string;
 	loading: boolean;
 	forbidden: boolean;
-	error: string | null;
+	error: UiError | null;
 	data: Loaded | null;
 	children: (data: Loaded) => preact.JSX.Element;
 }
@@ -1058,7 +1065,9 @@ function GroupManagerGuard({ slug, loading, forbidden, error, data, children }: 
 	if (error)
 		return (
 			<div class={CARD}>
-				<FormError>{t("settings.groups.loadError", { error })}</FormError>
+				<FormError>
+					{t("settings.groups.loadError", { error: renderUiError(error) ?? "" })}
+				</FormError>
 			</div>
 		);
 	if (!data) return null;

@@ -7,6 +7,8 @@ export const issueDetail = {
 	"issueDetail.adding": "Adding…",
 	"issueDetail.attachFile": "Attach file",
 	"issueDetail.attachments": "{count, plural, =0 {Attachments} other {Attachments (#)}}",
+	"issueDetail.attribution.agent": "Agent",
+	"issueDetail.attribution.onBehalfOf": "· on behalf of {name}",
 	"issueDetail.blockedBy": "{count, plural, one {Blocked by # issue} other {Blocked by # issues}}",
 	"issueDetail.changeAssignees": "Change assignees",
 	"issueDetail.changePriority": "Change priority",

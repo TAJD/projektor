@@ -323,9 +323,9 @@ function ProjectAccess(props: Readonly<{ projectId: string; workspaceSlug?: stri
 
 	if (Section) return <Section {...props} />;
 	return failed ? (
-		<FormError class="m-0 mt-6">Couldn't load project access.</FormError>
+		<FormError class="m-0 mt-6">{t("projects.access.loadFailed")}</FormError>
 	) : (
-		<Loading text="Loading access…" class="m-0 mt-6 text-sm text-text-muted" />
+		<Loading text={t("projects.access.loading")} class="m-0 mt-6 text-sm text-text-muted" />
 	);
 }
 

@@ -1,5 +1,33 @@
 /** Project list, landing, my-issues and shared project UI messages. Keys start with `projects.`. */
 export const projects = {
+	"projects.access.add": "Add access",
+	"projects.access.addHeading": "Add project access",
+	"projects.access.allGranted": "Every workspace member already has a direct grant.",
+	"projects.access.changeRoleTitle": "Change project role",
+	"projects.access.changeSelfRoleTitle": "Change your project role",
+	"projects.access.chooseMember": "Choose a workspace member…",
+	"projects.access.confirmChangeRole": "Change to {role}",
+	"projects.access.confirmRemove": "Remove access",
+	"projects.access.description":
+		"Direct grants on this project. Group grants are managed by workspace admins.",
+	"projects.access.empty": "No direct access grants yet.",
+	"projects.access.forbidden": "Only project admins can manage access.",
+	"projects.access.heading": "Access",
+	"projects.access.loadFailed": "Couldn't load project access.",
+	"projects.access.loadFailedDetail": "Couldn't load project access: {error}.",
+	"projects.access.loading": "Loading access…",
+	"projects.access.memberToAdd": "Member to add",
+	"projects.access.removeFor": "Remove access for {name}",
+	"projects.access.removePrompt": "Remove {name}'s direct access to this project?",
+	"projects.access.removeSelfTitle": "Remove your project access",
+	"projects.access.removeSelfWarning":
+		"Removing your own access may leave you unable to see or manage this project. If this is your only admin access, only a workspace admin can restore it.",
+	"projects.access.removeTitle": "Remove project access",
+	"projects.access.roleFor": "Role for {name}",
+	"projects.access.roleForNewMember": "Role for new member",
+	"projects.access.rolePrompt": "Change {name}'s role to {role}?",
+	"projects.access.roleSelfWarning":
+		"Changing your own role to {role} may leave you unable to manage this project's settings and access. If this is your only admin access, only a workspace admin can restore it.",
 	"projects.archive": "Archive",
 	"projects.archived": "Archived",
 	"projects.color.label": "Colour",

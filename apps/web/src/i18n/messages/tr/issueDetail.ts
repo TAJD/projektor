@@ -8,6 +8,8 @@ export const issueDetail = {
 	"issueDetail.adding": "Ekleniyor…",
 	"issueDetail.attachFile": "Dosya ekle",
 	"issueDetail.attachments": "{count, plural, =0 {Ekler} other {Ekler (#)}}",
+	"issueDetail.attribution.agent": "Ajan",
+	"issueDetail.attribution.onBehalfOf": "· {name} adına",
 	"issueDetail.blockedBy":
 		"{count, plural, one {# iş tarafından engelleniyor} other {# iş tarafından engelleniyor}}",
 	"issueDetail.changeAssignees": "Atananları değiştir",

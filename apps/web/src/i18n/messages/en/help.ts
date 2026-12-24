@@ -17,6 +17,11 @@ export const help = {
 	"help.glossary.tokens.label": "Tokens",
 	"help.heading": "Help",
 	"help.keyConcepts": "Key concepts",
+	"help.quickCapture.afterButton": "button in the top bar, or press",
+	"help.quickCapture.afterEnter":
+		". The shortcut does nothing while you are typing in a field or editor.",
+	"help.quickCapture.afterMacShortcut": "on a Mac). Type a title and press",
+	"help.quickCapture.beforeButton": "To save a thought without leaving the page, use the",
 	"help.term.comments.definition":
 		"Discussion and updates attached to an issue — including the completion report an agent or teammate leaves when their work is ready to check.",
 	"help.term.comments.label": "Comments",

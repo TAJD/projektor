@@ -8,6 +8,7 @@ import { issues } from "./issues";
 import { pages } from "./pages";
 import { planning } from "./planning";
 import { projects } from "./projects";
+import { quickCapture } from "./quickCapture";
 import { settings } from "./settings";
 import { share } from "./share";
 import { shared } from "./shared";
@@ -34,6 +35,7 @@ export const tr = {
 	...wiki,
 	...settings,
 	...projects,
+	...quickCapture,
 	...planning,
 	...feedback,
 } satisfies Record<MessageKey, string>;
@@ -52,6 +54,7 @@ export const trAreas = {
 	wiki,
 	settings,
 	projects,
+	quickCapture,
 	planning,
 	feedback,
 } as const;

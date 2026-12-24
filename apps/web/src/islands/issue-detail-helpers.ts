@@ -118,11 +118,12 @@ export interface CommentAttribution {
  * Historical rows (`author_kind` null/absent) preserve the account name without guessing.
  */
 export function formatCommentAttribution(
-	comment: Pick<Comment, "author_name" | "author_email" | "author_kind" | "agent_name">
+	comment: Pick<Comment, "author_name" | "author_email" | "author_kind" | "agent_name">,
+	agentFallback: string
 ): CommentAttribution {
 	const person = comment.author_name || comment.author_email;
 	if (comment.author_kind === "agent") {
-		const actor = comment.agent_name?.trim() || "Agent";
+		const actor = comment.agent_name?.trim() || agentFallback;
 		return { primary: actor, onBehalfOf: person };
 	}
 	return { primary: person, onBehalfOf: null };

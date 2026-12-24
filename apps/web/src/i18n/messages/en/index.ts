@@ -7,6 +7,7 @@ import { issues } from "./issues";
 import { pages } from "./pages";
 import { planning } from "./planning";
 import { projects } from "./projects";
+import { quickCapture } from "./quickCapture";
 import { settings } from "./settings";
 import { share } from "./share";
 import { shared } from "./shared";
@@ -32,6 +33,7 @@ export const en = {
 	...wiki,
 	...settings,
 	...projects,
+	...quickCapture,
 	...planning,
 	...feedback,
 } as const;
@@ -53,6 +55,7 @@ export const enAreas = {
 	wiki,
 	settings,
 	projects,
+	quickCapture,
 	planning,
 	feedback,
 } as const;
