@@ -84,6 +84,28 @@ describe("apiFetch", () => {
 		});
 	});
 
+	it("carries top-level structured fields on ApiError.details alongside the error message", async () => {
+		vi.stubGlobal(
+			"fetch",
+			vi.fn().mockResolvedValue({
+				ok: false,
+				status: 409,
+				json: () =>
+					Promise.resolve({
+						error: "Access request was rejected recently",
+						retryAt: 1798200000,
+						retryAfterSeconds: 86400,
+					}),
+			})
+		);
+
+		await expect(apiFetch("/api/access-requests", { method: "POST" })).rejects.toMatchObject({
+			status: 409,
+			detail: "Access request was rejected recently",
+			details: { retryAt: 1798200000, retryAfterSeconds: 86400 },
+		});
+	});
+
 	it("falls back to the status code as detail when the error body has no formErrors", async () => {
 		vi.stubGlobal(
 			"fetch",
