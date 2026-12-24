@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import { formatDate, Rating, StatusPill } from "./feedback-format";
 import { SectionDivider } from "./IssueDetailParts";
 import type { IssueFeedbackData } from "./issue-detail-helpers";
@@ -11,7 +12,7 @@ export function IssueFeedbackSection({ feedback }: Readonly<Props>) {
 	const { total, items } = feedback;
 	return (
 		<section class="mb-8">
-			<SectionDivider title={`Feedback (${total})`} />
+			<SectionDivider title={t("feedback.issueSection.title", { count: total })} />
 			<ul class="list-none m-0 p-0">
 				{items.map((f) => {
 					const meta = [
@@ -41,14 +42,14 @@ export function IssueFeedbackSection({ feedback }: Readonly<Props>) {
 			</ul>
 			{total > items.length && (
 				<p class="m-0 mt-2 text-xs text-text-muted">
-					Showing the newest {items.length} of {total}
+					{t("feedback.issueSection.showingNewest", { shown: items.length, total })}
 				</p>
 			)}
 			<a
 				class="inline-block mt-2 text-sm text-accent"
 				href={`/feedback?projectId=${encodeURIComponent(items[0].projectId)}`}
 			>
-				Open the feedback inbox
+				{t("feedback.issueSection.openInbox")}
 			</a>
 		</section>
 	);

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
+import { t } from "../i18n";
 import { formatDate } from "../lib/date";
 import {
 	ensureProjectResolved,
@@ -34,8 +35,8 @@ interface Props {
 }
 
 function statusLabel(s: FeedbackSource): string {
-	if (s.revokedAt !== null) return "Revoked";
-	return s.isActive ? "Active" : "Paused";
+	if (s.revokedAt !== null) return t("feedback.sourceStatus.revoked");
+	return s.isActive ? t("feedback.sourceStatus.active") : t("feedback.sourceStatus.paused");
 }
 
 function statusClass(s: FeedbackSource): string {
@@ -74,17 +75,21 @@ function SourceCard({
 			</div>
 			<span class="text-xs text-text-muted">
 				{total === 0 ? (
-					"No feedback yet"
+					t("feedback.empty.noFeedback")
 				) : (
 					<>
-						{fresh > 0 && <strong class="text-accent">{fresh} new</strong>}
+						{fresh > 0 && (
+							<strong class="text-accent">{t("feedback.card.newCount", { count: fresh })}</strong>
+						)}
 						{fresh > 0 && " · "}
-						{total} total
+						{t("feedback.card.totalCount", { count: total })}
 					</>
 				)}
 			</span>
 			<span class="text-xs text-text-muted">
-				{lastSeenAt > 0 ? `Last activity ${formatDate(lastSeenAt)}` : "No activity yet"}
+				{lastSeenAt > 0
+					? t("feedback.card.lastActivity", { date: formatDate(lastSeenAt) })
+					: t("feedback.card.noActivity")}
 			</span>
 		</a>
 	);
@@ -97,7 +102,7 @@ function NewSourceCard({ onClick }: { onClick: () => void }) {
 			onClick={onClick}
 			class={`${CARD_CLASS} items-center justify-center text-text-muted font-medium min-h-[104px] cursor-pointer`}
 		>
-			<PlusIcon className="h-4 w-4" aria-hidden="true" /> New source
+			<PlusIcon className="h-4 w-4" aria-hidden="true" /> {t("feedback.source.new")}
 		</button>
 	);
 }
@@ -109,17 +114,17 @@ function NoSources({
 	return (
 		<EmptyState
 			class="bg-surface rounded-lg border border-border"
-			title="Collect feedback from your users"
+			title={t("feedback.inbox.empty.title")}
 			description={
 				isAdmin !== false
-					? "A feedback source is a collection point, such as an in-app widget or a survey, with its own submit token. Create one, then paste the snippet into your site or app."
-					: "No feedback sources yet. Ask a workspace owner or admin to create one."
+					? t("feedback.inbox.empty.adminDescription")
+					: t("feedback.inbox.empty.memberDescription")
 			}
 			action={
 				<div class="flex flex-wrap gap-2 justify-center items-center">
 					{isAdmin && (
 						<Button variant="primary" onClick={onCreate}>
-							New source
+							{t("feedback.source.new")}
 						</Button>
 					)}
 					<a
@@ -128,7 +133,7 @@ function NoSources({
 						rel="noopener noreferrer"
 						class="text-sm underline text-text-muted inline-flex items-center min-h-6"
 					>
-						How it works
+						{t("feedback.inbox.howItWorks")}
 					</a>
 				</div>
 			}
@@ -216,9 +221,9 @@ export default function FeedbackInbox({ workspaceSlug, projectId: projectIdProp 
 	}, [resolvedReady, projectId, fetchAll, setLoading]);
 
 	if (redirecting) return null;
-	if (loading) return <Loading text="Loading feedback…" />;
+	if (loading) return <Loading text={t("feedback.loading")} />;
 	if (error) {
-		return <FormError>Failed to load feedback: {error}</FormError>;
+		return <FormError>{t("feedback.inbox.loadError", { error })}</FormError>;
 	}
 
 	const summaryBySource = new Map(summaries.map((s) => [s.sourceId, s]));
@@ -227,7 +232,7 @@ export default function FeedbackInbox({ workspaceSlug, projectId: projectIdProp 
 	return (
 		<section class="flex flex-col gap-8">
 			<div>
-				<PageHeader title="Feedback" />
+				<PageHeader title={t("feedback.title")} />
 				{hasSources ? (
 					<FeedbackList
 						workspaceSlug={workspaceSlug}
@@ -242,11 +247,9 @@ export default function FeedbackInbox({ workspaceSlug, projectId: projectIdProp 
 			</div>
 			{hasSources && (
 				<div>
-					<h2 class={`${H2} mb-3`}>Sources</h2>
+					<h2 class={`${H2} mb-3`}>{t("feedback.inbox.sourcesHeading")}</h2>
 					{isAdmin === false && (
-						<p class="m-0 mb-3 text-ui text-text-muted">
-							Workspace owners and admins create and configure sources.
-						</p>
+						<p class="m-0 mb-3 text-ui text-text-muted">{t("feedback.inbox.memberHint")}</p>
 					)}
 					<div class={GRID}>
 						{sources.map((s) => (

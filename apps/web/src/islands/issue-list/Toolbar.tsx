@@ -1,6 +1,7 @@
 import type { RefObject } from "preact";
 import type { Dispatch, StateUpdater } from "preact/hooks";
 import { useState } from "preact/hooks";
+import { type MessageKey, t } from "../../i18n";
 import type { Issue, SortKey, TaskStatus } from "../board-utils";
 import { Button } from "../ui/Button";
 import { ArrowDownIcon, ArrowUpIcon } from "../ui/icons";
@@ -44,11 +45,11 @@ function FilterSelects({
 		<>
 			{sprints.length > 0 && (
 				<Select
-					ariaLabel="Filter by sprint"
+					ariaLabel={t("issues.filter.bySprint")}
 					value={filterSprintId}
 					onChange={setFilterSprintId}
 					options={[
-						{ value: "", label: "All sprints" },
+						{ value: "", label: t("issues.filter.allSprints") },
 						...sprints.map((s) => ({
 							value: s.id,
 							label: `${s.status === "active" ? "● " : ""}${s.name}`,
@@ -59,11 +60,11 @@ function FilterSelects({
 
 			{(uniqueTypes.length > 1 || filterType !== "") && (
 				<Select
-					ariaLabel="Filter by type"
+					ariaLabel={t("issues.filter.byType")}
 					value={filterType}
 					onChange={setFilterType}
 					options={[
-						{ value: "", label: "All types" },
+						{ value: "", label: t("issues.filter.allTypes") },
 						...uniqueTypes.map(([key, name]) => ({ value: key, label: name })),
 					]}
 				/>
@@ -71,12 +72,12 @@ function FilterSelects({
 
 			{epics.length > 0 && (
 				<Select
-					ariaLabel="Filter by epic"
+					ariaLabel={t("issues.filter.byEpic")}
 					value={filterEpicId}
 					onChange={setFilterEpicId}
 					options={[
-						{ value: "", label: "All epics" },
-						{ value: "none", label: "No epic" },
+						{ value: "", label: t("issues.filter.allEpics") },
+						{ value: "none", label: t("issues.filter.noEpic") },
 						...epics.map((epic) => ({
 							value: epic.id,
 							label: `${epic.project_key ? `${epic.project_key}-${epic.number}` : `#${epic.number}`} ${epic.title}`,
@@ -86,11 +87,23 @@ function FilterSelects({
 			)}
 
 			{epics.length > 0 && (
-				<Switch checked={hideEpics} onChange={setHideEpics} label="Hide epics" />
+				<Switch checked={hideEpics} onChange={setHideEpics} label={t("issues.filter.hideEpics")} />
 			)}
 		</>
 	);
 }
+
+const SORT_OPTIONS: Array<{ value: SortKey; key: MessageKey }> = [
+	{ value: "rank", key: "issues.sort.rank" },
+	{ value: "created_at", key: "issues.sort.created" },
+	{ value: "project", key: "issues.field.project" },
+	{ value: "updated", key: "issues.sort.updated" },
+	{ value: "priority", key: "issues.field.priority" },
+	{ value: "status", key: "issues.field.status" },
+	{ value: "title", key: "issues.field.title" },
+	{ value: "assignee", key: "issues.field.assignee" },
+	{ value: "number", key: "issues.sort.number" },
+];
 
 function SortControls({
 	sortBy,
@@ -105,27 +118,20 @@ function SortControls({
 }) {
 	return (
 		<span class="ml-auto max-sm:ml-0 max-sm:w-full flex gap-2 items-center max-sm:flex-nowrap">
-			<span class="text-sm text-text-muted whitespace-nowrap">Sort</span>
+			<span class="text-sm text-text-muted whitespace-nowrap">{t("issues.sort.label")}</span>
 			<Select
-				ariaLabel="Sort by"
+				ariaLabel={t("issues.sort.by")}
 				value={sortBy}
 				onChange={(v) => setSortBy(v as SortKey)}
-				options={[
-					{ value: "rank", label: "Rank" },
-					{ value: "created_at", label: "Created" },
-					{ value: "project", label: "Project" },
-					{ value: "updated", label: "Updated" },
-					{ value: "priority", label: "Priority" },
-					{ value: "status", label: "Status" },
-					{ value: "title", label: "Title" },
-					{ value: "assignee", label: "Assignee" },
-					{ value: "number", label: "Number" },
-				]}
+				options={SORT_OPTIONS.map((option) => ({
+					value: option.value,
+					label: t(option.key),
+				}))}
 			/>
 			<Button
 				type="button"
 				variant="outline"
-				aria-label={sortDir === "asc" ? "Sort descending" : "Sort ascending"}
+				aria-label={sortDir === "asc" ? t("issues.sort.descending") : t("issues.sort.ascending")}
 				onClick={() => setSortDir((d) => (d === "asc" ? "desc" : "asc"))}
 			>
 				{sortDir === "asc" ? (
@@ -227,7 +233,7 @@ export default function Toolbar(props: ToolbarProps) {
 					aria-controls="issue-toolbar-more"
 					onClick={() => setShowMore((v) => !v)}
 				>
-					{showMore ? "Fewer options" : "More options"}
+					{showMore ? t("issues.toolbar.fewerOptions") : t("issues.toolbar.moreOptions")}
 				</Button>
 			</span>
 

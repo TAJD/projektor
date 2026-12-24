@@ -1,5 +1,6 @@
 import { signal } from "@preact/signals";
 import { useEffect } from "preact/hooks";
+import { t } from "../i18n";
 import { apiFetch } from "../utils/api-client";
 import {
 	fetchProjects,
@@ -59,7 +60,7 @@ export async function ensureProjectResolved(
 		currentProject.value = project;
 		projectError.value = error;
 	} catch {
-		projectError.value = "Failed to load projects";
+		projectError.value = t("shared.projectLoadFailed");
 	}
 	resolvedForHint.value = urlHint;
 	projectReady.value = true;

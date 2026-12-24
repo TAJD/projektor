@@ -1,5 +1,6 @@
 import { Fragment, type RefObject } from "preact";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
+import { formatNumber, setDocumentTitle, t } from "../i18n";
 import { formatDate, formatDateTime } from "../lib/date";
 import {
 	ensureProjectResolved,
@@ -14,6 +15,7 @@ import { ApiError, apiFetch, PROJECTS_PATH, undeleteWikiPage } from "../utils/ap
 import { getBrandName } from "../utils/brand";
 import { formatUnixDate } from "../utils/date-input";
 import { hydrateLinkCards } from "../utils/link-cards";
+import { compareLocale } from "../utils/locale-text";
 import {
 	renderMdWithWikilinks,
 	renderMermaidDiagrams,
@@ -25,6 +27,7 @@ import { readUrlProjectId } from "../utils/resolve-project-id";
 import { resolveWorkspaceSlug } from "../utils/workspace";
 import AccessPending from "./AccessPending";
 import type { ProjectLookup as ProjectOption } from "./board-utils";
+import { formatBytes } from "./issue-detail-helpers";
 import MarkdownEditor from "./LazyMarkdownEditor";
 import { PublicShareLink } from "./PublicShareLink";
 import { Badge } from "./ui/Badge";
@@ -132,11 +135,36 @@ interface WikiListItem {
 }
 
 const WIKI_TYPE_FILTER_OPTIONS: SelectOption[] = [
-	{ value: "", label: "All types" },
-	{ value: "runbook", label: "Runbook" },
-	{ value: "adr", label: "ADR" },
-	{ value: "spec", label: "Spec" },
-	{ value: "note", label: "Note" },
+	{
+		value: "",
+		get label() {
+			return t("wiki.typeFilter.all");
+		},
+	},
+	{
+		value: "runbook",
+		get label() {
+			return t("wiki.typeFilter.runbook");
+		},
+	},
+	{
+		value: "adr",
+		get label() {
+			return t("wiki.typeFilter.adr");
+		},
+	},
+	{
+		value: "spec",
+		get label() {
+			return t("wiki.typeFilter.spec");
+		},
+	},
+	{
+		value: "note",
+		get label() {
+			return t("wiki.typeFilter.note");
+		},
+	},
 ];
 
 const WIKI_WELL_KNOWN_TYPES = new Set(WIKI_TYPE_FILTER_OPTIONS.map((o) => o.value).filter(Boolean));
@@ -157,16 +185,41 @@ function buildTypeFilterOptions(discoveredTypes: readonly string[]): SelectOptio
 		seen.add(key);
 		extras.push(t);
 	}
-	extras.sort((a, b) => a.localeCompare(b));
+	extras.sort((a, b) => compareLocale(a, b));
 	return [...WIKI_TYPE_FILTER_OPTIONS, ...extras.map((t) => ({ value: t, label: t }))];
 }
 
 const WIKI_STATUS_FILTER_OPTIONS: SelectOption[] = [
-	{ value: "", label: "All statuses" },
-	{ value: "draft", label: "Draft" },
-	{ value: "current", label: "Current" },
-	{ value: "stale", label: "Stale" },
-	{ value: "deprecated", label: "Deprecated" },
+	{
+		value: "",
+		get label() {
+			return t("wiki.statusFilter.all");
+		},
+	},
+	{
+		value: "draft",
+		get label() {
+			return t("wiki.statusFilter.draft");
+		},
+	},
+	{
+		value: "current",
+		get label() {
+			return t("wiki.statusFilter.current");
+		},
+	},
+	{
+		value: "stale",
+		get label() {
+			return t("wiki.statusFilter.stale");
+		},
+	},
+	{
+		value: "deprecated",
+		get label() {
+			return t("wiki.statusFilter.deprecated");
+		},
+	},
 ];
 
 const WIKI_STATUS_PILL_STYLE: Record<string, { bg: string; color: string }> = {
@@ -195,11 +248,19 @@ function WikiStatusPill({ status }: { status: string }) {
 // nudge; a page with no freshness signal at all (`null`) also renders nothing (handled
 // by the caller, not this component).
 const WIKI_FRESHNESS_BADGE_STYLE: Record<string, { bg: string; color: string; label: string }> = {
-	stale: { bg: "var(--priority-high-bg)", color: "var(--priority-high-text)", label: "Stale" },
+	stale: {
+		bg: "var(--priority-high-bg)",
+		color: "var(--priority-high-text)",
+		get label() {
+			return t("wiki.freshness.stale");
+		},
+	},
 	unverified: {
 		bg: "var(--priority-low-bg)",
 		color: "var(--priority-low-text)",
-		label: "Unverified",
+		get label() {
+			return t("wiki.freshness.unverified");
+		},
 	},
 };
 
@@ -256,11 +317,17 @@ function WikiMetadataBadges({ page }: { page: WikiPageData }) {
 				<WikiFreshnessBadge state={page.freshness.state} />
 			)}
 			<TagChips tags={page.tags} />
-			{page.owners.length > 0 && <span>Owners: {page.owners.join(", ")}</span>}
+			{page.owners.length > 0 && (
+				<span>{t("wiki.owners", { owners: page.owners.join(", ") })}</span>
+			)}
 			{page.verified_at && (
 				<span>
-					Verified {formatDate(page.verified_at)}
-					{page.verified_by ? ` by ${page.verified_by}` : ""}
+					{page.verified_by
+						? t("wiki.verifiedBy", {
+								date: formatDate(page.verified_at),
+								name: page.verified_by,
+							})
+						: t("wiki.verified", { date: formatDate(page.verified_at) })}
 				</span>
 			)}
 		</>
@@ -284,7 +351,7 @@ function WikiVerifyControls({
 		<>
 			{hasVerificationSignal && !isPublicViewer && (
 				<Button variant="outline" size="sm" onClick={onVerify} disabled={verifying}>
-					{verifying ? "Verifying…" : "Verify"}
+					{verifying ? t("wiki.verifying") : t("wiki.verify")}
 				</Button>
 			)}
 			{verifyError && <FormError as="span">{verifyError}</FormError>}
@@ -440,12 +507,6 @@ export interface ServerDraft {
 	pageChangedSince?: boolean;
 }
 
-function formatBytes(bytes: number): string {
-	if (bytes < 1024) return `${bytes} B`;
-	if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-	return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
 // PROJ-514: walks the tree already fetched by useWikiTree to discover distinct `type`
 // values for the sidebar filter dropdown, instead of issuing a second unfiltered fetch.
 function collectTreeTypes(nodes: readonly TreeNode[]): string[] {
@@ -591,8 +652,8 @@ function SearchResultsList({
 	results: SearchResult[];
 	onSelect: (slug: string) => void;
 }) {
-	if (loading) return <p class="text-ui text-text-muted m-0">Searching…</p>;
-	if (results.length === 0) return <p class="text-ui text-text-muted m-0">No results</p>;
+	if (loading) return <p class="text-ui text-text-muted m-0">{t("wiki.searching")}</p>;
+	if (results.length === 0) return <p class="text-ui text-text-muted m-0">{t("wiki.noResults")}</p>;
 	return (
 		<ul class="list-none m-0 p-0">
 			{results.map((r) => (
@@ -618,7 +679,7 @@ function StalePagesList({
 }) {
 	if (loading) return <Loading class="text-ui text-text-muted m-0" />;
 	if (results.length === 0)
-		return <p class="text-ui text-text-muted m-0">Nothing needs verification</p>;
+		return <p class="text-ui text-text-muted m-0">{t("wiki.nothingNeedsVerification")}</p>;
 	return (
 		<ul class="list-none m-0 p-0">
 			{results.map((r) => (
@@ -651,7 +712,8 @@ function FilteredPagesList({
 	onSelect: (slug: string) => void;
 }) {
 	if (loading) return <Loading class="text-ui text-text-muted m-0" />;
-	if (results.length === 0) return <p class="text-ui text-text-muted m-0">No matching pages</p>;
+	if (results.length === 0)
+		return <p class="text-ui text-text-muted m-0">{t("wiki.noMatchingPages")}</p>;
 	return (
 		<ul class="list-none m-0 p-0">
 			{results.map((r) => (
@@ -696,7 +758,7 @@ function PageTreeList({
 			))}
 			{tree.length === 0 && (
 				<li>
-					<EmptyState compact title="No pages yet" />
+					<EmptyState compact title={t("wiki.noPagesYet")} />
 				</li>
 			)}
 		</ul>
@@ -747,11 +809,11 @@ function ScopeControl({
 
 	return (
 		<div class="mb-3">
-			<p class="m-0 mb-1 text-xs text-text-muted">Scope</p>
+			<p class="m-0 mb-1 text-xs text-text-muted">{t("wiki.scope")}</p>
 			<Select
 				value={projectId}
 				options={options}
-				ariaLabel="Wiki project scope"
+				ariaLabel={t("wiki.projectScope")}
 				onChange={(value) => {
 					window.location.href = `/wiki?projectId=${encodeURIComponent(value)}`;
 				}}
@@ -788,31 +850,33 @@ function WikiFilterBar({
 				<span aria-hidden="true" class="inline-flex transition-transform group-open:rotate-90">
 					<ChevronRightIcon className="h-4 w-4" aria-hidden="true" />
 				</span>
-				Filters
+				{t("common.filters")}
 				{activeCount > 0 && (
-					<Badge class="ml-1 badge-pill bg-accent text-on-accent">{activeCount}</Badge>
+					<Badge class="ml-1 badge-pill bg-accent text-on-accent">
+						{formatNumber(activeCount)}
+					</Badge>
 				)}
 			</summary>
 			<div class="mt-1.5 flex flex-col gap-1.5">
 				<Select
 					value={filterType}
 					options={typeOptions}
-					ariaLabel="Filter wiki pages by type"
+					ariaLabel={t("wiki.filterByType")}
 					onChange={onFilterTypeChange}
 				/>
 				<Select
 					value={filterStatus}
 					options={WIKI_STATUS_FILTER_OPTIONS}
-					ariaLabel="Filter wiki pages by status"
+					ariaLabel={t("wiki.filterByStatus")}
 					onChange={onFilterStatusChange}
 				/>
 				<Input
 					type="text"
 					value={filterTags}
 					onInput={(e) => onFilterTagsChange((e.target as HTMLInputElement).value)}
-					placeholder="Filter by tags (comma-separated)…"
+					placeholder={t("wiki.filterByTagsPlaceholder")}
 					class="w-full"
-					aria-label="Filter wiki pages by tags"
+					aria-label={t("wiki.filterByTags")}
 				/>
 			</div>
 		</details>
@@ -893,23 +957,23 @@ function WikiSidebar({
 		<aside
 			id="wiki-page-tree"
 			class={asideClass}
-			aria-label="Wiki pages"
+			aria-label={t("wiki.pagesSidebar")}
 			ref={sidebarRef}
 			inert={isMobile && !drawerOpen}
 		>
 			<ScopeControl workspaceSlug={workspaceSlug} projectId={projectId} />
 			{!isPublicViewer && (
 				<Button variant="primary" onClick={onCreate} class="w-full mb-4">
-					<PlusIcon className="h-4 w-4" aria-hidden="true" /> New page
+					<PlusIcon className="h-4 w-4" aria-hidden="true" /> {t("wiki.newPage")}
 				</Button>
 			)}
 			<Input
 				type="search"
 				value={searchQuery}
 				onInput={(e) => onSearchQueryChange((e.target as HTMLInputElement).value)}
-				placeholder="Search pages…"
+				placeholder={t("wiki.searchPlaceholder")}
 				class="w-full mb-3"
-				aria-label="Search wiki pages"
+				aria-label={t("wiki.searchLabel")}
 			/>
 			<WikiFilterBar
 				filterType={filterType}
@@ -945,7 +1009,7 @@ function WikiSidebar({
 				onToggle={((e: any) => onToggleStale(e.currentTarget.open)) as any}
 			>
 				<summary class="cursor-pointer text-ui text-text-muted select-none py-1">
-					Needs verification
+					{t("wiki.needsVerification")}
 				</summary>
 				<div class="pt-2">
 					<StalePagesList loading={staleLoading} results={stalePages} onSelect={onNavigate} />
@@ -987,44 +1051,44 @@ function CreatePageForm({
 	onCancel: () => void;
 }) {
 	const templateOptions: SelectOption[] = [
-		{ value: "", label: "No template (blank page)" },
-		...templates.map((t) => ({ value: t.slug, label: t.title })),
+		{ value: "", label: t("wiki.noTemplate") },
+		...templates.map((template) => ({ value: template.slug, label: template.title })),
 	];
-	const selectedTemplate = templates.find((t) => t.slug === templateSlug) ?? null;
+	const selectedTemplate = templates.find((template) => template.slug === templateSlug) ?? null;
 
 	return (
 		<div>
 			<h2 class="section-title mb-6">
-				{parentTitle ? `New child page under "${parentTitle}"` : "New page"}
+				{parentTitle ? t("wiki.newChildPage", { parent: parentTitle }) : t("wiki.newPage")}
 			</h2>
 			{error && <FormError class="mb-3">{error}</FormError>}
-			<Field label="Title" htmlFor="create-title" required class="mb-4">
+			<Field label={t("wiki.field.title")} htmlFor="create-title" required class="mb-4">
 				<Input
 					id="create-title"
 					type="text"
 					value={title}
 					onInput={(e) => onTitleChange((e.target as HTMLInputElement).value)}
-					placeholder="Page title"
+					placeholder={t("wiki.pageTitle")}
 					class="w-full text-base"
 				/>
 			</Field>
-			<Field label="Slug" htmlFor="create-slug" class="mb-4">
+			<Field label={t("wiki.field.slug")} htmlFor="create-slug" class="mb-4">
 				<Input
 					id="create-slug"
 					type="text"
 					value={slug}
 					onInput={(e) => onSlugChange((e.target as HTMLInputElement).value)}
-					placeholder="auto-derived-from-title"
+					placeholder={t("wiki.slugPlaceholder")}
 					class="w-full font-mono"
 				/>
 			</Field>
 			{templates.length > 0 && (
 				<div class="mb-4">
-					<p class="m-0 mb-1 font-medium text-sm text-text-base">Template</p>
+					<p class="m-0 mb-1 font-medium text-sm text-text-base">{t("wiki.template")}</p>
 					<Select
 						value={templateSlug}
 						options={templateOptions}
-						ariaLabel="Seed content from template"
+						ariaLabel={t("wiki.seedFromTemplate")}
 						onChange={onTemplateChange}
 					/>
 				</div>
@@ -1032,20 +1096,20 @@ function CreatePageForm({
 			<div class="mb-5">
 				{selectedTemplate ? (
 					<p class="text-sm text-text-muted">
-						Content will be seeded from the "{selectedTemplate.title}" template on create.
+						{t("wiki.templateSeedNote", { title: selectedTemplate.title })}
 					</p>
 				) : (
-					<Field label="Content (Markdown)">
+					<Field label={t("wiki.field.content")}>
 						<MarkdownEditor value={content} onChange={onContentChange} minHeight="280px" />
 					</Field>
 				)}
 			</div>
 			<div class="flex gap-2">
 				<Button variant="primary" onClick={onSubmit} disabled={saving}>
-					{saving ? "Creating…" : "Create page"}
+					{saving ? t("wiki.creating") : t("wiki.createPage")}
 				</Button>
 				<Button variant="outline" onClick={onCancel} disabled={saving}>
-					Cancel
+					{t("common.cancel")}
 				</Button>
 			</div>
 		</div>
@@ -1068,14 +1132,14 @@ function PageBreadcrumbs({
 	return (
 		<nav
 			class="wiki-breadcrumb text-ui text-text-muted mb-3 flex flex-wrap gap-1 items-center"
-			aria-label="Breadcrumb"
+			aria-label={t("common.breadcrumb")}
 		>
 			<button
 				type="button"
 				class={BREADCRUMB_BUTTON_CLASS}
 				onClick={() => onNavigate(breadcrumbs[0].slug)}
 			>
-				Home
+				{t("wiki.home")}
 			</button>
 			{breadcrumbs.slice(1, -1).map((crumb) => (
 				// PROJ-806: the key belongs on the list item itself (this fragment), not a
@@ -1119,17 +1183,22 @@ function MovePageForm({
 }) {
 	return (
 		<div class="mb-4 p-3 border border-border rounded-sm bg-surface">
-			<p class="m-0 mb-2 text-sm font-medium text-text-base">Move to a new parent page</p>
+			<p class="m-0 mb-2 text-sm font-medium text-text-base">{t("wiki.moveToNewParent")}</p>
 			{error && <FormError class="mb-2">{error}</FormError>}
 			<div class="flex flex-wrap gap-2 items-center">
 				<div class="min-w-[220px]">
-					<Select value={value} options={options} ariaLabel="New parent page" onChange={onChange} />
+					<Select
+						value={value}
+						options={options}
+						ariaLabel={t("wiki.newParentPage")}
+						onChange={onChange}
+					/>
 				</div>
 				<Button variant="primary" onClick={onSubmit} disabled={saving}>
-					{saving ? "Moving…" : "Move"}
+					{saving ? t("wiki.moving") : t("wiki.move")}
 				</Button>
 				<Button variant="outline" onClick={onCancel} disabled={saving}>
-					Cancel
+					{t("common.cancel")}
 				</Button>
 			</div>
 		</div>
@@ -1178,7 +1247,7 @@ export function MoveToProjectForm({
 			})
 			.catch((e) => {
 				setProjects([]);
-				setError(`Couldn't load projects: ${String(e)}`);
+				setError(t("wiki.loadProjectsFailed", { error: String(e) }));
 			});
 	}, [workspaceSlug, page.project_id]);
 
@@ -1198,7 +1267,7 @@ export function MoveToProjectForm({
 			const path = result?.url ?? `/wiki/${encodeURIComponent(page.slug)}`;
 			window.location.assign(`${path}?projectId=${encodeURIComponent(targetId)}`);
 		} catch (e) {
-			setError(`Move failed: ${e instanceof ApiError ? e.detail : String(e)}`);
+			setError(t("wiki.moveFailed", { error: e instanceof ApiError ? e.detail : String(e) }));
 			setSaving(false);
 		}
 	}
@@ -1211,13 +1280,12 @@ export function MoveToProjectForm({
 	if (projects !== null && !error && !canMoveOut) {
 		return (
 			<div class="mb-4 p-3 border border-border rounded-sm bg-surface">
-				<p class="m-0 mb-1 text-sm font-medium text-text-base">Move to another project</p>
+				<p class="m-0 mb-1 text-sm font-medium text-text-base">{t("wiki.moveToProject")}</p>
 				<p class="m-0 mb-2 text-sm text-text-muted">
-					Moving a page out of {source?.name ?? "this project"} removes it from that project, so it
-					needs project admin rights there, the same as deleting it. Ask a project admin to move it.
+					{t("wiki.moveOutOfProject", { project: source?.name ?? t("wiki.thisProject") })}
 				</p>
 				<Button variant="outline" onClick={onCancel}>
-					Close
+					{t("common.close")}
 				</Button>
 			</div>
 		);
@@ -1225,15 +1293,11 @@ export function MoveToProjectForm({
 
 	return (
 		<div class="mb-4 p-3 border border-border rounded-sm bg-surface">
-			<p class="m-0 mb-1 text-sm font-medium text-text-base">Move to another project</p>
-			<p class="m-0 mb-2 text-ui text-text-muted">
-				Its child pages move with it. It leaves its parent page.
-			</p>
+			<p class="m-0 mb-1 text-sm font-medium text-text-base">{t("wiki.moveToProject")}</p>
+			<p class="m-0 mb-2 text-ui text-text-muted">{t("wiki.moveToProjectNote")}</p>
 			{error && <FormError class="mb-2">{error}</FormError>}
 			{projects !== null && options.length === 0 && !error && (
-				<p class="m-0 mb-2 text-sm text-text-muted">
-					There's no other project you can add pages to.
-				</p>
+				<p class="m-0 mb-2 text-sm text-text-muted">{t("wiki.noOtherProjects")}</p>
 			)}
 			<div class="flex flex-wrap gap-2 items-center">
 				{options.length > 0 && (
@@ -1241,16 +1305,16 @@ export function MoveToProjectForm({
 						<Select
 							value={targetId}
 							options={options}
-							ariaLabel="Target project"
+							ariaLabel={t("wiki.targetProject")}
 							onChange={setTargetId}
 						/>
 					</div>
 				)}
 				<Button variant="primary" onClick={submit} disabled={saving || !targetId}>
-					{saving ? "Moving…" : "Move"}
+					{saving ? t("wiki.moving") : t("wiki.move")}
 				</Button>
 				<Button variant="outline" onClick={onCancel} disabled={saving}>
-					Cancel
+					{t("common.cancel")}
 				</Button>
 			</div>
 		</div>
@@ -1391,7 +1455,7 @@ function PageActionOverflowMenu({
 				aria-haspopup="menu"
 				aria-expanded={open}
 				aria-controls={open ? menuId : undefined}
-				aria-label="More page actions"
+				aria-label={t("wiki.morePageActions")}
 				onClick={() => (open ? setOpen(false) : openMenu())}
 			>
 				⋯
@@ -1400,7 +1464,7 @@ function PageActionOverflowMenu({
 				<Popover
 					id={menuId}
 					role="menu"
-					ariaLabel="More page actions"
+					ariaLabel={t("wiki.morePageActions")}
 					strategy="portal-fixed"
 					elementRef={popoverRef}
 					position={pos}
@@ -1412,7 +1476,7 @@ function PageActionOverflowMenu({
 						class="page-action-menu-item"
 						onClick={() => runAndClose(() => onStartCreateChild(pageId))}
 					>
-						<PlusIcon className="h-4 w-4" aria-hidden="true" /> Child page
+						<PlusIcon className="h-4 w-4" aria-hidden="true" /> {t("wiki.childPage")}
 					</button>
 					<button
 						type="button"
@@ -1421,7 +1485,7 @@ function PageActionOverflowMenu({
 						class="page-action-menu-item"
 						onClick={() => runAndClose(onStartMove)}
 					>
-						Move
+						{t("wiki.move")}
 					</button>
 					<button
 						type="button"
@@ -1430,7 +1494,7 @@ function PageActionOverflowMenu({
 						class="page-action-menu-item"
 						onClick={() => runAndClose(onStartMoveProject)}
 					>
-						Move to project…
+						{t("wiki.moveToProjectEllipsis")}
 					</button>
 					<button
 						type="button"
@@ -1439,7 +1503,7 @@ function PageActionOverflowMenu({
 						class="page-action-menu-item page-action-menu-item-danger"
 						onClick={() => runAndClose(onDelete)}
 					>
-						Delete
+						{t("common.delete")}
 					</button>
 				</Popover>
 			)}
@@ -1469,8 +1533,8 @@ function WikiShareControl({ slug, workspaceSlug }: { slug: string; workspaceSlug
 			key={`${slug}:${expiresAt ?? "none"}`}
 			endpoint={endpoint}
 			workspaceSlug={workspaceSlug}
-			buttonLabel="Share publicly"
-			buttonTitle="Share this page publicly"
+			buttonLabel={t("wiki.sharePublicly")}
+			buttonTitle={t("wiki.sharePubliclyTitle")}
 			activeUntil={expiresAt}
 			revocable
 		/>
@@ -1523,7 +1587,7 @@ function ArticleHeader({
 					type="text"
 					value={editTitle}
 					onInput={(e) => onEditTitleChange((e.target as HTMLInputElement).value)}
-					aria-label="Page title"
+					aria-label={t("wiki.pageTitle")}
 					class="flex-1 text-2xl font-bold"
 				/>
 			) : (
@@ -1535,10 +1599,10 @@ function ArticleHeader({
 					{editing ? (
 						<>
 							<Button variant="primary" onClick={onSave} disabled={saving}>
-								{saving ? "Saving…" : "Save"}
+								{saving ? t("common.saving") : t("common.save")}
 							</Button>
 							<Button variant="outline" onClick={onCancelEdit} disabled={saving}>
-								Cancel
+								{t("common.cancel")}
 							</Button>
 						</>
 					) : (
@@ -1547,12 +1611,12 @@ function ArticleHeader({
 						// mis-click away from Edit (Nielsen #5, error prevention).
 						<>
 							<Button variant="outline" onClick={onStartEdit}>
-								Edit
+								{t("common.edit")}
 							</Button>
 							<CopyButton
 								text={`${window.location.origin}/wiki/${encodeURIComponent(slug)}`}
-								label={`Copy link to ${title}`}
-								idleText="Copy link"
+								label={t("wiki.copyLinkTo", { title })}
+								idleText={t("common.copyLink")}
 							/>
 							<WikiShareControl key={pageId} slug={slug} workspaceSlug={workspaceSlug} />
 							<PageActionOverflowMenu
@@ -1590,20 +1654,17 @@ function DraftRestoreBanner({
 	return (
 		<div class={bannerClass}>
 			<span>
-				Restore unsaved draft from {formatDateTime(updatedAt)}?
+				{t("wiki.restoreDraftQuestion", { date: formatDateTime(updatedAt) })}
 				{pageChangedSince && (
-					<span class="block text-text-muted text-ui">
-						The page has been saved since this draft was started — saving it will ask before
-						overwriting.
-					</span>
+					<span class="block text-text-muted text-ui">{t("wiki.draftPageChanged")}</span>
 				)}
 			</span>
 			<div class="flex gap-2 shrink-0">
 				<Button variant="primary" onClick={onRestore}>
-					Restore
+					{t("wiki.restore")}
 				</Button>
 				<Button variant="outline" onClick={onDiscard}>
-					Discard
+					{t("wiki.discard")}
 				</Button>
 			</div>
 		</div>
@@ -1615,7 +1676,7 @@ function DraftRestoreBanner({
 // identical (services/wiki.ts#buildUnifiedDiff returns "" in that case).
 function RevisionDiffView({ diff }: { diff: string }) {
 	if (diff === "") {
-		return <p class="mt-2 mb-1 text-xs text-text-muted italic">No changes.</p>;
+		return <p class="mt-2 mb-1 text-xs text-text-muted italic">{t("wiki.noChanges")}</p>;
 	}
 	return (
 		<pre
@@ -1644,9 +1705,6 @@ function RevisionDiffView({ diff }: { diff: string }) {
 // the restore's PUT — both build their request off the revision the user started from,
 // so whichever lands second gets a 409 against a revision it created itself. Simplest
 // correct fix: disable Restore during editing rather than trying to reconcile the two.
-const RESTORE_DISABLED_WHILE_EDITING_REASON =
-	"Finish or cancel editing before restoring a previous revision";
-
 function RevisionRow({
 	revision,
 	workspaceSlug,
@@ -1695,29 +1753,29 @@ function RevisionRow({
 		<li class="py-[0.375rem] border-b border-border text-ui text-text-muted">
 			<div class="flex items-center flex-wrap gap-2">
 				<span>
-					<strong class="text-text-base">{revision.author_name ?? "Unknown"}</strong>
+					<strong class="text-text-base">{revision.author_name ?? t("common.unknown")}</strong>
 					{" — "}
 					{formatDateTime(revision.created_at)}
 				</span>
 				<Button variant="outline" size="sm" onClick={toggleDiff} class="text-text-muted px-2">
-					{diffOpen ? "Hide diff" : "Diff vs current"}
+					{diffOpen ? t("wiki.hideDiff") : t("wiki.diffVsCurrent")}
 				</Button>
 				<Button
 					variant="outline"
 					size="sm"
 					onClick={() => onRestore(revision)}
 					disabled={restoring || editing}
-					title={editing ? RESTORE_DISABLED_WHILE_EDITING_REASON : undefined}
+					title={editing ? t("wiki.restoreDisabledEditing") : undefined}
 					class="text-text-muted px-2"
 				>
-					{restoring ? "Restoring…" : "Restore"}
+					{restoring ? t("wiki.restoring") : t("wiki.restore")}
 				</Button>
 			</div>
 			{error && <FormError class="mt-2 mb-1">{error}</FormError>}
 			{revision.summary && <p class="mt-1 mb-0 italic">{revision.summary}</p>}
 			{diffOpen &&
 				(diffLoading ? (
-					<Loading text="Loading diff…" class="mt-2 mb-1 text-xs" />
+					<Loading text={t("wiki.loadingDiff")} class="mt-2 mb-1 text-xs" />
 				) : diffError ? (
 					<FormError class="mt-2 mb-1">{diffError}</FormError>
 				) : (
@@ -1752,7 +1810,9 @@ function RevisionsHistory({
 	return (
 		<div class="mt-8">
 			<Button variant="outline" size="sm" onClick={onToggle} class="text-text-muted">
-				{showHistory ? "▲ Hide history" : "▼ History"} ({revisions.length})
+				{showHistory
+					? t("wiki.hideHistoryCount", { count: revisions.length })
+					: t("wiki.historyCount", { count: revisions.length })}
 			</Button>
 			{showHistory && (
 				<ul class="mt-3 list-none p-0">
@@ -1816,7 +1876,7 @@ function AttachmentEntry({
 						: { background: "var(--priority-low-bg)", color: "var(--priority-low-text)" }
 				}
 			>
-				{referenced ? "In page" : "Unreferenced"}
+				{referenced ? t("wiki.inPage") : t("wiki.unreferenced")}
 			</Badge>
 			<span class="text-xs text-text-muted shrink-0">{formatBytes(attachment.size)}</span>
 			{!isPublicViewer && (
@@ -1824,7 +1884,7 @@ function AttachmentEntry({
 					variant="ghost"
 					size="icon"
 					onClick={() => onDelete(attachment.id)}
-					aria-label={`Delete ${attachment.filename}`}
+					aria-label={t("wiki.deleteAttachment", { filename: attachment.filename })}
 				>
 					<XMarkIcon className="h-4 w-4" aria-hidden="true" />
 				</Button>
@@ -1857,14 +1917,14 @@ function AttachmentUploadForm({
 					onChange={(e) => onFileChange((e.target as HTMLInputElement).files?.[0] ?? null)}
 				/>
 				<Button as="span" variant="outline">
-					{uploadFile ? uploadFile.name : "Choose file"}
+					{uploadFile ? uploadFile.name : t("wiki.chooseFile")}
 				</Button>
 			</label>
 			<Button variant="primary" onClick={onUpload} disabled={!uploadFile || uploading}>
-				{uploading ? "Uploading…" : "Upload"}
+				{uploading ? t("wiki.uploading") : t("wiki.upload")}
 			</Button>
 			<Button variant="outline" onClick={onCancel}>
-				Cancel
+				{t("common.cancel")}
 			</Button>
 			{uploadError && (
 				<FormError as="span" class="self-center">
@@ -1906,7 +1966,7 @@ function AttachmentsPanel({
 	return (
 		<div class="mt-8">
 			<h3 class="subsection-title mb-3 pb-2 border-b border-border">
-				{`Attachments${attachments.length > 0 ? ` (${attachments.length})` : ""}`}
+				{t("wiki.attachments", { count: attachments.length })}
 			</h3>
 
 			{attachments.length > 0 && (
@@ -1937,7 +1997,7 @@ function AttachmentsPanel({
 				) : (
 					<Button variant="ghost" onClick={() => onToggleUploadForm(true)}>
 						<span class="text-base leading-none">+</span>
-						<span>Attach file</span>
+						<span>{t("wiki.attachFile")}</span>
 					</Button>
 				))}
 		</div>
@@ -2060,7 +2120,7 @@ function PageArticleMeta(
 			{props.showToc && (
 				<details class="mb-4 max-[900px]:block min-[901px]:hidden">
 					<summary class="cursor-pointer text-ui text-text-muted select-none py-1">
-						Contents ({props.toc.length})
+						{t("wiki.contentsCount", { count: props.toc.length })}
 					</summary>
 					<div class="pt-2">
 						<TocList toc={props.toc} activeHeadingId={props.activeHeadingId} />
@@ -2120,11 +2180,14 @@ function PageArticleMeta(
 
 			{props.latestRevision && (
 				<p class="text-ui text-text-muted mt-1 mb-5">
-					Last edited by{" "}
-					<strong class="text-text-base">{props.latestRevision.author_name ?? "Unknown"}</strong> ·{" "}
+					{t("wiki.lastEditedBy")}{" "}
+					<strong class="text-text-base">
+						{props.latestRevision.author_name ?? t("common.unknown")}
+					</strong>{" "}
+					·{" "}
 					<time
 						dateTime={new Date(props.latestRevision.created_at * 1000).toISOString()}
-						title={new Date(props.latestRevision.created_at * 1000).toLocaleString()}
+						title={formatDateTime(props.latestRevision.created_at)}
 					>
 						{formatUnixDate(props.latestRevision.created_at)}
 					</time>
@@ -2137,11 +2200,9 @@ function PageArticleMeta(
 					{props.onOverwriteWithMine && (
 						<div class="mt-2 flex gap-2 flex-wrap items-center">
 							<Button variant="primary" onClick={props.onOverwriteWithMine}>
-								Overwrite with mine
+								{t("wiki.overwriteWithMine")}
 							</Button>
-							<span class="text-text-muted text-ui">
-								or copy your text from the editor before reloading.
-							</span>
+							<span class="text-text-muted text-ui">{t("wiki.orCopyBeforeReload")}</span>
 						</div>
 					)}
 				</FormError>
@@ -2236,7 +2297,7 @@ function PageArticle(props: PageArticleProps) {
 				    footer when there's no revision to name. */}
 				{!props.latestRevision && (
 					<footer class="mt-8 pt-4 border-t border-border text-xs text-text-muted">
-						Last updated {formatUnixDate(page.updated_at)}
+						{t("wiki.lastUpdated", { date: formatUnixDate(page.updated_at) })}
 					</footer>
 				)}
 			</article>
@@ -2247,9 +2308,9 @@ function PageArticle(props: PageArticleProps) {
 						"w-[190px] shrink-0 sticky top-6 self-start max-h-[calc(100vh-3rem)]",
 						"overflow-y-auto text-ui max-[900px]:hidden",
 					].join(" ")}
-					aria-label="Table of contents"
+					aria-label={t("wiki.tableOfContents")}
 				>
-					<h3 class="subsection-title m-0 mb-2">Contents</h3>
+					<h3 class="subsection-title m-0 mb-2">{t("wiki.contents")}</h3>
 					<TocList toc={props.toc} activeHeadingId={props.activeHeadingId} />
 				</nav>
 			)}
@@ -2289,11 +2350,8 @@ function WikiMainContent(
 	if (!props.slug) {
 		return (
 			<>
-				<PageHeader title="Wiki" />
-				<EmptyState
-					title="No page open"
-					description="Pick a page from the list, search for one, or start a new page with “New page”."
-				/>
+				<PageHeader title={t("pages.tabs.wiki")} />
+				<EmptyState title={t("wiki.noPageOpen")} description={t("wiki.noPageOpenDescription")} />
 			</>
 		);
 	}
@@ -2304,11 +2362,11 @@ function WikiMainContent(
 		if (props.error.includes("404")) {
 			return (
 				<p role="alert" class="text-sm text-text-muted">
-					No wiki page found at "{props.slug}".
+					{t("wiki.pageNotFound", { slug: props.slug })}
 				</p>
 			);
 		}
-		return <FormError>Failed to load page: {props.error}</FormError>;
+		return <FormError>{t("wiki.loadFailed", { error: props.error })}</FormError>;
 	}
 	if (!props.page) return null;
 	return <PageArticle {...props.articleProps} page={props.page} />;
@@ -2761,7 +2819,7 @@ function excerptOf(content: string, maxLength = 200): string {
 function useWikiPageMeta(page: WikiPageData | null) {
 	useEffect(() => {
 		if (!page) return;
-		document.title = `${page.title} — ${getBrandName()} Wiki`;
+		setDocumentTitle("pages.wikiTitle", { title: page.title, brand: getBrandName() });
 		setMetaTag("property", "og:title", page.title);
 		setMetaTag("property", "og:description", excerptOf(page.content));
 		setMetaTag(
@@ -3015,7 +3073,7 @@ function useWikiAttachments(workspaceSlug: string | undefined, page: WikiPageDat
 			await apiFetch(`/api/files/${attachmentId}`, { workspaceSlug, method: "DELETE" });
 		} catch (e) {
 			setUploadFormOpen(true);
-			setUploadError(`Couldn't delete attachment: ${String(e)}`);
+			setUploadError(t("wiki.deleteAttachmentFailed", { error: String(e) }));
 			return;
 		}
 		await fetchAttachments(page.id);
@@ -3250,12 +3308,9 @@ function isWikiSaveConflict(e: unknown): boolean {
 
 function wikiSaveErrorMessage(e: unknown): string {
 	if (isWikiSaveConflict(e)) {
-		return (
-			"This page was changed by someone else since you started editing. Overwrite it with " +
-			"your version, or copy your text and reload to merge by hand."
-		);
+		return t("wiki.saveConflict");
 	}
-	return `Save failed: ${String(e)}`;
+	return t("wiki.saveFailed", { error: String(e) });
 }
 
 function useWikiEditing(
@@ -3444,10 +3499,7 @@ function useWikiEditing(
 		saveError,
 		overwriteWithMine: conflict ? overwriteWithMine : null,
 		draftBanner,
-		draftWarning:
-			editing && draftStatus === "failed"
-				? "Couldn't check for an unsaved draft from another device, so autosave is off for this edit. Save when you're done."
-				: null,
+		draftWarning: editing && draftStatus === "failed" ? t("wiki.draftCheckFailed") : null,
 		flushDraftNow,
 		startEdit,
 		restoreDraft,
@@ -3484,10 +3536,10 @@ function useWikiRestore(
 		if (editing) return;
 		const when = formatDateTime(revision.created_at);
 		const ok = await ask({
-			title: "Restore revision?",
-			confirmLabel: "Restore",
+			title: t("wiki.restoreRevisionTitle"),
+			confirmLabel: t("wiki.restore"),
 			tone: "primary",
-			message: `Restore this page to the version from ${when}? This creates a new revision — no history is lost.`,
+			message: t("wiki.restoreRevisionMessage", { date: when }),
 		});
 		if (!ok) return;
 		setActionError(null);
@@ -3503,20 +3555,19 @@ function useWikiRestore(
 				body: {
 					content: old.content,
 					baseRevisionId: latestRevisionId ?? null,
-					summary: `Restored from revision dated ${when}`,
+					summary: t("wiki.restoredSummary", { date: when }),
 				},
 			});
 			await fetchPage(page.slug);
 			await fetchRevisions(page.slug);
 		} catch (e) {
 			if (String(e).endsWith("failed: 409")) {
+				setActionError({ at: revision.id, message: t("wiki.restoreConflict") });
+			} else {
 				setActionError({
 					at: revision.id,
-					message:
-						"This page was changed by someone else since you loaded it. Reload the page before restoring.",
+					message: t("wiki.restoreFailed", { error: String(e) }),
 				});
-			} else {
-				setActionError({ at: revision.id, message: `Restore failed: ${String(e)}` });
 			}
 		} finally {
 			setRestoringId(null);
@@ -3565,7 +3616,7 @@ function useMovePage(
 			await fetchTree();
 			await fetchPage(page.slug);
 		} catch (e) {
-			setMoveError(`Move failed: ${String(e)}`);
+			setMoveError(t("wiki.moveFailed", { error: String(e) }));
 		} finally {
 			setMoveSaving(false);
 		}
@@ -3605,7 +3656,7 @@ function useWikiVerify(
 			});
 			await fetchPage(page.slug);
 		} catch (e) {
-			setVerifyError(`Verify failed: ${String(e)}`);
+			setVerifyError(t("wiki.verifyFailed", { error: String(e) }));
 		} finally {
 			setVerifying(false);
 		}
@@ -3674,11 +3725,11 @@ function useCreatePageForm(
 
 	async function submitCreate(): Promise<string | undefined> {
 		if (!createTitle.trim()) {
-			setCreateError("Title is required.");
+			setCreateError(t("wiki.titleRequired"));
 			return;
 		}
 		if (!projectId) {
-			setCreateError("Choose a project for this page first.");
+			setCreateError(t("wiki.chooseProjectFirst"));
 			return;
 		}
 		const finalSlug = createSlug.trim() || slugify(createTitle);
@@ -3701,7 +3752,7 @@ function useCreatePageForm(
 			await fetchTree();
 			return created.slug;
 		} catch (e) {
-			setCreateError(`Create failed: ${String(e)}`);
+			setCreateError(t("wiki.createFailed", { error: String(e) }));
 		} finally {
 			setCreateSaving(false);
 		}
@@ -3806,9 +3857,9 @@ function createWikiActions(
 		// PROJ-807: the backend soft-deletes into a 30-day trash (undeleteWikiPage) —
 		// this used to claim the opposite.
 		const ok = await ask({
-			title: "Delete page?",
-			confirmLabel: "Delete",
-			message: `Delete "${page.title}"? The page (and any children) will move to trash for 30 days. You can undo this right after, or restore it from the trash later.`,
+			title: t("wiki.deletePageTitle"),
+			confirmLabel: t("common.delete"),
+			message: t("wiki.deletePageMessage", { title: page.title }),
 		});
 		if (!ok) return;
 		setActionError(null);
@@ -3827,7 +3878,7 @@ function createWikiActions(
 			history.pushState(null, "", wikiIndexPath(projectId));
 			await fetchTree();
 			showUndoToast({
-				message: `"${deletedPage.title}" moved to trash.`,
+				message: t("wiki.movedToTrash", { title: deletedPage.title }),
 				undo: async () => (await undeleteWikiPage(deletedPage.id, workspaceSlug)).slug,
 				afterUndo: async (restoredSlug) => {
 					navigateTo(restoredSlug || deletedPage.slug);
@@ -3835,7 +3886,10 @@ function createWikiActions(
 				},
 			});
 		} catch (e) {
-			setActionError({ at: "delete", message: `Delete failed: ${String(e)}` });
+			setActionError({
+				at: "delete",
+				message: t("wiki.deleteFailed", { error: String(e) }),
+			});
 		}
 	}
 
@@ -4102,7 +4156,7 @@ function WikiPageShell(
 					onClick={() => drawer.setOpen((o) => !o)}
 				>
 					<Bars3Icon className="h-4 w-4" aria-hidden="true" />
-					Pages
+					{t("wiki.pagesButton")}
 				</button>
 			)}
 			<div
@@ -4167,7 +4221,7 @@ function deriveWikiPageState(
 		? (pageMap[createForm.createParentId]?.title ?? null)
 		: null;
 	const moveOptions: SelectOption[] = [
-		{ value: "", label: "No parent (root)" },
+		{ value: "", label: t("wiki.noParent") },
 		...wikiPages
 			.filter((p) => p.id !== pageData.page?.id)
 			.map((p) => ({ value: p.id, label: p.title })),
@@ -4584,7 +4638,7 @@ function UndoToastBar({ toast, onDismiss }: { toast: UndoToast; onDismiss: () =>
 		try {
 			result = await current.undo();
 		} catch (e) {
-			setUndoError(`Undo failed: ${String(e)}`);
+			setUndoError(t("wiki.undoFailed", { error: String(e) }));
 			setUndoing(false);
 			return;
 		}
@@ -4614,12 +4668,12 @@ function UndoToastBar({ toast, onDismiss }: { toast: UndoToast; onDismiss: () =>
 			<span>{undoError ?? current.message}</span>
 			{!undoError && (
 				<Button variant="outline" size="sm" onClick={handleUndo} disabled={undoing}>
-					{undoing ? "Undoing…" : "Undo"}
+					{undoing ? t("wiki.undoing") : t("wiki.undo")}
 				</Button>
 			)}
 			<button
 				type="button"
-				aria-label="Dismiss"
+				aria-label={t("common.dismiss")}
 				class="bg-transparent border-none cursor-pointer text-text-muted"
 				onClick={onDismiss}
 			>

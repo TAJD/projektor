@@ -1,4 +1,6 @@
+import { t } from "../i18n";
 import { apiFetch, PROJECTS_PATH } from "./api-client";
+import { compareLocale } from "./locale-text";
 
 export interface ProjectIdCandidate {
 	id: string;
@@ -32,7 +34,7 @@ export async function fetchProjects<T extends ProjectIdCandidate>(
 ): Promise<T[]> {
 	const list = await apiFetch<T[]>(PROJECTS_PATH, { workspaceSlug });
 	return Array.isArray(list)
-		? [...list].sort((a, b) => (a.name ?? "").localeCompare(b.name ?? ""))
+		? [...list].sort((a, b) => compareLocale(a.name ?? "", b.name ?? ""))
 		: [];
 }
 
@@ -48,7 +50,7 @@ export function matchProjectId<T extends ProjectIdCandidate>(
 			persistProjectId(matched.id, updateUrl);
 			return { project: matched, error: null };
 		}
-		return { project: null, error: "Project not found" };
+		return { project: null, error: t("shared.projectNotFound") };
 	}
 	return { project: null, error: null };
 }
@@ -62,7 +64,7 @@ export async function resolveProjectId<T extends ProjectIdCandidate>(
 	try {
 		projects = await fetchProjects<T>(workspaceSlug);
 	} catch {
-		return { project: null, projects: [], error: "Failed to load projects" };
+		return { project: null, projects: [], error: t("shared.projectLoadFailed") };
 	}
 
 	const { project, error } = matchProjectId(projects, urlHint, matches);

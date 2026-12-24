@@ -1,5 +1,6 @@
 import type { Dispatch, StateUpdater } from "preact/hooks";
 import { useRef, useState } from "preact/hooks";
+import { t } from "../../i18n";
 import { apiFetch } from "../../utils/api-client";
 import {
 	type AssigneeRef,
@@ -52,7 +53,7 @@ export function useIssueMutations(
 				body: { statusId },
 			});
 		} catch (e) {
-			setUpdateError(`Status update failed: ${String(e)}`);
+			setUpdateError(t("issues.error.statusUpdate", { error: String(e) }));
 			// Revert by refetching authoritative data
 			await fetchIssues();
 		} finally {
@@ -75,7 +76,7 @@ export function useIssueMutations(
 				body: { priority },
 			});
 		} catch (e) {
-			setUpdateError(`Priority update failed: ${String(e)}`);
+			setUpdateError(t("issues.error.priorityUpdate", { error: String(e) }));
 			await fetchIssues();
 		} finally {
 			priorityInFlight.current.delete(issueId);
@@ -114,7 +115,7 @@ export function useIssueMutations(
 					body: { assigneeIds: next },
 				});
 			} catch (e) {
-				setUpdateError(`Assignee update failed: ${String(e)}`);
+				setUpdateError(t("issues.error.assigneeUpdate", { error: String(e) }));
 				await fetchIssues();
 			}
 			next = pending.get(issueId) ?? null;
@@ -145,7 +146,7 @@ export function useIssueMutations(
 				});
 				setRank(issueId, () => res.rank);
 			} catch (e) {
-				setUpdateError(`Reorder failed: ${String(e)}`);
+				setUpdateError(t("issues.error.reorder", { error: String(e) }));
 				setRank(issueId, () => previous);
 			}
 		};

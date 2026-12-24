@@ -1,4 +1,5 @@
 import { useState } from "preact/hooks";
+import { t } from "../i18n";
 import { formatDate } from "../lib/date";
 import { apiFetch } from "../utils/api-client";
 import FeedbackSetupSnippet from "./FeedbackSetupSnippet";
@@ -82,8 +83,8 @@ function DetailsForm({
 
 	return (
 		<form onSubmit={submit} class={SECTION}>
-			<h2 class={H2}>Details</h2>
-			<Field label="Name" htmlFor="fs-edit-name" required>
+			<h2 class={H2}>{t("feedback.settings.details")}</h2>
+			<Field label={t("feedback.field.name")} htmlFor="fs-edit-name" required>
 				<Input
 					id="fs-edit-name"
 					value={name}
@@ -92,7 +93,7 @@ function DetailsForm({
 					onInput={(e) => setName((e.target as HTMLInputElement).value)}
 				/>
 			</Field>
-			<Field label="Description" htmlFor="fs-edit-desc">
+			<Field label={t("feedback.field.description")} htmlFor="fs-edit-desc">
 				<Input
 					id="fs-edit-desc"
 					value={description}
@@ -101,9 +102,9 @@ function DetailsForm({
 				/>
 			</Field>
 			<Field
-				label="Allowed origins"
+				label={t("feedback.field.allowedOrigins")}
 				htmlFor="fs-edit-origins"
-				help="One per line, e.g. https://app.example.com. Browsers on other origins are refused. Empty accepts any origin."
+				help={t("feedback.field.allowedOriginsHelp")}
 			>
 				<Textarea
 					id="fs-edit-origins"
@@ -118,7 +119,7 @@ function DetailsForm({
 				class="w-fit"
 				disabled={!dirty || !name.trim() || saving}
 			>
-				{saving ? "Saving…" : "Save changes"}
+				{saving ? t("common.saving") : t("feedback.settings.saveChanges")}
 			</Button>
 		</form>
 	);
@@ -127,11 +128,13 @@ function DetailsForm({
 function ReadOnlyDetails({ source }: Readonly<{ source: FeedbackSource }>) {
 	return (
 		<div class={SECTION}>
-			<h2 class={H2}>Details</h2>
+			<h2 class={H2}>{t("feedback.settings.details")}</h2>
 			{source.description && <p class="m-0 text-sm">{source.description}</p>}
-			<span class={LABEL}>Allowed origins</span>
+			<span class={LABEL}>{t("feedback.field.allowedOrigins")}</span>
 			<span class="text-sm text-text-base break-all">
-				{source.allowedOrigins?.length ? source.allowedOrigins.join(", ") : "Any origin"}
+				{source.allowedOrigins?.length
+					? source.allowedOrigins.join(", ")
+					: t("feedback.settings.anyOrigin")}
 			</span>
 		</div>
 	);
@@ -143,14 +146,14 @@ function StatusControl({
 }: Readonly<{ source: FeedbackSource; onToggle: () => void }>) {
 	return (
 		<div class={SECTION}>
-			<h2 class={H2}>Status</h2>
+			<h2 class={H2}>{t("feedback.status")}</h2>
 			<p class="m-0 text-sm text-text-base">
 				{source.isActive
-					? "Active: accepting submissions."
-					: "Paused: submissions are rejected with 403 until you resume. The token is unchanged."}
+					? t("feedback.statusControl.activeDescription")
+					: t("feedback.statusControl.pausedDescription")}
 			</p>
 			<Button variant="outline" class="w-fit" onClick={onToggle}>
-				{source.isActive ? "Pause source" : "Resume source"}
+				{source.isActive ? t("feedback.statusControl.pause") : t("feedback.statusControl.resume")}
 			</Button>
 		</div>
 	);
@@ -173,30 +176,38 @@ function DangerZone({
 }>) {
 	return (
 		<div class={SECTION}>
-			<h2 class={H2}>Danger zone</h2>
+			<h2 class={H2}>{t("feedback.settings.dangerZone")}</h2>
 			<span class="inline-flex gap-2 flex-wrap">
 				<Button variant="outline" onClick={() => setConfirming("rotate")}>
-					Rotate token…
+					{t("feedback.settings.rotateTokenEllipsis")}
 				</Button>
 				<Button
 					variant="outline"
 					class="text-danger-text border-danger-border"
 					onClick={() => setConfirming("revoke")}
 				>
-					Revoke source…
+					{t("feedback.settings.revokeSourceEllipsis")}
 				</Button>
 			</span>
 			<ConfirmDialog
 				open={confirming !== null}
-				title={confirming === "rotate" ? "Rotate token?" : "Revoke source?"}
-				confirmLabel={confirming === "rotate" ? "Rotate token" : "Revoke source"}
+				title={
+					confirming === "rotate"
+						? t("feedback.settings.rotateTitle")
+						: t("feedback.settings.revokeTitle")
+				}
+				confirmLabel={
+					confirming === "rotate"
+						? t("feedback.settings.rotateConfirm")
+						: t("feedback.settings.revokeConfirm")
+				}
 				onConfirm={confirming === "rotate" ? onRotate : onRevoke}
 				busy={busy}
 				onCancel={() => setConfirming(null)}
 			>
 				{confirming === "rotate"
-					? "Rotate the token? The current token stops working immediately; update your site with the new one."
-					: "Revoke this source permanently? Its token stops working for good. Past feedback is kept."}
+					? t("feedback.settings.rotateBody")
+					: t("feedback.settings.revokeBody")}
 				{error && <FormError class="mt-2">{error}</FormError>}
 			</ConfirmDialog>
 		</div>
@@ -277,14 +288,15 @@ export default function FeedbackSourceSettings({
 			{error && <FormError class="m-0">{error}</FormError>}
 			{saved && (
 				<p role="status" class="m-0 text-sm text-text-muted">
-					Saved.
+					{t("feedback.settings.saved")}
 				</p>
 			)}
 
 			{revoked && (
 				<div class="p-3 bg-surface border border-border rounded-md text-sm text-text-base">
-					Revoked on {formatDate(source.revokedAt as number)}. This source can't accept submissions;
-					its past feedback is kept. Create a new source to replace it.
+					{t("feedback.settings.revokedBanner", {
+						date: formatDate(source.revokedAt as number),
+					})}
 				</div>
 			)}
 
@@ -295,11 +307,13 @@ export default function FeedbackSourceSettings({
 			)}
 
 			<div class={SECTION}>
-				<h2 class={H2}>Token</h2>
+				<h2 class={H2}>{t("feedback.token")}</h2>
 				<code class="font-mono text-ui w-fit">
-					{source.tokenPreview ?? "Hidden (created before token hints; rotate to see one)"}
+					{source.tokenPreview ?? t("feedback.settings.tokenHidden")}
 				</code>
-				<span class="text-xs text-text-muted">Created {formatDate(source.createdAt)}</span>
+				<span class="text-xs text-text-muted">
+					{t("feedback.settings.created", { date: formatDate(source.createdAt) })}
+				</span>
 			</div>
 
 			{!revoked && (
@@ -307,11 +321,9 @@ export default function FeedbackSourceSettings({
 					<StatusControl source={source} onToggle={() => patch({ isActive: !source.isActive })} />
 
 					<div class={SECTION}>
-						<h2 class={H2}>Send feedback from your site</h2>
+						<h2 class={H2}>{t("feedback.setup.heading")}</h2>
 						{newToken && (
-							<p class="m-0 text-ui text-danger-text">
-								New token below. Copy it now: it is shown only once.
-							</p>
+							<p class="m-0 text-ui text-danger-text">{t("feedback.settings.newTokenWarning")}</p>
 						)}
 						<FeedbackSetupSnippet token={newToken} />
 					</div>

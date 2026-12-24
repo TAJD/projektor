@@ -1,0 +1,52 @@
+export const pages = {
+	"pages.connectAgent.apiTokens.description":
+		"Shared workspace tokens for agents and scripts that can't use the connector sign-in flow above.",
+	"pages.connectAgent.apiTokens.heading": "API tokens — admins only",
+	"pages.connectAgent.connectedApplications.description":
+		"Applications you have authorized to reach this workspace on your behalf. Yours only — other members manage their own.",
+	"pages.connectAgent.connectedApplications.heading": "Connected applications",
+	"pages.connectAgent.description":
+		"Any workspace member can connect their own agent — access is automatically scoped to your role and group grants.",
+	"pages.connectAgent.heading": "Connect Agent",
+	"pages.connectAgent.title": "Connect Agent — Projektor",
+	"pages.epics.heading": "Epics",
+	"pages.epics.title": "Epics — Projektor",
+	"pages.feedback.title": "Feedback — Projektor",
+	"pages.feedbackSource.title": "Feedback source — Projektor",
+	"pages.groups.description":
+		"Groups grant members access to projects. A member with no groups sees nothing until an admin adds them to a group that grants a project.",
+	"pages.groups.heading": "Groups",
+	"pages.groups.title": "Groups — Projektor",
+	"pages.help.title": "Help — Projektor",
+	"pages.home.heading": "Projects",
+	"pages.home.title": "Projektor",
+	"pages.issue.title": "Issue — Projektor",
+	"pages.issueTitle": "{ref} - {title}",
+	"pages.issues.heading": "Issues",
+	"pages.issues.title": "Issues — Projektor",
+	"pages.meta.description": "Projektor — project management for humans and agents.",
+	"pages.metrics.title": "Metrics — Projektor",
+	"pages.myIssues.heading": "My Issues",
+	"pages.myIssues.title": "My Issues — Projektor",
+	"pages.projectTitle": "{page} — {project}",
+	"pages.projects.title": "Project — Projektor",
+	"pages.resources.description":
+		"The Cloudflare resources this deployment uses, each with its Free-plan limit and the current usage where the app can measure it. Usage the Worker cannot see is labelled as such rather than guessed.",
+	"pages.resources.heading": "Resource limits",
+	"pages.resources.title": "Resource limits — Projektor",
+	"pages.sprints.title": "Sprints — Projektor",
+	"pages.tabs.epics": "Epics",
+	"pages.tabs.feedback": "Feedback",
+	"pages.tabs.issues": "Issues",
+	"pages.tabs.metrics": "Metrics",
+	"pages.tabs.more": "More",
+	"pages.tabs.moreAriaLabel": "More project sections",
+	"pages.tabs.overview": "Overview",
+	"pages.tabs.sectionsAriaLabel": "Project sections",
+	"pages.tabs.sprints": "Sprints",
+	"pages.tabs.wiki": "Wiki",
+	"pages.wiki.title": "Wiki — Projektor",
+	"pages.wikiTitle": "{title} — {brand} Wiki",
+} as const;
+
+export type PagesKey = keyof typeof pages;

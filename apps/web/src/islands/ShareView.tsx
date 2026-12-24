@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks";
+import { type MessageKey, t } from "../i18n";
+import { formatDate } from "../lib/date";
 import { apiFetch } from "../utils/api-client";
 import { applyShareBrand, type WorkspaceBrandDto } from "../utils/brand";
 import { renderMd, renderMermaidDiagrams } from "../utils/markdown";
@@ -32,13 +34,17 @@ interface SharedIssue {
 	brand: WorkspaceBrandDto;
 }
 
-const PRIORITY_LABELS: Record<string, string> = {
-	urgent: "Urgent",
-	high: "High",
-	medium: "Medium",
-	low: "Low",
-	none: "No priority",
+const PRIORITY_LABEL_KEYS: Record<string, MessageKey> = {
+	urgent: "shared.priority.urgent",
+	high: "shared.priority.high",
+	medium: "shared.priority.medium",
+	low: "shared.priority.low",
+	none: "shared.priority.noPriority",
 };
+
+function priorityText(priority: string): string {
+	return t(PRIORITY_LABEL_KEYS[priority] ?? "shared.priority.noPriority");
+}
 
 const PRIORITY_COLORS: Record<string, { bg: string; text: string }> = {
 	urgent: { bg: "var(--priority-urgent-bg)", text: "var(--priority-urgent-text)" },
@@ -48,11 +54,8 @@ const PRIORITY_COLORS: Record<string, { bg: string; text: string }> = {
 	none: { bg: "var(--priority-none-bg)", text: "var(--priority-none-text)" },
 };
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-
-function formatDate(unixSeconds: number): string {
-	const d = new Date(unixSeconds * 1000);
-	return `${MONTHS[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}`;
+function formatShareDate(unixSeconds: number): string {
+	return formatDate(unixSeconds, { month: "short", day: "numeric", year: "numeric" });
 }
 
 function ErrorState({ error }: { error: string }) {
@@ -67,15 +70,13 @@ function ErrorState({ error }: { error: string }) {
 				)}
 			</p>
 			<h2 class="section-title mb-2">
-				{isExpired ? "Link not found or expired" : "Something went wrong"}
+				{isExpired ? t("share.error.notFoundTitle") : t("share.error.genericTitle")}
 			</h2>
 			<p class="text-text-muted">
-				{isExpired
-					? "This share link may have expired (links are valid for 3 days) or the URL is incorrect."
-					: "Unable to load the shared issue. Please try again later."}
+				{isExpired ? t("share.error.notFoundBody") : t("share.error.genericBody")}
 			</p>
 			<a href="/" class="text-accent no-underline mt-6 inline-flex items-center gap-1">
-				<ArrowLeftIcon className="h-4 w-4" aria-hidden="true" /> Go to Projektor
+				<ArrowLeftIcon className="h-4 w-4" aria-hidden="true" /> {t("share.goHome")}
 			</a>
 		</div>
 	);
@@ -88,7 +89,7 @@ function IssueHeader({ issue }: { issue: SharedIssue }) {
 			<div class="flex items-center gap-2 mb-3 flex-wrap">
 				{/* Priority badge */}
 				<Badge style={{ background: priorityStyle.bg, color: priorityStyle.text }}>
-					{PRIORITY_LABELS[issue.priority] ?? issue.priority}
+					{priorityText(issue.priority)}
 				</Badge>
 				{/* Status badge */}
 				{issue.status_name && (
@@ -104,8 +105,8 @@ function IssueHeader({ issue }: { issue: SharedIssue }) {
 			</div>
 			<h1 class="page-title">{issue.title}</h1>
 			<div class="mt-2 text-ui text-text-muted flex gap-4 flex-wrap">
-				{issue.assignee_name && <span>Assignee: {issue.assignee_name}</span>}
-				<span>Created {formatDate(issue.created_at)}</span>
+				{issue.assignee_name && <span>{t("share.assignedTo", { name: issue.assignee_name })}</span>}
+				<span>{t("share.created", { date: formatShareDate(issue.created_at) })}</span>
 			</div>
 		</header>
 	);
@@ -114,12 +115,12 @@ function IssueHeader({ issue }: { issue: SharedIssue }) {
 function ShareBanner({ expiresAt }: { expiresAt: number }) {
 	return (
 		<div class="bg-surface border border-border rounded-md py-[0.625rem] px-4 mb-6 flex items-center justify-between flex-wrap gap-2 text-ui text-text-muted">
-			<span>Shared view · Expires {formatDate(expiresAt)}</span>
+			<span>{t("share.banner", { date: formatShareDate(expiresAt) })}</span>
 			<a
 				href="/"
 				class="text-accent no-underline font-medium inline-flex min-h-6 items-center gap-1"
 			>
-				Sign in to collaborate <ArrowRightIcon className="h-4 w-4" aria-hidden="true" />
+				{t("share.signInToCollaborate")} <ArrowRightIcon className="h-4 w-4" aria-hidden="true" />
 			</a>
 		</div>
 	);
@@ -151,9 +152,11 @@ function WikiShare({ page }: { page: SharedWiki }) {
 			<header class="mb-6">
 				{page.projectName && <p class="m-0 mb-2 text-xs text-text-muted">{page.projectName}</p>}
 				<h1 class="page-title break-words">{page.title}</h1>
-				<p class="mt-2 mb-0 text-ui text-text-muted">Updated {formatDate(page.updatedAt)}</p>
+				<p class="mt-2 mb-0 text-ui text-text-muted">
+					{t("share.updated", { date: formatShareDate(page.updatedAt) })}
+				</p>
 			</header>
-			<ShareBody body={page.body} emptyText="This page is empty." />
+			<ShareBody body={page.body} emptyText={t("share.wikiEmpty")} />
 		</div>
 	);
 }
@@ -162,7 +165,9 @@ function CustomFieldsSection({ fields }: { fields: SharedIssue["customFields"] }
 	if (fields.length === 0) return null;
 	return (
 		<div class="border-t border-border pt-4">
-			<p class="text-xs font-semibold uppercase tracking-[0.06em] text-text-muted mb-3">Fields</p>
+			<p class="text-xs font-semibold uppercase tracking-[0.06em] text-text-muted mb-3">
+				{t("share.fields")}
+			</p>
 			<dl class="grid grid-cols-[max-content_1fr] gap-[0.4rem_1rem] text-ui">
 				{fields.map((f) => (
 					<>
@@ -183,7 +188,7 @@ export default function ShareView() {
 	useEffect(() => {
 		const m = window.location.pathname.match(/^\/share\/([^/]+)$/);
 		if (!m) {
-			setError("Invalid share link.");
+			setError(t("share.invalidLink"));
 			setLoading(false);
 			return;
 		}
@@ -217,7 +222,7 @@ export default function ShareView() {
 
 			<IssueHeader issue={issue} />
 
-			<ShareBody body={issue.body} emptyText="No description." />
+			<ShareBody body={issue.body} emptyText={t("share.noDescription")} />
 
 			{/* Custom fields */}
 			<CustomFieldsSection fields={issue.customFields} />

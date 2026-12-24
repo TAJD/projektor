@@ -1,3 +1,4 @@
+import { t } from "../../i18n";
 import type { Issue } from "../board-utils";
 import { FormError } from "../ui/FormError";
 import CreateIssueModal from "./CreateIssueModal";
@@ -139,7 +140,7 @@ function IssueListMain({
 	return (
 		<>
 			{data.error ? (
-				<FormError>Failed to load issues: {data.error}</FormError>
+				<FormError>{t("issues.loadFailed", { error: data.error })}</FormError>
 			) : (
 				<MainContent
 					isSearchActive={search.isSearchActive}

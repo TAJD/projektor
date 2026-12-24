@@ -1,6 +1,9 @@
 import { useEffect, useId, useRef, useState } from "preact/hooks";
+import { getLocales, locale, t } from "../i18n";
+import { setLocale } from "../i18n/client";
 import { apiFetch } from "../utils/api-client";
 import { clearAllDrafts } from "../utils/drafts";
+import { localeUpper } from "../utils/locale-text";
 import {
 	applyPrefsToDocument,
 	type DensityPref,
@@ -27,14 +30,19 @@ const POPOVER_MARGIN = 8;
 function initials(name: string, email: string): string {
 	const source = name.trim() || email;
 	const parts = source.split(/\s+/).filter(Boolean);
-	if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
-	return source.slice(0, 2).toUpperCase();
+	if (parts.length >= 2) return localeUpper(parts[0][0] + parts[1][0]);
+	return localeUpper(source.slice(0, 2));
 }
 
 function PreferencesSection() {
 	const [density, setDensity] = useState<DensityPref>("comfortable");
 	const [sidebar, setSidebar] = useState<SidebarPref>("expanded");
 	const [theme, setTheme] = useState<ThemePref>("system");
+	const [languageBusy, setLanguageBusy] = useState(false);
+	const [languageError, setLanguageError] = useState(false);
+	const languageId = useId();
+	const languageLabelId = `${languageId}-label`;
+	const currentLocale = locale.value;
 
 	useEffect(() => {
 		const prefs = readPrefs();
@@ -55,9 +63,21 @@ function PreferencesSection() {
 		const collapseToggle = document.querySelector(".sidebar-collapse-toggle");
 		collapseToggle?.setAttribute(
 			"aria-label",
-			prefs.sidebar === "collapsed" ? "Expand sidebar" : "Collapse sidebar"
+			prefs.sidebar === "collapsed" ? t("shell.sidebar.expand") : t("shell.sidebar.collapse")
 		);
 		collapseToggle?.setAttribute("aria-expanded", prefs.sidebar === "collapsed" ? "false" : "true");
+	}
+
+	async function changeLanguage(code: string) {
+		if (code === currentLocale || languageBusy) return;
+		setLanguageBusy(true);
+		setLanguageError(false);
+		try {
+			const changed = await setLocale(code);
+			if (!changed) setLanguageError(true);
+		} finally {
+			setLanguageBusy(false);
+		}
 	}
 
 	return (
@@ -65,33 +85,37 @@ function PreferencesSection() {
 			{/* NN/g: all three theme choices visible at once, instead of only the sidebar
 			    button that cycles through states it doesn't show. */}
 			<div class="preferences-row">
-				<span>Theme</span>
+				<span>{t("account.theme")}</span>
 				<fieldset class="preferences-toggle-group">
-					<legend class="sr-only">Theme</legend>
-					{(["system", "light", "dark"] as const).map((t) => (
+					<legend class="sr-only">{t("account.theme")}</legend>
+					{(["system", "light", "dark"] as const).map((themeOption) => (
 						<button
-							key={t}
+							key={themeOption}
 							type="button"
 							class="preferences-toggle-btn"
-							aria-pressed={theme === t}
-							onClick={() => update({ theme: t })}
+							aria-pressed={theme === themeOption}
+							onClick={() => update({ theme: themeOption })}
 						>
-							{t === "system" ? "System" : t === "light" ? "Light" : "Dark"}
+							{themeOption === "system"
+								? t("shell.theme.system")
+								: themeOption === "light"
+									? t("shell.theme.light")
+									: t("shell.theme.dark")}
 						</button>
 					))}
 				</fieldset>
 			</div>
 			<div class="preferences-row">
-				<span>Density</span>
+				<span>{t("account.density")}</span>
 				<fieldset class="preferences-toggle-group">
-					<legend class="sr-only">Density</legend>
+					<legend class="sr-only">{t("account.density")}</legend>
 					<button
 						type="button"
 						class="preferences-toggle-btn"
 						aria-pressed={density === "comfortable"}
 						onClick={() => update({ density: "comfortable" })}
 					>
-						Comfortable
+						{t("account.density.comfortable")}
 					</button>
 					<button
 						type="button"
@@ -99,21 +123,21 @@ function PreferencesSection() {
 						aria-pressed={density === "compact"}
 						onClick={() => update({ density: "compact" })}
 					>
-						Compact
+						{t("account.density.compact")}
 					</button>
 				</fieldset>
 			</div>
 			<div class="preferences-row">
-				<span>Sidebar</span>
+				<span>{t("account.sidebar")}</span>
 				<fieldset class="preferences-toggle-group">
-					<legend class="sr-only">Sidebar</legend>
+					<legend class="sr-only">{t("account.sidebar")}</legend>
 					<button
 						type="button"
 						class="preferences-toggle-btn"
 						aria-pressed={sidebar === "expanded"}
 						onClick={() => update({ sidebar: "expanded" })}
 					>
-						Expanded
+						{t("account.sidebar.expanded")}
 					</button>
 					<button
 						type="button"
@@ -121,10 +145,39 @@ function PreferencesSection() {
 						aria-pressed={sidebar === "collapsed"}
 						onClick={() => update({ sidebar: "collapsed" })}
 					>
-						Collapsed
+						{t("account.sidebar.collapsed")}
 					</button>
 				</fieldset>
 			</div>
+			{getLocales().length > 1 && (
+				<>
+					<div class="preferences-row">
+						<span id={languageLabelId}>{t("account.language")}</span>
+						<select
+							id={languageId}
+							class="select-native"
+							aria-labelledby={languageLabelId}
+							value={currentLocale}
+							disabled={languageBusy}
+							onChange={(event) => {
+								const next = (event.currentTarget as HTMLSelectElement).value;
+								void changeLanguage(next);
+							}}
+						>
+							{getLocales().map((definition) => (
+								<option key={definition.code} value={definition.code}>
+									{definition.label}
+								</option>
+							))}
+						</select>
+					</div>
+					{languageError && (
+						<p class="preferences-error" role="alert">
+							{t("account.languageFailed")}
+						</p>
+					)}
+				</>
+			)}
 		</div>
 	);
 }
@@ -154,13 +207,13 @@ function AccountMenuPopover({
 				<div class="account-menu-identity-name">{user.name}</div>
 				<div class="account-menu-identity-email">{user.email}</div>
 			</div>
-			<div role="menu" aria-label="Account">
+			<div role="menu" aria-label={t("account.menu")}>
 				<a
 					role="menuitem"
 					class="account-menu-item"
 					href={`/auth/login?redirect_url=${encodeURIComponent(redirectTarget)}`}
 				>
-					Refresh session
+					{t("account.refreshSession")}
 				</a>
 				<a
 					role="menuitem"
@@ -169,7 +222,7 @@ function AccountMenuPopover({
 					// PROJ-431: don't leave one user's unsent drafts on a shared device.
 					onClick={() => clearAllDrafts()}
 				>
-					Log out
+					{t("account.logOut")}
 				</a>
 			</div>
 			<PreferencesSection />
@@ -275,14 +328,14 @@ export function AccountMenu({ workspaceSlug }: Props) {
 	if (failed) {
 		return (
 			<a href="/auth/login" class="account-menu-login">
-				Log in
+				{t("account.login")}
 			</a>
 		);
 	}
 
 	if (!user) {
 		return (
-			<button type="button" class="account-menu-trigger" disabled aria-label="Loading account">
+			<button type="button" class="account-menu-trigger" disabled aria-label={t("account.loading")}>
 				<span class="account-menu-avatar" aria-hidden="true">
 					···
 				</span>
@@ -301,7 +354,7 @@ export function AccountMenu({ workspaceSlug }: Props) {
 				aria-haspopup="menu"
 				aria-expanded={open}
 				aria-controls={open ? menuId : undefined}
-				aria-label={`Account: ${user.name || user.email}`}
+				aria-label={t("account.trigger", { name: user.name || user.email })}
 				onClick={() => (open ? setOpen(false) : openMenu())}
 			>
 				<span class="account-menu-avatar" aria-hidden="true">

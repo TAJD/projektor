@@ -3,6 +3,7 @@ import { markdown } from "@codemirror/lang-markdown";
 import { EditorSelection, EditorState } from "@codemirror/state";
 import { EditorView, keymap, type ViewUpdate } from "@codemirror/view";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { t } from "../i18n";
 import { fetchLinkPreview, hydrateLinkCards } from "../utils/link-cards";
 import {
 	type CardInsert,
@@ -186,70 +187,75 @@ function EditorToolbar({
 				type="button"
 				class={TOOLBAR_BUTTON_CLASS}
 				onClick={direct(onBold)}
-				title="Bold (Ctrl+B)"
+				title={t("ui.boldTitle")}
 			>
-				<strong>B</strong>
+				<strong>{t("ui.boldShort")}</strong>
 			</button>
 			<button
 				type="button"
 				class={`${TOOLBAR_BUTTON_CLASS} italic`}
 				onClick={direct(onItalic)}
-				title="Italic (Ctrl+I)"
+				title={t("ui.italicTitle")}
 			>
-				I
+				{t("ui.italicShort")}
 			</button>
 			<div class="w-px bg-border mx-[3px] my-[2px] self-stretch min-h-[16px]" />
 			<button
 				type="button"
 				class={TOOLBAR_BUTTON_CLASS}
 				onClick={direct(() => onHeading(1))}
-				title="Heading 1"
+				title={t("ui.heading1")}
 			>
-				H1
+				{t("ui.h1")}
 			</button>
 			<button
 				type="button"
 				class={TOOLBAR_BUTTON_CLASS}
 				onClick={direct(() => onHeading(2))}
-				title="Heading 2"
+				title={t("ui.heading2")}
 			>
-				H2
+				{t("ui.h2")}
 			</button>
 			<button
 				type="button"
 				class={TOOLBAR_BUTTON_CLASS}
 				onClick={direct(() => onHeading(3))}
-				title="Heading 3"
+				title={t("ui.heading3")}
 			>
-				H3
+				{t("ui.h3")}
 			</button>
 			<div class="w-px bg-border mx-[3px] my-[2px] self-stretch min-h-[16px]" />
-			<button type="button" class={TOOLBAR_BUTTON_CLASS} onClick={direct(onLink)} title="Link">
-				Link
+			<button
+				type="button"
+				class={TOOLBAR_BUTTON_CLASS}
+				onClick={direct(onLink)}
+				title={t("ui.link")}
+			>
+				{t("ui.link")}
 			</button>
 			<button
 				type="button"
 				class={TOOLBAR_BUTTON_CLASS}
 				onClick={direct(onCodeBlock)}
-				title="Code block"
+				title={t("ui.codeBlock")}
 			>
-				Code
+				{t("ui.code")}
 			</button>
 			<button
 				type="button"
 				class={TOOLBAR_BUTTON_CLASS}
 				onClick={direct(onBulletList)}
-				title="Bullet list"
+				title={t("ui.bulletList")}
 			>
-				<ListBulletIcon className="h-4 w-4" aria-hidden="true" /> List
+				<ListBulletIcon className="h-4 w-4" aria-hidden="true" /> {t("ui.bulletListLabel")}
 			</button>
 			<button
 				type="button"
 				class={TOOLBAR_BUTTON_CLASS}
 				onClick={direct(onNumberedList)}
-				title="Numbered list"
+				title={t("ui.numberedList")}
 			>
-				1. List
+				{t("ui.numberedListLabel")}
 			</button>
 		</div>
 	);
@@ -299,7 +305,7 @@ function PreviewPane({
 					"shrink-0 uppercase tracking-[0.06em]"
 				}
 			>
-				Preview
+				{t("ui.preview")}
 			</div>
 			{preview ? (
 				<div
@@ -309,7 +315,7 @@ function PreviewPane({
 				/>
 			) : (
 				<div class="flex-1 overflow-auto px-4 py-3 text-sm leading-[1.7] text-text-muted italic">
-					Nothing to preview.
+					{t("ui.nothingToPreview")}
 				</div>
 			)}
 		</div>
@@ -458,14 +464,14 @@ function LinkPastePopover({
 		<div
 			class="link-paste-popover"
 			role="toolbar"
-			aria-label="Pasted link"
+			aria-label={t("ui.pastedLink")}
 			style={{ top: `${position.top}px`, left: `${position.left}px` }}
 		>
 			<button type="button" aria-pressed="true" onMouseDown={keepFocus} onClick={onKeepCard}>
-				Card
+				{t("ui.card")}
 			</button>
 			<button type="button" aria-pressed="false" onMouseDown={keepFocus} onClick={onConvert}>
-				Link
+				{t("ui.link")}
 			</button>
 		</div>
 	);
@@ -655,7 +661,7 @@ export default function MarkdownEditor({
 	onChange,
 	minHeight = "240px",
 	onImageFile,
-	ariaLabel = "Markdown editor",
+	ariaLabel = t("ui.markdownEditor"),
 	workspaceSlug,
 	autoFocus = false,
 }: Props) {
@@ -706,14 +712,14 @@ export default function MarkdownEditor({
 					class={mobileToggleClass(!mobilePreview)}
 					onClick={() => setMobilePreview(false)}
 				>
-					Edit
+					{t("common.edit")}
 				</button>
 				<button
 					type="button"
 					class={mobileToggleClass(mobilePreview)}
 					onClick={() => setMobilePreview(true)}
 				>
-					Preview
+					{t("ui.preview")}
 				</button>
 			</div>
 

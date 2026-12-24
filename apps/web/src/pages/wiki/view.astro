@@ -7,6 +7,6 @@ import WikiPage from '../../islands/WikiPage';
 // /wiki/:slug (see apps/api/src/index.ts), mirroring issues/view.astro.
 const workspaceSlug = import.meta.env.PUBLIC_WORKSPACE_SLUG as string | undefined;
 ---
-<Base title="Wiki — Projektor">
+<Base titleKey="pages.wiki.title">
   <WikiPage client:load workspaceSlug={workspaceSlug} />
 </Base>

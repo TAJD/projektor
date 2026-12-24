@@ -1,3 +1,4 @@
+import { type MessageKey, t } from "../../i18n";
 import { formatIssueRef } from "../../lib/issue-ref";
 import { issueUrl } from "../../utils/issue-url";
 import { Badge } from "../ui/Badge";
@@ -6,7 +7,15 @@ import { FormError } from "../ui/FormError";
 import { Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRow } from "../ui/Table";
 import type { SearchResult } from "./useIssueSearch";
 
+const PRIORITY_KEYS: Record<string, MessageKey> = {
+	urgent: "shared.priorityOption.urgent",
+	high: "shared.priorityOption.high",
+	medium: "shared.priorityOption.medium",
+	low: "shared.priorityOption.low",
+};
+
 function priorityBadge(r: SearchResult) {
+	const key = PRIORITY_KEYS[r.priority];
 	return (
 		<Badge
 			class="font-semibold capitalize"
@@ -15,7 +24,7 @@ function priorityBadge(r: SearchResult) {
 				color: `var(--priority-${r.priority}-text, var(--text-muted))`,
 			}}
 		>
-			{r.priority === "none" ? "–" : r.priority}
+			{r.priority === "none" ? "–" : key ? t(key) : r.priority}
 		</Badge>
 	);
 }
@@ -31,9 +40,9 @@ function SearchResultsTable({ results }: { results: SearchResult[] }) {
 				<TableHead>
 					<TableRow class="bg-surface">
 						<TableHeaderCell>#</TableHeaderCell>
-						<TableHeaderCell class="w-full">Title</TableHeaderCell>
-						<TableHeaderCell>Priority</TableHeaderCell>
-						<TableHeaderCell>Status</TableHeaderCell>
+						<TableHeaderCell class="w-full">{t("issues.field.title")}</TableHeaderCell>
+						<TableHeaderCell>{t("issues.field.priority")}</TableHeaderCell>
+						<TableHeaderCell>{t("issues.field.status")}</TableHeaderCell>
 					</TableRow>
 				</TableHead>
 				<TableBody>
@@ -97,16 +106,18 @@ export default function SearchResultsSection({
 	if (searchLoading) {
 		return (
 			<p aria-live="polite" class="text-text-muted">
-				Searching…
+				{t("issues.search.searching")}
 			</p>
 		);
 	}
 	if (searchError) {
-		return <FormError>Search failed. Try again.</FormError>;
+		return <FormError>{t("issues.search.failed")}</FormError>;
 	}
 	if (searchResults === null) return null;
 	if (searchResults.length === 0) {
-		return <EmptyState compact title={`No results for «${searchQuery.trim()}»`} />;
+		return (
+			<EmptyState compact title={t("issues.search.noResults", { query: searchQuery.trim() })} />
+		);
 	}
 	return (
 		<>

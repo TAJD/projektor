@@ -1,10 +1,11 @@
 import { useState } from "preact/hooks";
+import { t } from "../../i18n";
 import { Button } from "./Button";
 
 export function CopyButton({
 	text,
 	label,
-	idleText = "Copy",
+	idleText = t("common.copy"),
 }: Readonly<{ text: string; label: string; idleText?: string }>) {
 	const [copied, setCopied] = useState(false);
 	async function copy() {
@@ -18,7 +19,7 @@ export function CopyButton({
 	}
 	return (
 		<Button type="button" variant="outline" onClick={copy} aria-label={label}>
-			{copied ? "Copied" : idleText}
+			{copied ? t("common.copied") : idleText}
 		</Button>
 	);
 }

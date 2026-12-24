@@ -1,4 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { locale, type MessageKey, t } from "../i18n";
 import {
 	currentProject,
 	ensureProjectResolved,
@@ -15,16 +16,18 @@ import { ChevronDownIcon } from "./ui/icons";
 interface Props {
 	workspaceSlug?: string;
 	pageLabel?: string;
+	/** Preferred over `pageLabel`: lets the title follow the selected language. */
+	pageLabelKey?: MessageKey;
 }
 
-const TABS: Array<{ label: string; path: string }> = [
-	{ label: "Overview", path: "/projects/view" },
-	{ label: "Issues", path: "/issues" },
-	{ label: "Wiki", path: "/wiki" },
-	{ label: "Sprints", path: "/sprints" },
-	{ label: "Epics", path: "/epics" },
-	{ label: "Metrics", path: "/metrics" },
-	{ label: "Feedback", path: "/feedback" },
+const TABS: Array<{ labelKey: MessageKey; path: string }> = [
+	{ labelKey: "pages.tabs.overview", path: "/projects/view" },
+	{ labelKey: "pages.tabs.issues", path: "/issues" },
+	{ labelKey: "pages.tabs.wiki", path: "/wiki" },
+	{ labelKey: "pages.tabs.sprints", path: "/sprints" },
+	{ labelKey: "pages.tabs.epics", path: "/epics" },
+	{ labelKey: "pages.tabs.metrics", path: "/metrics" },
+	{ labelKey: "pages.tabs.feedback", path: "/feedback" },
 ];
 
 const KEY_BADGE_CLASS = "font-mono font-medium bg-surface border border-border text-text-muted";
@@ -87,7 +90,8 @@ function measureContentWidth(el: HTMLElement): number {
 	return Math.max(el.clientWidth - paddingX, 0);
 }
 
-export default function ProjectNav({ workspaceSlug, pageLabel }: Props) {
+export default function ProjectNav({ workspaceSlug, pageLabel, pageLabelKey }: Props) {
+	const currentLocale = locale.value;
 	const [activePath, setActivePath] = useState("");
 	const [search, setSearch] = useState<string | null>(null);
 	const [tabWidths, setTabWidths] = useState<number[] | null>(null);
@@ -168,14 +172,30 @@ export default function ProjectNav({ workspaceSlug, pageLabel }: Props) {
 			matchesHint,
 			!isIssueDetail && !sprintPathKey
 		).then(() => {
-			if (!cancelled && pageLabel && !sprintPathKey && currentProject.value) {
-				document.title = `${pageLabel} — ${currentProject.value.name}`;
+			if (!cancelled && (pageLabel || pageLabelKey) && !sprintPathKey && currentProject.value) {
+				const label = pageLabelKey ? t(pageLabelKey) : pageLabel;
+				if (label) {
+					document.title = t("pages.projectTitle", {
+						page: label,
+						project: currentProject.value.name,
+					});
+				}
 			}
 		});
 		return () => {
 			cancelled = true;
 		};
-	}, [workspaceSlug, hint, pageLabel, issuesWithoutProject, isIssueDetail, search, sprintPathKey]);
+	}, [
+		workspaceSlug,
+		hint,
+		pageLabel,
+		pageLabelKey,
+		currentLocale,
+		issuesWithoutProject,
+		isIssueDetail,
+		search,
+		sprintPathKey,
+	]);
 
 	const project = currentProject.value;
 	const error = resolvedProjectError(hint || null);
@@ -269,11 +289,12 @@ export default function ProjectNav({ workspaceSlug, pageLabel }: Props) {
 	// (`?project=KEY`, read by useIssueFilters); the other pages resolve the
 	// current project from `?projectId=` (readUrlProjectId), so they take the
 	// project id. Overview is already scoped by its slug path.
-	const tabs = TABS.map((t) => {
-		if (t.path === "/projects/view") return { ...t, href: overviewHref };
-		if (t.path === "/issues")
-			return { ...t, href: `/issues?project=${encodeURIComponent(project.key)}` };
-		return { ...t, href: `${t.path}?projectId=${encodeURIComponent(project.id)}` };
+	const tabs = TABS.map((tab) => {
+		const label = t(tab.labelKey);
+		if (tab.path === "/projects/view") return { ...tab, label, href: overviewHref };
+		if (tab.path === "/issues")
+			return { ...tab, label, href: `/issues?project=${encodeURIComponent(project.key)}` };
+		return { ...tab, label, href: `${tab.path}?projectId=${encodeURIComponent(project.id)}` };
 	});
 
 	const visibleTabs = tabs.slice(0, visibleCount);
@@ -294,7 +315,7 @@ export default function ProjectNav({ workspaceSlug, pageLabel }: Props) {
 			<nav
 				ref={containerRef}
 				class="flex flex-nowrap items-center gap-0.5 px-5 max-sm:px-3"
-				aria-label="Project sections"
+				aria-label={t("pages.tabs.sectionsAriaLabel")}
 			>
 				{visibleTabs.map((tab, i) => {
 					const active = isTabActive(tab.path, activePath);
@@ -328,13 +349,13 @@ export default function ProjectNav({ workspaceSlug, pageLabel }: Props) {
 							aria-current={activeInOverflow ? "true" : undefined}
 							onClick={() => setMoreOpen((open) => !open)}
 						>
-							More <ChevronDownIcon className="h-4 w-4" aria-hidden="true" />
+							{t("pages.tabs.more")} <ChevronDownIcon className="h-4 w-4" aria-hidden="true" />
 						</button>
 						{moreOpen && (
 							<div
 								id={moreMenuId}
 								role="menu"
-								aria-label="More project sections"
+								aria-label={t("pages.tabs.moreAriaLabel")}
 								class="absolute right-0 top-full z-10 mt-1 flex min-w-[10rem] flex-col rounded-md border border-border bg-bg py-1 shadow-elevation-md"
 							>
 								{overflowTabs.map((tab) => {

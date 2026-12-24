@@ -1,6 +1,7 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import type uPlot from "uplot";
+import { formatNumber, formattingLocale, t } from "../i18n";
 import { formatDate } from "../lib/date";
 import {
 	ensureProjectResolved,
@@ -101,8 +102,18 @@ interface RangeState {
 }
 
 const GRANULARITY_OPTIONS: SelectOption[] = [
-	{ value: "week", label: "Weekly" },
-	{ value: "day", label: "Daily" },
+	{
+		value: "week",
+		get label() {
+			return t("planning.metrics.granularity.weekly");
+		},
+	},
+	{
+		value: "day",
+		get label() {
+			return t("planning.metrics.granularity.daily");
+		},
+	},
 ];
 
 function mondayOfWeek(d: Date): Date {
@@ -166,10 +177,25 @@ function useRangeUrlSync() {
 function formatDuration(seconds: number | null): string {
 	if (seconds === null) return "—";
 	const abs = Math.abs(seconds);
-	if (abs < 60) return `${Math.round(seconds)}s`;
-	if (abs < 3600) return `${(seconds / 60).toFixed(1)}m`;
-	if (abs < 86400) return `${(seconds / 3600).toFixed(1)}h`;
-	return `${(seconds / 86400).toFixed(1)}d`;
+	const oneDecimal = { minimumFractionDigits: 1, maximumFractionDigits: 1 };
+	if (abs < 60) {
+		return t("planning.metrics.duration.seconds", {
+			value: formatNumber(Math.round(seconds)),
+		});
+	}
+	if (abs < 3600) {
+		return t("planning.metrics.duration.minutes", {
+			value: formatNumber(seconds / 60, oneDecimal),
+		});
+	}
+	if (abs < 86400) {
+		return t("planning.metrics.duration.hours", {
+			value: formatNumber(seconds / 3600, oneDecimal),
+		});
+	}
+	return t("planning.metrics.duration.days", {
+		value: formatNumber(seconds / 86400, oneDecimal),
+	});
 }
 
 function useFlowMetrics(workspaceSlug: string | undefined, range: RangeState) {
@@ -218,11 +244,11 @@ function RangeControls({
 }) {
 	return (
 		<div class="flex flex-wrap items-end gap-4 mb-6">
-			<Field label="From" htmlFor="metrics-from" flush>
+			<Field label={t("planning.metrics.from")} htmlFor="metrics-from" flush>
 				<Input
 					id="metrics-from"
 					type="date"
-					aria-label="From date"
+					aria-label={t("planning.metrics.fromDate")}
 					value={range.since}
 					max={range.until}
 					onInput={(e) => {
@@ -232,11 +258,11 @@ function RangeControls({
 					class="block mt-[0.2rem]"
 				/>
 			</Field>
-			<Field label="To" htmlFor="metrics-to" flush>
+			<Field label={t("planning.metrics.to")} htmlFor="metrics-to" flush>
 				<Input
 					id="metrics-to"
 					type="date"
-					aria-label="To date"
+					aria-label={t("planning.metrics.toDate")}
 					value={range.until}
 					min={range.since}
 					onInput={(e) => {
@@ -246,11 +272,11 @@ function RangeControls({
 					class="block mt-[0.2rem]"
 				/>
 			</Field>
-			<Field label="Granularity" flush>
+			<Field label={t("planning.metrics.granularity")} flush>
 				<Select
 					value={range.granularity}
 					options={GRANULARITY_OPTIONS}
-					ariaLabel="Chart granularity"
+					ariaLabel={t("planning.metrics.granularityLabel")}
 					onChange={(value) => setRange((prev) => ({ ...prev, granularity: value as Granularity }))}
 				/>
 			</Field>
@@ -270,11 +296,11 @@ function StatTile({ label, value }: { label: string; value: string }) {
 }
 
 function formatCount(n: number | null): string {
-	return n === null ? "—" : n.toFixed(1);
+	return n === null ? "—" : formatNumber(n, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 }
 
 function formatPercent(n: number | null): string {
-	return n === null ? "—" : `${Math.round(n * 100)}%`;
+	return n === null ? "—" : formatNumber(n, { style: "percent" });
 }
 
 // title/caption are optional overrides for when the group's on-screen heading differs
@@ -310,10 +336,10 @@ function DistributionTiles({
 			)}
 			{showHeading && caption && <p class="m-0 mb-3 text-xs text-text-muted">{caption}</p>}
 			<div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
-				<StatTile label="Count" value={String(dist.count)} />
-				<StatTile label="Avg" value={format(dist.avg)} />
-				<StatTile label="p50" value={format(dist.p50)} />
-				<StatTile label="p90" value={format(dist.p90)} />
+				<StatTile label={t("planning.metrics.tile.count")} value={formatNumber(dist.count)} />
+				<StatTile label={t("planning.metrics.tile.avg")} value={format(dist.avg)} />
+				<StatTile label={t("planning.metrics.tile.p50")} value={format(dist.p50)} />
+				<StatTile label={t("planning.metrics.tile.p90")} value={format(dist.p90)} />
 			</div>
 		</div>
 	);
@@ -348,7 +374,7 @@ function HealthTile({ metricId, value }: { metricId: MetricId; value: number }) 
 				class={`m-0 text-lg font-semibold ${flagged ? "" : "text-text-base"}`}
 				style={flagged ? { color: "var(--priority-high-text)" } : undefined}
 			>
-				{value}
+				{formatNumber(value)}
 			</p>
 		</div>
 	);
@@ -372,6 +398,8 @@ function BugShareChart({
 		() => [data.map((_, i) => i), data.map((d) => d.bugSharePercent)],
 		[data]
 	);
+	const seriesLabel = t("planning.charts.series.bugShare");
+	const locale = formattingLocale();
 
 	const buildOptions = useMemo(() => {
 		return (width: number, height: number): uPlot.Options => {
@@ -384,7 +412,7 @@ function BugShareChart({
 				height,
 				scales: { x: { time: false }, y: { range: [0, 1] } },
 				legend: { show: false },
-				series: [{}, { label: "Bug share", stroke: accent, width: 2, points: { show: true } }],
+				series: [{}, { label: seriesLabel, stroke: accent, width: 2, points: { show: true } }],
 				axes: [
 					{
 						stroke: textMuted,
@@ -406,16 +434,14 @@ function BugShareChart({
 				],
 			};
 		};
-	}, [labels]);
+	}, [labels, seriesLabel, locale]);
 
 	if (!bugTypeTracked) {
-		return (
-			<EmptyChartState message='Not tracked — no task type keyed "bug" exists in this workspace' />
-		);
+		return <EmptyChartState message={t("planning.charts.noBugData")} />;
 	}
 
 	if (data.length === 0 || data.every((d) => d.bugSharePercent === null)) {
-		return <EmptyChartState message="No completed issues yet" />;
+		return <EmptyChartState message={t("planning.charts.noCompletedIssues")} />;
 	}
 
 	return <UplotChart data={chartData} buildOptions={buildOptions} />;
@@ -428,6 +454,8 @@ function ReviewLatencyChart({ data }: { data: FlowMetrics["reviewLatencyOverTime
 		() => [data.map((_, i) => i), data.map((d) => d.p50)],
 		[data]
 	);
+	const seriesLabel = t("planning.charts.series.reviewLatencyP50");
+	const locale = formattingLocale();
 
 	const buildOptions = useMemo(() => {
 		return (width: number, height: number): uPlot.Options => {
@@ -440,10 +468,7 @@ function ReviewLatencyChart({ data }: { data: FlowMetrics["reviewLatencyOverTime
 				height,
 				scales: { x: { time: false } },
 				legend: { show: false },
-				series: [
-					{},
-					{ label: "Review latency (p50)", stroke: accent, width: 2, points: { show: true } },
-				],
+				series: [{}, { label: seriesLabel, stroke: accent, width: 2, points: { show: true } }],
 				axes: [
 					{
 						stroke: textMuted,
@@ -465,10 +490,10 @@ function ReviewLatencyChart({ data }: { data: FlowMetrics["reviewLatencyOverTime
 				],
 			};
 		};
-	}, [labels]);
+	}, [labels, seriesLabel, locale]);
 
 	if (data.length === 0 || data.every((d) => d.p50 === null)) {
-		return <EmptyChartState message="No review-latency data yet" />;
+		return <EmptyChartState message={t("planning.charts.noReviewLatency")} />;
 	}
 
 	return <UplotChart data={chartData} buildOptions={buildOptions} />;
@@ -482,6 +507,8 @@ function WipChart({ data }: { data: FlowMetrics["wipOverTime"] }) {
 		],
 		[data]
 	);
+	const seriesLabel = t("planning.charts.series.wip");
+	const locale = formattingLocale();
 
 	const buildOptions = useMemo(() => {
 		return (width: number, height: number): uPlot.Options => {
@@ -494,7 +521,7 @@ function WipChart({ data }: { data: FlowMetrics["wipOverTime"] }) {
 				height,
 				scales: { x: { time: true } },
 				legend: { show: false },
-				series: [{}, { label: "WIP", stroke: accent, width: 2 }],
+				series: [{}, { label: seriesLabel, stroke: accent, width: 2 }],
 				axes: [
 					{ stroke: textMuted, grid: { stroke: border }, space: 60 },
 					{ stroke: textMuted, grid: { stroke: border } },
@@ -502,21 +529,22 @@ function WipChart({ data }: { data: FlowMetrics["wipOverTime"] }) {
 				plugins: [
 					createTooltipPlugin({
 						formatX: (xVal) =>
-							formatDate(xVal, "en-US", {
+							formatDate(xVal, {
 								month: "short",
 								day: "numeric",
 								year: "numeric",
 								timeZone: "UTC",
 							}),
-						formatY: (yVal) => `${yVal} in progress`,
+						formatY: (yVal) =>
+							t("planning.charts.tooltip.inProgress", { value: formatNumber(yVal) }),
 					}),
 				],
 			};
 		};
-	}, []);
+	}, [seriesLabel, locale]);
 
 	if (data.length === 0 || data.every((d) => d.count === 0)) {
-		return <EmptyChartState message="No WIP data yet" />;
+		return <EmptyChartState message={t("planning.charts.noWip")} />;
 	}
 
 	return <UplotChart data={chartData} buildOptions={buildOptions} />;
@@ -539,6 +567,10 @@ function ArrivalVsCompletionChart({ data }: { data: FlowMetrics["arrivalVsComple
 		],
 		[data]
 	);
+	const createdLabel = t("planning.charts.series.created");
+	const completedLabel = t("planning.charts.series.completed");
+	const netLabel = t("planning.charts.series.net");
+	const locale = formattingLocale();
 
 	const buildOptions = useMemo(() => {
 		return (width: number, height: number): uPlot.Options => {
@@ -554,10 +586,10 @@ function ArrivalVsCompletionChart({ data }: { data: FlowMetrics["arrivalVsComple
 				legend: { show: true },
 				series: [
 					{},
-					{ label: "Created", stroke: chartSecondary, width: 2, points: { show: false } },
-					{ label: "Completed", stroke: accent, width: 2, points: { show: false } },
+					{ label: createdLabel, stroke: chartSecondary, width: 2, points: { show: false } },
+					{ label: completedLabel, stroke: accent, width: 2, points: { show: false } },
 					{
-						label: "Net (created − completed)",
+						label: netLabel,
 						stroke: textMuted,
 						width: 1,
 						dash: [4, 4],
@@ -575,10 +607,10 @@ function ArrivalVsCompletionChart({ data }: { data: FlowMetrics["arrivalVsComple
 				],
 			};
 		};
-	}, [labels]);
+	}, [labels, createdLabel, completedLabel, netLabel, locale]);
 
 	if (data.length === 0 || data.every((d) => d.created === 0 && d.completed === 0)) {
-		return <EmptyChartState message="No arrivals or completions yet" />;
+		return <EmptyChartState message={t("planning.charts.noArrivals")} />;
 	}
 
 	return <UplotChart data={chartData} buildOptions={buildOptions} />;
@@ -622,6 +654,12 @@ function AgingWipScatter({
 		const xs = points.map((p) => p.x);
 		return [xs, points.map((p) => p.ageSeconds), xs.map(() => p50), xs.map(() => p90)];
 	}, [points, p50, p90]);
+	const ageSinceClaimLabel = t("planning.charts.series.ageSinceClaim");
+	const p50CycleTimeLabel = t("planning.charts.series.p50CycleTime");
+	const p90CycleTimeLabel = t("planning.charts.series.p90CycleTime");
+	const inProgressLabel = t("planning.charts.series.inProgress");
+	const inReviewLabel = t("planning.charts.series.inReview");
+	const locale = formattingLocale();
 
 	const buildOptions = useMemo(() => {
 		return (width: number, height: number): uPlot.Options => {
@@ -637,20 +675,20 @@ function AgingWipScatter({
 				series: [
 					{},
 					{
-						label: "Age since claim",
+						label: ageSinceClaimLabel,
 						stroke: seq.inProgress,
 						points: { show: true, size: 8 },
 						paths: () => null,
 					},
 					{
-						label: "p50 cycle time",
+						label: p50CycleTimeLabel,
 						stroke: textMuted,
 						width: 1,
 						dash: [4, 4],
 						points: { show: false },
 					},
 					{
-						label: "p90 cycle time",
+						label: p90CycleTimeLabel,
 						stroke: textMuted,
 						width: 1,
 						dash: [2, 2],
@@ -662,7 +700,7 @@ function AgingWipScatter({
 						stroke: textMuted,
 						grid: { stroke: border },
 						splits: () => [0, 1],
-						values: (_u, splits) => splits.map((s) => (s === 0 ? "In progress" : "In review")),
+						values: (_u, splits) => splits.map((s) => (s === 0 ? inProgressLabel : inReviewLabel)),
 					},
 					{
 						stroke: textMuted,
@@ -672,10 +710,17 @@ function AgingWipScatter({
 				],
 			};
 		};
-	}, []);
+	}, [
+		ageSinceClaimLabel,
+		p50CycleTimeLabel,
+		p90CycleTimeLabel,
+		inProgressLabel,
+		inReviewLabel,
+		locale,
+	]);
 
 	if (data.length === 0) {
-		return <EmptyChartState message="No issues currently in progress or review" />;
+		return <EmptyChartState message={t("planning.charts.noAgingWip")} />;
 	}
 
 	return <UplotChart data={chartData} buildOptions={buildOptions} />;
@@ -733,7 +778,7 @@ function SectionBand({
 
 function FlowBand({ metrics }: { metrics: FlowMetrics }) {
 	return (
-		<SectionBand title="Flow">
+		<SectionBand title={t("planning.metrics.band.flow")}>
 			<DistributionTiles metricId="lead-time" dist={metrics.leadTime} />
 			<DistributionTiles metricId="cycle-time" dist={metrics.cycleTime} />
 
@@ -745,10 +790,7 @@ function FlowBand({ metrics }: { metrics: FlowMetrics }) {
 			</div>
 
 			<div class="mb-8">
-				<SectionHeading
-					metricId="bug-share"
-					caption="Bugs as a share of completed throughput — a rising trend is a quality signal, not just a volume one"
-				/>
+				<SectionHeading metricId="bug-share" caption={t("planning.metrics.caption.bugShare")} />
 				<div class="p-4 bg-surface border border-border rounded-lg overflow-x-auto">
 					<BugShareChart data={metrics.bugShareOverTime} bugTypeTracked={metrics.bugTypeTracked} />
 				</div>
@@ -762,13 +804,7 @@ function FlowBand({ metrics }: { metrics: FlowMetrics }) {
 			</div>
 
 			<div class="mb-8">
-				<SectionHeading
-					metricId="aging-wip"
-					caption={
-						"Age since claim for every currently open issue, against this window's cycle-time " +
-						"p50/p90 — stuck items show up before they finish and skew the percentiles"
-					}
-				/>
+				<SectionHeading metricId="aging-wip" caption={t("planning.metrics.caption.agingWip")} />
 				<div class="p-4 bg-surface border border-border rounded-lg overflow-x-auto">
 					<AgingWipScatter
 						data={metrics.agingWip}
@@ -781,7 +817,7 @@ function FlowBand({ metrics }: { metrics: FlowMetrics }) {
 			<div class="mb-8">
 				<SectionHeading
 					metricId="cumulative-flow"
-					caption="Issue counts per status category over time — a widening band is where the factory is choking"
+					caption={t("planning.metrics.caption.cumulativeFlow")}
 				/>
 				<div class="p-4 bg-surface border border-border rounded-lg overflow-x-auto mb-3">
 					<CfdChart data={metrics.cfdOverTime} />
@@ -793,7 +829,7 @@ function FlowBand({ metrics }: { metrics: FlowMetrics }) {
 				    Review-latency breakdown instead. */}
 				<DistributionTiles
 					metricId="time-in-progress"
-					caption="Review latency has its own breakdown under Efficiency & collaboration, below"
+					caption={t("planning.metrics.caption.timeInProgress")}
 					dist={metrics.timeInProgress}
 				/>
 			</div>
@@ -801,7 +837,7 @@ function FlowBand({ metrics }: { metrics: FlowMetrics }) {
 			<div class="mb-8">
 				<SectionHeading
 					metricId="arrival-vs-completion"
-					caption="Issues created vs completed per bucket, with the net — is the backlog growing or burning?"
+					caption={t("planning.metrics.caption.arrivalVsCompletion")}
 				/>
 				<div class="p-4 bg-surface border border-border rounded-lg overflow-x-auto">
 					<ArrivalVsCompletionChart data={metrics.arrivalVsCompletionOverTime} />
@@ -814,13 +850,13 @@ function FlowBand({ metrics }: { metrics: FlowMetrics }) {
 function EfficiencyBand({ metrics }: { metrics: FlowMetrics }) {
 	return (
 		<SectionBand
-			title="Efficiency & collaboration"
+			title={t("planning.metrics.band.efficiency")}
 			collapsible
-			summary="How much work agents finished on their own, and how long reviews took."
+			summary={t("planning.metrics.band.efficiencySummary")}
 		>
 			<DistributionTiles
 				metricId="flow-efficiency"
-				caption="Lease-held time ÷ lead time — how much of the wait, not just the work, was agent-driven"
+				caption={t("planning.metrics.caption.flowEfficiency")}
 				dist={metrics.flowEfficiency}
 				format={formatPercent}
 			/>
@@ -845,7 +881,7 @@ function EfficiencyBand({ metrics }: { metrics: FlowMetrics }) {
 
 			<DistributionTiles
 				metricId="human-interventions"
-				title="Human interventions per issue"
+				title={t("planning.metrics.humanInterventionsTitle")}
 				dist={metrics.humanInterventions}
 				format={formatCount}
 			/>
@@ -856,15 +892,12 @@ function EfficiencyBand({ metrics }: { metrics: FlowMetrics }) {
 function FactoryHealthBand({ factoryHealth }: { factoryHealth: FlowMetrics["factoryHealth"] }) {
 	return (
 		<SectionBand
-			title="Factory health"
+			title={t("planning.metrics.band.factoryHealth")}
 			collapsible
-			summary="Warning signs in how agents claim, hold and hand back work."
+			summary={t("planning.metrics.band.factoryHealthSummary")}
 		>
 			<div class="mb-8">
-				<p class="m-0 mb-3 text-xs text-text-muted">
-					Fault signals for the factory itself, for the selected window — a low background rate is
-					normal; watch the trend, not any single nonzero tile
-				</p>
+				<p class="m-0 mb-3 text-xs text-text-muted">{t("planning.metrics.factoryHealthIntro")}</p>
 				<div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
 					<HealthTile metricId="lease-expiries" value={factoryHealth.leaseExpiries} />
 					<HealthTile metricId="abandoned-claims" value={factoryHealth.abandonedClaims} />
@@ -884,11 +917,11 @@ export default function MetricsDashboard({ workspaceSlug }: Props) {
 
 	return (
 		<div>
-			<PageHeader title="Metrics" />
+			<PageHeader title={t("pages.tabs.metrics")} />
 
 			<RangeControls range={range} setRange={setRange} />
 
-			{loading && <Loading text="Loading metrics…" />}
+			{loading && <Loading text={t("planning.metrics.loading")} />}
 			{!loading && error && <FormError>{error}</FormError>}
 			{!loading && !error && metrics && (
 				<>
@@ -896,9 +929,9 @@ export default function MetricsDashboard({ workspaceSlug }: Props) {
 					<EfficiencyBand metrics={metrics} />
 
 					<SectionBand
-						title="Code hotspots"
+						title={t("planning.metrics.band.codeHotspots")}
 						collapsible
-						summary="Which parts of the codebase agents are working in."
+						summary={t("planning.metrics.band.codeHotspotsSummary")}
 					>
 						{projectId && (
 							<CodeHeatmap

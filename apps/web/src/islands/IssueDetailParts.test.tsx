@@ -423,8 +423,8 @@ describe("Issue detail — distinct button names", () => {
 	it("pencil icons are decorative (no <title> to override the button's name)", () => {
 		const source = readFileSync(join(__dirname, "IssueDetailParts.tsx"), "utf-8");
 		expect(source).not.toMatch(/<title>Edit<\/title>/);
-		for (const label of ["Edit title", "Edit description"]) {
-			expect(source).toContain(`aria-label="${label}"`);
+		for (const key of ["issueDetail.editTitle", "issueDetail.editDescription"]) {
+			expect(source).toContain(`t("${key}")`);
 		}
 	});
 });

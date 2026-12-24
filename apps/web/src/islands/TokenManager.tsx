@@ -1,5 +1,6 @@
 import { buildMcpAddCommandMultiline } from "@projektor/types";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
+import { t } from "../i18n";
 import { apiFetch } from "../utils/api-client";
 import { formatUnixDate } from "../utils/date-input";
 import { resolveWorkspaceSlug } from "../utils/workspace";
@@ -54,15 +55,15 @@ function parseScopes(raw: string): string[] {
 }
 
 function formatDate(ts: number | null): string {
-	if (ts === null) return "Never";
+	if (ts === null) return t("settings.tokens.never");
 	return formatUnixDate(ts);
 }
 
 function formatScopes(raw: string): string {
 	const scopes = parseScopes(raw);
-	if (scopes.includes("*")) return "Full access (*)";
-	if (scopes.includes("write")) return "Read + Write";
-	if (scopes.includes("read")) return "Read-only";
+	if (scopes.includes("*")) return t("settings.tokens.scopeFullAccess");
+	if (scopes.includes("write")) return t("settings.scope.readWrite");
+	if (scopes.includes("read")) return t("settings.scope.readOnly");
 	return scopes.join(", ") || "—";
 }
 
@@ -155,9 +156,9 @@ function buildCreateTokenBody(
 export function validateExpiryDays(expiryDays: string): string | null {
 	const v = expiryDays.trim();
 	if (v === "") return null;
-	if (!/^\d+$/.test(v)) return "Enter the expiry as a whole number of days, like 90";
+	if (!/^\d+$/.test(v)) return t("settings.tokens.expiryNumber");
 	const n = Number(v);
-	if (n < 1 || n > 365) return "Expiry must be between 1 and 365 days";
+	if (n < 1 || n > 365) return t("settings.tokens.expiryRange");
 	return null;
 }
 
@@ -254,39 +255,39 @@ function NewTokenPanel({
 	return (
 		<div class="bg-surface border border-border rounded-md p-4 mt-4">
 			<p class="m-0 mb-2 font-semibold text-sm text-text-base">
-				Token created: <span class="font-mono text-ui text-text-muted">{newToken.name}</span>
+				{t("settings.tokens.createdLabel")}{" "}
+				<span class="font-mono text-ui text-text-muted">{newToken.name}</span>
 			</p>
 			<p class="text-danger-text text-ui my-1 flex items-center gap-1.5">
-				<ExclamationTriangleIcon className="h-4 w-4" aria-hidden="true" /> Copy this token now — you
-				won't be able to see it again.
+				<ExclamationTriangleIcon className="h-4 w-4" aria-hidden="true" />{" "}
+				{t("settings.tokens.copyNow")}
 			</p>
 			<div class="flex items-center gap-2 my-2">
 				<code class={TOKEN_CODE_CLASS}>{newToken.token}</code>
 				<Button variant="outline" onClick={() => copyToClipboard(newToken.token)}>
-					Copy
+					{t("common.copy")}
 				</Button>
 			</div>
 
 			{(mcpCommandTemplate || mcpUrl) && (
 				<div class="mt-4">
 					<p class="m-0 mb-[0.375rem] text-ui font-semibold text-text-muted">
-						Connect with this token:
+						{t("settings.tokens.connectWith")}
 					</p>
 					<div class={MCP_COMMAND_CLASS}>{command}</div>
 					<Button variant="outline" class="mt-2" onClick={() => copyToClipboard(command)}>
-						Copy command
+						{t("settings.tokens.copyCommand")}
 					</Button>
 					<p class="m-0 mt-[0.375rem] text-xs text-text-muted">
-						Run this command in a terminal to connect Claude Code to this workspace. In another
-						client, add the same MCP server URL and send the token as an{" "}
-						<code>Authorization: Bearer &lt;token&gt;</code> header.
+						{t("settings.tokens.connectHintBefore")}{" "}
+						<code>Authorization: Bearer &lt;token&gt;</code> {t("settings.tokens.connectHintAfter")}
 					</p>
 				</div>
 			)}
 
 			<div class="mt-4">
 				<Button variant="outline" onClick={onDone}>
-					Done
+					{t("settings.tokens.done")}
 				</Button>
 			</div>
 		</div>
@@ -322,14 +323,19 @@ function CreateTokenForm({
 }: CreateTokenFormProps) {
 	return (
 		<form onSubmit={onSubmit}>
-			<h3 class="subsection-title m-0 mb-4">New API token</h3>
+			<h3 class="subsection-title m-0 mb-4">{t("settings.tokens.newHeading")}</h3>
 
-			<Field label="Name" htmlFor="tok-name" required class="flex flex-col gap-1 mb-[0.875rem]">
+			<Field
+				label={t("settings.name")}
+				htmlFor="tok-name"
+				required
+				class="flex flex-col gap-1 mb-[0.875rem]"
+			>
 				<Input
 					inputRef={nameInputRef}
 					id="tok-name"
 					type="text"
-					placeholder="e.g. Claude Code agent"
+					placeholder={t("settings.tokens.namePlaceholder")}
 					value={createName}
 					onInput={(e) => setCreateName((e.target as HTMLInputElement).value)}
 					required
@@ -338,7 +344,7 @@ function CreateTokenForm({
 			</Field>
 
 			<div class="flex flex-col gap-1 mb-[0.875rem]">
-				<span class="text-ui font-semibold text-text-muted">Scope</span>
+				<span class="text-ui font-semibold text-text-muted">{t("settings.scope.label")}</span>
 				<div class="flex flex-col gap-[0.375rem]">
 					<label class="flex items-center gap-2 cursor-pointer text-sm text-text-base">
 						<input
@@ -347,7 +353,7 @@ function CreateTokenForm({
 							checked={createScope === "readwrite"}
 							onChange={() => setCreateScope("readwrite")}
 						/>
-						Read + Write (recommended)
+						{t("settings.scope.readWriteRecommended")}
 					</label>
 					<label class="flex items-center gap-2 cursor-pointer text-sm text-text-base">
 						<input
@@ -356,13 +362,13 @@ function CreateTokenForm({
 							checked={createScope === "read"}
 							onChange={() => setCreateScope("read")}
 						/>
-						Read-only
+						{t("settings.scope.readOnly")}
 					</label>
 				</div>
 			</div>
 
 			<Field
-				label="Expires in (days, optional)"
+				label={t("settings.tokens.expiryField")}
 				htmlFor="tok-expiry"
 				class="flex flex-col gap-1 mb-[0.875rem]"
 			>
@@ -373,7 +379,7 @@ function CreateTokenForm({
 					inputMode="numeric"
 					spellcheck={false}
 					autoComplete="off"
-					placeholder="e.g. 90 (leave blank for no expiry)"
+					placeholder={t("settings.tokens.expiryPlaceholder")}
 					value={createExpiry}
 					onInput={(e) => setCreateExpiry((e.target as HTMLInputElement).value)}
 				/>
@@ -383,10 +389,10 @@ function CreateTokenForm({
 
 			<div class="flex gap-2">
 				<Button type="submit" variant="primary" disabled={creating || !createName.trim()}>
-					{creating ? "Creating…" : "Create token"}
+					{creating ? t("settings.tokens.creating") : t("settings.tokens.create")}
 				</Button>
 				<Button variant="outline" onClick={onCancel} disabled={creating}>
-					Cancel
+					{t("common.cancel")}
 				</Button>
 			</div>
 		</form>
@@ -457,7 +463,7 @@ function TokenTableRow({ tok, onSelectRevoke }: TokenTableRowProps) {
 			<TableCell muted>{formatScopes(tok.scopes)}</TableCell>
 			<TableCell muted>{formatDate(tok.createdAt)}</TableCell>
 			<TableCell class={expiresClass}>
-				{tok.expiresAt === null ? "No expiry" : formatDate(tok.expiresAt)}
+				{tok.expiresAt === null ? t("settings.tokens.noExpiry") : formatDate(tok.expiresAt)}
 			</TableCell>
 			<TableCell muted>{formatDate(tok.lastUsedAt)}</TableCell>
 			<TableCell class="whitespace-nowrap">
@@ -470,7 +476,7 @@ function TokenTableRow({ tok, onSelectRevoke }: TokenTableRowProps) {
 function TokenRevokeControl({ tok, onSelectRevoke }: TokenTableRowProps) {
 	return (
 		<Button variant="danger" size="sm" onClick={() => onSelectRevoke(tok.id)}>
-			Revoke
+			{t("settings.tokens.revoke")}
 		</Button>
 	);
 }
@@ -482,17 +488,17 @@ function TokenMobileCards({ tokens, onSelectRevoke }: TokenTableProps) {
 				<div key={tok.id} class="py-3 px-4 border border-border rounded-md bg-surface">
 					<div class="text-sm text-text-base font-medium mb-2">{tok.name}</div>
 					<dl class="grid grid-cols-[auto_1fr] gap-x-2 gap-y-1 text-ui text-text-muted mb-3">
-						<dt class="font-semibold">Scope</dt>
+						<dt class="font-semibold">{t("settings.scope.label")}</dt>
 						<dd class="m-0">{formatScopes(tok.scopes)}</dd>
-						<dt class="font-semibold">Created</dt>
+						<dt class="font-semibold">{t("settings.column.created")}</dt>
 						<dd class="m-0">{formatDate(tok.createdAt)}</dd>
-						<dt class="font-semibold">Expires</dt>
+						<dt class="font-semibold">{t("settings.column.expires")}</dt>
 						<dd
 							class={`m-0 ${tok.expiresAt && tok.expiresAt < Date.now() / 1000 ? "text-danger-text" : ""}`}
 						>
-							{tok.expiresAt === null ? "No expiry" : formatDate(tok.expiresAt)}
+							{tok.expiresAt === null ? t("settings.tokens.noExpiry") : formatDate(tok.expiresAt)}
 						</dd>
-						<dt class="font-semibold">Last used</dt>
+						<dt class="font-semibold">{t("settings.column.lastUsed")}</dt>
 						<dd class="m-0">{formatDate(tok.lastUsedAt)}</dd>
 					</dl>
 					<TokenRevokeControl tok={tok} onSelectRevoke={onSelectRevoke} />
@@ -512,8 +518,8 @@ function TokenTable({ tokens, onSelectRevoke }: TokenTableProps) {
 		return (
 			<EmptyState
 				class="bg-surface rounded-lg border border-border"
-				title="No API tokens yet."
-				description="Create a token to allow agents and scripts to authenticate."
+				title={t("settings.tokens.emptyTitle")}
+				description={t("settings.tokens.emptyDescription")}
 			/>
 		);
 	}
@@ -523,11 +529,11 @@ function TokenTable({ tokens, onSelectRevoke }: TokenTableProps) {
 				<Table>
 					<TableHead>
 						<TableRow>
-							<TableHeaderCell>Name</TableHeaderCell>
-							<TableHeaderCell>Scope</TableHeaderCell>
-							<TableHeaderCell>Created</TableHeaderCell>
-							<TableHeaderCell>Expires</TableHeaderCell>
-							<TableHeaderCell>Last used</TableHeaderCell>
+							<TableHeaderCell>{t("settings.name")}</TableHeaderCell>
+							<TableHeaderCell>{t("settings.scope.label")}</TableHeaderCell>
+							<TableHeaderCell>{t("settings.column.created")}</TableHeaderCell>
+							<TableHeaderCell>{t("settings.column.expires")}</TableHeaderCell>
+							<TableHeaderCell>{t("settings.column.lastUsed")}</TableHeaderCell>
 							<TableHeaderCell></TableHeaderCell>
 						</TableRow>
 					</TableHead>
@@ -590,11 +596,11 @@ function TokenManagerContent({
 		<div>
 			<div class="flex justify-between items-center mb-5">
 				<p class="m-0 text-sm text-text-muted">
-					{tokens.length} token{tokens.length !== 1 ? "s" : ""}
+					{t("settings.tokens.count", { count: tokens.length })}
 				</p>
 				{!showCreate && (
 					<Button variant="primary" onClick={openCreate}>
-						<PlusIcon className="h-4 w-4" aria-hidden="true" /> New token
+						<PlusIcon className="h-4 w-4" aria-hidden="true" /> {t("settings.tokens.new")}
 					</Button>
 				)}
 			</div>
@@ -703,35 +709,37 @@ export default function TokenManager({ workspaceSlug: propWorkspaceSlug }: Props
 	}
 
 	if (!workspaceSlug) {
-		return <p class="text-text-muted">No workspace configured.</p>;
+		return <p class="text-text-muted">{t("settings.noWorkspace")}</p>;
 	}
 
-	if (loading) return <Loading text="Loading tokens…" />;
+	if (loading) return <Loading text={t("settings.tokens.loading")} />;
 
 	if (forbidden) {
 		return (
 			<div class="p-4 bg-surface border border-border rounded-md text-text-muted">
-				<strong>Access denied.</strong> Only workspace owners and admins can manage API tokens.
+				<strong>{t("settings.tokens.accessDenied")}</strong> {t("settings.tokens.adminOnly")}
 			</div>
 		);
 	}
 
 	if (error) {
-		return <FormError>Failed to load tokens: {error}</FormError>;
+		return <FormError>{t("settings.tokens.loadFailed", { error })}</FormError>;
 	}
 
 	return (
 		<>
 			<ConfirmDialog
 				open={revokeId !== null}
-				title="Revoke token?"
-				confirmLabel={revoking ? "…" : "Yes"}
-				cancelLabel="No"
+				title={t("settings.tokens.revokeTitle")}
+				confirmLabel={revoking ? "…" : t("common.yes")}
+				cancelLabel={t("common.no")}
 				busy={revoking}
 				onConfirm={() => revokeId && handleRevoke(revokeId)}
 				onCancel={() => setRevokeId(null)}
 			>
-				Revoke “{tokens.find((t) => t.id === revokeId)?.name}”? Anything using it stops working.
+				{t("settings.tokens.revokeConfirm", {
+					name: tokens.find((tok) => tok.id === revokeId)?.name,
+				})}
 				{revokeError && <FormError class="mt-2">{revokeError}</FormError>}
 			</ConfirmDialog>
 			<TokenManagerContent

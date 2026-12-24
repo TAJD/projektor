@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "preact/hooks";
+import { t } from "../i18n";
 import {
 	foldTagName,
 	type ProjectTag,
@@ -21,7 +22,7 @@ import { TagChip } from "./ui/TagChips";
 const HEADING_CLASS = "subsection-title m-0 mb-2 outline-none";
 const INPUT_CLASS = "flex-1 min-w-0";
 
-const issueCount = (n: number) => `${n} issue${n === 1 ? "" : "s"}`;
+const issueCount = (n: number) => t("shared.issueCount", { count: n });
 const colorName = (value: string) =>
 	PROJECT_COLORS.find((c) => c.value === value.toLowerCase())?.name ?? value;
 
@@ -63,15 +64,20 @@ function mergeMessage(
 	color: string | undefined
 ): string {
 	const { target } = plan;
-	const rename = newName === target.name ? "" : `, renames it “${newName}”`;
-	const recolour =
-		color && color.toLowerCase() !== target.color.toLowerCase()
-			? `, sets its colour to ${colorName(color)}`
-			: "";
-	return (
-		`“${target.name}” already exists. Merging moves ${issueCount(plan.count)} from ` +
-		`“${tag.name}” to “${target.name}”${rename}${recolour} and deletes “${tag.name}”.`
-	);
+	const params = {
+		target: target.name,
+		tag: tag.name,
+		newName,
+		color: color ? colorName(color) : "",
+		count: plan.count,
+	};
+	const renames = newName !== target.name;
+	const recolours =
+		color !== undefined && color !== "" && color.toLowerCase() !== target.color.toLowerCase();
+	if (renames && recolours) return t("settings.tags.mergeRenameRecolour", params);
+	if (renames) return t("settings.tags.mergeRename", params);
+	if (recolours) return t("settings.tags.mergeRecolour", params);
+	return t("settings.tags.mergePlain", params);
 }
 
 function useSwallowEscape(active: boolean) {
@@ -118,7 +124,10 @@ function ColorSwatches({
 	onPick,
 }: Readonly<{ value: string; disabled: boolean; onPick: (color: string) => void }>) {
 	return (
-		<fieldset class="border-0 p-0 m-0 flex items-center flex-wrap" aria-label="Tag colour">
+		<fieldset
+			class="border-0 p-0 m-0 flex items-center flex-wrap"
+			aria-label={t("settings.tags.tagColour")}
+		>
 			{PROJECT_COLORS.map((c) => {
 				const selected = value.toLowerCase() === c.value;
 				return (
@@ -126,7 +135,7 @@ function ColorSwatches({
 						key={c.value}
 						type="button"
 						title={c.name}
-						aria-label={`Colour ${c.name}`}
+						aria-label={t("settings.tags.colourSwatch", { color: c.name })}
 						aria-pressed={selected}
 						disabled={disabled}
 						onClick={() => onPick(c.value)}
@@ -201,7 +210,7 @@ function TagEditForm({
 	async function submit(confirmed: MergePlan | null) {
 		const trimmed = trimTagName(name);
 		if (!trimmed) {
-			setError("A tag needs a name");
+			setError(t("settings.tags.nameRequired"));
 			return;
 		}
 		const body: { name?: string; color?: string } = {};
@@ -221,10 +230,14 @@ function TagEditForm({
 			}
 			const res = await actions.api("PATCH", tag.id, body);
 			const merged = confirmed !== null || Boolean(res?.mergedFrom);
-			onDone(merged ? `Merged “${tag.name}” into “${trimmed}”.` : `Saved “${trimmed}”.`);
+			onDone(
+				merged
+					? t("settings.tags.noticeMerged", { from: tag.name, to: trimmed })
+					: t("settings.tags.noticeSaved", { name: trimmed })
+			);
 		} catch (e) {
 			const status = errorStatus(e);
-			if (status === 404) return onDone(`“${tag.name}” no longer exists.`);
+			if (status === 404) return onDone(t("settings.tags.noticeMissing", { name: tag.name }));
 			if (status === 409 && body.name !== undefined && !confirmed) {
 				const plan = await planMerge(trimmed).catch(() => null);
 				if (plan) {
@@ -251,7 +264,7 @@ function TagEditForm({
 		<form
 			ref={formRef}
 			class="flex flex-col gap-2 w-full"
-			aria-label={`Edit tag ${tag.name}`}
+			aria-label={t("settings.tags.editTag", { name: tag.name })}
 			onSubmit={(e) => {
 				e.preventDefault();
 				submit(null);
@@ -268,7 +281,7 @@ function TagEditForm({
 				class={INPUT_CLASS}
 				value={name}
 				maxLength={TAG_NAME_MAX}
-				aria-label="Tag name"
+				aria-label={t("settings.tags.tagName")}
 				disabled={locked}
 				onInput={(e) => setName((e.target as HTMLInputElement).value)}
 			/>
@@ -280,20 +293,22 @@ function TagEditForm({
 					</p>
 					<div class="flex gap-2 flex-wrap">
 						<Button type="button" variant="danger" disabled={busy} onClick={() => submit(merge)}>
-							{busy ? "Merging…" : `Merge into “${merge.target.name}”`}
+							{busy
+								? t("settings.tags.merging")
+								: t("settings.tags.mergeInto", { target: merge.target.name })}
 						</Button>
 						<Button type="button" variant="outline" disabled={busy} onClick={cancel}>
-							Back
+							{t("common.back")}
 						</Button>
 					</div>
 				</div>
 			) : (
 				<div class="flex gap-2 flex-wrap">
 					<Button type="submit" variant="primary" disabled={busy}>
-						{busy ? "Saving…" : "Save"}
+						{busy ? t("common.saving") : t("common.save")}
 					</Button>
 					<Button type="button" variant="outline" disabled={busy} onClick={cancel}>
-						Cancel
+						{t("common.cancel")}
 					</Button>
 				</div>
 			)}
@@ -315,9 +330,11 @@ function TagDeleteConfirm({
 		setError(null);
 		try {
 			await actions.api("DELETE", tag.id);
-			onDone(`Deleted “${tag.name}”.`);
+			onDone(t("settings.tags.noticeDeleted", { name: tag.name }));
 		} catch (e) {
-			if (errorStatus(e) === 404) return onDone(`“${tag.name}” was already deleted.`);
+			if (errorStatus(e) === 404) {
+				return onDone(t("settings.tags.noticeWasDeleted", { name: tag.name }));
+			}
 			setError(errorText(e));
 			setBusy(false);
 		}
@@ -326,17 +343,18 @@ function TagDeleteConfirm({
 	return (
 		<ConfirmDialog
 			open
-			title={`Delete tag ${tag.name}`}
-			confirmLabel={busy ? "Deleting…" : "Delete tag"}
+			title={t("settings.tags.deleteTag", { name: tag.name })}
+			confirmLabel={busy ? t("settings.tags.deleting") : t("settings.tags.deleteTagLabel")}
+			cancelLabel={t("common.cancel")}
 			busy={busy}
 			onConfirm={remove}
 			onCancel={() => onDone(null)}
 		>
 			<p class="m-0 text-sm text-text-base">
-				Delete “{tag.name}”?{" "}
+				{t("settings.tags.deleteConfirm", { name: tag.name })}{" "}
 				{tag.usageCount > 0
-					? `It will be removed from ${issueCount(tag.usageCount)}.`
-					: "No issues use it."}
+					? t("settings.tags.deleteInUse", { count: tag.usageCount })
+					: t("settings.tags.deleteUnused")}
 			</p>
 			{error && <FormError class="mt-2">{error}</FormError>}
 		</ConfirmDialog>
@@ -395,19 +413,19 @@ function TagRow({
 								type="button"
 								variant="outline"
 								size="sm"
-								aria-label={`Edit tag ${tag.name}`}
+								aria-label={t("settings.tags.editTag", { name: tag.name })}
 								onClick={() => start("edit")}
 							>
-								Edit
+								{t("common.edit")}
 							</Button>
 							<Button
 								type="button"
 								variant="outline"
 								size="sm"
-								aria-label={`Delete tag ${tag.name}`}
+								aria-label={t("settings.tags.deleteTag", { name: tag.name })}
 								onClick={() => start("delete")}
 							>
-								Delete
+								{t("common.delete")}
 							</Button>
 						</span>
 					)}
@@ -450,7 +468,7 @@ function AddTagForm({
 				body: { name: trimmed },
 			});
 			setName("");
-			onAdded(`Added “${trimmed}”.`);
+			onAdded(t("settings.tags.noticeAdded", { name: trimmed }));
 		} catch (e) {
 			if (errorStatus(e) === 409) reload();
 			setError(errorText(e));
@@ -466,7 +484,7 @@ function AddTagForm({
 		<form
 			ref={formRef}
 			class="mb-2"
-			aria-label="Add a tag"
+			aria-label={t("settings.tags.addForm")}
 			onSubmit={(e) => {
 				e.preventDefault();
 				add();
@@ -478,13 +496,13 @@ function AddTagForm({
 					class={INPUT_CLASS}
 					value={name}
 					maxLength={TAG_NAME_MAX}
-					placeholder="New tag"
-					aria-label="New tag name"
+					placeholder={t("settings.tags.newTag")}
+					aria-label={t("settings.tags.newTagName")}
 					disabled={busy}
 					onInput={(e) => setName((e.target as HTMLInputElement).value)}
 				/>
 				<Button type="submit" variant="outline" disabled={busy || !trimTagName(name)}>
-					{busy ? "Adding…" : "Add tag"}
+					{busy ? t("settings.tags.adding") : t("settings.tags.addTag")}
 				</Button>
 			</div>
 			{error && <FormError class="m-0 mt-1">{error}</FormError>}
@@ -532,7 +550,7 @@ export default function ProjectTagSettings({
 	return (
 		<section class="mt-6" aria-labelledby="project-tags-heading">
 			<h3 id="project-tags-heading" ref={headingRef} tabIndex={-1} class={HEADING_CLASS}>
-				Tags
+				{t("settings.tags.heading")}
 			</h3>
 			{permission === "admin" && (
 				<AddTagForm
@@ -544,30 +562,30 @@ export default function ProjectTagSettings({
 				/>
 			)}
 			{permission === "member" && (
-				<p class="m-0 mb-2 text-xs text-text-muted">Only project admins can change tags.</p>
+				<p class="m-0 mb-2 text-xs text-text-muted">{t("settings.tags.onlyAdmins")}</p>
 			)}
 			{permission === "error" && (
 				<div class="flex items-center gap-2 mb-2 flex-wrap">
-					<FormError class="m-0">Couldn't check whether you can change tags.</FormError>
+					<FormError class="m-0">{t("settings.tags.roleCheckFailed")}</FormError>
 					<Button type="button" variant="outline" onClick={retry}>
-						Retry
+						{t("common.retry")}
 					</Button>
 				</div>
 			)}
 			<p role="status" class="m-0 text-xs text-text-muted">
 				{notice}
 			</p>
-			{error && <FormError class="m-0 mt-1">Couldn't load tags: {error}</FormError>}
+			{error && <FormError class="m-0 mt-1">{t("settings.tags.loadFailed", { error })}</FormError>}
 			{!error && tags === null && (
-				<Loading text="Loading tags…" class="m-0 text-sm text-text-muted" />
+				<Loading text={t("settings.tags.loading")} class="m-0 text-sm text-text-muted" />
 			)}
-			{tags?.length === 0 && <EmptyState compact title="No tags yet." />}
+			{tags?.length === 0 && <EmptyState compact title={t("settings.tags.noTags")} />}
 			{tags && tags.length > 0 && (
 				<ul class="list-none m-0 p-0">
-					{tags.map((t) => (
+					{tags.map((tag) => (
 						<TagRow
-							key={t.id}
-							tag={t}
+							key={tag.id}
+							tag={tag}
 							canManage={permission === "admin"}
 							actions={actions}
 							onStart={clearNotice}

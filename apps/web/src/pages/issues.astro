@@ -6,10 +6,10 @@ import IssueList from '../islands/IssueList';
 
 const workspaceSlug = import.meta.env.PUBLIC_WORKSPACE_SLUG as string | undefined;
 ---
-<Base title="Issues — Projektor">
-  <ProjectNav client:load workspaceSlug={workspaceSlug} pageLabel="Issues" />
+<Base titleKey="pages.issues.title">
+  <ProjectNav client:load workspaceSlug={workspaceSlug} pageLabelKey="pages.tabs.issues" />
   <div class="page-container">
-    <PageHeader title="Issues" />
+    <PageHeader titleKey="pages.issues.heading" />
     <IssueList client:load workspaceSlug={workspaceSlug} />
   </div>
 </Base>

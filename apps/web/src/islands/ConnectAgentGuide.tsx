@@ -1,4 +1,5 @@
 import { useEffect, useState } from "preact/hooks";
+import { t } from "../i18n";
 import { apiFetch } from "../utils/api-client";
 import { resolveWorkspaceSlug } from "../utils/workspace";
 import { Button } from "./ui/Button";
@@ -32,52 +33,51 @@ function ServerUrl({ failed, onRetry }: { failed: boolean; onRetry: () => void }
 	if (failed) {
 		return (
 			<div class="flex flex-wrap items-center gap-2">
-				<FormError class="m-0">
-					Couldn't load the server URL. Check your connection and try again.
-				</FormError>
+				<FormError class="m-0">{t("settings.connect.serverUrlFailed")}</FormError>
 				<Button variant="outline" onClick={onRetry}>
-					Retry
+					{t("common.retry")}
 				</Button>
 			</div>
 		);
 	}
-	return <p class="m-0 text-sm text-text-muted">Loading server URL…</p>;
+	return <p class="m-0 text-sm text-text-muted">{t("settings.connect.serverUrlLoading")}</p>;
 }
 
 function VerifiedClientExamples() {
 	return (
 		<details class={DETAILS_CLASS}>
-			<summary class={DETAILS_SUMMARY_CLASS}>
-				Claude app, Claude Code and ChatGPT (verified)
-			</summary>
+			<summary class={DETAILS_SUMMARY_CLASS}>{t("settings.connect.verified.summary")}</summary>
 			<ul class="m-0 mt-2 pl-5 list-disc text-sm text-text-base [&>li]:mb-1.5">
 				<li>
-					<strong>Claude app:</strong> open Settings → Connectors, click "Add custom connector",
-					paste the URL and leave the advanced settings empty, then sign in and approve the consent
-					screen. Custom connectors need a paid Claude plan; the connector also works in Claude
-					Desktop.
+					<strong>{t("settings.connect.verified.claudeAppLabel")}</strong>{" "}
+					{t("settings.connect.verified.claudeAppBody")}
 				</li>
 				<li>
-					<strong>Claude Code:</strong> run{" "}
-					<code>claude mcp add --transport http projektor "&lt;MCP URL&gt;"</code>, then run{" "}
-					<code>/mcp</code> and follow the sign-in. With a token, add{" "}
-					<code>--header "Authorization: Bearer pk_&lt;token&gt;"</code>.
+					<strong>{t("settings.connect.verified.claudeCodeLabel")}</strong>{" "}
+					{t("settings.connect.verified.claudeCodeRun")}{" "}
+					<code>claude mcp add --transport http projektor "&lt;MCP URL&gt;"</code>
+					{t("settings.connect.verified.claudeCodeThenRun")} <code>/mcp</code>{" "}
+					{t("settings.connect.verified.claudeCodeSignIn")}{" "}
+					<code>--header "Authorization: Bearer pk_&lt;token&gt;"</code>
+					{t("settings.connect.verified.claudeCodeAfter")}
 				</li>
 				<li>
-					<strong>ChatGPT:</strong> on Business or Enterprise/Edu on the web, open{" "}
-					<strong>Plugins</strong> and select <strong>+ → Add custom MCP server</strong>. Enter a
-					name, put the server URL under <strong>Connection</strong>, and choose OAuth — ChatGPT
-					identifies itself with a Client ID Metadata Document (CIMD). Accept the risk warning,
-					select <strong>Create as a plugin</strong>, and review the discovered tools. Install the
-					plugin and type <code>@</code> in a new chat to select it. On older accounts the flow is{" "}
-					<strong>Settings → Apps → Create</strong>. On Business only admins and owners can create
-					one; Enterprise/Edu admins can delegate that with RBAC.
+					<strong>{t("settings.connect.verified.chatgptLabel")}</strong>{" "}
+					{t("settings.connect.verified.chatgptBeforePlugins")}{" "}
+					<strong>{t("settings.connect.verified.chatgptPlugins")}</strong>{" "}
+					{t("settings.connect.verified.chatgptBetweenPlugins")}{" "}
+					<strong>{t("settings.connect.verified.chatgptAddServer")}</strong>
+					{t("settings.connect.verified.chatgptBeforeConnection")}{" "}
+					<strong>{t("settings.connect.verified.chatgptConnection")}</strong>
+					{t("settings.connect.verified.chatgptBeforeCreate")}{" "}
+					<strong>{t("settings.connect.verified.chatgptCreatePlugin")}</strong>
+					{t("settings.connect.verified.chatgptBeforeCode")} <code>@</code>{" "}
+					{t("settings.connect.verified.chatgptAfterCode")}{" "}
+					<strong>{t("settings.connect.verified.chatgptSettingsApps")}</strong>
+					{t("settings.connect.verified.chatgptAfterSettings")}
 				</li>
 			</ul>
-			<p class={OPTIONAL_TEXT_CLASS}>
-				These three walkthroughs were checked against projektor. Everything else follows the three
-				steps above.
-			</p>
+			<p class={OPTIONAL_TEXT_CLASS}>{t("settings.connect.verified.note")}</p>
 		</details>
 	);
 }
@@ -85,12 +85,10 @@ function VerifiedClientExamples() {
 function OtherClientNote() {
 	return (
 		<details class={DETAILS_CLASS}>
-			<summary class={DETAILS_SUMMARY_CLASS}>Other / custom client</summary>
+			<summary class={DETAILS_SUMMARY_CLASS}>{t("settings.connect.other.summary")}</summary>
 			<p class="m-0 mt-2 text-sm text-text-base">
-				Follow the three steps above. Projektor speaks MCP over Streamable HTTP (JSON-RPC 2.0) and
-				accepts either an OAuth sign-in or an <code>Authorization: Bearer</code> token. It does not
-				advertise DCR (yet), so a client that can only register itself should use a token instead.
-				Setup instructions for other clients have not been verified.
+				{t("settings.connect.other.beforeCode")} <code>Authorization: Bearer</code>{" "}
+				{t("settings.connect.other.afterCode")}
 			</p>
 		</details>
 	);
@@ -130,21 +128,18 @@ export default function ConnectAgentGuide({ workspaceSlug: propWorkspaceSlug }: 
 
 	return (
 		<div class="mb-6 px-5 py-4 bg-surface border border-border rounded-lg">
-			<h3 class="subsection-title m-0 mb-1">Set up your agent</h3>
-			<p class="m-0 mb-4 text-sm text-text-muted">
-				Set up your agent without picking a client first. Only the walkthroughs marked verified have
-				been checked against projektor.
-			</p>
+			<h3 class="subsection-title m-0 mb-1">{t("settings.connect.heading")}</h3>
+			<p class="m-0 mb-4 text-sm text-text-muted">{t("settings.connect.intro")}</p>
 			<ol class={STEP_LIST_CLASS}>
 				<li>
-					<span class="font-semibold">Copy the MCP server URL.</span> In your client, add a remote
-					MCP server and paste the URL. Choose Streamable HTTP if it asks for a transport.
+					<span class="font-semibold">{t("settings.connect.step1Label")}</span>{" "}
+					{t("settings.connect.step1Body")}
 					<div class="mt-2">
 						{mcpUrl ? (
 							<div class="flex items-center gap-2">
 								<code class={URL_CODE_CLASS}>{mcpUrl}</code>
 								<Button variant="outline" onClick={handleCopy}>
-									{copied ? "Copied" : "Copy"}
+									{copied ? t("common.copied") : t("common.copy")}
 								</Button>
 							</div>
 						) : (
@@ -153,21 +148,17 @@ export default function ConnectAgentGuide({ workspaceSlug: propWorkspaceSlug }: 
 					</div>
 				</li>
 				<li>
-					<span class="font-semibold">Choose how to sign in.</span> If your client supports OAuth,
-					sign in when prompted and review the permissions it requests. If it supports custom
-					authorization headers instead, create a scoped workspace API token on this page (admins
-					only) and send it as <code>Authorization: Bearer &lt;token&gt;</code> in your client's
-					secret or header settings.
+					<span class="font-semibold">{t("settings.connect.step2Label")}</span>{" "}
+					{t("settings.connect.step2Before")} <code>Authorization: Bearer &lt;token&gt;</code>{" "}
+					{t("settings.connect.step2After")}
 				</li>
 				<li>
-					<span class="font-semibold">Check the connection.</span> List the available tools and make
-					a read-only call such as <code>list_workspaces</code>. Confirm that the workspace you
-					intended is visible.
+					<span class="font-semibold">{t("settings.connect.step3Label")}</span>{" "}
+					{t("settings.connect.step3Before")} <code>list_workspaces</code>
+					{t("settings.connect.step3After")}
 				</li>
 			</ol>
-			<p class="m-0 mb-1 text-xs text-text-muted">
-				What you can see and do is automatically scoped to your workspace role and group access.
-			</p>
+			<p class="m-0 mb-1 text-xs text-text-muted">{t("settings.connect.scopeNote")}</p>
 			<VerifiedClientExamples />
 			<OtherClientNote />
 		</div>

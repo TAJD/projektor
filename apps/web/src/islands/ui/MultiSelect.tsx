@@ -1,5 +1,7 @@
 import type { ComponentChildren, Ref } from "preact";
 import { useCallback, useEffect, useId, useRef, useState } from "preact/hooks";
+import { formatNumber, t } from "../../i18n";
+import { localeLower } from "../../utils/locale-text";
 import { CheckIcon, ChevronDownIcon, PlusIcon } from "./icons";
 import { Portal } from "./Popover";
 import {
@@ -49,7 +51,7 @@ interface Props {
 
 type Row = { kind: "option"; opt: SelectOption } | { kind: "create"; text: string };
 
-const lowerCase = (s: string) => s.toLowerCase();
+const lowerName = (s: string) => localeLower(s);
 const trimWhitespace = (s: string) => s.trim();
 
 function visibleRows(
@@ -57,9 +59,9 @@ function visibleRows(
 	query: string,
 	create: { normalize: (text: string) => string; fold: (label: string) => string } | null
 ): ReadonlyArray<Row> {
-	const q = query.trim().toLowerCase();
+	const q = localeLower(query.trim());
 	const rows: Row[] = options
-		.filter((o) => q === "" || o.label.toLowerCase().includes(q))
+		.filter((o) => q === "" || localeLower(o.label).includes(q))
 		.map((opt) => ({ kind: "option", opt }));
 	const text = create ? create.normalize(query) : "";
 	if (create && text !== "") {
@@ -97,7 +99,7 @@ export default function MultiSelect({
 	searchable = false,
 	onCreate,
 	normalizeCreate = trimWhitespace,
-	foldName = lowerCase,
+	foldName = lowerName,
 	maxCreateLength,
 	notice,
 	renderOption,
@@ -121,7 +123,7 @@ export default function MultiSelect({
 	const rows = withinCreateLimit(allRows, maxCreateLength);
 	const status =
 		notice ??
-		(rows.length < allRows.length ? `Names can be at most ${maxCreateLength} characters.` : null);
+		(rows.length < allRows.length ? t("ui.namesMaxLength", { max: maxCreateLength }) : null);
 
 	// Selected options in the caller's order (for assignees: the position order
 	// the API returns), not the options list's order.
@@ -132,10 +134,10 @@ export default function MultiSelect({
 	const label =
 		triggerLabel ??
 		(selectedOptions.length === 0
-			? (placeholder ?? "Unassigned")
+			? (placeholder ?? t("common.unassigned"))
 			: selectedOptions.length === 1
 				? selectedOptions[0].label
-				: `${selectedOptions[0].label} +${selectedOptions.length - 1}`);
+				: `${selectedOptions[0].label} +${formatNumber(selectedOptions.length - 1)}`);
 	const fullLabel = selectedOptions.map((o) => o.label).join(", ");
 
 	const close = useCallback(() => {
@@ -309,7 +311,7 @@ export default function MultiSelect({
 							<span class="select-option-check" aria-hidden="true">
 								<PlusIcon className="h-4 w-4" />
 							</span>
-							<span class="grow truncate">Create "{row.text}"</span>
+							<span class="grow truncate">{t("ui.createOption", { name: row.text })}</span>
 						</li>
 					);
 				}
@@ -334,7 +336,7 @@ export default function MultiSelect({
 			})}
 			{searchable && rows.length === 0 && (
 				<li class="px-3 py-2 text-sm text-text-muted" aria-disabled="true">
-					{query.trim() ? "No matches" : "Nothing to choose yet"}
+					{query.trim() ? t("ui.noMatches") : t("ui.nothingToChooseYet")}
 				</li>
 			)}
 		</ul>
@@ -351,12 +353,12 @@ export default function MultiSelect({
 					ref={searchRef}
 					type="text"
 					role="combobox"
-					aria-label={`Filter ${ariaLabel.toLowerCase()}`}
+					aria-label={t("ui.filterAria", { label: localeLower(ariaLabel) })}
 					aria-expanded="true"
 					aria-controls={listId}
 					aria-autocomplete="list"
 					aria-activedescendant={rows.length > 0 ? `${baseId}-opt-${highlight}` : undefined}
-					placeholder={onCreate ? "Filter or create…" : "Filter…"}
+					placeholder={onCreate ? t("ui.filterOrCreate") : t("ui.filterPlaceholder")}
 					autoComplete="off"
 					value={query}
 					onInput={(e) => {
@@ -371,7 +373,7 @@ export default function MultiSelect({
 				/>
 				{sheet && (
 					<button type="button" class="btn btn-outline" onClick={closeAndRefocus}>
-						Done
+						{t("ui.done")}
 					</button>
 				)}
 			</div>

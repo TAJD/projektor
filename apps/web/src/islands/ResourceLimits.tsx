@@ -1,4 +1,5 @@
 import { useEffect, useState } from "preact/hooks";
+import { formatNumber, t } from "../i18n";
 import { formatDateTime } from "../lib/date";
 import { ApiError, apiFetch } from "../utils/api-client";
 import { FormError } from "./ui/FormError";
@@ -45,9 +46,22 @@ interface ResourceLimitsResult {
 
 function formatBytes(bytes: number): string {
 	if (bytes < 1024) return `${bytes} B`;
-	if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KiB`;
-	if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MiB`;
-	return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GiB`;
+	if (bytes < 1024 * 1024) {
+		return `${formatNumber(bytes / 1024, {
+			minimumFractionDigits: 1,
+			maximumFractionDigits: 1,
+		})} KiB`;
+	}
+	if (bytes < 1024 * 1024 * 1024) {
+		return `${formatNumber(bytes / (1024 * 1024), {
+			minimumFractionDigits: 1,
+			maximumFractionDigits: 1,
+		})} MiB`;
+	}
+	return `${formatNumber(bytes / (1024 * 1024 * 1024), {
+		minimumFractionDigits: 2,
+		maximumFractionDigits: 2,
+	})} GiB`;
 }
 
 /**
@@ -61,31 +75,35 @@ function ResourceUsage({ resource }: { resource: ResourceLimitsResource }) {
 		return (
 			<div>
 				<p class="m-0 text-sm text-text-base">
-					<strong>{usage.totalRows.toLocaleString()}</strong> rows total
+					<strong>{formatNumber(usage.totalRows)}</strong> {t("settings.resources.rowsTotal")}
 					{usage.sizeBytes != null && (
 						<>
 							{" · "}
-							<strong>{formatBytes(usage.sizeBytes)}</strong> database size
+							<strong>{formatBytes(usage.sizeBytes)}</strong> {t("settings.resources.databaseSize")}
 						</>
 					)}
 				</p>
 				{resource.usageNote && <p class="m-0 mt-1 text-sm text-text-muted">{resource.usageNote}</p>}
 				<details class="mt-2">
 					<summary class="text-sm text-text-muted cursor-pointer">
-						Rows per table ({usage.tables.length})
+						{t("settings.resources.rowsPerTable", { count: usage.tables.length })}
 					</summary>
 					<Table class="mt-2">
 						<TableHead>
 							<TableRow class="text-left text-text-muted">
-								<TableHeaderCell class="font-normal pr-4 py-1">Table</TableHeaderCell>
-								<TableHeaderCell class="font-normal py-1">Rows</TableHeaderCell>
+								<TableHeaderCell class="font-normal pr-4 py-1">
+									{t("settings.resources.tableColumn")}
+								</TableHeaderCell>
+								<TableHeaderCell class="font-normal py-1">
+									{t("settings.resources.rowsColumn")}
+								</TableHeaderCell>
 							</TableRow>
 						</TableHead>
 						<TableBody>
-							{usage.tables.map((t) => (
-								<TableRow key={t.name} class="border-t border-border">
-									<TableCell class="pr-4 py-1 font-mono text-xs">{t.name}</TableCell>
-									<TableCell class="py-1">{t.rows.toLocaleString()}</TableCell>
+							{usage.tables.map((table) => (
+								<TableRow key={table.name} class="border-t border-border">
+									<TableCell class="pr-4 py-1 font-mono text-xs">{table.name}</TableCell>
+									<TableCell class="py-1">{formatNumber(table.rows)}</TableCell>
 								</TableRow>
 							))}
 						</TableBody>
@@ -98,8 +116,8 @@ function ResourceUsage({ resource }: { resource: ResourceLimitsResource }) {
 		const usage = resource.usage;
 		return (
 			<p class="m-0 text-sm text-text-base">
-				<strong>{usage.keys.toLocaleString()}</strong> keys
-				{usage.truncated && " (more than 1,000 — count capped at one list call)"}
+				<strong>{formatNumber(usage.keys)}</strong> {t("settings.resources.keys")}
+				{usage.truncated && <> {t("settings.resources.countCapped")}</>}
 			</p>
 		);
 	}
@@ -107,15 +125,16 @@ function ResourceUsage({ resource }: { resource: ResourceLimitsResource }) {
 		const usage = resource.usage;
 		return (
 			<p class="m-0 text-sm text-text-base">
-				<strong>{usage.objects.toLocaleString()}</strong> objects ·{" "}
-				<strong>{formatBytes(usage.totalBytes)}</strong> total
-				{usage.truncated && " (more than 1,000 — count capped at one list call)"}
+				<strong>{formatNumber(usage.objects)}</strong> {t("settings.resources.objects")}
+				{" · "}
+				<strong>{formatBytes(usage.totalBytes)}</strong> {t("settings.resources.total")}
+				{usage.truncated && <> {t("settings.resources.countCapped")}</>}
 			</p>
 		);
 	}
 	return (
 		<p class="m-0 text-sm text-text-muted">
-			{resource.usageNote ?? "Usage is not visible from inside the app."}
+			{resource.usageNote ?? t("settings.resources.usageHidden")}
 		</p>
 	);
 }
@@ -144,15 +163,9 @@ export default function ResourceLimits({ workspaceSlug }: { workspaceSlug?: stri
 		};
 	}, [workspaceSlug]);
 
-	if (forbidden)
-		return (
-			<p class="text-text-muted">
-				Resource usage covers the whole deployment, so only its admins (the emails in ADMIN_EMAILS)
-				can see it.
-			</p>
-		);
-	if (error) return <FormError>Failed to load resource limits: {error}</FormError>;
-	if (!data) return <Loading />;
+	if (forbidden) return <p class="text-text-muted">{t("settings.resources.adminOnly")}</p>;
+	if (error) return <FormError>{t("settings.resources.loadFailed", { error })}</FormError>;
+	if (!data) return <Loading text={t("common.loading")} />;
 
 	return (
 		<div data-testid="resource-limits">
@@ -178,23 +191,24 @@ export default function ResourceLimits({ workspaceSlug }: { workspaceSlug?: stri
 					</ul>
 					{data.limitsSources[resource.id] && (
 						<p class="m-0 mt-2 text-xs text-text-muted">
-							Source:{" "}
+							{t("settings.resources.source")}{" "}
 							<a
 								href={data.limitsSources[resource.id]}
 								target="_blank"
 								rel="noreferrer"
 								class="text-text-muted"
 							>
-								Cloudflare docs
+								{t("settings.resources.sourceLink")}
 							</a>
 						</p>
 					)}
 				</section>
 			))}
 			<p class="text-xs text-text-muted">
-				Free-plan limits as of {data.limitsAsOf}. Usage measured at{" "}
-				{formatDateTime(data.generatedAt)} and refreshed every 6 hours; limits are Cloudflare's
-				published Free-plan numbers, not live quotas.
+				{t("settings.resources.footnote", {
+					asOf: data.limitsAsOf,
+					measuredAt: formatDateTime(data.generatedAt),
+				})}
 			</p>
 		</div>
 	);

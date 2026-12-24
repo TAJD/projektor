@@ -1,3 +1,5 @@
+import { t } from "../i18n";
+import { localeLower } from "../utils/locale-text";
 import { CopyButton } from "./ui/CopyButton";
 
 export const FEEDBACK_GUIDE_URL =
@@ -36,7 +38,7 @@ function CopyRow({ label, value }: Readonly<{ label: string; value: string }>) {
 			<span class={LABEL_CLASS}>{label}</span>
 			<div class="flex items-start gap-2">
 				<code class={CODE_CLASS}>{value}</code>
-				<CopyButton text={value} label={`Copy ${label.toLowerCase()}`} />
+				<CopyButton text={value} label={t("feedback.copy.label", { label: localeLower(label) })} />
 			</div>
 		</div>
 	);
@@ -46,29 +48,32 @@ export default function FeedbackSetupSnippet({ token }: Readonly<{ token?: strin
 	const endpoint = submitEndpoint();
 	const snippet = fetchSnippet(endpoint, token ?? null);
 	return (
-		<section class="flex flex-col gap-3" aria-label="Send feedback from your site">
-			<CopyRow label="Submit endpoint" value={endpoint} />
-			{token && <CopyRow label="Token" value={token} />}
+		<section class="flex flex-col gap-3" aria-label={t("feedback.setup.heading")}>
+			<CopyRow label={t("feedback.setup.endpoint")} value={endpoint} />
+			{token && <CopyRow label={t("feedback.token")} value={token} />}
 			<div class="flex flex-col gap-1">
 				<div class="flex items-center justify-between gap-2">
-					<span class={LABEL_CLASS}>Example request</span>
-					<CopyButton text={snippet} label="Copy example request" />
+					<span class={LABEL_CLASS}>{t("feedback.setup.exampleRequest")}</span>
+					<CopyButton
+						text={snippet}
+						label={t("feedback.copy.label", {
+							label: localeLower(t("feedback.setup.exampleRequest")),
+						})}
+					/>
 				</div>
 				<pre class="m-0 overflow-x-auto font-mono text-xs leading-snug px-3 py-2 bg-bg border border-border rounded-sm text-text-base">
 					<code>{snippet}</code>
 				</pre>
 				{!token && (
 					<p class="m-0 text-xs text-text-muted">
-						Replace {TOKEN_PLACEHOLDER} with the token shown when the source was created or last
-						rotated. If nobody kept it, rotate the token.
+						{t("feedback.setup.tokenHint", { placeholder: TOKEN_PLACEHOLDER })}
 					</p>
 				)}
 			</div>
 			<p class="m-0 text-xs text-text-muted">
-				Send a rating, a comment or both. Thumbs ratings are -1 or 1; use ratingScale "five_star"
-				for 1-5. The token can only submit feedback, so it is safe in browser code.{" "}
+				{t("feedback.setup.help")}{" "}
 				<a href={FEEDBACK_GUIDE_URL} target="_blank" rel="noopener noreferrer" class="underline">
-					Integration guide
+					{t("feedback.setup.integrationGuide")}
 				</a>
 			</p>
 		</section>
