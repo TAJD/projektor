@@ -271,6 +271,41 @@ token in this one.
 answering the OAuth discovery request with a login redirect. The operator adds the
 [Access carve-outs](#for-operators).
 
+### Replies arrive but the agent waits
+
+Three failures look the same to a user. Check the client's last decision and evidence
+first: the server cannot see the client's pending question, own-sent ids or processed ids.
+
+1. **The subscription was never established.** The listen POST returns a JSON error before
+   SSE (for example `401`, `403`, `400`, `429`, or a retryable `503`), or the SSE
+   acknowledgement is empty and followed by a completion. Check the HTTP status, the
+   JSON-RPC error's `data.reason`/`data.retryable`, and the acknowledged URI count.
+   `server/discover` omits `subscribe` when the hub (or the MCP-only switch) is unavailable.
+   Do not loop on `401`/`403`/invalid params; back off with jitter and poll on retryable
+   `503`/`429` (honor `Retry-After`, and close unused streams before retrying the 50-stream
+   hub quota).
+2. **The notification was lost or the stream ended.** Check the accepted URI count, last
+   stream error/close, reconnect count and the client's `lastSuccessfulReadAt`; a fresh
+   `resources/read` shows whether the reply exists. Notifications are hints: read
+   immediately after every acknowledgement, completion and reconnect, and reconcile at
+   least every 60 seconds while subscribed. A completion is a clean end, not proof of
+   delivery.
+3. **The client filtered the reply.** A notification carries only the URI; only the client
+   knows its pending question, own-sent ids, processed ids, cursor and scan status. Inspect
+   the reference client's decision evidence: new comment ids with `authorKind`/
+   `agentSessionId` context, own/processed/duplicate counts, and whether the resource
+   window was truncated. Never filter by `authorId == viewer`; same-account human and
+   agent comments share that id. To rule out delivery, read the exact issue URI and page
+   `list_comments` independently.
+
+Safe diagnostics are counts, status/error codes, durations, close causes and opaque ids (or
+short hashes). Never log comment bodies, credentials/tokens or full resource URIs. The
+server currently records the listen request's status/duration, hub refresh errors and safe
+tool telemetry; accepted URI count, failure `data.reason` and the client's last successful
+read are returned to the client, but are not yet server-side structured events. A listen
+event with accepted count, failure reason, close cause and notification count is the
+natural safe addition.
+
 ## Tokens
 
 **Workspace API tokens** (the `pk_` kind, for agents) are made on the **Connect Agent** page
@@ -306,6 +341,24 @@ instance still serves `pk_` tokens but cannot complete a sign-in. Details are in
 Behind Cloudflare Access, `/.well-known/*` and `/oauth/token` must **bypass** Access, and
 `/oauth/authorize` must stay **protected**: see
 [Deploying → Cloudflare Access carve-outs for OAuth](/projektor/guides/deploying/#6-cloudflare-access-carve-outs-for-oauth).
+
+### Disabling or rolling back subscriptions
+
+- **MCP subscriptions only:** set `MCP_SUBSCRIPTIONS_ENABLED=false` (also `0`, `no` or
+  `off`; unset or any other value keeps them enabled). New listen requests acknowledge
+  nothing and complete, `server/discover` drops `capabilities.resources.subscribe`, and
+  clients fall back to polling. `resources/read`, MCP tools/prompts and browser live
+  updates keep working because the shared `WORKSPACE_HUB` binding is untouched. The switch
+  gates new requests during the normal configuration rollout; already-open streams end
+  through their normal close or 30-minute lifetime.
+- **Shared realtime hub off:** removing or commenting out `WORKSPACE_HUB` also stops browser
+  live updates (their route returns `501`). Resource reads and MCP tools keep working,
+  listen acknowledges nothing and completes, and discovery omits `subscribe`. Keep the
+  `WorkspaceHub` `v1` migration when removing the binding.
+- **Previous release:** `resources/*` and `subscriptions/listen` answer unknown-method
+  errors; legacy MCP tools/prompts and browser live updates (if the hub binding stays) keep
+  working. Clients fall back to `get_issue`, `list_comments` and `list_project_activity`
+  (or `resources/read` where the newer release is deployed).
 
 ## Local development
 
@@ -444,23 +497,118 @@ To wait without polling, send a 2026-07-28 `subscriptions/listen` request with t
 }
 ```
 
-The response is an SSE stream. It first sends
-`notifications/subscriptions/acknowledged` with the URIs the server accepted, then
-`notifications/resources/updated` whenever one of those resources changes. A notification
-carries only the URI: call `resources/read` to get the new state. Reconcile against your
-saved cursor, ignore comments whose `authorId` equals your `viewer`, and discard duplicate
-comment ids. After a disconnect, open a new `subscriptions/listen` request and read from
-the saved cursor; there is no server-side replay. A listen request accepts at most 50
-URIs (each up to 512 characters). Each credential may hold at most 50 subscription
-streams per workspace, and a stream ends after at most 30 minutes; clients reconnect from
-their cursor after either limit.
+The response is an SSE stream. Its first message is
+`notifications/subscriptions/acknowledged`, sent only after the realtime hub has applied
+and validated the requested project and event-type filters. The acknowledged list is the
+part the server accepted: a request can be partially accepted, and URIs that are omitted
+are not delivered. If the hub cannot validate the request (send failure, a reply timeout
+of 5 seconds, or a malformed `subscribed` reply), the listen POST returns a JSON-RPC error
+before opening SSE; retryable failures carry `data.retryable` and `data.reason`. Without
+`WORKSPACE_HUB` (or with `MCP_SUBSCRIPTIONS_ENABLED=false`), the stream acknowledges
+nothing and completes so clients keep polling. A listen request accepts at most 50 URIs
+(each up to 512 characters). Each credential may hold at most 50 streams per workspace,
+and a stream ends after at most 30 minutes. A consumer that leaves notifications pending
+without reading is ended after 60 seconds. Anonymous visitors on a `PUBLIC_READ_ONLY`
+instance cannot open streams and keep polling. Waiting is read-only: it does not renew
+issue leases or agent-session heartbeats.
 
-Subscriptions need the opt-in `WORKSPACE_HUB` realtime binding. Without it,
-`resources/read` still works, `server/discover` does not advertise `subscribe`, and a
-listen request acknowledges no resources and ends so clients fall back to polling.
-Anonymous visitors on a `PUBLIC_READ_ONLY` instance cannot open subscription streams and
-keep polling. Waiting is read-only: it does not renew issue leases or agent-session
-heartbeats.
+#### Reconnect, cursor and client state
+
+A notification carries only the URI, never a comment body. There is no server-side replay
+or cursor, so the client must bring its own state across reconnects and restarts:
+
+- the pending question and the id of its own question comment;
+- the comment ids it sent itself for that pending work;
+- the comment ids it has already processed;
+- the last processed comment id (`cursor`) and the last successful read time;
+- accepted URIs, the last decision with its evidence, and any retry counter.
+
+**Never filter by `authorId == viewer`.** An agent and a human using the same account share
+that id. Filter only comment ids the client sent itself and ids it has already processed;
+`authorKind`, `authorId` and optional `agentSessionId` are context. A comment is never an
+approval: it only triggers a fresh evaluation of whether work should continue.
+
+After the initial acknowledgement and after every reconnect, immediately read the issue
+and comments resources before waiting. If a notification arrives while a read is in flight,
+mark the state dirty and read again; do not drop it. The comments resource returns the
+newest 100 comments, oldest first, and sets `truncated: true` when older comments exist.
+Its `cursor` is the id of the last comment in that window (`null` when empty).
+
+If the saved cursor is present in the window, process only newer comments and skip ids you
+already processed or sent. If the cursor is missing (for example more than 100 new replies,
+the saved comment was deleted, or a truncated window no longer contains it), scan from the
+first page:
+
+1. Call `list_comments` with the issue id and no cursor, then follow each returned `next`
+   value unchanged. Do not pass the resource cursor to the tool: the resource cursor is a
+   comment id, while `list_comments` pages by numeric offset.
+2. Compare scanned ids with the persisted processed/sent sets. Use `author_kind` and
+   `agentSessionId` only as context.
+3. Treat the scan as complete only if the pages are consistent: the same `total` on every
+   page, no capped page that lost `next`, no duplicate ids, a fresh first-page check that
+   still matches, and a final comments-resource window/cursor contained in the scan. If the
+   scan is interrupted or any check fails, leave processed ids, cursor and
+   `lastSuccessfulReadAt` at their last good values, return `wait` with the reason, and
+   retry with exponential backoff and jitter.
+
+Example of the two pagination keys (the resource cursor is not a `list_comments` cursor):
+
+```text
+# C is missing from the resource window, so scan from the first list_comments page.
+tools/call list_comments { "issueId": "<issueId>", "limit": 50, "bodyChars": 1 }
+=> { "items": [ { "id": "<commentId>", "author_kind": "human", ... } ], "next": "50", "total": 123 }
+tools/call list_comments { "issueId": "<issueId>", "limit": 50, "cursor": "50", "bodyChars": 1 }
+=> { "items": [ ... ], "next": "100", "total": 123 }
+# Continue with "100" until next is absent. `bodyChars` keeps pages under the result cap.
+```
+
+Only after a complete window read or a stable scan may the client commit new processed ids,
+cursor and last-successful-read time. A deletion between pages shifts numeric offsets and
+positional paging can skip a row; the `total` and fresh-page checks catch that case and the
+client retries instead of treating a partial scan as complete. A delete plus insert that
+preserves every check is not detectable with the current tool; a hard snapshot guarantee
+would need an id-keyed pagination cursor. This is a retry-until-stable guarantee, not an
+atomic snapshot.
+
+#### Assignment and lease decisions
+
+A subscription watches issue URIs the client already knows. It does not discover newly
+assigned issues; that is a separate product decision. On every reconciliation, including
+after a notification, reconnect and periodic recheck:
+
+1. Read the issue resource and evaluate the current assignees and status. Do not skip this
+   because `updatedAt` is unchanged or two assignments share the same second.
+2. Read live leases separately with `list_issue_leases({ "issueId": "<issueId>" })`.
+3. Start or resume the work only after an atomic `claim_issue` or `start_work` succeeds. If
+   another live holder exists or the claim is rejected, do not start work.
+
+Reading and listening never renew a lease or an agent-session heartbeat. A session can
+expire while the client is waiting, so do not trust stored ownership: re-read the live
+leases and use the result of the atomic claim. The reference client returns one explicit
+decision per pass with supporting evidence:
+
+- **continue** — new accessible replies exist, the issue is assigned to you, and the server
+  confirms you hold the lease or atomically grants it;
+- **wait** — no new replies, an incomplete/unstable scan, another live holder, or a
+  transient failure; retry from the last successful read;
+- **stop** — authorization or read-scope denial, resource unavailable, assignment lost, or
+  the issue is closed/cancelled.
+
+#### Delivery bounds, polling and reference client
+
+The 30-minute stream lifetime and 60-second stall limit are transport bounds, not freshness
+guarantees. While subscribed, the reference client also reconciles every 60 seconds, so a
+silently dropped notification is noticed within about 60 seconds plus one read. One empty
+recheck costs three MCP calls: `resources/read` for the issue, `resources/read` for the
+comments, and `list_issue_leases`. If no URI is accepted or the hub is unavailable, the same
+reconciliation runs on that polling timer; poll omitted URIs as well.
+
+Retry transient listen/read failures with exponential backoff and full jitter. Do not retry
+401/403 (including missing `read` scope), invalid params, or a resource-not-found result in
+a loop; reauthenticate/fix the request or stay on polling. The executable reference client
+is [`apps/api/src/test/reference-client.ts`](https://github.com/TAJD/projektor/blob/main/apps/api/src/test/reference-client.ts)
+and its scenarios are in
+[`apps/api/src/test/mcp-reference-client.test.ts`](https://github.com/TAJD/projektor/blob/main/apps/api/src/test/mcp-reference-client.test.ts).
 
 ### tools/call
 
