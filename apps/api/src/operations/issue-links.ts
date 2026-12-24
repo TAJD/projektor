@@ -19,7 +19,7 @@ export const issueLinkOperations = [
 		method: "POST",
 		path: "/api/issues/:sourceIssueId/links",
 		tier: "write",
-		minRole: "member",
+		minRole: "viewer",
 		status: 201,
 		summary:
 			"Create a typed link between two issues (blocks, blocked_by, relates_to, duplicates, follows_from). " +
@@ -33,7 +33,7 @@ export const issueLinkOperations = [
 		method: "POST",
 		path: "/api/issues/links/bulk",
 		tier: "write",
-		minRole: "member",
+		minRole: "viewer",
 		summary:
 			"Create up to 100 issue links in one call, e.g. fanning one epic out to many children. " +
 			"Each link is {source, target, type} with the same types as create_issue_link. Returns `results` " +
@@ -49,7 +49,7 @@ export const issueLinkOperations = [
 		method: "DELETE",
 		path: "/api/issues/:issueId/links/:id",
 		tier: "destructive",
-		minRole: "member",
+		minRole: "viewer",
 		summary: "Delete an issue link by ID",
 		input: DeleteIssueLinkFields,
 		run: (ctx, { id }) => deleteLink(ctx, { id }),

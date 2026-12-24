@@ -76,6 +76,20 @@ function mockFetchProject(
 		if (u.includes("/flow-metrics")) {
 			return Promise.resolve({ ok: true, json: () => Promise.resolve(flowMetrics) });
 		}
+		if (u.includes("/access")) {
+			return Promise.resolve({ ok: true, json: () => Promise.resolve({ grants: [] }) });
+		}
+		if (u.includes("/api/workspaces/")) {
+			return Promise.resolve({
+				ok: true,
+				json: () =>
+					Promise.resolve({
+						members: [],
+						currentUserRole: "owner",
+						currentUserCanCreateProjects: true,
+					}),
+			});
+		}
 		if (opts?.method === "PATCH") {
 			return Promise.resolve({ ok: true, json: () => Promise.resolve({ ok: true }) });
 		}
@@ -394,5 +408,16 @@ describe("ProjectLanding — public read-only demo viewer (PROJ-580)", () => {
 				true
 			)
 		);
+	});
+
+	it("shows the direct access section in the settings modal", async () => {
+		history.replaceState(null, "", "?id=p1");
+		mockFetchProject();
+		render(<ProjectLanding />);
+		await screen.findByRole("heading", { name: "Projektor" });
+
+		fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+		const dialog = await screen.findByRole("dialog", { name: "Settings for Projektor" });
+		expect(await within(dialog).findByRole("heading", { name: "Access" })).toBeTruthy();
 	});
 });

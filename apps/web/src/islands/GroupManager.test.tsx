@@ -166,3 +166,76 @@ describe("GroupManager tabs", () => {
 		expect((await screen.findAllByText("Mo Member")).length).toBe(2);
 	});
 });
+
+describe("GroupManager — delegated project creation", () => {
+	it("lets an admin grant and revoke project creation from the Members tab", async () => {
+		let allowed = false;
+		const fetchMock = vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+			const u = String(url);
+			const json = (body: unknown) =>
+				Promise.resolve({ ok: true, json: () => Promise.resolve(body) });
+			if (u.includes("/permissions") && init?.method === "PATCH") {
+				const body = JSON.parse(String(init.body)) as { canCreateProjects: boolean };
+				allowed = body.canCreateProjects;
+				return json({ ok: true });
+			}
+			if (u.includes("/member-groups")) return json([{ userId: "u2", groups: [] }]);
+			if (u.includes("/groups")) return json([GROUP]);
+			if (u.includes("/api/projects")) return json([]);
+			return json({
+				members: [
+					{
+						id: "u2",
+						email: "mo@example.com",
+						name: "Mo Member",
+						role: "member",
+						canCreateProjects: allowed,
+					},
+				],
+				currentUserRole: "admin",
+			});
+		});
+		vi.stubGlobal("fetch", fetchMock);
+		render(<GroupManager workspaceSlug="my-ws" />);
+
+		await screen.findAllByText("Engineering");
+		fireEvent.click(screen.getByRole("tab", { name: "Members" }));
+		const [grantButton] = await screen.findAllByRole("button", {
+			name: "Grant project creation for Mo Member",
+		});
+		expect(grantButton.getAttribute("aria-pressed")).toBe("false");
+		fireEvent.click(grantButton);
+
+		await vi.waitFor(() => {
+			const patch = fetchMock.mock.calls.find(
+				([u, init]) =>
+					String(u).includes("/members/u2/permissions") &&
+					(init as RequestInit | undefined)?.method === "PATCH"
+			);
+			expect(patch).toBeTruthy();
+			expect(JSON.parse(String((patch?.[1] as RequestInit | undefined)?.body))).toEqual({
+				canCreateProjects: true,
+			});
+		});
+		const revokeButtons = await screen.findAllByRole("button", {
+			name: "Revoke project creation for Mo Member",
+		});
+		expect(revokeButtons[0].getAttribute("aria-pressed")).toBe("true");
+		fireEvent.click(revokeButtons[0]);
+
+		await vi.waitFor(() => {
+			const patches = fetchMock.mock.calls.filter(
+				([u, init]) =>
+					String(u).includes("/members/u2/permissions") &&
+					(init as RequestInit | undefined)?.method === "PATCH"
+			);
+			expect(JSON.parse(String((patches.at(-1)?.[1] as RequestInit | undefined)?.body))).toEqual({
+				canCreateProjects: false,
+			});
+		});
+		expect(
+			(await screen.findAllByRole("button", { name: "Grant project creation for Mo Member" }))
+				.length
+		).toBeGreaterThan(0);
+	});
+});

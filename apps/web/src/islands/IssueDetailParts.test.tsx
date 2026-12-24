@@ -629,3 +629,74 @@ describe("SidebarPanel — story points", () => {
 		expect(patchCalls(fetchMock)).toHaveLength(1);
 	});
 });
+
+describe("CommentsSection — action attribution", () => {
+	it("shows the person behind named agent sessions, unnamed agents, and keeps human and legacy comments plain", () => {
+		const comments: Comment[] = [
+			{
+				id: "c-human",
+				body: "Human reply",
+				author_id: "u1",
+				author_name: "Alex Rivera",
+				author_email: "alex@example.com",
+				author_kind: "human",
+				created_at: 1000,
+			},
+			{
+				id: "c-session-a",
+				body: "Review note",
+				author_id: "u1",
+				author_name: "Alex Rivera",
+				author_email: "alex@example.com",
+				author_kind: "agent",
+				agent_name: "Release reviewer",
+				created_at: 1001,
+			},
+			{
+				id: "c-session-b",
+				body: "Second agent check",
+				author_id: "u1",
+				author_name: "Alex Rivera",
+				author_email: "alex@example.com",
+				author_kind: "agent",
+				agent_name: "Triage assistant",
+				created_at: 1002,
+			},
+			{
+				id: "c-unnamed-agent",
+				body: "Anonymous agent reply",
+				author_id: "u1",
+				author_name: "Alex Rivera",
+				author_email: "alex@example.com",
+				author_kind: "agent",
+				created_at: 1003,
+			},
+			{
+				id: "c-legacy",
+				body: "Legacy reply",
+				author_id: "u1",
+				author_name: "Alex Rivera",
+				author_email: "alex@example.com",
+				author_kind: null,
+				created_at: 1004,
+			},
+		];
+
+		render(
+			<CommentsSection
+				issueId="i1"
+				workspaceSlug="ws"
+				comments={comments}
+				currentUserId={null}
+				fetchComments={async () => {}}
+			/>
+		);
+
+		expect(screen.getByText("Release reviewer")).toBeTruthy();
+		expect(screen.getByText("Triage assistant")).toBeTruthy();
+		expect(screen.getByText("Agent")).toBeTruthy();
+		// Three delegated comments show "on behalf of Alex Rivera"; human & legacy do not.
+		expect(screen.getAllByText(/on behalf of Alex Rivera/)).toHaveLength(3);
+		expect(screen.getAllByText("Alex Rivera")).toHaveLength(2);
+	});
+});

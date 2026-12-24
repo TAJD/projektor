@@ -556,13 +556,18 @@ describe("public viewer provisioning (PROJ-373)", () => {
 	});
 });
 
-describe("PROJ-1233: joining clears group rows left by an earlier removal", () => {
+describe("PROJ-1233: joining clears group rows and direct grants left by an earlier removal", () => {
 	async function setup(name: string, member: "new" | "existing") {
 		const slug = `prov-rows-${member}-${name}`;
 		const ws = await seedWorkspace(slug);
 		const user = await seedUser(`${member}@${name}.example`);
 		const project = await seedProject(ws.id);
 		await seedGroupGrant(ws.id, user.id, project.id);
+		await env.DB.prepare(
+			"INSERT INTO project_access_grants (project_id, user_id, role) VALUES (?, ?, 'member')"
+		)
+			.bind(project.id, user.id)
+			.run();
 		const rows = async () =>
 			(
 				await env.DB.prepare(
@@ -571,7 +576,15 @@ describe("PROJ-1233: joining clears group rows left by an earlier removal", () =
 					.bind(ws.id, user.id)
 					.first<{ n: number }>()
 			)?.n;
-		return { slug, ws, user, rows };
+		const grants = async () =>
+			(
+				await env.DB.prepare(
+					"SELECT COUNT(*) AS n FROM project_access_grants WHERE user_id = ? AND project_id IN (SELECT id FROM projects WHERE workspace_id = ?)"
+				)
+					.bind(user.id, ws.id)
+					.first<{ n: number }>()
+			)?.n;
+		return { slug, ws, user, rows, grants };
 	}
 
 	const paths = [
@@ -603,29 +616,34 @@ describe("PROJ-1233: joining clears group rows left by an earlier removal", () =
 		await provision(envWith(config(s.slug)), s.user);
 		expect(await memberRole(s.ws.id, s.user.id)).not.toBeNull();
 		expect(await s.rows()).toBe(0);
+		expect(await s.grants()).toBe(0);
 	});
 
-	it.each(paths)("%s leaves an existing member's groups alone", async (name, config, provision) => {
-		const s = await setup(name, "existing");
-		await seedMember(s.ws.id, s.user.id, "member");
-		const sql: string[] = [];
-		const db = new Proxy(env.DB, {
-			get(target, key) {
-				if (key === "prepare") {
-					return (query: string) => {
-						sql.push(query);
-						return target.prepare(query);
-					};
-				}
-				const value = Reflect.get(target, key);
-				return typeof value === "function" ? value.bind(target) : value;
-			},
-		});
-		await provision(envWith({ ...config(s.slug), DB: db }), s.user);
-		expect(await s.rows()).toBe(1);
-		// The admin path promotes this member, and public-viewer keeps its own group up to date.
-		if (name === "auto-join" || name === "domain-map") {
-			expect(sql.filter((q) => /^\s*(insert|update|delete)/i.test(q))).toEqual([]);
+	it.each(paths)(
+		"%s leaves an existing member's groups and direct grants alone",
+		async (name, config, provision) => {
+			const s = await setup(name, "existing");
+			await seedMember(s.ws.id, s.user.id, "member");
+			const sql: string[] = [];
+			const db = new Proxy(env.DB, {
+				get(target, key) {
+					if (key === "prepare") {
+						return (query: string) => {
+							sql.push(query);
+							return target.prepare(query);
+						};
+					}
+					const value = Reflect.get(target, key);
+					return typeof value === "function" ? value.bind(target) : value;
+				},
+			});
+			await provision(envWith({ ...config(s.slug), DB: db }), s.user);
+			expect(await s.rows()).toBe(1);
+			expect(await s.grants()).toBe(1);
+			// The admin path promotes this member, and public-viewer keeps its own group up to date.
+			if (name === "auto-join" || name === "domain-map") {
+				expect(sql.filter((q) => /^\s*(insert|update|delete)/i.test(q))).toEqual([]);
+			}
 		}
-	});
+	);
 });

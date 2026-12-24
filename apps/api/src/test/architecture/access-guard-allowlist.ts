@@ -9,8 +9,6 @@ export const ACCESS_GUARD_ALLOWLIST: Record<string, string> = {
 		"Workspace owner/admin only (requireAdmin); admins bypass project access by design, and the group is workspace-checked.",
 	"projects:deleteProject":
 		"Workspace owner only; owners bypass project access by design. Delete is scoped by workspace_id.",
-	"projects:updateProject":
-		"Workspace owner/admin only (member/viewer rejected up front); admins bypass project access by design.",
 	"issue-leases:readAgentWorkFlags":
 		"PROJ-1059: replaces the issueHasLiveAgentLease/issueEverHadAgentLease probes. Internal boolean probe for updateIssue's review/done gating; started alongside updateIssue's guarded issue load and read only after that guard passes. Workspace-scoped and returns no issue data.",
 	"issue-leases:buildReleaseLeaseForClosedIssueStatement":

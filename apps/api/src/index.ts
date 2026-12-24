@@ -179,7 +179,7 @@ app.get("/bootstrap", async (c) => {
 	// display name is authoritative, so the conflict arm inserts nothing.
 	const userId = crypto.randomUUID();
 	await c.env.DB.prepare(
-		`INSERT INTO users (id, email, name, created_at) VALUES (?, ?, ?, ?)
+		`INSERT INTO users (id, email, name, name_source, created_at) VALUES (?, ?, ?, 'fallback', ?)
      ON CONFLICT(email) DO NOTHING`
 	)
 		.bind(userId, email, email.split("@")[0], now)

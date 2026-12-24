@@ -45,6 +45,7 @@ interface WsMember {
 	email: string;
 	name: string;
 	role: string;
+	canCreateProjects?: boolean;
 }
 
 interface MemberGroupsRow {
@@ -193,7 +194,34 @@ function useGroupActions(
 		}
 	}
 
-	return { newName, setNewName, createErr, busy, createGroup, deleteGroup };
+	async function setProjectCreator(userId: string, canCreateProjects: boolean) {
+		setBusy(true);
+		setError(null);
+		try {
+			await apiFetch(`/api/workspaces/${slug}/members/${userId}/permissions`, {
+				method: "PATCH",
+				workspaceSlug: slug,
+				body: { canCreateProjects },
+			});
+			await refetch();
+		} catch (e) {
+			setError(
+				isForbidden(e) ? "Only workspace owners and admins can change project creation." : String(e)
+			);
+		} finally {
+			setBusy(false);
+		}
+	}
+
+	return {
+		newName,
+		setNewName,
+		createErr,
+		busy,
+		createGroup,
+		deleteGroup,
+		setProjectCreator,
+	};
 }
 
 // WAI-ARIA tabs pattern: arrow keys move focus AND activate (automatic
@@ -258,10 +286,41 @@ function MemberGroupsCell(
 	);
 }
 
+function CreatorToggle({
+	member,
+	busy,
+	onToggle,
+}: Readonly<{
+	member: WsMember;
+	busy: boolean;
+	onToggle: (userId: string, next: boolean) => void;
+}>) {
+	const label = member.name || member.email;
+	if (member.role === "owner" || member.role === "admin") {
+		return <span class="text-ui text-text-muted">Always</span>;
+	}
+	const allowed = Boolean(member.canCreateProjects);
+	return (
+		<Button
+			type="button"
+			variant={allowed ? "primary" : "outline"}
+			size="sm"
+			disabled={busy}
+			aria-pressed={allowed}
+			aria-label={`${allowed ? "Revoke" : "Grant"} project creation for ${label}`}
+			onClick={() => onToggle(member.id, !allowed)}
+		>
+			{allowed ? "Allowed" : "Not allowed"}
+		</Button>
+	);
+}
+
 function MembersMobileCards(
 	props: Readonly<{
 		members: WsMember[];
 		groupsByUser: Map<string, Array<{ id: string; name: string }>>;
+		busy: boolean;
+		onToggleCreator: (userId: string, next: boolean) => void;
 	}>
 ) {
 	return (
@@ -273,6 +332,10 @@ function MembersMobileCards(
 					<div class="text-xs text-text-muted mb-2">
 						{t("settings.members.roleLabel", { role: m.role })}
 					</div>
+					<div class="text-xs text-text-muted mb-2">
+						Project creation:{" "}
+						<CreatorToggle member={m} busy={props.busy} onToggle={props.onToggleCreator} />
+					</div>
 					<div>
 						<MemberGroupsCell member={m} groups={props.groupsByUser.get(m.id) ?? []} />
 					</div>
@@ -283,18 +346,27 @@ function MembersMobileCards(
 }
 
 function MembersOverview(
-	props: Readonly<{ members: WsMember[]; memberGroups: MemberGroupsRow[] }>
+	props: Readonly<{
+		members: WsMember[];
+		memberGroups: MemberGroupsRow[];
+		busy: boolean;
+		onToggleCreator: (userId: string, next: boolean) => void;
+	}>
 ) {
 	const groupsByUser = new Map(props.memberGroups.map((r) => [r.userId, r.groups]));
 	return (
 		<section class={CARD}>
 			<h2 class={H2}>{t("settings.members.heading")}</h2>
+			<p class="m-0 mb-3 text-xs text-text-muted">
+				Project creation is off unless an owner or admin allows it.
+			</p>
 			<div class="overflow-x-auto max-sm:hidden">
 				<Table class="text-ui">
 					<TableHead>
 						<TableRow>
 							<TableHeaderCell>{t("settings.members.column")}</TableHeaderCell>
 							<TableHeaderCell>{t("settings.members.workspaceRoleColumn")}</TableHeaderCell>
+							<TableHeaderCell>Project creation</TableHeaderCell>
 							<TableHeaderCell>{t("settings.members.groupsColumn")}</TableHeaderCell>
 						</TableRow>
 					</TableHead>
@@ -307,6 +379,9 @@ function MembersOverview(
 								</TableCell>
 								<TableCell>{m.role}</TableCell>
 								<TableCell>
+									<CreatorToggle member={m} busy={props.busy} onToggle={props.onToggleCreator} />
+								</TableCell>
+								<TableCell>
 									<MemberGroupsCell member={m} groups={groupsByUser.get(m.id) ?? []} />
 								</TableCell>
 							</TableRow>
@@ -314,7 +389,12 @@ function MembersOverview(
 					</TableBody>
 				</Table>
 			</div>
-			<MembersMobileCards members={props.members} groupsByUser={groupsByUser} />
+			<MembersMobileCards
+				members={props.members}
+				groupsByUser={groupsByUser}
+				busy={props.busy}
+				onToggleCreator={props.onToggleCreator}
+			/>
 		</section>
 	);
 }
@@ -1049,7 +1129,12 @@ function GroupManagerBody(props: BodyProps) {
 
 			{isAdmin && activeTab === "members" && (
 				<div role="tabpanel" id="group-tabpanel-members" aria-labelledby="group-tab-members">
-					<MembersOverview members={data.members} memberGroups={data.memberGroups} />
+					<MembersOverview
+						members={data.members}
+						memberGroups={data.memberGroups}
+						busy={props.actions.busy}
+						onToggleCreator={props.actions.setProjectCreator}
+					/>
 				</div>
 			)}
 

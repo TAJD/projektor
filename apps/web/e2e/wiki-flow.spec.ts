@@ -40,6 +40,9 @@ async function startNewPage(page: Page, newPageBtn: Locator) {
 	if ((page.viewportSize()?.width ?? 1024) < 640) {
 		await expect(page.locator('button[aria-controls="wiki-page-tree"]')).toBeFocused();
 	}
+	// Both load after the form and push "Create page" down.
+	await expect(page.getByText("Template", { exact: true })).toBeVisible();
+	await expect(page.locator(".cm-content").first()).toBeVisible();
 }
 
 /** Type into the CodeMirror editor. Clicks to focus, then types via keyboard. */
