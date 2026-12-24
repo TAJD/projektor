@@ -14,44 +14,50 @@ import { cleanup } from "@testing-library/preact";
 import { afterEach, beforeEach, vi } from "vitest";
 import { __resetApiFetchStateForTests } from "../utils/api-client";
 
-// jsdom has no matchMedia; uPlot's pixel-ratio watcher calls it at import time.
-if (!window.matchMedia) {
-	window.matchMedia = vi.fn().mockImplementation(() => ({
-		matches: false,
-		addEventListener: vi.fn(),
-		removeEventListener: vi.fn(),
-	})) as unknown as typeof window.matchMedia;
+// Most web tests run in jsdom, but a few (the source scanner) run in the node
+// environment. Guard the DOM shims so the shared setup is safe in both.
+if (typeof window !== "undefined") {
+	// jsdom has no matchMedia; uPlot's pixel-ratio watcher calls it at import time.
+	if (!window.matchMedia) {
+		window.matchMedia = vi.fn().mockImplementation(() => ({
+			matches: false,
+			addEventListener: vi.fn(),
+			removeEventListener: vi.fn(),
+		})) as unknown as typeof window.matchMedia;
+	}
+
+	// jsdom has no ResizeObserver; UplotChart uses one to rebuild on container resize.
+	if (typeof window.ResizeObserver === "undefined") {
+		window.ResizeObserver = class {
+			observe() {}
+			unobserve() {}
+			disconnect() {}
+		} as unknown as typeof ResizeObserver;
+	}
+
+	if (typeof Range !== "undefined" && typeof Range.prototype.getClientRects !== "function") {
+		Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
+		Range.prototype.getBoundingClientRect = () => new DOMRect();
+	}
 }
 
-// jsdom has no ResizeObserver; UplotChart uses one to rebuild on container resize.
-if (typeof window.ResizeObserver === "undefined") {
-	window.ResizeObserver = class {
-		observe() {}
-		unobserve() {}
-		disconnect() {}
-	} as unknown as typeof ResizeObserver;
+if (typeof HTMLCanvasElement !== "undefined") {
+	// jsdom implements no canvas 2d context (getContext returns null) and no Path2D,
+	// so uPlot's deferred draw — a microtask that outlives the test — throws
+	// asynchronously even though every chart test passes. Stub a no-op context and
+	// Path2D so any chart island can render/redraw under test without a live canvas.
+	const noopCanvasCtx = new Proxy(
+		{
+			measureText: () => ({ width: 0 }),
+			createLinearGradient: () => ({ addColorStop() {} }),
+			getImageData: () => ({ data: [] }),
+			canvas: { width: 0, height: 0 },
+		},
+		{ get: (target, prop) => (prop in target ? Reflect.get(target, prop) : () => {}) }
+	);
+	HTMLCanvasElement.prototype.getContext = (() =>
+		noopCanvasCtx) as unknown as typeof HTMLCanvasElement.prototype.getContext;
 }
-
-if (typeof Range.prototype.getClientRects !== "function") {
-	Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
-	Range.prototype.getBoundingClientRect = () => new DOMRect();
-}
-
-// jsdom implements no canvas 2d context (getContext returns null) and no Path2D,
-// so uPlot's deferred draw — a microtask that outlives the test — throws
-// asynchronously even though every chart test passes. Stub a no-op context and
-// Path2D so any chart island can render/redraw under test without a live canvas.
-const noopCanvasCtx = new Proxy(
-	{
-		measureText: () => ({ width: 0 }),
-		createLinearGradient: () => ({ addColorStop() {} }),
-		getImageData: () => ({ data: [] }),
-		canvas: { width: 0, height: 0 },
-	},
-	{ get: (target, prop) => (prop in target ? Reflect.get(target, prop) : () => {}) }
-);
-HTMLCanvasElement.prototype.getContext = (() =>
-	noopCanvasCtx) as unknown as typeof HTMLCanvasElement.prototype.getContext;
 
 if (typeof globalThis.Path2D === "undefined") {
 	globalThis.Path2D = class {
@@ -72,6 +78,6 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-	cleanup();
+	if (typeof window !== "undefined") cleanup();
 	vi.unstubAllGlobals();
 });

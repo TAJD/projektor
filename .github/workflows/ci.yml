@@ -40,6 +40,9 @@ jobs:
       - name: Lint and formatting (Biome)
         id: lint
         run: pnpm lint
+      - name: Untranslated interface text
+        id: i18n
+        run: pnpm --filter @projektor/web check:i18n
       - name: Type-check (TypeScript and Astro)
         id: type_check
         run: pnpm turbo type-check
