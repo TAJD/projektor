@@ -854,6 +854,90 @@ describe("PROJ-660: dev bypass and /mcp/", () => {
 	});
 });
 
+describe("dev bypass: gated X-Dev-User-Email override", () => {
+	afterEach(() => {
+		env.DEV_USER_EMAIL = "";
+		env.DEV_USER_EMAIL_HEADER = undefined;
+		env.ENVIRONMENT = "development";
+	});
+
+	it("ignores the header when the gate is off", async () => {
+		env.DEV_USER_EMAIL = "dev@projektor.dev";
+		const res = await SELF.fetch("http://localhost/auth/me", {
+			headers: { "X-Dev-User-Email": "other@example.com" },
+		});
+		expect(res.status).toBe(200);
+		expect(((await res.json()) as { user: { email: string } }).user.email).toBe(
+			"dev@projektor.dev"
+		);
+	});
+
+	it("uses the header email when development, DEV_USER_EMAIL and the gate are set", async () => {
+		env.DEV_USER_EMAIL = "dev@projektor.dev";
+		env.DEV_USER_EMAIL_HEADER = "1";
+		const res = await SELF.fetch("http://localhost/auth/me", {
+			headers: { "X-Dev-User-Email": "Requester@Example.com" },
+		});
+		expect(res.status).toBe(200);
+		expect(((await res.json()) as { user: { email: string } }).user.email).toBe(
+			"requester@example.com"
+		);
+	});
+
+	it("rejects a malformed header email when the gate is on", async () => {
+		env.DEV_USER_EMAIL = "dev@projektor.dev";
+		env.DEV_USER_EMAIL_HEADER = "1";
+		const res = await SELF.fetch("http://localhost/auth/me", {
+			headers: { "X-Dev-User-Email": "not-an-email" },
+		});
+		expect(res.status).toBe(400);
+		expect(await res.json()).toEqual({ error: "Invalid X-Dev-User-Email" });
+	});
+
+	it("is ignored in production", async () => {
+		env.DEV_USER_EMAIL = "dev@projektor.dev";
+		env.DEV_USER_EMAIL_HEADER = "1";
+		env.ENVIRONMENT = "production";
+		const res = await SELF.fetch("http://localhost/auth/me", {
+			headers: { "X-Dev-User-Email": "other@example.com" },
+		});
+		expect(res.status).toBe(401);
+	});
+
+	it("still leaves /mcp/ unauthenticated when the gate is on", async () => {
+		const ws = await seedWorkspace();
+		env.DEV_USER_EMAIL = "dev@projektor.dev";
+		env.DEV_USER_EMAIL_HEADER = "1";
+		const res = await SELF.fetch(`http://localhost/mcp/${ws.id}`, {
+			method: "POST",
+			headers: {
+				"Content-Type": "application/json",
+				"X-Dev-User-Email": "other@example.com",
+			},
+			body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+		});
+		expect(res.status).toBe(401);
+		expect(res.headers.get("WWW-Authenticate")).toContain("resource_metadata=");
+	});
+
+	it("does not override a bearer token", async () => {
+		const fixture = await seedFixture({ email: "token-user@example.com" });
+		const token = await seedUserToken(fixture.user.id);
+		env.DEV_USER_EMAIL = "dev@projektor.dev";
+		env.DEV_USER_EMAIL_HEADER = "1";
+		const res = await SELF.fetch("http://localhost/auth/me", {
+			headers: {
+				Authorization: `Bearer ${token}`,
+				"X-Dev-User-Email": "other@example.com",
+			},
+		});
+		expect(res.status).toBe(200);
+		expect(((await res.json()) as { user: { email: string } }).user.email).toBe(
+			"token-user@example.com"
+		);
+	});
+});
+
 // ---------------------------------------------------------------------------
 // PROJ-373: opt-in anonymous public-viewer fallback
 // ---------------------------------------------------------------------------
