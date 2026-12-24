@@ -278,8 +278,18 @@ function commentsAfter(payload: CommentsPayload, cursor: string | null) {
 	return payload.comments.slice(index + 1);
 }
 
-function nonOwn(comments: CommentsPayload["comments"], viewer: string) {
-	return comments.filter((comment) => comment.authorId !== viewer);
+// Only comment ids the client itself sent (for the pending work) or already processed
+// may be filtered. authorId is never a filter: a reply from the same account through a
+// different session is new work and must be delivered.
+function newComments(
+	payload: CommentsPayload,
+	cursor: string | null,
+	processedIds: Set<string>,
+	ownSentIds?: Set<string>
+) {
+	return commentsAfter(payload, cursor).filter(
+		(comment) => !processedIds.has(comment.id) && !ownSentIds?.has(comment.id)
+	);
 }
 
 describe("MCP subscriptions (2026-07-28 subscriptions/listen)", () => {
@@ -352,13 +362,23 @@ describe("MCP subscriptions (2026-07-28 subscriptions/listen)", () => {
 		await sse.cancel();
 	});
 
-	it("keeps the client's own comment out of new work and tolerates duplicate updates", async () => {
+	it("filters only tracked own-sent and processed comment ids, not authorId", async () => {
 		const comments = commentsUri(projectId, issueId);
 		// A second token for the same user keeps this test's many reads under the
 		// per-token test rate limit without changing what the caller can see.
 		const readToken = await seedToken(workspaceId, userId);
 		const initial = await readResourceJson<CommentsPayload>(workspaceId, readToken, slug, comments);
 		let cursor = initial.cursor;
+		const ownSentCommentIds = new Set<string>();
+		const processedCommentIds = new Set<string>(initial.comments.map((comment) => comment.id));
+		const trackNew = (payload: CommentsPayload) => {
+			for (const comment of commentsAfter(payload, cursor)) {
+				processedCommentIds.add(comment.id);
+			}
+			cursor = payload.cursor;
+		};
+		const newWork = (payload: CommentsPayload) =>
+			newComments(payload, cursor, processedCommentIds, ownSentCommentIds);
 
 		const abort = new AbortController();
 		const res = await openListen(workspaceId, token, slug, [comments], LISTEN_ID, abort.signal);
@@ -369,6 +389,7 @@ describe("MCP subscriptions (2026-07-28 subscriptions/listen)", () => {
 			issueId,
 			body: "My own question",
 		});
+		ownSentCommentIds.add(own.id as string);
 		await sse.next();
 		const afterOwn = await readResourceJson<CommentsPayload>(
 			workspaceId,
@@ -377,10 +398,33 @@ describe("MCP subscriptions (2026-07-28 subscriptions/listen)", () => {
 			comments
 		);
 		expect(afterOwn.viewer).toBe(userId);
-		const ownNew = nonOwn(commentsAfter(afterOwn, cursor), afterOwn.viewer);
-		expect(ownNew).toEqual([]);
-		cursor = afterOwn.cursor;
+		// The own comment is present and authored by the viewer; it is excluded only
+		// because its exact id is in ownSentCommentIds.
+		expect(afterOwn.comments.find((comment) => comment.id === own.id)?.authorId).toBe(userId);
+		expect(newWork(afterOwn)).toEqual([]);
+		trackNew(afterOwn);
 		expect(cursor).toBe(own.id as string);
+
+		// The same account replies through a different session (a second token stands in
+		// for the web UI). authorId equals viewer, but the id is not one this client sent,
+		// so it is new work.
+		const sameAccountToken = await seedToken(workspaceId, userId);
+		const sameAccountReply = await callTool(workspaceId, sameAccountToken, slug, "add_comment", {
+			issueId,
+			body: "Reply from the same account in another session",
+		});
+		await sse.next();
+		const afterSameAccount = await readResourceJson<CommentsPayload>(
+			workspaceId,
+			readToken,
+			slug,
+			comments
+		);
+		const newFromSameAccount = newWork(afterSameAccount);
+		expect(newFromSameAccount.map((comment) => comment.id)).toEqual([sameAccountReply.id]);
+		expect(newFromSameAccount).toHaveLength(1);
+		expect(newFromSameAccount[0]?.authorId).toBe(userId);
+		trackNew(afterSameAccount);
 
 		const reply = await callTool(workspaceId, otherToken, slug, "add_comment", {
 			issueId,
@@ -393,13 +437,13 @@ describe("MCP subscriptions (2026-07-28 subscriptions/listen)", () => {
 			slug,
 			comments
 		);
-		const newAfterReply = nonOwn(commentsAfter(afterReply, cursor), afterReply.viewer);
+		const newAfterReply = newWork(afterReply);
 		expect(newAfterReply.map((comment) => comment.id)).toEqual([reply.id]);
 		expect(newAfterReply).toHaveLength(1);
-		cursor = afterReply.cursor;
+		trackNew(afterReply);
 
 		// Deliver the same event again through the hub: a second notification is just
-		// another hint, and the cursor still yields no new comment.
+		// another hint, and the tracked-id/cursor rules still yield no new comment.
 		await broadcastEvent(workspaceId, {
 			type: "comment.created",
 			projectId,
@@ -412,13 +456,14 @@ describe("MCP subscriptions (2026-07-28 subscriptions/listen)", () => {
 			slug,
 			comments
 		);
-		expect(nonOwn(commentsAfter(afterDuplicate, cursor), afterDuplicate.viewer)).toEqual([]);
+		expect(newWork(afterDuplicate)).toEqual([]);
 		await sse.cancel();
 	});
 
 	it("reconciles a missed reply from the saved cursor after a disconnect", async () => {
 		const comments = commentsUri(projectId, issueId);
 		const initial = await readResourceJson<CommentsPayload>(workspaceId, token, slug, comments);
+		const processedCommentIds = new Set<string>(initial.comments.map((comment) => comment.id));
 
 		const firstAbort = new AbortController();
 		const first = await openListen(
@@ -457,13 +502,14 @@ describe("MCP subscriptions (2026-07-28 subscriptions/listen)", () => {
 			slug,
 			comments
 		);
-		const missedNew = nonOwn(commentsAfter(afterReconnect, initial.cursor), afterReconnect.viewer);
+		const missedNew = newComments(afterReconnect, initial.cursor, processedCommentIds);
 		expect(missedNew.map((comment) => comment.id)).toEqual([missed.id]);
 		expect(missedNew).toHaveLength(1);
+		processedCommentIds.add(missed.id as string);
 
 		// Reading again with the updated cursor does not replay the same reply.
 		const again = await readResourceJson<CommentsPayload>(workspaceId, token, slug, comments);
-		expect(nonOwn(commentsAfter(again, afterReconnect.cursor), again.viewer)).toEqual([]);
+		expect(newComments(again, afterReconnect.cursor, processedCommentIds)).toEqual([]);
 		await secondSse.cancel();
 	});
 
