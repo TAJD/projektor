@@ -265,17 +265,18 @@ test.describe("Web i18n", () => {
 		await expect(editor).toBeVisible({ timeout: 20_000 });
 		await editor.click();
 		await page.keyboard.type(commentText);
+		// The CodeMirror composer holds the same text until the post succeeds; wait for
+		// the rendered comment before reloading or switching the language.
+		const postedComment = page.getByRole("paragraph").filter({ hasText: commentText });
 		await page.getByRole("button", { name: "Yorum yap", exact: true }).click();
-		await expect(page.getByText(commentText, { exact: true })).toBeVisible({
-			timeout: 20_000,
-		});
+		await expect(postedComment).toBeVisible({ timeout: 20_000 });
 
 		await page.reload();
 		await waitForHydration(page, "IssueDetail");
 		await waitForApp(page);
 		await expect(page.locator("html")).toHaveAttribute("lang", "tr");
 		await expect(page.locator("main h1")).toContainText(issueTitle);
-		await expect(page.getByText(commentText, { exact: true })).toBeVisible();
+		await expect(postedComment).toBeVisible();
 		await expect(page.locator(".account-menu-trigger")).toHaveAttribute(
 			"aria-label",
 			/^Hesap: /
@@ -294,7 +295,7 @@ test.describe("Web i18n", () => {
 		await selectLanguage(page, "en");
 		await expect(page.locator("html")).toHaveAttribute("lang", "en");
 		await expect(page.locator("main h1")).toContainText(issueTitle);
-		await expect(page.getByText(commentText, { exact: true })).toBeVisible();
+		await expect(postedComment).toBeVisible();
 		await expect(page.locator(".account-menu-trigger")).toHaveAttribute(
 			"aria-label",
 			/^Account: /
