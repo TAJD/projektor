@@ -1,6 +1,7 @@
 ---
 import { ClientRouter } from 'astro:transitions';
 import { AccountMenu } from '../islands/AccountMenu';
+import AccessRequestsNavIndicator from '../islands/AccessRequestsNavIndicator';
 import { GlossaryHelp } from '../islands/GlossaryHelp';
 import { OfflineBanner } from '../islands/OfflineBanner';
 import type { GlossaryTermId } from '../islands/glossary-definitions';
@@ -16,6 +17,7 @@ const { title = 'Projektor', description = 'Projektor — project management for
   Astro.props;
 const appVersion = pkg.version;
 const ogUrl = Astro.url.toString();
+const workspaceSlug = import.meta.env.PUBLIC_WORKSPACE_SLUG as string | undefined;
 
 const path = Astro.url.pathname;
 const isActive = (href: string): boolean =>
@@ -153,7 +155,7 @@ const navItems: Array<{ href: string; label: string; icon: NavIcon; glossaryId?:
             <span class="brand-name">Projektor</span>
           </a>
         </div>
-        <AccountMenu client:load />
+        <AccountMenu client:load workspaceSlug={workspaceSlug} />
       </header>
 
       <div class="drawer-overlay" aria-hidden="true"></div>
@@ -183,6 +185,9 @@ const navItems: Array<{ href: string; label: string; icon: NavIcon; glossaryId?:
                 <span class="link-label">{item.label}</span>
               </a>
               {item.glossaryId && <GlossaryHelp client:idle id={item.glossaryId} />}
+              {item.href === '/settings/groups' && (
+                <AccessRequestsNavIndicator client:idle workspaceSlug={workspaceSlug} />
+              )}
             </span>
           ))}
         </nav>

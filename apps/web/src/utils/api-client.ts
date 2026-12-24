@@ -34,11 +34,20 @@ export class SessionExpiredError extends Error {
 export class ApiError extends Error {
 	readonly status: number;
 	readonly detail: string;
-	constructor(path: string, method: string, status: number, detail: string) {
+	/** Top-level fields spread alongside `error` by serviceErrToResponse (e.g. retryAt). */
+	readonly details?: Record<string, unknown>;
+	constructor(
+		path: string,
+		method: string,
+		status: number,
+		detail: string,
+		details?: Record<string, unknown>
+	) {
 		super(`API ${method} ${path} failed: ${status}`);
 		this.name = "ApiError";
 		this.status = status;
 		this.detail = detail;
+		this.details = details;
 	}
 }
 
@@ -193,16 +202,29 @@ function handleUnauthorized<T>(
 // every caller's catch block only ever saw the generic "failed: 400", never the actual
 // reason (e.g. "Cannot change type: this epic still has child issues"), even though
 // several call sites already show `String(e)` to the user assuming it would be useful.
-async function describeApiError(res: Response): Promise<string> {
+interface ApiErrorDescription {
+	detail: string;
+	details?: Record<string, unknown>;
+}
+
+async function describeApiError(res: Response): Promise<ApiErrorDescription> {
 	try {
-		const body = (await res.json()) as { error?: { formErrors?: string[] } | string };
-		if (typeof body?.error === "string") return body.error;
+		const body = (await res.json()) as {
+			error?: { formErrors?: string[] } | string;
+		} & Record<string, unknown>;
+		if (typeof body?.error === "string") {
+			const { error: _error, ...details } = body;
+			return {
+				detail: body.error,
+				...(Object.keys(details).length > 0 ? { details } : {}),
+			};
+		}
 		const formError = body?.error?.formErrors?.[0];
-		if (formError) return formError;
+		if (formError) return { detail: formError };
 	} catch {
 		// Not JSON, or no body — fall through to the status code.
 	}
-	return String(res.status);
+	return { detail: String(res.status) };
 }
 
 // A fetch that rejects got no response at all — the request may have reached
@@ -259,7 +281,8 @@ async function apiFetchUncached<T>(
 			return handleUnauthorized<T>(path, method, opts.on401);
 		}
 		if (reauthReloadInFlight) return new Promise<T>(() => {});
-		throw new ApiError(path, method, res.status, await describeApiError(res));
+		const described = await describeApiError(res);
+		throw new ApiError(path, method, res.status, described.detail, described.details);
 	}
 	// A working request proves the session is good again — re-arm the guard so a
 	// later expiry gets its own reload attempt.

@@ -1,13 +1,11 @@
 ---
-import { PageHeader } from '../islands/ui/PageHeader';
 import Base from '../layouts/Base.astro';
-import ProjectList from '../islands/ProjectList';
+import WorkspaceHome from '../islands/WorkspaceHome';
 
 const workspaceSlug = import.meta.env.PUBLIC_WORKSPACE_SLUG as string | undefined;
 ---
 <Base title="Projektor">
   <div class="page-container">
-    <PageHeader title="Projects" />
-    <ProjectList client:load workspaceSlug={workspaceSlug} />
+    <WorkspaceHome client:load workspaceSlug={workspaceSlug} />
   </div>
 </Base>
