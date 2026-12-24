@@ -1,0 +1,117 @@
+import type { ComponentType } from "preact";
+import { useEffect, useLayoutEffect, useState } from "preact/hooks";
+import { apiFetch } from "../../utils/api-client";
+import { resolveWorkspaceSlug } from "../../utils/workspace";
+import type { LayerProps, WritableProject } from "./QuickCaptureLayer";
+
+// Alt+Shift rather than a bare letter: WCAG 2.1.4 only covers character-key shortcuts, so
+// this needs no off switch, and screen reader quick-nav and editor bindings don't use it.
+const SHORTCUT_LETTER = "n";
+
+const TYPING_SELECTOR =
+	'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"]';
+
+// Kept across client-side navigations so the button doesn't blink out on each page.
+let lastProjects: WritableProject[] = [];
+
+export function __resetQuickCaptureButtonForTests(): void {
+	lastProjects = [];
+}
+
+function isShortcut(e: KeyboardEvent): boolean {
+	if (!e.altKey || !e.shiftKey || e.ctrlKey || e.metaKey || e.repeat) return false;
+	// Option on a Mac turns the key into a symbol, so fall back to the physical key.
+	return /^[a-z]$/i.test(e.key)
+		? e.key.toLowerCase() === SHORTCUT_LETTER
+		: e.code === `Key${SHORTCUT_LETTER.toUpperCase()}`;
+}
+
+function shortcutLabel(): string {
+	return /Mac|iPhone|iPad/.test(navigator.platform) ? "⌥⇧N" : "Alt+Shift+N";
+}
+
+export function QuickCapture({ workspaceSlug }: { workspaceSlug?: string }) {
+	const [projects, setProjects] = useState(lastProjects);
+	const [Layer, setLayer] = useState<ComponentType<LayerProps> | null>(null);
+	const [open, setOpen] = useState(false);
+	const [loadFailed, setLoadFailed] = useState(false);
+	const slug = resolveWorkspaceSlug(workspaceSlug);
+	const available = projects.length > 0;
+
+	useEffect(() => {
+		if (!slug) return;
+		let cancelled = false;
+		// The server returns nothing here for the public viewer and for read-only members.
+		apiFetch<WritableProject[]>(`/api/workspaces/${slug}/projects?writable=true&orderBy=recent`, {
+			workspaceSlug: slug,
+			on401: "throw",
+		})
+			.then((list) => {
+				if (cancelled || !Array.isArray(list)) return;
+				lastProjects = list;
+				setProjects(list);
+			})
+			.catch(() => {});
+		return () => {
+			cancelled = true;
+		};
+	}, [slug]);
+
+	function openCapture() {
+		setOpen(true);
+		setLoadFailed(false);
+		if (Layer) return;
+		import("./QuickCaptureLayer")
+			.then((m) => setLayer(() => m.QuickCaptureLayer))
+			.catch(() => {
+				setOpen(false);
+				setLoadFailed(true);
+			});
+	}
+
+	// Layout effect: the shortcut must work from the moment the button is on screen.
+	useLayoutEffect(() => {
+		if (!available) return;
+		function onKeyDown(e: KeyboardEvent) {
+			if (e.defaultPrevented || !isShortcut(e)) return;
+			if (e.target instanceof Element && e.target.closest(TYPING_SELECTOR)) return;
+			if (document.querySelector('[aria-modal="true"]')) return;
+			e.preventDefault();
+			openCapture();
+		}
+		document.addEventListener("keydown", onKeyDown);
+		return () => document.removeEventListener("keydown", onKeyDown);
+	}, [available, Layer]);
+
+	if (!available) return null;
+
+	return (
+		<>
+			<button
+				type="button"
+				class="btn btn-outline quick-capture-trigger"
+				aria-label="Quick capture"
+				aria-haspopup="dialog"
+				aria-keyshortcuts="Alt+Shift+N"
+				title={`Quick capture (${shortcutLabel()})`}
+				onClick={openCapture}
+			>
+				<span aria-hidden="true">+</span>
+				<span class="quick-capture-label">Quick capture</span>
+			</button>
+			{loadFailed && (
+				<span role="alert" class="text-xs">
+					Couldn't open. Reload the page.
+				</span>
+			)}
+			{Layer && (
+				<Layer
+					open={open}
+					onClose={() => setOpen(false)}
+					projects={projects}
+					workspaceSlug={slug}
+				/>
+			)}
+		</>
+	);
+}

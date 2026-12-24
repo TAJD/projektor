@@ -39,7 +39,10 @@ export function useModalFocus(
 
 		return () => {
 			document.body.style.overflow = prevOverflow;
-			if (triggerRef.current instanceof HTMLElement) triggerRef.current.focus();
+			// Without preventScroll, focusing something since scrolled out of view moves the page.
+			if (triggerRef.current instanceof HTMLElement) {
+				triggerRef.current.focus({ preventScroll: true });
+			}
 		};
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [open]);
