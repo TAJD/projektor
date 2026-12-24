@@ -26,7 +26,7 @@ Issues and comments record how their author signed in when they wrote them:
 - `agent`: an API token or an OAuth grant. A grant is `agent` even when a person approved its consent screen: the grant, not the person, made the call.
 - `null`: written before Projektor recorded it. It is never guessed.
 
-A person and their agents often share one user, so `author_kind` and the write-time `agentName` / `agent_name` snapshot show whether a human or a specific agent session or token acted on the account's behalf.
+A person and their agents often share one user, so `author_kind` and the write-time `agentName` / `agent_name` snapshot (the acting agent session's name, when the call names it) show whether a human or a specific agent session acted on the account's behalf.
 
 | Where | Shape |
 | --- | --- |

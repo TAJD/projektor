@@ -149,7 +149,7 @@ running server.
 
 | Tool | Description | Kind |
 |------|-------------|------|
-| `list_comments` | List comments on an issue (UUID or ref like PROJ-42), oldest first. Paged: `limit` (default 50) with `next`/`total`; `latest:N` returns just the newest N. Each item is {id, author, author_kind, created, body, edited?, agentSessionId?, agentName?}. author_kind is "human" (a browser session), "agent" (an API token or OAuth grant) or null (written before it was recorded); agentSessionId is the verified agent session that wrote it, and agentName is the immutable acting session or opt-in token display label, when present. bodyChars:N previews long bodies; verbose:true returns the raw rows. See /projektor/agents/response-conventions/. | read-only |
+| `list_comments` | List comments on an issue (UUID or ref like PROJ-42), oldest first. Paged: `limit` (default 50) with `next`/`total`; `latest:N` returns just the newest N. Each item is {id, author, author_kind, created, body, edited?, agentSessionId?, agentName?}. author_kind is "human" (a browser session), "agent" (an API token or OAuth grant) or null (written before it was recorded); agentSessionId is the verified agent session that wrote it, and agentName is the immutable name of that acting session, when present. bodyChars:N previews long bodies; verbose:true returns the raw rows. See /projektor/agents/response-conventions/. | read-only |
 | `add_comment` | Add a comment to an issue (UUID or ref like PROJ-42) | write |
 | `update_comment` | Update the body of a comment (author only) | write |
 | `delete_comment` | Delete a comment (author, admin, or owner) | destructive |

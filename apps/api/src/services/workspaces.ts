@@ -8,11 +8,9 @@ import {
 	CreateWorkspaceSchema,
 	InviteMemberSchema,
 	UpdateRoleSchema,
-	UpdateTokenSchema,
 	UpdateWorkspaceBrandSchema,
 	UpdateWorkspaceSchema,
 } from "../schemas/workspaces";
-import { normalizeDisplayLabel } from "./attribution";
 import { seedDefaultCustomFields } from "./custom-fields";
 import {
 	ConflictError,
@@ -295,7 +293,6 @@ export async function createToken(ctx: ServiceCtx, input: unknown) {
 	const parsed = CreateTokenSchema.safeParse(input);
 	if (!parsed.success) throw new ValidationError(parsed.error.flatten());
 	const { name, scopes, expiresInDays } = parsed.data;
-	const displayName = normalizeDisplayLabel(parsed.data.displayName);
 
 	const tokenBytes = crypto.getRandomValues(new Uint8Array(32));
 	const token =
@@ -315,14 +312,13 @@ export async function createToken(ctx: ServiceCtx, input: unknown) {
 		workspaceId: ctx.workspaceId,
 		userId: ctx.userId,
 		name,
-		displayName,
 		tokenHash: hash,
 		scopes,
 		expiresAt,
 		createdAt: now,
 	});
 
-	return { id, token, name, displayName, scopes, expiresAt };
+	return { id, token, name, scopes, expiresAt };
 }
 
 export async function listTokens(ctx: ServiceCtx) {
@@ -332,7 +328,6 @@ export async function listTokens(ctx: ServiceCtx) {
 		.select({
 			id: schema.apiTokens.id,
 			name: schema.apiTokens.name,
-			displayName: schema.apiTokens.displayName,
 			scopes: schema.apiTokens.scopes,
 			lastUsedAt: schema.apiTokens.lastUsedAt,
 			expiresAt: schema.apiTokens.expiresAt,
@@ -341,34 +336,6 @@ export async function listTokens(ctx: ServiceCtx) {
 		.from(schema.apiTokens)
 		.where(eq(schema.apiTokens.workspaceId, ctx.workspaceId))
 		.orderBy(desc(schema.apiTokens.createdAt));
-}
-
-export async function updateToken(ctx: ServiceCtx, tokenId: string, input: unknown) {
-	if (ctx.role === "member" || ctx.role === "viewer") throw new ForbiddenError();
-	const parsed = UpdateTokenSchema.safeParse(input);
-	if (!parsed.success) throw new ValidationError(parsed.error.flatten());
-	const setValues: { name?: string; displayName?: string | null } = {};
-	if (parsed.data.name !== undefined) setValues.name = parsed.data.name;
-	if (parsed.data.displayName !== undefined) {
-		setValues.displayName = normalizeDisplayLabel(parsed.data.displayName);
-	}
-	const orm = drizzle(ctx.db, { schema });
-	const updated = await orm
-		.update(schema.apiTokens)
-		.set(setValues)
-		.where(and(eq(schema.apiTokens.id, tokenId), eq(schema.apiTokens.workspaceId, ctx.workspaceId)))
-		.returning({
-			id: schema.apiTokens.id,
-			name: schema.apiTokens.name,
-			displayName: schema.apiTokens.displayName,
-			scopes: schema.apiTokens.scopes,
-			lastUsedAt: schema.apiTokens.lastUsedAt,
-			expiresAt: schema.apiTokens.expiresAt,
-			createdAt: schema.apiTokens.createdAt,
-		})
-		.get();
-	if (!updated) throw new NotFoundError("Token not found");
-	return updated;
 }
 
 export async function revokeToken(ctx: ServiceCtx, tokenId: string) {

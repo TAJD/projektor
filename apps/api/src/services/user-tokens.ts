@@ -1,6 +1,5 @@
-import { CreateUserTokenSchema, UpdateUserTokenSchema } from "../schemas/user-tokens";
-import { normalizeDisplayLabel } from "./attribution";
-import { ForbiddenError, NotFoundError, ValidationError } from "./errors";
+import { CreateUserTokenSchema } from "../schemas/user-tokens";
+import { ForbiddenError, ValidationError } from "./errors";
 import { revalidateRealtimeAccess } from "./realtime";
 import type { ServiceCtx } from "./types";
 
@@ -36,7 +35,6 @@ export async function createUserToken(ctx: UserCtx, raw: unknown) {
 	if (!result.success) throw new ValidationError(result.error.flatten());
 
 	const { name, workspaceId, scopes, expiresAt } = result.data;
-	const displayName = normalizeDisplayLabel(result.data.displayName);
 
 	// PROJ-17: when minting a workspace-scoped token, the caller must be a member
 	// of that workspace. Omitting workspaceId mints a user-scoped token (NULL in DB),
@@ -54,15 +52,14 @@ export async function createUserToken(ctx: UserCtx, raw: unknown) {
 
 	await ctx.db
 		.prepare(
-			`INSERT INTO api_tokens (id, workspace_id, user_id, name, display_name, token_hash, scopes, expires_at, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+			`INSERT INTO api_tokens (id, workspace_id, user_id, name, token_hash, scopes, expires_at, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
 		)
 		.bind(
 			crypto.randomUUID(),
 			workspaceId ?? null,
 			ctx.userId,
 			name,
-			displayName,
 			hash,
 			JSON.stringify(scopes),
 			expiresAt ?? null,
@@ -71,32 +68,6 @@ export async function createUserToken(ctx: UserCtx, raw: unknown) {
 		.run();
 
 	return { token: rawToken };
-}
-
-export async function updateUserToken(ctx: UserCtx, id: string, raw: unknown) {
-	const result = UpdateUserTokenSchema.safeParse(raw);
-	if (!result.success) throw new ValidationError(result.error.flatten());
-
-	const sets: string[] = [];
-	const params: unknown[] = [];
-	if (result.data.name !== undefined) {
-		sets.push("name = ?");
-		params.push(result.data.name);
-	}
-	if (result.data.displayName !== undefined) {
-		sets.push("display_name = ?");
-		params.push(normalizeDisplayLabel(result.data.displayName));
-	}
-
-	const updated = await ctx.db
-		.prepare(
-			`UPDATE api_tokens SET ${sets.join(", ")} WHERE id = ? AND user_id = ?
-       RETURNING id, name, display_name AS displayName`
-		)
-		.bind(...params, id, ctx.userId)
-		.first<{ id: string; name: string; displayName: string | null }>();
-	if (!updated) throw new NotFoundError("Token not found");
-	return updated;
 }
 
 export async function deleteUserToken(

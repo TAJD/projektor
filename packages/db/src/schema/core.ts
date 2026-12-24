@@ -72,9 +72,6 @@ export const apiTokens = sqliteTable("api_tokens", {
 	workspaceId: text("workspace_id").references(() => workspaces.id, { onDelete: "cascade" }),
 	userId: text("user_id").references(() => users.id, { onDelete: "set null" }),
 	name: text("name").notNull(),
-	// Opt-in shareable label shown in comments and activity when this token acts without
-	// a named agent session. NULL keeps the private `name` hidden.
-	displayName: text("display_name"),
 	tokenHash: text("token_hash").notNull().unique(),
 	scopes: text("scopes", { mode: "json" }).$type<string[]>().notNull(),
 	lastUsedAt: integer("last_used_at"),

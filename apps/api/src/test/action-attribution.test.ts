@@ -7,11 +7,9 @@ import {
 	type JsonRpcResult,
 	postAsHuman,
 	seedComment,
-	seedFixture,
 	seedGroupGrant,
 	seedIssue,
 	seedMember,
-	seedProject,
 	seedProjectFixture,
 	seedToken,
 	seedUser,
@@ -129,7 +127,7 @@ describe("Action attribution for comments and activity", () => {
 			})
 		);
 		expect(res.status).toBe(201);
-		return (await res.json()) as { id: string; token: string; displayName: string | null };
+		return (await res.json()) as Row;
 	};
 
 	beforeEach(async () => {
@@ -188,7 +186,7 @@ describe("Action attribution for comments and activity", () => {
 			args: { projectId, title: "Created by reviewer", agentSessionId: sessionAId },
 		});
 
-		// Direct comments: explicit session on grant A, lone live session auto-resolved on grant B
+		// Direct comments: each agent explicitly names its own session
 		await oauthMcpCall({
 			...baseOAuth,
 			grantId: grantA,
@@ -199,7 +197,7 @@ describe("Action attribution for comments and activity", () => {
 			...baseOAuth,
 			grantId: grantB,
 			toolName: "add_comment",
-			args: { issueId, body: "Triaged priority" },
+			args: { issueId, body: "Triaged priority", agentSessionId: sessionBId },
 		});
 
 		// update_issue with comment + status transition under grant A
@@ -266,7 +264,79 @@ describe("Action attribution for comments and activity", () => {
 		}
 	});
 
-	it("never attributes to lease holders, spoofed sessions, legacy unowned sessions, or ambiguous multi-session credentials", async () => {
+	it("never credits an unregistered agent to the only live session on a shared credential", async () => {
+		const shared = await mintWorkspaceToken({
+			name: "shared-bot-token",
+			scopes: ["read", "write"],
+		});
+		const sharedToken = shared.token as string;
+
+		// Only one agent registers a session on the shared token.
+		const registeredId = (
+			await bearerMcpCall(workspaceId, sharedToken, slug, "register_agent", {
+				name: "Registered worker",
+				issueId,
+			})
+		).id as string;
+
+		// A second, unregistered agent using the same token posts without naming a session.
+		// It must not be credited to the registered worker's session.
+		await SELF.fetch(`http://localhost/api/issues/${issueId}/comments`, {
+			method: "POST",
+			headers: authHeaders(sharedToken, slug),
+			body: JSON.stringify({ body: "from unregistered agent" }),
+		});
+
+		// The registered agent names its own session explicitly and keeps its name and link.
+		await SELF.fetch(`http://localhost/api/issues/${issueId}/comments`, {
+			method: "POST",
+			headers: authHeaders(sharedToken, slug),
+			body: JSON.stringify({
+				body: "from registered agent",
+				agentSessionId: registeredId,
+			}),
+		});
+
+		expect((await restComments()).map((c) => [c.body, c.agent_name, c.agent_session_id])).toEqual([
+			["from unregistered agent", undefined, undefined],
+			["from registered agent", "Registered worker", registeredId],
+		]);
+	});
+
+	it("keeps an agent's name and session link when the same user switches to a new token", async () => {
+		const oldToken = (await mintWorkspaceToken({ name: "old-token", scopes: ["read", "write"] }))
+			.token as string;
+		const newToken = (await mintWorkspaceToken({ name: "new-token", scopes: ["read", "write"] }))
+			.token as string;
+
+		const sessionId = (
+			await bearerMcpCall(workspaceId, oldToken, slug, "register_agent", {
+				name: "Carry-on worker",
+				issueId,
+			})
+		).id as string;
+
+		// The same user's agent carries on under a different token, still naming its session.
+		await SELF.fetch(`http://localhost/api/issues/${issueId}/comments`, {
+			method: "POST",
+			headers: authHeaders(newToken, slug),
+			body: JSON.stringify({
+				body: "continued after token change",
+				agentSessionId: sessionId,
+			}),
+		});
+
+		const comments = await restComments();
+		expect(comments).toMatchObject([
+			{
+				body: "continued after token change",
+				agent_name: "Carry-on worker",
+				agent_session_id: sessionId,
+			},
+		]);
+	});
+
+	it("never attributes to lease holders, other users' sessions, legacy unowned sessions, or ambiguous shared credentials", async () => {
 		const grantHolder = `grant-h-${crypto.randomUUID().slice(0, 6)}`;
 		const grantOther = `grant-o-${crypto.randomUUID().slice(0, 6)}`;
 		const grantShared = `grant-s-${crypto.randomUUID().slice(0, 6)}`;
@@ -295,14 +365,7 @@ describe("Action attribution for comments and activity", () => {
 			toolName: "add_comment",
 			args: { issueId, body: "no session" },
 		});
-		// 2. Cross-grant spoof of another grant's session
-		await oauthMcpCall({
-			...baseOAuth,
-			grantId: grantOther,
-			toolName: "add_comment",
-			args: { issueId, body: "cross-grant spoof", agentSessionId: leaseSessId },
-		});
-		// 3. Cross-user spoof of Alex's session
+		// 2. Cross-user spoof of Alex's session
 		const bob = await seedUser(`bob-${crypto.randomUUID().slice(0, 8)}@example.com`);
 		await seedMember(workspaceId, bob.id, "member");
 		await seedGroupGrant(workspaceId, bob.id, projectId, "member");
@@ -312,8 +375,7 @@ describe("Action attribution for comments and activity", () => {
 			headers: authHeaders(bobToken, slug),
 			body: JSON.stringify({ body: "cross-user spoof", agentSessionId: leaseSessId }),
 		});
-		// 4. Legacy session without user_id or credential_id — rejected even for workspace owner;
-		//    falls back to generic agent (no displayName) or the token's own authorized displayName
+		// 3. Legacy session without user_id or credential_id — rejected even for workspace owner
 		const legacySessionId = crypto.randomUUID();
 		const now = Math.floor(Date.now() / 1000);
 		await env.DB.prepare(
@@ -328,20 +390,7 @@ describe("Action attribution for comments and activity", () => {
 			headers: authHeaders(ownerToken, slug),
 			body: JSON.stringify({ body: "legacy session generic", agentSessionId: legacySessionId }),
 		});
-		const namedTok = await mintWorkspaceToken({
-			name: "internal-tok",
-			displayName: "Nightly checks",
-			scopes: ["read", "write"],
-		});
-		await SELF.fetch(`http://localhost/api/issues/${issueId}/comments`, {
-			method: "POST",
-			headers: authHeaders(namedTok.token, slug),
-			body: JSON.stringify({
-				body: "legacy session token fallback",
-				agentSessionId: legacySessionId,
-			}),
-		});
-		// 5. Two live sessions on one shared credential: omitted agentSessionId is not guessed, explicit works
+		// 4. Two live sessions on one shared credential: omitted agentSessionId is not guessed, explicit works
 		await oauthMcpCall({
 			...baseOAuth,
 			grantId: grantShared,
@@ -385,12 +434,6 @@ describe("Action attribution for comments and activity", () => {
 				agent_session_id: undefined,
 			},
 			{
-				body: "cross-grant spoof",
-				author_kind: "agent",
-				agent_name: undefined,
-				agent_session_id: undefined,
-			},
-			{
 				body: "cross-user spoof",
 				author_kind: "agent",
 				agent_name: undefined,
@@ -400,12 +443,6 @@ describe("Action attribution for comments and activity", () => {
 				body: "legacy session generic",
 				author_kind: "agent",
 				agent_name: undefined,
-				agent_session_id: undefined,
-			},
-			{
-				body: "legacy session token fallback",
-				author_kind: "agent",
-				agent_name: "Nightly checks",
 				agent_session_id: undefined,
 			},
 			{
@@ -423,29 +460,30 @@ describe("Action attribution for comments and activity", () => {
 		]);
 	});
 
-	it("uses only opt-in token displayName and never exposes private names, secrets, hashes, or ids", async () => {
-		const privateTok = await mintWorkspaceToken({
-			name: "private-ops-laptop-key",
-			scopes: ["read", "write"],
-		});
-		expect(privateTok.displayName).toBeNull();
-
-		const sharedTok = await mintWorkspaceToken({
+	it("never names an agent from a token's name or a dropped displayName field, and never exposes private data", async () => {
+		// The dropped public token-label field is ignored, and no token carries a display name.
+		const tok = await mintWorkspaceToken({
 			name: "internal-ci-secret-name",
 			displayName: "Nightly checks",
 			scopes: ["read", "write"],
 		});
-		expect(sharedTok.displayName).toBe("Nightly checks");
+		expect(tok.displayName).toBeUndefined();
+		expect(tok.name).toBe("internal-ci-secret-name");
 
+		const listed = (await asHuman(email, () =>
+			SELF.fetch(`http://localhost/api/workspaces/${slug}/tokens`, {
+				headers: { "X-Workspace-Slug": slug },
+			})
+		).then((res) => res.json())) as Row[];
+		const listedRaw = JSON.stringify(listed);
+		expect(listedRaw).not.toContain("displayName");
+		expect(listedRaw).not.toContain("Nightly checks");
+
+		// A token without an explicit agent session gets no agent name at all.
 		await SELF.fetch(`http://localhost/api/issues/${issueId}/comments`, {
 			method: "POST",
-			headers: authHeaders(privateTok.token, slug),
-			body: JSON.stringify({ body: "from private token" }),
-		});
-		await SELF.fetch(`http://localhost/api/issues/${issueId}/comments`, {
-			method: "POST",
-			headers: authHeaders(sharedTok.token, slug),
-			body: JSON.stringify({ body: "from shared token" }),
+			headers: authHeaders(tok.token as string, slug),
+			body: JSON.stringify({ body: "from unnamed token" }),
 		});
 
 		const raw = await (
@@ -454,81 +492,22 @@ describe("Action attribution for comments and activity", () => {
 			})
 		).text();
 		for (const forbidden of [
-			"private-ops-laptop-key",
 			"internal-ci-secret-name",
-			privateTok.id,
-			sharedTok.id,
-			privateTok.token,
-			sharedTok.token,
+			"Nightly checks",
+			tok.id as string,
+			tok.token as string,
 		]) {
 			expect(raw).not.toContain(forbidden);
 		}
 
 		const comments = JSON.parse(raw) as Row[];
-		expect(comments[0]).toMatchObject({ body: "from private token", author_kind: "agent" });
+		expect(comments[0]).toMatchObject({ body: "from unnamed token", author_kind: "agent" });
 		expect(comments[0].agent_name).toBeUndefined();
-		expect(comments[1]).toMatchObject({
-			body: "from shared token",
-			author_kind: "agent",
-			agent_name: "Nightly checks",
-		});
+		expect(comments[0].agent_session_id).toBeUndefined();
 	});
 
-	it("preserves historical attribution across 90-day session retention cleanup and token rename/revocation", async () => {
-		// 1. Workspace token rename + revocation
-		const tok = await mintWorkspaceToken({
-			name: "ci-internal",
-			displayName: "CI Runner v1",
-			scopes: ["read", "write"],
-		});
-		await SELF.fetch(`http://localhost/api/issues/${issueId}`, {
-			method: "PATCH",
-			headers: authHeaders(tok.token, slug),
-			body: JSON.stringify({ status: "in_progress", comment: "v1 check passed" }),
-		});
-
-		// Bearer token cannot update its own displayName
-		expect(
-			(
-				await SELF.fetch(`http://localhost/api/workspaces/${slug}/tokens/${tok.id}`, {
-					method: "PATCH",
-					headers: authHeaders(tok.token, slug),
-					body: JSON.stringify({ displayName: "Hijacked" }),
-				})
-			).status
-		).toBe(403);
-
-		// Human renames displayName -> affects only future writes
-		expect(
-			(
-				await asHuman(email, () =>
-					SELF.fetch(`http://localhost/api/workspaces/${slug}/tokens/${tok.id}`, {
-						method: "PATCH",
-						headers: { "X-Workspace-Slug": slug, "Content-Type": "application/json" },
-						body: JSON.stringify({ displayName: "CI Runner v2" }),
-					})
-				)
-			).status
-		).toBe(200);
-		await SELF.fetch(`http://localhost/api/issues/${issueId}/comments`, {
-			method: "POST",
-			headers: authHeaders(tok.token, slug),
-			body: JSON.stringify({ body: "v2 check passed" }),
-		});
-
-		// Revoke token completely
-		expect(
-			(
-				await asHuman(email, () =>
-					SELF.fetch(`http://localhost/api/workspaces/${slug}/tokens/${tok.id}`, {
-						method: "DELETE",
-						headers: { "X-Workspace-Slug": slug },
-					})
-				)
-			).status
-		).toBe(200);
-
-		// 2. Lease-less OAuth session that ends and is purged by 90-day retention cleanup
+	it("preserves historical attribution across 90-day session retention cleanup", async () => {
+		// A lease-less OAuth session that ends and is purged by 90-day retention cleanup
 		const grantId = `grant-ret-${crypto.randomUUID().slice(0, 6)}`;
 		const baseOAuth = { workspaceId, userId, email, name: "Alex Rivera", grantId };
 		const sessId = (
@@ -563,18 +542,11 @@ describe("Action attribution for comments and activity", () => {
 		).toBeNull();
 
 		// Past comments and activity still retain their immutable attribution
-		expect((await restComments()).map((c) => [c.body, c.agent_name])).toEqual([
-			["v1 check passed", "CI Runner v1"],
-			["v2 check passed", "CI Runner v2"],
-			["Reviewed before cleanup", "Release reviewer"],
+		expect((await restComments()).map((c) => [c.body, c.agent_name, c.agent_session_id])).toEqual([
+			["Reviewed before cleanup", "Release reviewer", sessId],
 		]);
 
 		const events = await restActivity();
-		expect(events.find((e) => e.type === "issue_status_changed")).toMatchObject({
-			actor_name: "Alex Rivera",
-			author_kind: "agent",
-			agent_name: "CI Runner v1",
-		});
 		expect(
 			events.find((e) => e.type === "issue_created" && e.summary === "Retention issue")
 		).toMatchObject({
@@ -589,76 +561,5 @@ describe("Action attribution for comments and activity", () => {
 			author_kind: "agent",
 			agent_name: "Release reviewer",
 		});
-	});
-
-	it("supports opt-in displayName on personal access tokens (/auth/tokens) and rejects agent edits", async () => {
-		const patEmail = `pat-owner-${crypto.randomUUID().slice(0, 8)}@example.com`;
-		const f = await seedFixture({ role: "owner", email: patEmail });
-		const proj = await seedProject(f.workspace.id, "PAT");
-		const iss = await seedIssue(f.workspace.id, proj.id, f.user.id);
-
-		const mintRes = await asHuman(patEmail, () =>
-			SELF.fetch("http://localhost/auth/tokens", {
-				method: "POST",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({
-					name: "my-private-pat",
-					displayName: "Release CLI",
-					scopes: ["read", "write"],
-				}),
-			})
-		);
-		expect(mintRes.status).toBe(201);
-		const { token: pat } = (await mintRes.json()) as { token: string };
-
-		await SELF.fetch(`http://localhost/api/issues/${iss.id}/comments`, {
-			method: "POST",
-			headers: authHeaders(pat, f.workspace.slug),
-			body: JSON.stringify({ body: "posted via PAT" }),
-		});
-
-		const row = await env.DB.prepare("SELECT id FROM api_tokens WHERE name = ? AND user_id = ?")
-			.bind("my-private-pat", f.user.id)
-			.first<{ id: string }>();
-		expect(row).not.toBeNull();
-
-		// PAT cannot edit its own displayName
-		expect(
-			(
-				await SELF.fetch(`http://localhost/auth/tokens/${row!.id}`, {
-					method: "PATCH",
-					headers: authHeaders(pat, f.workspace.slug),
-					body: JSON.stringify({ displayName: "Should fail" }),
-				})
-			).status
-		).toBe(403);
-
-		// Human clears displayName -> future write drops agent_name, past write stays intact
-		expect(
-			(
-				await asHuman(patEmail, () =>
-					SELF.fetch(`http://localhost/auth/tokens/${row!.id}`, {
-						method: "PATCH",
-						headers: { "Content-Type": "application/json" },
-						body: JSON.stringify({ displayName: null }),
-					})
-				)
-			).status
-		).toBe(200);
-
-		await SELF.fetch(`http://localhost/api/issues/${iss.id}/comments`, {
-			method: "POST",
-			headers: authHeaders(pat, f.workspace.slug),
-			body: JSON.stringify({ body: "after clearing displayName" }),
-		});
-
-		const comments = (await (
-			await SELF.fetch(`http://localhost/api/issues/${iss.id}/comments`, {
-				headers: authHeaders(f.token, f.workspace.slug),
-			})
-		).json()) as Row[];
-		expect(comments[0]).toMatchObject({ body: "posted via PAT", agent_name: "Release CLI" });
-		expect(comments[1]).toMatchObject({ body: "after clearing displayName", author_kind: "agent" });
-		expect(comments[1].agent_name).toBeUndefined();
 	});
 });

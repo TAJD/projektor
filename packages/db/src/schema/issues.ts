@@ -156,7 +156,8 @@ export const issues = sqliteTable(
 		// as issueComments.authorKind (PROJ-328). NULL for issues created before this column
 		// existed — no reliable signal to backfill, so they're excluded rather than guessed.
 		authorKind: text("author_kind", { enum: ["human", "agent"] }),
-		// Immutable snapshot of the acting agent session or shareable token label at write time.
+		// Immutable snapshot of the acting agent session's name at write time, when the call
+		// named one explicitly.
 		agentName: text("agent_name"),
 		createdAt: integer("created_at").notNull(),
 		updatedAt: integer("updated_at").notNull(),
@@ -298,8 +299,8 @@ export const issueComments = sqliteTable(
 		// The agent session that wrote the comment, when the write carried one that exists
 		// in this workspace. No FK (migration 0082): it outlives the session's liveness.
 		agentSessionId: text("agent_session_id"),
-		// Immutable snapshot of the verified agent session name or opt-in token display name
-		// resolved at write time. NULL for human comments, legacy rows, or unnamed agents.
+		// Immutable snapshot of the verified agent session name resolved at write time. NULL
+		// for human comments, legacy rows, or agents that did not name a session.
 		agentName: text("agent_name"),
 	},
 	(t) => ({
@@ -343,6 +344,7 @@ export const activity = sqliteTable(
 		entityId: text("entity_id").notNull(),
 		actorId: text("actor_id").references(() => users.id, { onDelete: "set null" }),
 		authorKind: text("author_kind", { enum: ["human", "agent"] }),
+		// Immutable snapshot of the acting agent session's name at write time.
 		agentName: text("agent_name"),
 		action: text("action").notNull(),
 		diff: text("diff", { mode: "json" }).$type<Record<string, unknown>>(),

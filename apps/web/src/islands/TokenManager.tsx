@@ -16,7 +16,6 @@ import { Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRow } fro
 interface ApiToken {
 	id: string;
 	name: string;
-	displayName?: string | null;
 	scopes: string; // raw JSON string e.g. '["read","write"]'
 	lastUsedAt: number | null;
 	expiresAt: number | null;
@@ -27,7 +26,6 @@ interface NewTokenResult {
 	id: string;
 	token: string;
 	name: string;
-	displayName?: string | null;
 	scopes: string[];
 	expiresAt: number | null;
 }
@@ -92,24 +90,27 @@ async function copyToClipboard(text: string) {
 async function loadWorkspaceMeta(
 	workspaceSlug: string,
 	setWorkspaceId: (id: string) => void,
-	setMcpCommandTemplate: (tpl: string) => void,
-	setCurrentUserName: (name: string | null) => void
+	setMcpCommandTemplate: (tpl: string) => void
 ) {
-	await Promise.all([
-		apiFetch<{ id: string }>(`/api/workspaces/${workspaceSlug}`, { workspaceSlug })
-			.then((data) => setWorkspaceId(data.id))
-			.catch(() => {}),
-		apiFetch<{ mcpAddCommandTemplate: string }>(`/api/workspaces/${workspaceSlug}/mcp-info`, {
+	try {
+		const data = await apiFetch<{ id: string }>(`/api/workspaces/${workspaceSlug}`, {
 			workspaceSlug,
-		})
-			.then((data) => setMcpCommandTemplate(data.mcpAddCommandTemplate))
-			.catch(() => {}),
-		apiFetch<{ user?: { name?: string; email?: string } }>("/auth/me", { workspaceSlug })
-			.then((data) =>
-				setCurrentUserName(data?.user?.name?.trim() || data?.user?.email?.trim() || null)
-			)
-			.catch(() => {}),
-	]);
+		});
+		setWorkspaceId(data.id);
+	} catch {
+		// non-fatal
+	}
+	try {
+		const data = await apiFetch<{ mcpAddCommandTemplate: string }>(
+			`/api/workspaces/${workspaceSlug}/mcp-info`,
+			{
+				workspaceSlug,
+			}
+		);
+		setMcpCommandTemplate(data.mcpAddCommandTemplate);
+	} catch {
+		// non-fatal
+	}
 }
 
 interface FetchTokensSetters {
@@ -141,14 +142,11 @@ async function fetchTokensRequest(workspaceSlug: string, setters: FetchTokensSet
 
 function buildCreateTokenBody(
 	name: string,
-	displayName: string,
 	scope: TokenScope,
 	expiryDays: string
 ): Record<string, unknown> {
 	const scopes = scope === "read" ? SCOPE_READ : SCOPE_READWRITE;
 	const body: Record<string, unknown> = { name: name.trim(), scopes };
-	const trimmedDisplay = displayName.trim();
-	if (trimmedDisplay) body.displayName = trimmedDisplay;
 	const days = parseInt(expiryDays.trim(), 10);
 	if (expiryDays && days > 0) body.expiresInDays = days;
 	return body;
@@ -166,7 +164,6 @@ export function validateExpiryDays(expiryDays: string): string | null {
 interface CreateTokenInput {
 	workspaceSlug: string | undefined;
 	name: string;
-	displayName: string;
 	scope: TokenScope;
 	expiryDays: string;
 }
@@ -182,7 +179,7 @@ async function performCreate(
 	setters: CreateTokenSetters,
 	refetch: () => Promise<void>
 ) {
-	const { workspaceSlug, name, displayName, scope, expiryDays } = input;
+	const { workspaceSlug, name, scope, expiryDays } = input;
 	if (!workspaceSlug || !name.trim()) return;
 	// The field is free text (GOV.UK pattern), so validate here: an unparseable value must
 	// not silently become "no expiry".
@@ -194,7 +191,7 @@ async function performCreate(
 	setters.setCreating(true);
 	setters.setCreateError(null);
 	try {
-		const body = buildCreateTokenBody(name, displayName, scope, expiryDays);
+		const body = buildCreateTokenBody(name, scope, expiryDays);
 		const result = await apiFetch<NewTokenResult>(`/api/workspaces/${workspaceSlug}/tokens`, {
 			method: "POST",
 			workspaceSlug,
@@ -296,30 +293,10 @@ function NewTokenPanel({
 	);
 }
 
-function AttributionPreview({
-	displayName,
-	currentUserName,
-}: {
-	displayName: string;
-	currentUserName: string | null;
-}) {
-	const actor = displayName.trim() || "Agent";
-	const person = currentUserName || "your account";
-	return (
-		<p class="m-0 mt-1 text-xs text-text-muted" data-testid="token-attribution-preview">
-			Comments and activity will show: <strong class="font-medium text-text-base">{actor}</strong> ·
-			on behalf of {person}
-		</p>
-	);
-}
-
 interface CreateTokenFormProps {
 	nameInputRef: { current: HTMLInputElement | null };
 	createName: string;
 	setCreateName: (v: string) => void;
-	createDisplayName: string;
-	setCreateDisplayName: (v: string) => void;
-	currentUserName: string | null;
 	createScope: TokenScope;
 	setCreateScope: (v: TokenScope) => void;
 	createExpiry: string;
@@ -334,9 +311,6 @@ function CreateTokenForm({
 	nameInputRef,
 	createName,
 	setCreateName,
-	createDisplayName,
-	setCreateDisplayName,
-	currentUserName,
 	createScope,
 	setCreateScope,
 	createExpiry,
@@ -361,22 +335,6 @@ function CreateTokenForm({
 					required
 					maxLength={100}
 				/>
-			</Field>
-
-			<Field
-				label="Public display name (optional)"
-				htmlFor="tok-display-name"
-				class="flex flex-col gap-1 mb-[0.875rem]"
-			>
-				<Input
-					id="tok-display-name"
-					type="text"
-					placeholder="e.g. Nightly checks (leave blank to keep Name private)"
-					value={createDisplayName}
-					onInput={(e) => setCreateDisplayName((e.target as HTMLInputElement).value)}
-					maxLength={100}
-				/>
-				<AttributionPreview displayName={createDisplayName} currentUserName={currentUserName} />
 			</Field>
 
 			<div class="flex flex-col gap-1 mb-[0.875rem]">
@@ -443,9 +401,6 @@ interface CreateTokenSectionProps {
 	nameInputRef: { current: HTMLInputElement | null };
 	createName: string;
 	setCreateName: (v: string) => void;
-	createDisplayName: string;
-	setCreateDisplayName: (v: string) => void;
-	currentUserName: string | null;
 	createScope: TokenScope;
 	setCreateScope: (v: TokenScope) => void;
 	createExpiry: string;
@@ -473,9 +428,6 @@ function CreateTokenSection(props: CreateTokenSectionProps) {
 					nameInputRef={props.nameInputRef}
 					createName={props.createName}
 					setCreateName={props.setCreateName}
-					createDisplayName={props.createDisplayName}
-					setCreateDisplayName={props.setCreateDisplayName}
-					currentUserName={props.currentUserName}
 					createScope={props.createScope}
 					setCreateScope={props.setCreateScope}
 					createExpiry={props.createExpiry}
@@ -490,119 +442,18 @@ function CreateTokenSection(props: CreateTokenSectionProps) {
 	);
 }
 
-function TokenPublicLabelCell({
-	tok,
-	workspaceSlug,
-	currentUserName,
-	onSaved,
-}: {
-	tok: ApiToken;
-	workspaceSlug: string;
-	currentUserName: string | null;
-	onSaved: () => Promise<void>;
-}) {
-	const [editing, setEditing] = useState(false);
-	const [value, setValue] = useState("");
-	const [saving, setSaving] = useState(false);
-	const [error, setError] = useState<string | null>(null);
-
-	async function save() {
-		setSaving(true);
-		setError(null);
-		try {
-			await apiFetch(`/api/workspaces/${workspaceSlug}/tokens/${tok.id}`, {
-				method: "PATCH",
-				workspaceSlug,
-				body: { displayName: value.trim() || null },
-			});
-			setEditing(false);
-			await onSaved();
-		} catch (e) {
-			setError(String(e));
-		} finally {
-			setSaving(false);
-		}
-	}
-
-	if (editing) {
-		return (
-			<div class="flex flex-col gap-1.5 min-w-[200px]">
-				<Input
-					type="text"
-					aria-label={`Public display name for ${tok.name}`}
-					placeholder="Leave blank to show as Agent"
-					value={value}
-					onInput={(e) => setValue((e.target as HTMLInputElement).value)}
-					onKeyDown={(e) => {
-						if (e.key === "Enter") save();
-						if (e.key === "Escape") setEditing(false);
-					}}
-					disabled={saving}
-					maxLength={100}
-				/>
-				<AttributionPreview displayName={value} currentUserName={currentUserName} />
-				{error && <FormError>{error}</FormError>}
-				<div class="flex gap-1.5">
-					<Button variant="primary" size="sm" disabled={saving} onClick={save}>
-						{saving ? "Saving…" : "Save"}
-					</Button>
-					<Button variant="outline" size="sm" disabled={saving} onClick={() => setEditing(false)}>
-						Cancel
-					</Button>
-				</div>
-			</div>
-		);
-	}
-
-	return (
-		<div class="flex items-center gap-2">
-			<span class={tok.displayName ? "text-text-base" : "text-text-muted"}>
-				{tok.displayName || "Agent (private)"}
-			</span>
-			<Button
-				variant="outline"
-				size="sm"
-				onClick={() => {
-					setValue(tok.displayName ?? "");
-					setError(null);
-					setEditing(true);
-				}}
-			>
-				{tok.displayName ? "Edit label" : "Set label"}
-			</Button>
-		</div>
-	);
-}
-
 interface TokenTableRowProps {
 	tok: ApiToken;
-	workspaceSlug: string;
-	currentUserName: string | null;
-	onLabelSaved: () => Promise<void>;
 	onSelectRevoke: (id: string) => void;
 }
 
-function TokenTableRow({
-	tok,
-	workspaceSlug,
-	currentUserName,
-	onLabelSaved,
-	onSelectRevoke,
-}: TokenTableRowProps) {
+function TokenTableRow({ tok, onSelectRevoke }: TokenTableRowProps) {
 	const expiresClass = `text-ui ${
 		tok.expiresAt && tok.expiresAt < Date.now() / 1000 ? "text-danger-text" : "text-text-muted"
 	}`;
 	return (
 		<TableRow>
 			<TableCell class="text-text-base font-medium">{tok.name}</TableCell>
-			<TableCell>
-				<TokenPublicLabelCell
-					tok={tok}
-					workspaceSlug={workspaceSlug}
-					currentUserName={currentUserName}
-					onSaved={onLabelSaved}
-				/>
-			</TableCell>
 			<TableCell muted>{formatScopes(tok.scopes)}</TableCell>
 			<TableCell muted>{formatDate(tok.createdAt)}</TableCell>
 			<TableCell class={expiresClass}>
@@ -616,13 +467,7 @@ function TokenTableRow({
 	);
 }
 
-function TokenRevokeControl({
-	tok,
-	onSelectRevoke,
-}: {
-	tok: ApiToken;
-	onSelectRevoke: (id: string) => void;
-}) {
+function TokenRevokeControl({ tok, onSelectRevoke }: TokenTableRowProps) {
 	return (
 		<Button variant="danger" size="sm" onClick={() => onSelectRevoke(tok.id)}>
 			Revoke
@@ -630,28 +475,13 @@ function TokenRevokeControl({
 	);
 }
 
-function TokenMobileCards({
-	tokens,
-	workspaceSlug,
-	currentUserName,
-	onLabelSaved,
-	onSelectRevoke,
-}: TokenTableProps) {
+function TokenMobileCards({ tokens, onSelectRevoke }: TokenTableProps) {
 	return (
 		<div class="hidden max-sm:flex max-sm:flex-col max-sm:gap-3">
 			{tokens.map((tok) => (
 				<div key={tok.id} class="py-3 px-4 border border-border rounded-md bg-surface">
 					<div class="text-sm text-text-base font-medium mb-2">{tok.name}</div>
 					<dl class="grid grid-cols-[auto_1fr] gap-x-2 gap-y-1 text-ui text-text-muted mb-3">
-						<dt class="font-semibold">Public label</dt>
-						<dd class="m-0">
-							<TokenPublicLabelCell
-								tok={tok}
-								workspaceSlug={workspaceSlug}
-								currentUserName={currentUserName}
-								onSaved={onLabelSaved}
-							/>
-						</dd>
 						<dt class="font-semibold">Scope</dt>
 						<dd class="m-0">{formatScopes(tok.scopes)}</dd>
 						<dt class="font-semibold">Created</dt>
@@ -674,19 +504,10 @@ function TokenMobileCards({
 
 interface TokenTableProps {
 	tokens: ApiToken[];
-	workspaceSlug: string;
-	currentUserName: string | null;
-	onLabelSaved: () => Promise<void>;
 	onSelectRevoke: (id: string) => void;
 }
 
-function TokenTable({
-	tokens,
-	workspaceSlug,
-	currentUserName,
-	onLabelSaved,
-	onSelectRevoke,
-}: TokenTableProps) {
+function TokenTable({ tokens, onSelectRevoke }: TokenTableProps) {
 	if (tokens.length === 0) {
 		return (
 			<EmptyState
@@ -703,7 +524,6 @@ function TokenTable({
 					<TableHead>
 						<TableRow>
 							<TableHeaderCell>Name</TableHeaderCell>
-							<TableHeaderCell>Public label</TableHeaderCell>
 							<TableHeaderCell>Scope</TableHeaderCell>
 							<TableHeaderCell>Created</TableHeaderCell>
 							<TableHeaderCell>Expires</TableHeaderCell>
@@ -713,25 +533,12 @@ function TokenTable({
 					</TableHead>
 					<TableBody>
 						{tokens.map((tok) => (
-							<TokenTableRow
-								key={tok.id}
-								tok={tok}
-								workspaceSlug={workspaceSlug}
-								currentUserName={currentUserName}
-								onLabelSaved={onLabelSaved}
-								onSelectRevoke={onSelectRevoke}
-							/>
+							<TokenTableRow key={tok.id} tok={tok} onSelectRevoke={onSelectRevoke} />
 						))}
 					</TableBody>
 				</Table>
 			</div>
-			<TokenMobileCards
-				tokens={tokens}
-				workspaceSlug={workspaceSlug}
-				currentUserName={currentUserName}
-				onLabelSaved={onLabelSaved}
-				onSelectRevoke={onSelectRevoke}
-			/>
+			<TokenMobileCards tokens={tokens} onSelectRevoke={onSelectRevoke} />
 		</>
 	);
 }
@@ -747,9 +554,6 @@ interface TokenManagerContentProps {
 	nameInputRef: { current: HTMLInputElement | null };
 	createName: string;
 	setCreateName: (v: string) => void;
-	createDisplayName: string;
-	setCreateDisplayName: (v: string) => void;
-	currentUserName: string | null;
 	createScope: TokenScope;
 	setCreateScope: (v: TokenScope) => void;
 	createExpiry: string;
@@ -758,7 +562,6 @@ interface TokenManagerContentProps {
 	creating: boolean;
 	onSubmit: (e: Event) => void;
 	closeCreate: () => void;
-	onLabelSaved: () => Promise<void>;
 	onSelectRevoke: (id: string) => void;
 }
 
@@ -773,9 +576,6 @@ function TokenManagerContent({
 	nameInputRef,
 	createName,
 	setCreateName,
-	createDisplayName,
-	setCreateDisplayName,
-	currentUserName,
 	createScope,
 	setCreateScope,
 	createExpiry,
@@ -784,7 +584,6 @@ function TokenManagerContent({
 	creating,
 	onSubmit,
 	closeCreate,
-	onLabelSaved,
 	onSelectRevoke,
 }: TokenManagerContentProps) {
 	return (
@@ -809,9 +608,6 @@ function TokenManagerContent({
 					nameInputRef={nameInputRef}
 					createName={createName}
 					setCreateName={setCreateName}
-					createDisplayName={createDisplayName}
-					setCreateDisplayName={setCreateDisplayName}
-					currentUserName={currentUserName}
 					createScope={createScope}
 					setCreateScope={setCreateScope}
 					createExpiry={createExpiry}
@@ -824,13 +620,7 @@ function TokenManagerContent({
 				/>
 			)}
 
-			<TokenTable
-				tokens={tokens}
-				workspaceSlug={workspaceSlug}
-				currentUserName={currentUserName}
-				onLabelSaved={onLabelSaved}
-				onSelectRevoke={onSelectRevoke}
-			/>
+			<TokenTable tokens={tokens} onSelectRevoke={onSelectRevoke} />
 		</div>
 	);
 }
@@ -838,18 +628,17 @@ function TokenManagerContent({
 function useWorkspaceMcpMeta(workspaceSlug: string | undefined) {
 	const [workspaceId, setWorkspaceId] = useState<string | null>(null);
 	const [mcpCommandTemplate, setMcpCommandTemplate] = useState<string | null>(null);
-	const [currentUserName, setCurrentUserName] = useState<string | null>(null);
 
 	useEffect(() => {
 		if (workspaceSlug) {
-			loadWorkspaceMeta(workspaceSlug, setWorkspaceId, setMcpCommandTemplate, setCurrentUserName);
+			loadWorkspaceMeta(workspaceSlug, setWorkspaceId, setMcpCommandTemplate);
 		}
 	}, [workspaceSlug]);
 
 	const origin = typeof window !== "undefined" ? window.location.origin : "";
 	const mcpUrl = workspaceId ? `${origin}/mcp/${workspaceId}` : null;
 
-	return { mcpCommandTemplate, mcpUrl, currentUserName };
+	return { mcpCommandTemplate, mcpUrl };
 }
 
 export default function TokenManager({ workspaceSlug: propWorkspaceSlug }: Props) {
@@ -859,11 +648,10 @@ export default function TokenManager({ workspaceSlug: propWorkspaceSlug }: Props
 	const [error, setError] = useState<string | null>(null);
 	const [forbidden, setForbidden] = useState(false);
 
-	const { mcpCommandTemplate, mcpUrl, currentUserName } = useWorkspaceMcpMeta(workspaceSlug);
+	const { mcpCommandTemplate, mcpUrl } = useWorkspaceMcpMeta(workspaceSlug);
 
 	const [showCreate, setShowCreate] = useState(false);
 	const [createName, setCreateName] = useState("");
-	const [createDisplayName, setCreateDisplayName] = useState("");
 	const [createScope, setCreateScope] = useState<TokenScope>("readwrite");
 	const [createExpiry, setCreateExpiry] = useState("");
 	const [creating, setCreating] = useState(false);
@@ -888,7 +676,6 @@ export default function TokenManager({ workspaceSlug: propWorkspaceSlug }: Props
 	function openCreate() {
 		setShowCreate(true);
 		setCreateName("");
-		setCreateDisplayName("");
 		setCreateScope("readwrite");
 		setCreateExpiry("");
 		setCreateError(null);
@@ -905,13 +692,7 @@ export default function TokenManager({ workspaceSlug: propWorkspaceSlug }: Props
 	function handleCreate(e: Event) {
 		e.preventDefault();
 		performCreate(
-			{
-				workspaceSlug,
-				name: createName,
-				displayName: createDisplayName,
-				scope: createScope,
-				expiryDays: createExpiry,
-			},
+			{ workspaceSlug, name: createName, scope: createScope, expiryDays: createExpiry },
 			{ setCreating, setCreateError, setNewToken },
 			fetchTokens
 		);
@@ -964,9 +745,6 @@ export default function TokenManager({ workspaceSlug: propWorkspaceSlug }: Props
 				nameInputRef={nameInputRef}
 				createName={createName}
 				setCreateName={setCreateName}
-				createDisplayName={createDisplayName}
-				setCreateDisplayName={setCreateDisplayName}
-				currentUserName={currentUserName}
 				createScope={createScope}
 				setCreateScope={setCreateScope}
 				createExpiry={createExpiry}
@@ -975,7 +753,6 @@ export default function TokenManager({ workspaceSlug: propWorkspaceSlug }: Props
 				creating={creating}
 				onSubmit={handleCreate}
 				closeCreate={closeCreate}
-				onLabelSaved={fetchTokens}
 				onSelectRevoke={(id) => {
 					setRevokeId(id);
 					setRevokeError(null);

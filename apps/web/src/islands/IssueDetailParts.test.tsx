@@ -654,12 +654,12 @@ describe("CommentsSection — action attribution", () => {
 			},
 			{
 				id: "c-session-b",
-				body: "Token check",
+				body: "Second agent check",
 				author_id: "u1",
 				author_name: "Alex Rivera",
 				author_email: "alex@example.com",
 				author_kind: "agent",
-				agent_name: "Nightly checks",
+				agent_name: "Triage assistant",
 				created_at: 1002,
 			},
 			{
@@ -693,7 +693,7 @@ describe("CommentsSection — action attribution", () => {
 		);
 
 		expect(screen.getByText("Release reviewer")).toBeTruthy();
-		expect(screen.getByText("Nightly checks")).toBeTruthy();
+		expect(screen.getByText("Triage assistant")).toBeTruthy();
 		expect(screen.getByText("Agent")).toBeTruthy();
 		// Three delegated comments show "on behalf of Alex Rivera"; human & legacy do not.
 		expect(screen.getAllByText(/on behalf of Alex Rivera/)).toHaveLength(3);

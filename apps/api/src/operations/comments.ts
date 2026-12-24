@@ -41,7 +41,7 @@ export const commentOperations = [
 			"{id, author, author_kind, created, body, edited?, agentSessionId?, agentName?}. author_kind is " +
 			'"human" (a browser session), "agent" (an API token or OAuth grant) or null (written ' +
 			"before it was recorded); agentSessionId is the verified agent session that wrote it, " +
-			"and agentName is the immutable acting session or opt-in token display label, when present. " +
+			"and agentName is the immutable name of that acting session, when present. " +
 			"bodyChars:N previews long bodies; verbose:true returns the raw rows. See " +
 			"/projektor/agents/response-conventions/.",
 		input: ListCommentsSchema.extend({
