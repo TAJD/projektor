@@ -3202,7 +3202,6 @@
 					}
 				},
 				"x-tier": "write",
-				"x-min-role": "member",
 				"x-keywords": [
 					"dependencies",
 					"blocks",
@@ -4502,7 +4501,6 @@
 					}
 				},
 				"x-tier": "destructive",
-				"x-min-role": "member",
 				"x-keywords": [
 					"dependencies",
 					"blocks",
@@ -4668,7 +4666,6 @@
 					}
 				},
 				"x-tier": "write",
-				"x-min-role": "member",
 				"x-keywords": [
 					"dependencies",
 					"blocks",
