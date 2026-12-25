@@ -1,6 +1,7 @@
 import type { AuthInfo, HonoEnv, PluginContext, Role } from "@projektor/types";
 import type { Context } from "hono";
 import { suppliedOAuthHelpers } from "../lib/oauth-helpers";
+import { DEFAULT_ACTIVITY_RETENTION_DAYS, parseRetentionDays } from "../lib/retention";
 import { mcpUsageQuery } from "../lib/usage";
 import { parseFileClaimTtlSeconds } from "./file-claims";
 import { revokeWorkspaceGrants } from "./oauth";
@@ -37,6 +38,10 @@ export function ctxFromHono(c: Context<HonoEnv>): ServiceCtx {
 		// PROJ-928 fix-up: parsed once here (never the raw env — see PluginContext.config's
 		// doc comment for why) so REST and MCP (both build their ctx via ctxFromHono) agree.
 		config: {
+			activityRetentionDays: parseRetentionDays(
+				c.env.ACTIVITY_RETENTION_DAYS,
+				DEFAULT_ACTIVITY_RETENTION_DAYS
+			),
 			fileClaimTtlSeconds: parseFileClaimTtlSeconds(c.env.FILE_CLAIM_TTL_SECONDS),
 			mcpUsage: mcpUsageQuery(c.env, workspace.id),
 			defaultWorkspaceSlug: c.env.DEFAULT_WORKSPACE_SLUG ?? "projektor",

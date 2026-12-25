@@ -269,9 +269,14 @@ Owners and admins can read who changed access to the workspace: `list_audit_log`
 `GET /api/workspaces/:slug/audit-log` over REST. Members, viewers and anonymous visitors can't.
 Reading it grants nothing else.
 
+In the web app it is the **Audit log** page (`/settings/audit-log`), linked in the sidebar for
+owners and admins. Each row reads as a sentence, can be filtered by kind of change, and older
+rows load on request. The filter is part of the page address.
+
 Rows come newest first, a page at a time (`cursor`, `limit`), and can be filtered by
 `entityType`. Each has the actor, subject, action, `diff` and time. They are kept for
-`ACTIVITY_RETENTION_DAYS` (365 by default) and are deleted with the workspace.
+`ACTIVITY_RETENTION_DAYS` (365 by default) and are deleted with the workspace. The response's
+`retentionDays` gives the value in force.
 
 | `entityType` | Records |
 |---|---|

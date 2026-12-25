@@ -3,6 +3,8 @@
     "AccessPending.js": 749,
     "AccountMenu.js": 2033,
     "api-client.js": 1229,
+    "AuditLog.js": 3567,
+    "AuditLogNavLink.js": 431,
     "Badge.js": 165,
     "Base.astro_astro_type_script_index_0_lang.js": 565,
     "Base.astro_astro_type_script_index_1_lang.js": 128,
@@ -79,6 +81,7 @@
     "TokenManager.js": 3918,
     "urls.js": 94,
     "WikiPage.js": 18449,
+    "workspace-role.js": 285,
     "workspace.js": 155
   },
   "lazy": {

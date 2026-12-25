@@ -6,6 +6,7 @@ import { cors } from "hono/cors";
 import { logger } from "hono/logger";
 import { serviceErrToResponse } from "./http/error-adapter";
 import { provideOAuthHelpers } from "./lib/oauth-helpers";
+import { DEFAULT_ACTIVITY_RETENTION_DAYS, parseRetentionDays } from "./lib/retention";
 import { safeDecodeURIComponent } from "./lib/urls";
 import { injectWikiMetadata, resolveWikiPageForSsr } from "./lib/wiki-ssr";
 import { authMiddleware } from "./middleware/auth";
@@ -582,9 +583,7 @@ const RETENTION_CHUNK_SIZE = 500;
 const RETENTION_MAX_CHUNKS_PER_CATEGORY = 20;
 
 function retentionCutoff(raw: string | undefined, defaultDays: number): number {
-	const days = typeof raw === "string" && raw.trim() !== "" ? Number(raw) : Number.NaN;
-	const effectiveDays = Number.isFinite(days) && days > 0 ? days : defaultDays;
-	return Math.floor(Date.now() / 1000) - effectiveDays * 86400;
+	return Math.floor(Date.now() / 1000) - parseRetentionDays(raw, defaultDays) * 86400;
 }
 
 async function deleteExpiredInChunks(
@@ -611,7 +610,10 @@ async function deleteExpiredInChunks(
 export async function purgeExpiredRetentionData(env: Env): Promise<void> {
 	const notificationCutoff = retentionCutoff(env.WIKI_NOTIFICATION_RETENTION_DAYS, 90);
 	const sessionCutoff = retentionCutoff(env.AGENT_SESSION_RETENTION_DAYS, 90);
-	const activityCutoff = retentionCutoff(env.ACTIVITY_RETENTION_DAYS, 365);
+	const activityCutoff = retentionCutoff(
+		env.ACTIVITY_RETENTION_DAYS,
+		DEFAULT_ACTIVITY_RETENTION_DAYS
+	);
 
 	const counts: Record<string, number> = {};
 	const failures: string[] = [];

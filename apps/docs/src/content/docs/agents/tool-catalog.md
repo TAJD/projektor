@@ -79,7 +79,7 @@ running server.
 | `remove_member` | Remove a member from the workspace. Owner only. Cannot remove yourself or the last owner. | destructive |
 | `update_member_role` | Change a workspace member's role. Owner only. The last owner can't be demoted. | destructive |
 | `update_member_permissions` | Grant or revoke a workspace member's ability to create projects (owner/admin only). Does not change their role, groups, or existing project access; off by default. | write |
-| `list_audit_log` | Who changed access to this workspace, newest first: members, API tokens and connected apps, groups, and project grants. Owner/admin only. Returns {items, next?}; pass next back as cursor. names resolves the ids in diff. actorId is null for automatic joins (diff.reason says why). | read-only |
+| `list_audit_log` | Who changed access to this workspace, newest first: members, API tokens and connected apps, groups, and project grants. Owner/admin only. Returns {items, next?, retentionDays}; pass next back as cursor. retentionDays is how long rows are kept. names resolves the ids in diff. actorId is null for automatic joins (diff.reason says why). | read-only |
 | `get_workspace_brand` | Get the current workspace's white-label branding overrides (display name, accent colors, logo, font). Unset fields are null. | read-only |
 | `update_workspace_brand` | Update the current workspace's white-label branding overrides. Admin+ only. Pass a field as null to clear it back to the deploy-level default; omit a field to leave it unchanged. | write |
 

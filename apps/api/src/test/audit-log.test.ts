@@ -463,11 +463,18 @@ async function read(
 	token: string,
 	slug: string,
 	query = ""
-): Promise<{ status: number; items: Item[]; nextCursor: string | null }> {
+): Promise<{
+	status: number;
+	items: Item[];
+	nextCursor: string | null;
+	retentionDays?: number;
+}> {
 	const res = await SELF.fetch(`http://localhost/api/workspaces/${slug}/audit-log${query}`, {
 		headers: authHeaders(token, slug),
 	});
-	const body = res.ok ? await res.json<{ items: Item[]; nextCursor: string | null }>() : null;
+	const body = res.ok
+		? await res.json<{ items: Item[]; nextCursor: string | null; retentionDays: number }>()
+		: null;
 	return { status: res.status, items: [], nextCursor: null, ...body };
 }
 
@@ -506,6 +513,23 @@ async function insertActivity(
 describe("list_audit_log", () => {
 	afterEach(() => {
 		env.PUBLIC_READ_ONLY = undefined;
+		env.ACTIVITY_RETENTION_DAYS = undefined;
+	});
+
+	it("says how long rows are kept, on REST and MCP", async () => {
+		const { workspace, owner } = await seedWorkspaceRoles();
+		const kept = async () => {
+			const token = await seedToken(workspace.id, owner.user.id);
+			const rest = await read(token, workspace.slug);
+			const { result } = await callTool(workspace.id, token);
+			return [rest.retentionDays, JSON.parse(result.content[0].text).retentionDays];
+		};
+
+		expect(await kept()).toEqual([365, 365]);
+		env.ACTIVITY_RETENTION_DAYS = "30";
+		expect(await kept()).toEqual([30, 30]);
+		env.ACTIVITY_RETENTION_DAYS = "not a number";
+		expect(await kept()).toEqual([365, 365]);
 	});
 
 	it("lets owners and admins read, on REST and MCP, and nobody else", async () => {

@@ -1,6 +1,7 @@
 import { drizzle, schema } from "@projektor/db";
 import { and, eq, inArray } from "drizzle-orm";
 import { refusePublicCaller } from "../auth/public-viewer";
+import { DEFAULT_ACTIVITY_RETENTION_DAYS } from "../lib/retention";
 import { ListAuditLogSchema } from "../schemas/audit-log";
 import { isWorkspaceAdmin } from "./access";
 import { ForbiddenError, ValidationError } from "./errors";
@@ -159,6 +160,7 @@ export async function listAuditLog(ctx: ServiceCtx, input: unknown) {
 	const last = page.at(-1)?.row;
 	return {
 		items,
+		retentionDays: ctx.config?.activityRetentionDays ?? DEFAULT_ACTIVITY_RETENTION_DAYS,
 		nextCursor: results.length > limit && last ? `${last.createdAt}:${last.id}` : null,
 	};
 }
