@@ -11,10 +11,26 @@ import {
 	tokenAllows,
 } from "../auth/scopes";
 import { setBounded } from "../lib/bounded-map";
+import {
+	CREDENTIAL_LAPSED_MESSAGE,
+	hasLapsed,
+	lapseEnforced,
+	MAX_LAPSE_DAYS,
+	recordSignIn,
+	resetSignInChecksForTests,
+	signedInAtSql,
+	TOKEN_EXPIRED_MESSAGE,
+	tokenExpirySql,
+} from "../services/credential-limits";
 import { ensureUserProvisioned, provisionPublicViewer } from "../services/provisioning";
 import { extractProviderDisplayName, type UserNameSource } from "../services/user-profile";
 import { bumpRateCounter, tokenHashFor } from "./rate-limit";
-import { mcpWorkspaceIdFromPath, mcpWorkspaceTarget, prefetchWorkspaceLookup } from "./workspace";
+import {
+	credentialRefusal,
+	mcpWorkspaceIdFromPath,
+	mcpWorkspaceTarget,
+	prefetchWorkspaceLookup,
+} from "./workspace";
 
 // PROJ-656: the shared viewer is one identity for every anonymous visitor on the
 // internet, so it must never be treated as a person who can agree to something —
@@ -160,6 +176,12 @@ function oauthGrantIdFromRequest(c: Context<HonoEnv>): string | undefined {
 	return parts.length === 3 && parts[1] ? parts[1] : undefined;
 }
 
+// Separate from the user caches, so a cached user never stops the write.
+function noteSignIn(c: Context<HonoEnv>, userId: string): void {
+	const write = recordSignIn(c.env.DB, userId);
+	if (write) c.executionCtx.waitUntil(write);
+}
+
 // 1. Cloudflare Access JWT (header or cookie)
 async function tryCfAccessAuth(c: Context<HonoEnv>): Promise<AuthOutcome> {
 	const cfJwt =
@@ -183,6 +205,7 @@ async function tryCfAccessAuth(c: Context<HonoEnv>): Promise<AuthOutcome> {
 	if (!user) return { kind: "deny", response: c.json({ error: "Invalid Access token" }, 401) };
 
 	await ensureUserProvisioned(c.env, user);
+	noteSignIn(c, user.id);
 	c.set("user", user);
 	c.set("authKind", "human");
 	c.set("auth", { kind: "human", method: "access" });
@@ -225,20 +248,25 @@ async function authenticateApiToken(c: Context<HonoEnv>, token: string): Promise
 	const mcpWorkspaceId = mcpWorkspaceTarget(c);
 	const row = await (mcpWorkspaceId
 		? c.env.DB.prepare(
-				`SELECT at.id, at.workspace_id, at.expires_at, at.scopes, at.last_used_at,
-              u.id as user_id, u.email, u.name,
-              w.id as ws_id, w.name as ws_name, w.slug as ws_slug, m.role as ws_role
+				`SELECT at.id, at.workspace_id, ${tokenExpirySql("at")} AS expires_at, at.scopes, at.last_used_at,
+              u.id as user_id, u.email, u.name, ${signedInAtSql("u")} AS signed_in_at,
+              tw.credential_lapse_days AS token_lapse_days,
+              w.id as ws_id, w.name as ws_name, w.slug as ws_slug, m.role as ws_role,
+              w.credential_lapse_days AS ws_lapse_days
        FROM api_tokens at
        LEFT JOIN users u ON u.id = at.user_id
+       LEFT JOIN workspaces tw ON tw.id = at.workspace_id
        LEFT JOIN workspaces w ON w.id = ?
        LEFT JOIN workspace_members m ON m.workspace_id = w.id AND m.user_id = at.user_id
        WHERE at.token_hash = ?`
 			).bind(mcpWorkspaceId, hash)
 		: c.env.DB.prepare(
-				`SELECT at.id, at.workspace_id, at.expires_at, at.scopes, at.last_used_at,
-              u.id as user_id, u.email, u.name
+				`SELECT at.id, at.workspace_id, ${tokenExpirySql("at")} AS expires_at, at.scopes, at.last_used_at,
+              u.id as user_id, u.email, u.name, ${signedInAtSql("u")} AS signed_in_at,
+              tw.credential_lapse_days AS token_lapse_days
        FROM api_tokens at
        LEFT JOIN users u ON u.id = at.user_id
+       LEFT JOIN workspaces tw ON tw.id = at.workspace_id
        WHERE at.token_hash = ?`
 			).bind(hash)
 	).first<{
@@ -247,7 +275,10 @@ async function authenticateApiToken(c: Context<HonoEnv>, token: string): Promise
 		email: string;
 		name: string;
 		workspace_id: string | null;
-		expires_at: number | null;
+		expires_at: number;
+		signed_in_at: number | null;
+		token_lapse_days: number | null;
+		ws_lapse_days?: number | null;
 		scopes: string | null;
 		last_used_at: number | null;
 		ws_id?: string | null;
@@ -259,8 +290,23 @@ async function authenticateApiToken(c: Context<HonoEnv>, token: string): Promise
 	if (!row) {
 		return { kind: "deny", response: await tooManyAuthFailuresResponse(c, "Unauthorized") };
 	}
-	if (row.expires_at && row.expires_at < Date.now() / 1000) {
-		return { kind: "deny", response: await tooManyAuthFailuresResponse(c, "Token expired") };
+	if (row.expires_at < Date.now() / 1000) {
+		const throttled = await tooManyAuthFailures(c);
+		return {
+			kind: "deny",
+			response: throttled
+				? c.json({ error: "Too Many Requests" }, 429)
+				: credentialRefusal(c, TOKEN_EXPIRED_MESSAGE),
+		};
+	}
+	// The token's own workspace, else the ceiling. workspaceMiddleware then applies the
+	// period of the workspace the request names, which can only be shorter.
+	if (
+		lapseEnforced(c.env) &&
+		row.signed_in_at !== null &&
+		hasLapsed(row.signed_in_at, row.token_lapse_days ?? MAX_LAPSE_DAYS)
+	) {
+		return { kind: "deny", response: credentialRefusal(c, CREDENTIAL_LAPSED_MESSAGE) };
 	}
 
 	const scopes = parseScopes(row.scopes);
@@ -277,6 +323,8 @@ async function authenticateApiToken(c: Context<HonoEnv>, token: string): Promise
 						name: row.ws_name ?? "",
 						slug: row.ws_slug ?? "",
 						role: row.ws_role ?? null,
+						lapse_days: row.ws_lapse_days ?? MAX_LAPSE_DAYS,
+						signed_in_at: row.signed_in_at,
 					}
 				: null
 		);
@@ -285,6 +333,7 @@ async function authenticateApiToken(c: Context<HonoEnv>, token: string): Promise
 	c.set("user", { id: row.user_id, email: row.email, name: row.name } satisfies AuthUser);
 	c.set("tokenWorkspaceId", row.workspace_id);
 	c.set("tokenScopes", scopes);
+	c.set("credentialSignedInAt", row.signed_in_at);
 	c.set("authKind", "agent");
 	c.set("auth", {
 		kind: "agent",
@@ -330,6 +379,7 @@ async function tryDevBypassAuth(c: Context<HonoEnv>): Promise<AuthOutcome> {
 
 	const user = await upsertUserByEmail(c.env.DEV_USER_EMAIL, c.env.DB);
 	await ensureUserProvisioned(c.env, user);
+	noteSignIn(c, user.id);
 	c.set("user", user);
 	c.set("authKind", "human");
 	c.set("auth", { kind: "human", method: "dev" });
@@ -361,7 +411,7 @@ async function tryPublicViewerAuth(c: Context<HonoEnv>): Promise<AuthOutcome> {
 // from an unreachable JWKS endpoint are left alone, since neither is an invitation to
 // authenticate.
 function withMcpAuthChallenge(c: Context<HonoEnv>, response: Response): Response {
-	if (response.status !== 401) return response;
+	if (response.status !== 401 || response.headers.has("WWW-Authenticate")) return response;
 	const workspaceId = mcpWorkspaceIdFromPath(c.req.path);
 	if (!workspaceId) return response;
 	response.headers.set("WWW-Authenticate", unauthorizedChallenge(c.req.url, workspaceId));
@@ -643,6 +693,7 @@ export function resetAuthCachesForTests(): void {
 	inMemoryCertsCache = null;
 	lastForcedRefreshAt = 0;
 	inMemoryUserCache.clear();
+	resetSignInChecksForTests();
 }
 
 export async function invalidateUserCache(email: string, kv?: KVNamespace): Promise<void> {

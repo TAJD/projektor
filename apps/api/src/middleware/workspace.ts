@@ -1,5 +1,12 @@
 import type { HonoEnv } from "@projektor/types";
 import type { Context, Next } from "hono";
+import { unauthorizedChallenge } from "../auth/challenge";
+import {
+	CREDENTIAL_LAPSED_MESSAGE,
+	hasLapsed,
+	lapseEnforced,
+	signedInAtSql,
+} from "../services/credential-limits";
 
 // PROJ-296: accept common truthy spellings so operators don't silently
 // disable subdomain routing with e.g. "1", "yes", or a non-"true" TOML bool.
@@ -110,7 +117,40 @@ function resolveWorkspaceTarget(
 	return { slug, mcpWorkspaceId };
 }
 
-type WorkspaceRow = { id: string; name: string; slug: string; role: string | null };
+type WorkspaceRow = {
+	id: string;
+	name: string;
+	slug: string;
+	role: string | null;
+	lapse_days: number;
+	signed_in_at: number | null;
+};
+
+/** 401 for a recognised credential that is no longer accepted, with the reason. */
+export function credentialRefusal(c: Context<HonoEnv>, message: string): Response {
+	const response = c.json({ error: message }, 401);
+	const workspaceId = mcpWorkspaceIdFromPath(c.req.path);
+	if (workspaceId) {
+		response.headers.set(
+			"WWW-Authenticate",
+			unauthorizedChallenge(c.req.url, workspaceId, message)
+		);
+	}
+	return response;
+}
+
+// A browser session is the sign-in itself; only tokens and OAuth grants can lapse.
+export function credentialLapsedFor(
+	c: Context<HonoEnv>,
+	row: Readonly<{ lapse_days: number; signed_in_at: number | null }>
+): boolean {
+	return (
+		c.get("authKind") === "agent" &&
+		lapseEnforced(c.env) &&
+		row.signed_in_at !== null &&
+		hasLapsed(row.signed_in_at, row.lapse_days)
+	);
+}
 
 const prefetchedLookups = new WeakMap<Request, { workspaceId: string; row: WorkspaceRow | null }>();
 
@@ -147,10 +187,13 @@ export async function workspaceMiddleware(c: Context<HonoEnv>, next: Next) {
 		row = prefetched.row;
 	} else {
 		const user = c.get("user") as { id: string };
-		const lookup = `SELECT w.id, w.name, w.slug, m.role
+		const lookup = `SELECT w.id, w.name, w.slug, m.role,
+		                       w.credential_lapse_days AS lapse_days,
+		                       ${signedInAtSql("u")} AS signed_in_at
 		                FROM workspaces w
 		                LEFT JOIN workspace_members m
 		                  ON m.workspace_id = w.id AND m.user_id = ?
+		                LEFT JOIN users u ON u.id = m.user_id
 		                WHERE w.${mcpWorkspaceId ? "id" : "slug"} = ?`;
 		row = await c.env.DB.prepare(lookup)
 			.bind(user.id, mcpWorkspaceId ?? slug)
@@ -163,6 +206,7 @@ export async function workspaceMiddleware(c: Context<HonoEnv>, next: Next) {
 		return c.json({ error: "Forbidden" }, 403);
 	}
 	if (!row.role) return c.json({ error: "Forbidden" }, 403);
+	if (credentialLapsedFor(c, row)) return credentialRefusal(c, CREDENTIAL_LAPSED_MESSAGE);
 
 	c.set("workspace", { id: row.id, name: row.name, slug: row.slug });
 	c.set("role", row.role);

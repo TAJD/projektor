@@ -50,6 +50,13 @@ const REST_ONLY: Record<string, string> = {
 	"user-profile.ts:updateUserDisplayName": "updating own display name is a human browser action",
 	"user-tokens.ts:createUserToken": "personal access tokens are minted by a human in the UI",
 	"user-tokens.ts:deleteUserToken": "revoking a human's own PAT is a UI action",
+	"credential-limits.ts:getCredentialLimits": "settings screen read; agents have no use for it",
+	"credential-limits.ts:updateCredentialLimits":
+		"browser only: a leaked owner token must not extend its own life",
+	"credential-limits.ts:lapseEnforced": "reads deployment config for the two REST-only views",
+	"credential-limits.ts:recordSignIn": "written by auth middleware, not an operation",
+	"credential-limits.ts:readCredentialLimits": "internal read used when minting a token",
+	"credential-limits.ts:userTokenLifetimeDays": "internal read used when minting a token",
 	"workspaces.ts:createToken": "workspace API tokens are minted by a human in the UI",
 	"workspaces.ts:listTokens": "token inventory is a human audit view",
 	"workspaces.ts:revokeToken": "revoking a workspace token is a human action",

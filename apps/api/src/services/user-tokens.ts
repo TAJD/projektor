@@ -1,5 +1,6 @@
 import { CreateUserTokenSchema } from "../schemas/user-tokens";
 import { type Actor, tokenActivityStatement } from "./activity";
+import { resolveTokenExpiry, userTokenLifetimeDays } from "./credential-limits";
 import { ForbiddenError, ValidationError } from "./errors";
 import { revalidateRealtimeAccess } from "./realtime";
 import type { ServiceCtx } from "./types";
@@ -45,13 +46,22 @@ export async function createUserToken(ctx: UserCtx, raw: unknown) {
 	// PROJ-17: when minting a workspace-scoped token, the caller must be a member
 	// of that workspace. Omitting workspaceId mints a user-scoped token (NULL in DB),
 	// which is valid across all workspaces the user is a member of.
+	let maxDays: number;
 	if (workspaceId !== undefined) {
 		const member = await ctx.db
-			.prepare("SELECT 1 FROM workspace_members WHERE workspace_id = ? AND user_id = ?")
+			.prepare(
+				`SELECT w.max_token_lifetime_days AS days FROM workspace_members m
+				 JOIN workspaces w ON w.id = m.workspace_id
+				 WHERE m.workspace_id = ? AND m.user_id = ?`
+			)
 			.bind(workspaceId, ctx.userId)
-			.first();
+			.first<{ days: number }>();
 		if (!member) throw new ForbiddenError();
+		maxDays = member.days;
+	} else {
+		maxDays = await userTokenLifetimeDays(ctx.db, ctx.userId);
 	}
+	const expiry = resolveTokenExpiry(expiresAt, maxDays, "expiresAt");
 
 	const rawToken = crypto.randomUUID() + crypto.randomUUID();
 	const hash = await hashToken(rawToken);
@@ -69,7 +79,7 @@ export async function createUserToken(ctx: UserCtx, raw: unknown) {
 			name,
 			hash,
 			JSON.stringify(scopes),
-			expiresAt ?? null,
+			expiry,
 			Math.floor(Date.now() / 1000)
 		);
 	await ctx.db.batch([
@@ -77,7 +87,7 @@ export async function createUserToken(ctx: UserCtx, raw: unknown) {
 		tokenActivityStatement(ctx.db, actor(ctx), "created", ["id = ?", id]),
 	]);
 
-	return { token: rawToken };
+	return { token: rawToken, expiresAt: expiry };
 }
 
 export async function deleteUserToken(

@@ -152,8 +152,23 @@ function projectGrant({ entry, diff, actor, isActor, person, project }: Parts): 
 	return null;
 }
 
+const SETTINGS: Record<string, string> = {
+	maxTokenLifetimeDays: "the longest token lifetime",
+	credentialLapseDays: "the sign-in lapse period",
+};
+
+function setting(diff: Diff, actor: string): string | null {
+	for (const [key, label] of Object.entries(SETTINGS)) {
+		const change = object(diff[key]);
+		if (change && typeof change.from === "number" && typeof change.to === "number") {
+			return `${actor} changed ${label} from ${change.from} to ${change.to} days`;
+		}
+	}
+	return null;
+}
+
 function workspace({ diff, actor, isActor, person }: Parts): string | null {
-	if (typeof diff.canCreateProjects !== "boolean") return null;
+	if (typeof diff.canCreateProjects !== "boolean") return setting(diff, actor);
 	const whom = isActor(diff.userId) ? "themselves" : person(diff.userId);
 	return diff.canCreateProjects
 		? `${actor} allowed ${whom} to create projects`

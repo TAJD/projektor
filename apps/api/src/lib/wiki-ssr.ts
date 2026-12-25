@@ -1,7 +1,12 @@
 import type { HonoEnv } from "@projektor/types";
 import type { Context } from "hono";
 import { authMiddleware } from "../middleware/auth";
-import { subdomainRoutingEnabled, tokenConfinedToOtherWorkspace } from "../middleware/workspace";
+import {
+	credentialLapsedFor,
+	subdomainRoutingEnabled,
+	tokenConfinedToOtherWorkspace,
+} from "../middleware/workspace";
+import { signedInAtSql } from "../services/credential-limits";
 import { ctxFromHono } from "../services/types";
 import { getWikiPage } from "../services/wiki";
 
@@ -28,14 +33,23 @@ async function resolveWikiWorkspaceContext(
 	if (!user) return null;
 
 	const row = await c.env.DB.prepare(
-		`SELECT w.id, w.name, w.slug, m.role
+		`SELECT w.id, w.name, w.slug, m.role, w.credential_lapse_days AS lapse_days,
+		        ${signedInAtSql("u")} AS signed_in_at
 		 FROM workspaces w
 		 LEFT JOIN workspace_members m ON m.workspace_id = w.id AND m.user_id = ?
+		 LEFT JOIN users u ON u.id = m.user_id
 		 WHERE w.slug = ?`
 	)
 		.bind(user.id, slug)
-		.first<{ id: string; name: string; slug: string; role: string | null }>();
-	if (!row?.role) return null;
+		.first<{
+			id: string;
+			name: string;
+			slug: string;
+			role: string | null;
+			lapse_days: number;
+			signed_in_at: number | null;
+		}>();
+	if (!row?.role || credentialLapsedFor(c, row)) return null;
 	if (tokenConfinedToOtherWorkspace(row, c.get("tokenWorkspaceId"))) return null;
 
 	return { id: row.id, name: row.name, slug: row.slug, role: row.role };

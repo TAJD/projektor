@@ -58,6 +58,8 @@ Logging in and minting long-lived tokens are browser flows, not agent tool calls
 | `POST` | `/api/workspaces/:slug/tokens` | Create a token scoped to a workspace (admin/owner, signed-in browser session only — API tokens and OAuth grants get 403) |
 | `GET` | `/api/workspaces/:slug/tokens` | List a workspace's tokens (admin/owner; any credential — no secrets returned) |
 | `DELETE` | `/api/workspaces/:slug/tokens/:tokenId` | Revoke a workspace token (admin/owner, signed-in browser session only) |
+| `GET` | `/api/workspaces/:slug/credential-limits` | The token lifetime limit and sign-in lapse period (admin/owner) |
+| `PATCH` | `/api/workspaces/:slug/credential-limits` | Change either (owner only, signed-in browser session only) |
 | `GET` | `/api/workspaces/:slug/mcp-info` | Ready-to-use MCP connection details for a workspace |
 
 ## Public issue sharing

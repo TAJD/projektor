@@ -5,6 +5,7 @@ import { purgeExpiredOAuthData } from "../index";
 import { provideOAuthHelpers } from "../lib/oauth-helpers";
 import { resetAuthCachesForTests } from "../middleware/auth";
 import { oauthApi } from "../oauth/provider";
+import { resetSignInChecksForTests } from "../services/credential-limits";
 import { recordProviderRevocation, relyingPartyHost } from "../services/oauth";
 import { seedFixture, seedMember, seedToken, seedUser, seedWorkspace, toolError } from "./helpers";
 
@@ -1571,5 +1572,51 @@ describe("PROJ-1203: OAuth grants appear in the audit log", () => {
 
 		const rows = await grantRows(workspace.id);
 		expect(rows.map((r) => r.action)).toEqual(["created", "deleted"]);
+	});
+});
+
+describe("PROJ-1205: a lapsed grant is renewed by reconnecting through Access", () => {
+	it("is refused with the challenge, not renewed by refreshing, and works after consent", async () => {
+		const workspace = await seedWorkspace(`oauth-lapse-${crypto.randomUUID().slice(0, 8)}`);
+		const user = await seedUser(`lapse-${crypto.randomUUID().slice(0, 8)}@example.com`);
+		await seedMember(workspace.id, user.id, "owner");
+		const first = await connect({ email: user.email, workspaceId: workspace.id });
+		const call = (token: string) => mcpCall(workspace.id, token, "list_workspaces");
+		const storedSignIn = async () =>
+			(
+				await env.DB.prepare("SELECT last_sign_in_at AS at FROM users WHERE id = ?")
+					.bind(user.id)
+					.first<{ at: number }>()
+			)?.at ?? 0;
+		expect((await call(first.tokens.access_token)).status).toBe(200);
+
+		const longAgo = Math.floor(Date.now() / 1000) - 31 * 86400;
+		await env.DB.prepare("UPDATE users SET last_sign_in_at = ? WHERE id = ?")
+			.bind(longAgo, user.id)
+			.run();
+		resetSignInChecksForTests();
+
+		const refused = await call(first.tokens.access_token);
+		expect(refused.status).toBe(401);
+		const challenge = refused.headers.get("WWW-Authenticate");
+		expect(challenge).toContain('error_description="Credential lapsed');
+		expect(challenge).toContain("resource_metadata=");
+
+		const refreshed = await (
+			await exchange({
+				grant_type: "refresh_token",
+				refresh_token: first.tokens.refresh_token,
+				client_id: first.clientId,
+				resource: first.resource,
+			})
+		).json<TokenResponse>();
+		expect((await call(refreshed.access_token)).status).toBe(401);
+		expect(await storedSignIn()).toBe(longAgo);
+
+		// A second flow needs its own rate-limit bucket.
+		clientIp = "203.0.113.250";
+		const second = await connect({ email: user.email, workspaceId: workspace.id });
+		expect(await storedSignIn()).toBeGreaterThan(longAgo);
+		expect((await call(second.tokens.access_token)).status).toBe(200);
 	});
 });

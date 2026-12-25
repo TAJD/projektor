@@ -263,6 +263,67 @@ Project settings updates (`update_project`) follow the effective project role:
 workspace owners/admins and effective project admins can update a project, and
 the creator receives that role through their direct grant.
 
+## Token lifetimes and sign-in lapse
+
+API tokens and connected apps skip Cloudflare Access, so two limits end them. Each workspace
+has both settings. Only an owner can change them, from a signed-in browser session; admins can
+read them. They are on the **Connect Agent** page under **Token limits**, and at
+`GET`/`PATCH /api/workspaces/:slug/credential-limits`. Every change is in the audit log.
+
+| Setting | Default | Range |
+|---|---|---|
+| `maxTokenLifetimeDays`: the longest a new token may live | 90 | 1 to 365 |
+| `credentialLapseDays`: how long credentials keep working after their owner last signed in | 30 | 1 to 90 |
+
+There is no "never" for either.
+
+**Token expiry.** A token made without an expiry gets the workspace limit. An expiry above the
+limit is refused, not shortened. A personal access token made without a workspace takes the
+strictest limit among the workspaces its owner belongs to when it is made, or 90 days if they
+belong to none. Lowering the limit, or joining a stricter workspace later, does not shorten
+existing tokens. An owner can revoke them.
+
+**Sign-in lapse.** A person's API tokens and connected apps stop working when they have not
+signed in to the web app for longer than the workspace allows. It belongs to the person, so a
+new token does not help. Signing in to the web app renews everything, and so does approving a
+connected app, because that happens in the browser.
+
+- Only a request with a valid Cloudflare Access sign-in (or the local development bypass)
+  counts. API tokens and connected apps never do. The time is stored at most once an hour, so
+  it can be up to an hour behind.
+- Someone who has never signed in is counted from when their account was created.
+- Each workspace applies its own period to requests for that workspace. A request that names
+  no workspace uses 90 days, or the token's own workspace period if the token has one.
+  `GET /api/projects` leaves out workspaces whose period has passed.
+- Open live connections end at the hub's next refresh of their access, the first event more
+  than five minutes after the last one, or at once when an owner changes the period.
+- If Cloudflare Access is not configured, nothing lapses, because nobody could renew.
+
+Both refusals are a `401` whose message says whether the credential expired or lapsed and what
+to do. On `/mcp` it is also in the `error_description` of the `WWW-Authenticate` challenge.
+
+### Removing someone
+
+Remove them from the Cloudflare Access policy and remove them from the workspace
+(`remove_member`), which revokes their credentials for it at once. If you only do the first,
+their tokens and connected apps work until the lapse period runs out.
+
+### Headless agents
+
+An agent, CI job or script using a token runs on the sign-in of **the person who owns that
+token**. If that person stops signing in (leave, a change of job), the agent stops with a
+`401` after the lapse period, and it stops for good when the token expires. Have the owner
+sign in, and replace tokens before the date shown on the Connect Agent page.
+
+### What changes on upgrade
+
+- Tokens with no expiry get one 90 days after the upgrade. Expiries more than 365 days away
+  are cut to 365 days. Shorter ones are unchanged. **Headless agents on open-ended tokens stop
+  90 days after you upgrade unless you give them new ones.**
+- Everyone who already has an account counts as signed in at the time of the upgrade, so
+  nothing lapses that day. The first lapses come 30 days later.
+- Both settings start at their defaults in every workspace.
+
 ## The audit log
 
 Owners and admins can read who changed access to the workspace: `list_audit_log` over MCP,
@@ -284,7 +345,7 @@ since display names are not unique.
 | `member` | Invitations, role changes, removals, the first owner, and automatic joins. An automatic join has no actor; `diff.reason` says why |
 | `credential` | API tokens and OAuth grants for this workspace being created and revoked: name, scopes, expiry and whose. Never the token or its hash |
 | `group` | Groups, their members and their project grants |
-| `workspace` | Workspace settings, including who may create projects |
+| `workspace` | Workspace settings, including who may create projects, the token lifetime limit and the sign-in lapse period |
 | `project` | Direct project grants only |
 
 Some things are not in it:
