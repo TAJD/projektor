@@ -1,4 +1,4 @@
-import { h, hydrate } from "preact";
+import { h, hydrate, options, type VNode } from "preact";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { __resetI18nClientForTests, initI18n, isI18nInitialized, setLocale } from "./client";
 import { LOCALE_STORAGE_KEY, registerLocale, resetLocalesForTests } from "./locales";
@@ -133,6 +133,24 @@ describe("i18n client — independent shell", () => {
 
 		expect(root.querySelector("button")?.getAttribute("aria-label")).toBe("Hesap yükleniyor");
 		expect(root.querySelector("button span")?.textContent).toBe("Kaydet");
+	});
+
+	it("skips hydrated attribute syncing while English is active", () => {
+		const button = document.createElement("button");
+		button.setAttribute("aria-label", "About Groups");
+		const vnode = {
+			type: "button",
+			props: { "aria-label": "Gruplar hakkında" },
+			__e: button,
+		} as unknown as VNode;
+		expect(options.diffed).toBeDefined();
+
+		options.diffed?.(vnode);
+		expect(button.getAttribute("aria-label")).toBe("About Groups");
+
+		locale.value = "tr";
+		options.diffed?.(vnode);
+		expect(button.getAttribute("aria-label")).toBe("Gruplar hakkında");
 	});
 });
 

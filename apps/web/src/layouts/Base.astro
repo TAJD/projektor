@@ -265,6 +265,9 @@ const navItems: Array<{ href: string; labelKey: MessageKey; icon: NavIcon; gloss
                 )}
                 <span class="link-label" data-i18n={item.labelKey}>{t(item.labelKey)}</span>
               </a>
+              {/* The help label and definition are translated, so hydrate this
+                  small island eagerly instead of leaving it hidden behind the
+                  non-English unhydrated-island guard until an idle slot. */}
               {item.glossaryId && <GlossaryHelp client:load id={item.glossaryId} />}
             </span>
           ))}

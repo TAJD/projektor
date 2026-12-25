@@ -81,6 +81,9 @@ function installHydrationAttributeSync(): void {
 	const previous = options.diffed;
 	options.diffed = (vnode) => {
 		previous?.(vnode);
+		// English pages hydrate from matching SSR markup, so there are no
+		// translated attributes to fix until another locale is active.
+		if (locale.value === DEFAULT_LOCALE) return;
 		syncHydratedAttributes(vnode);
 	};
 }
