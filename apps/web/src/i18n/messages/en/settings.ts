@@ -6,58 +6,104 @@ export const settings = {
 	"settings.column.created": "Created",
 	"settings.column.expires": "Expires",
 	"settings.column.lastUsed": "Last used",
-	"settings.connect.heading": "Set up your agent",
-	"settings.connect.intro":
-		"Set up your agent without picking a client first. Only the walkthroughs marked verified have been checked against projektor.",
-	"settings.connect.other.afterCode":
-		"token. It does not advertise DCR (yet), so a client that can only register itself should use a token instead. Setup instructions for other clients have not been verified.",
-	"settings.connect.other.beforeCode":
-		"Follow the three steps above. Projektor speaks MCP over Streamable HTTP (JSON-RPC 2.0) and accepts either an OAuth sign-in or an",
-	"settings.connect.other.summary": "Other / custom client",
-	"settings.connect.scopeNote":
-		"What you can see and do is automatically scoped to your workspace role and group access.",
 	"settings.connect.serverUrlFailed":
 		"Couldn't load the server URL. Check your connection and try again.",
 	"settings.connect.serverUrlLoading": "Loading server URL…",
-	"settings.connect.step1Body":
-		"In your client, add a remote MCP server and paste the URL. Choose Streamable HTTP if it asks for a transport.",
-	"settings.connect.step1Label": "Copy the MCP server URL.",
-	"settings.connect.step2After": "in your client's secret or header settings.",
-	"settings.connect.step2Before":
-		"If your client supports OAuth, sign in when prompted and review the permissions it requests. If it supports custom authorization headers instead, create a scoped workspace API token on this page (admins only) and send it as",
-	"settings.connect.step2Label": "Choose how to sign in.",
-	"settings.connect.step3After": ". Confirm that the workspace you intended is visible.",
-	"settings.connect.step3Before": "List the available tools and make a read-only call such as",
-	"settings.connect.step3Label": "Check the connection.",
-	"settings.connect.verified.chatgptAddServer": "+ → Add custom MCP server",
-	"settings.connect.verified.chatgptAfterCode":
-		"in a new chat to select it. On older accounts the flow is",
-	"settings.connect.verified.chatgptAfterSettings":
-		". On Business only admins and owners can create one; Enterprise/Edu admins can delegate that with RBAC.",
-	"settings.connect.verified.chatgptBeforeCode":
-		", and review the discovered tools. Install the plugin and type",
-	"settings.connect.verified.chatgptBeforeConnection": ". Enter a name, put the server URL under",
-	"settings.connect.verified.chatgptBeforeCreate":
-		", and choose OAuth — ChatGPT identifies itself with a Client ID Metadata Document (CIMD). Accept the risk warning, select",
-	"settings.connect.verified.chatgptBeforePlugins":
-		"on Business or Enterprise/Edu on the web, open",
-	"settings.connect.verified.chatgptBetweenPlugins": "and select",
-	"settings.connect.verified.chatgptConnection": "Connection",
-	"settings.connect.verified.chatgptCreatePlugin": "Create as a plugin",
-	"settings.connect.verified.chatgptLabel": "ChatGPT:",
-	"settings.connect.verified.chatgptPlugins": "Plugins",
-	"settings.connect.verified.chatgptSettingsApps": "Settings → Apps → Create",
-	"settings.connect.verified.claudeAppBody":
-		'open Settings → Connectors, click "Add custom connector", paste the URL and leave the advanced settings empty, then sign in and approve the consent screen. Custom connectors need a paid Claude plan; the connector also works in Claude Desktop.',
-	"settings.connect.verified.claudeAppLabel": "Claude app:",
-	"settings.connect.verified.claudeCodeAfter": ".",
-	"settings.connect.verified.claudeCodeLabel": "Claude Code:",
-	"settings.connect.verified.claudeCodeRun": "run",
-	"settings.connect.verified.claudeCodeSignIn": "and follow the sign-in. With a token, add",
-	"settings.connect.verified.claudeCodeThenRun": ", then run",
-	"settings.connect.verified.note":
-		"These three walkthroughs were checked against projektor. Everything else follows the three steps above.",
-	"settings.connect.verified.summary": "Claude app, Claude Code and ChatGPT (verified)",
+	"settings.connect.addServerWithCommand": "Add the server with the command above.",
+	"settings.connect.andConfirmWorkspace": "and confirm your workspace appears.",
+	"settings.connect.apiToken": "API token",
+	"settings.connect.call": "call.",
+	"settings.connect.callConfirm": "call; confirm your workspace appears.",
+	"settings.connect.client.antigravityCli": "Antigravity CLI",
+	"settings.connect.client.chatgpt": "ChatGPT",
+	"settings.connect.client.claudeApp": "Claude app",
+	"settings.connect.client.claudeCode": "Claude Code",
+	"settings.connect.client.codexCli": "Codex CLI",
+	"settings.connect.client.other": "Other / custom",
+	"settings.connect.clientIntro":
+		"Pick a client to see its exact setup steps, sign-in options and copyable command or server URL. Only the walkthroughs marked verified have been checked against projektor.",
+	"settings.connect.clientQuestion": "Which client are you using?",
+	"settings.connect.command": "Command",
+	"settings.connect.copyCommand": "Copy command",
+	"settings.connect.copyServerUrl": "Copy server URL",
+	"settings.connect.dcrNote":
+		"Projektor does not support Dynamic Client Registration (DCR), the OAuth step where a client signs itself up with the server to get a client ID, so a client that can only register itself should use a token instead.",
+	"settings.connect.group.antigravity": "Antigravity",
+	"settings.connect.group.chatgptCodex": "ChatGPT & Codex",
+	"settings.connect.group.claude": "Claude & Claude Code",
+	"settings.connect.group.others": "Others / custom",
+	"settings.connect.notVerifiedBadge": "Not verified",
+	"settings.connect.oauth": "OAuth",
+	"settings.connect.other.chooseOauth":
+		"Choose OAuth and complete the sign-in; review the permissions it requests.",
+	"settings.connect.other.createToken":
+		"Create a scoped workspace API token on this page (admins only).",
+	"settings.connect.other.sendTokenAfter": "in your client's custom header or secret setting.",
+	"settings.connect.other.sendTokenBefore": "Send the token as",
+	"settings.connect.other.streamAfter": "(JSON-RPC 2.0) and paste the server URL above.",
+	"settings.connect.other.streamBefore": "In your client, add a remote MCP server using",
+	"settings.connect.other.verifyBefore":
+		"Verify by listing the available tools and making a read-only",
+	"settings.connect.selectClientPrompt": "Select a client above to see its setup steps.",
+	"settings.connect.serverUrl": "Server URL",
+	"settings.connect.signInMethod": "Sign-in method",
+	"settings.connect.streamableHttp": "Streamable HTTP",
+	"settings.connect.unverifiedWalkthrough":
+		"This walkthrough has not been checked against projektor.",
+	"settings.connect.verifiedBadge": "Verified",
+	"settings.connect.verifyByAskingChatgpt": "Verify by asking ChatGPT to run",
+	"settings.connect.verifyByAskingClaude": "Verify by asking Claude to run",
+	"settings.connect.verifyWith": "Verify with",
+	"settings.connect.chatgpt.step1AddServer": "+ → Add custom MCP server",
+	"settings.connect.chatgpt.step1AfterPlugins": "and select",
+	"settings.connect.chatgpt.step1Before":
+		"In ChatGPT on the web (Business or Enterprise/Edu), open",
+	"settings.connect.chatgpt.step1Plugins": "Plugins",
+	"settings.connect.chatgpt.step2AfterConnection":
+		", choose OAuth, accept the risk warning, and select",
+	"settings.connect.chatgpt.step2BeforeConnection": "Enter a name, put the server URL under",
+	"settings.connect.chatgpt.step2Connection": "Connection",
+	"settings.connect.chatgpt.step2CreatePlugin": "Create as a plugin",
+	"settings.connect.chatgpt.step3AfterCode": "in a new chat to select it.",
+	"settings.connect.chatgpt.step3BeforeCode":
+		"Sign in and approve the consent screen. Review the discovered tools, install the plugin, and type",
+	"settings.connect.chatgpt.step4AfterCode":
+		"and confirm your workspace appears. On Business only admins and owners can create one; older accounts use",
+	"settings.connect.chatgpt.step4SettingsApps": "Settings → Apps → Create",
+	"settings.connect.claudeApp.step1":
+		'Open Settings → Connectors and click "Add custom connector". Paste the server URL and leave the advanced settings empty.',
+	"settings.connect.claudeApp.step2":
+		"Sign in and approve the consent screen. Custom connectors need a paid Claude plan; the connector also works in Claude Desktop.",
+	"settings.connect.claudeCode.oauthAfter": "and follow the sign-in in Claude Code.",
+	"settings.connect.claudeCode.oauthBefore": "Run",
+	"settings.connect.claudeCode.tokenAfter": "in the command's header.",
+	"settings.connect.claudeCode.tokenBefore":
+		"Create a scoped workspace API token on this page (admins only) and replace",
+	"settings.connect.claudeCode.verifyMid": "and a read-only",
+	"settings.connect.codex.oauthAfter": "and approve the sign-in in the browser.",
+	"settings.connect.codex.oauthBefore": "Run",
+	"settings.connect.codex.tokenBefore":
+		"Create a scoped workspace API token on this page (admins only), then export it:",
+	"settings.connect.codex.tokenSendAfter": "as the bearer token; no OAuth sign-in is needed.",
+	"settings.connect.codex.tokenSendBefore": "Codex sends",
+	"settings.connect.codex.verifyBefore": "Verify in the Codex TUI: type",
+	"settings.connect.codex.verifyMid": "to see the server, then make a read-only",
+	"settings.connect.antigravity.authenticate": "Authenticate",
+	"settings.connect.antigravity.oauthAfterMcp": "in Antigravity CLI, select the server marked",
+	"settings.connect.antigravity.oauthAfterNeeded": ", press Enter, and choose",
+	"settings.connect.antigravity.oauthBefore": "Open",
+	"settings.connect.antigravity.step1After": "makes the transport explicit.",
+	"settings.connect.antigravity.step1Before":
+		"Add the remote server with the command above. The URL is auto-detected if it starts with",
+	"settings.connect.antigravity.step1Between": "; ",
+	"settings.connect.antigravity.tokenAfter": "in the header. Alternatively set",
+	"settings.connect.antigravity.tokenAfterUrl": ") and",
+	"settings.connect.antigravity.tokenBefore":
+		"Create a scoped workspace API token on this page (admins only) and replace",
+	"settings.connect.antigravity.tokenIn": "in",
+	"settings.connect.antigravity.tokenOrStart": "(or",
+	"settings.connect.antigravity.tokenUnder": "under",
+	"settings.connect.antigravity.verifyAfterMcp": ", then make a read-only",
 	"settings.connectors.count":
 		"{count, plural, one {# connected application} other {# connected applications}}",
 	"settings.connectors.disconnect": "Disconnect",

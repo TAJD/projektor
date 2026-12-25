@@ -7,58 +7,107 @@ export const settings = {
 	"settings.column.created": "Oluşturuldu",
 	"settings.column.expires": "Bitiş",
 	"settings.column.lastUsed": "Son kullanım",
-	"settings.connect.heading": "Ajanınızı ayarlayın",
-	"settings.connect.intro":
-		"Önce bir istemci seçmeden ajanınızı ayarlayın. Yalnızca doğrulanmış olarak işaretlenen adımlar projektor ile kontrol edilmiştir.",
-	"settings.connect.other.afterCode":
-		"token'ını kabul eder. DCR'yi (henüz) duyurmuyor; bu yüzden yalnızca kendini kaydedebilen bir istemci bunun yerine token kullanmalıdır. Diğer istemciler için kurulum talimatları doğrulanmamıştır.",
-	"settings.connect.other.beforeCode":
-		"Yukarıdaki üç adımı izleyin. Projektor, MCP'yi Streamable HTTP (JSON-RPC 2.0) üzerinden konuşur ve OAuth ile oturum açmayı ya da bir",
-	"settings.connect.other.summary": "Diğer / özel istemci",
-	"settings.connect.scopeNote":
-		"Görebilecekleriniz ve yapabilecekleriniz, çalışma alanı rolünüz ve grup erişiminizle otomatik olarak sınırlandırılır.",
 	"settings.connect.serverUrlFailed":
 		"Sunucu URL'si yüklenemedi. Bağlantınızı kontrol edip yeniden deneyin.",
 	"settings.connect.serverUrlLoading": "Sunucu URL'si yükleniyor…",
-	"settings.connect.step1Body":
-		"İstemcinizde uzak bir MCP sunucusu ekleyin ve URL'yi yapıştırın. Taşıma türü sorulursa Streamable HTTP seçin.",
-	"settings.connect.step1Label": "MCP sunucu URL'sini kopyalayın.",
-	"settings.connect.step2After": "olarak istemcinizin gizli veya başlık ayarlarında gönderin.",
-	"settings.connect.step2Before":
-		"İstemciniz OAuth'u destekliyorsa istendiğinde oturum açın ve istediği izinleri gözden geçirin. Bunun yerine özel yetkilendirme başlıklarını destekliyorsa bu sayfada kapsamlı bir çalışma alanı API token'ı oluşturun (yalnızca yöneticiler) ve bunu",
-	"settings.connect.step2Label": "Nasıl oturum açacağınızı seçin.",
-	"settings.connect.step3After":
-		" gibi salt okunur bir çağrı yapın. Amaçladığınız çalışma alanının görünür olduğunu doğrulayın.",
-	"settings.connect.step3Before": "Kullanılabilir araçları listeleyin ve",
-	"settings.connect.step3Label": "Bağlantıyı kontrol edin.",
-	"settings.connect.verified.chatgptAddServer": "+ → Add custom MCP server",
-	"settings.connect.verified.chatgptAfterCode": "yazın. Eski hesaplarda akış",
-	"settings.connect.verified.chatgptAfterSettings":
-		" şeklindedir. Business'ta yalnızca yöneticiler ve sahipler oluşturabilir; Enterprise/Edu yöneticileri bunu RBAC ile devredebilir.",
-	"settings.connect.verified.chatgptBeforeCode":
-		" seçin ve keşfedilen araçları inceleyin. Eklentiyi yükleyin ve yeni bir sohbette seçmek için",
-	"settings.connect.verified.chatgptBeforeConnection": " seçin. Bir ad girin, sunucu URL'sini",
-	"settings.connect.verified.chatgptBeforeCreate":
-		" altına koyun ve OAuth'u seçin — ChatGPT kendini bir Client ID Metadata Document (CIMD) ile tanımlar. Risk uyarısını kabul edin,",
-	"settings.connect.verified.chatgptBeforePlugins": "web'de Business veya Enterprise/Edu hesabında",
-	"settings.connect.verified.chatgptBetweenPlugins": "öğesini açın ve",
-	"settings.connect.verified.chatgptConnection": "Connection",
-	"settings.connect.verified.chatgptCreatePlugin": "Create as a plugin",
-	"settings.connect.verified.chatgptLabel": "ChatGPT:",
-	"settings.connect.verified.chatgptPlugins": "Plugins",
-	"settings.connect.verified.chatgptSettingsApps": "Settings → Apps → Create",
-	"settings.connect.verified.claudeAppBody":
-		"Settings → Connectors yolunu açın, \"Add custom connector\" öğesine tıklayın, URL'yi yapıştırın ve gelişmiş ayarları boş bırakın, ardından oturum açıp izin ekranını onaylayın. Özel bağlayıcılar ücretli bir Claude planı gerektirir; bağlayıcı Claude Desktop'ta da çalışır.",
-	"settings.connect.verified.claudeAppLabel": "Claude uygulaması:",
-	"settings.connect.verified.claudeCodeAfter": " ekleyin.",
-	"settings.connect.verified.claudeCodeLabel": "Claude Code:",
-	"settings.connect.verified.claudeCodeRun": "şu komutu çalıştırın",
-	"settings.connect.verified.claudeCodeSignIn":
-		"çalıştırın ve oturum açmayı izleyin. Token ile kullanmak için",
-	"settings.connect.verified.claudeCodeThenRun": ", ardından",
-	"settings.connect.verified.note":
-		"Bu üç adım projektor ile kontrol edilmiştir. Diğer her şey yukarıdaki üç adımı izler.",
-	"settings.connect.verified.summary": "Claude uygulaması, Claude Code ve ChatGPT (doğrulandı)",
+	"settings.connect.addServerWithCommand": "Sunucuyu yukarıdaki komutla ekleyin.",
+	"settings.connect.andConfirmWorkspace":
+		"çalıştırmasını isteyin ve çalışma alanınızın göründüğünü onaylayın.",
+	"settings.connect.apiToken": "API token'ı",
+	"settings.connect.call": "çağrısı yapın.",
+	"settings.connect.callConfirm": "çağrısı yapın; çalışma alanınızın göründüğünü onaylayın.",
+	"settings.connect.client.antigravityCli": "Antigravity CLI",
+	"settings.connect.client.chatgpt": "ChatGPT",
+	"settings.connect.client.claudeApp": "Claude uygulaması",
+	"settings.connect.client.claudeCode": "Claude Code",
+	"settings.connect.client.codexCli": "Codex CLI",
+	"settings.connect.client.other": "Diğer / özel",
+	"settings.connect.clientIntro":
+		"Kesin kurulum adımlarını, oturum açma seçeneklerini ve kopyalanabilir komutu veya sunucu URL'sini görmek için bir istemci seçin. Yalnızca doğrulanmış olarak işaretlenen adımlar projektor ile kontrol edilmiştir.",
+	"settings.connect.clientQuestion": "Hangi istemciyi kullanıyorsunuz?",
+	"settings.connect.command": "Komut",
+	"settings.connect.copyCommand": "Komutu kopyala",
+	"settings.connect.copyServerUrl": "Sunucu URL'sini kopyala",
+	"settings.connect.dcrNote":
+		"Projektor, bir istemcinin sunucuya kendini kaydedip bir istemci kimliği almasını sağlayan OAuth adımı olan Dinamik İstemci Kaydı'nı (DCR) desteklemiyor; bu nedenle yalnızca kendini kaydedebilen bir istemci bunun yerine token kullanmalıdır.",
+	"settings.connect.group.antigravity": "Antigravity",
+	"settings.connect.group.chatgptCodex": "ChatGPT ve Codex",
+	"settings.connect.group.claude": "Claude ve Claude Code",
+	"settings.connect.group.others": "Diğerleri / özel",
+	"settings.connect.notVerifiedBadge": "Doğrulanmadı",
+	"settings.connect.oauth": "OAuth",
+	"settings.connect.other.chooseOauth":
+		"OAuth'u seçin ve oturum açmayı tamamlayın; istediği izinleri gözden geçirin.",
+	"settings.connect.other.createToken":
+		"Bu sayfada kapsamlı bir çalışma alanı API token'ı oluşturun (yalnızca yöneticiler).",
+	"settings.connect.other.sendTokenAfter":
+		"biçiminde, istemcinizin özel başlığında veya gizli ayarında gönderin.",
+	"settings.connect.other.sendTokenBefore": "Token'ı",
+	"settings.connect.other.streamAfter":
+		"(JSON-RPC 2.0) seçin ve yukarıdaki sunucu URL'sini yapıştırın.",
+	"settings.connect.other.streamBefore": "İstemcinizde uzak bir MCP sunucusu eklemek için",
+	"settings.connect.other.verifyBefore": "Kullanılabilir araçları listeleyip salt okunur bir",
+	"settings.connect.selectClientPrompt":
+		"Kurulum adımlarını görmek için yukarıdan bir istemci seçin.",
+	"settings.connect.serverUrl": "Sunucu URL'si",
+	"settings.connect.signInMethod": "Oturum açma yöntemi",
+	"settings.connect.streamableHttp": "Streamable HTTP",
+	"settings.connect.unverifiedWalkthrough": "Bu adımlar projektor ile kontrol edilmemiştir.",
+	"settings.connect.verifiedBadge": "Doğrulandı",
+	"settings.connect.verifyByAskingChatgpt": "Doğrulamak için ChatGPT'den",
+	"settings.connect.verifyByAskingClaude": "Doğrulamak için Claude'dan",
+	"settings.connect.verifyWith": "Doğrulamak için",
+	"settings.connect.chatgpt.step1AddServer": "+ → Add custom MCP server",
+	"settings.connect.chatgpt.step1AfterPlugins": "bölümünü açın ve şu seçeneği seçin:",
+	"settings.connect.chatgpt.step1Before": "ChatGPT web sürümünde (Business veya Enterprise/Edu),",
+	"settings.connect.chatgpt.step1Plugins": "Plugins",
+	"settings.connect.chatgpt.step2AfterConnection":
+		" altına koyun, OAuth'u seçin, risk uyarısını kabul edin ve şunu seçin:",
+	"settings.connect.chatgpt.step2BeforeConnection": "Bir ad girin, sunucu URL'sini",
+	"settings.connect.chatgpt.step2Connection": "Connection",
+	"settings.connect.chatgpt.step2CreatePlugin": "Create as a plugin",
+	"settings.connect.chatgpt.step3AfterCode": "yazın.",
+	"settings.connect.chatgpt.step3BeforeCode":
+		"Oturum açın ve izin ekranını onaylayın. Keşfedilen araçları inceleyin, eklentiyi yükleyin ve yeni bir sohbette seçmek için",
+	"settings.connect.chatgpt.step4AfterCode":
+		"çalıştırmasını isteyin ve çalışma alanınızın göründüğünü onaylayın. Business'ta yalnızca yöneticiler ve sahipler oluşturabilir; eski hesaplar şunu kullanır:",
+	"settings.connect.chatgpt.step4SettingsApps": "Settings → Apps → Create",
+	"settings.connect.claudeApp.step1":
+		"Settings → Connectors yolunu açın ve “Add custom connector” öğesine tıklayın. Sunucu URL'sini yapıştırın ve gelişmiş ayarları boş bırakın.",
+	"settings.connect.claudeApp.step2":
+		"Oturum açın ve izin ekranını onaylayın. Özel bağlayıcılar ücretli bir Claude planı gerektirir; bağlayıcı Claude Desktop'ta da çalışır.",
+	"settings.connect.claudeCode.oauthAfter": "komutunu çalıştırın ve oturum açmayı tamamlayın.",
+	"settings.connect.claudeCode.oauthBefore": "Claude Code'da oturum açmak için",
+	"settings.connect.claudeCode.tokenAfter": "yerine koyun.",
+	"settings.connect.claudeCode.tokenBefore":
+		"Bu sayfada kapsamlı bir çalışma alanı API token'ı oluşturun (yalnızca yöneticiler) ve komutun başlığındaki",
+	"settings.connect.claudeCode.verifyMid": "ve salt okunur bir",
+	"settings.connect.codex.oauthAfter":
+		"komutunu çalıştırın ve tarayıcıdaki oturum açmayı onaylayın.",
+	"settings.connect.codex.oauthBefore": "Codex'te oturum açmak için",
+	"settings.connect.codex.tokenBefore":
+		"Bu sayfada kapsamlı bir çalışma alanı API token'ı oluşturun (yalnızca yöneticiler), ardından bunu dışa aktarın:",
+	"settings.connect.codex.tokenSendAfter":
+		"değerini bearer token olarak gönderir; OAuth ile oturum açmaya gerek yoktur.",
+	"settings.connect.codex.tokenSendBefore": "Codex,",
+	"settings.connect.codex.verifyBefore": "Codex TUI'de doğrulamak için",
+	"settings.connect.codex.verifyMid": "yazarak sunucuyu görün, ardından salt okunur bir",
+	"settings.connect.antigravity.authenticate": "Authenticate",
+	"settings.connect.antigravity.oauthAfterMcp":
+		"komutunu açın, şu şekilde işaretlenmiş sunucuyu seçin:",
+	"settings.connect.antigravity.oauthAfterNeeded": ", Enter'a basın ve şunu seçin:",
+	"settings.connect.antigravity.oauthBefore": "Antigravity CLI'da",
+	"settings.connect.antigravity.step1After": "taşıma türünü açıkça belirtir.",
+	"settings.connect.antigravity.step1Before": "Uzak sunucuyu yukarıdaki komutla ekleyin. URL,",
+	"settings.connect.antigravity.step1Between": " ile başlıyorsa otomatik algılanır; ",
+	"settings.connect.antigravity.tokenAfter": "yerine koyun. Alternatif olarak",
+	"settings.connect.antigravity.tokenAfterUrl": ") ve",
+	"settings.connect.antigravity.tokenBefore":
+		"Bu sayfada kapsamlı bir çalışma alanı API token'ı oluşturun (yalnızca yöneticiler) ve başlıktaki",
+	"settings.connect.antigravity.tokenIn": "altında şu dosyada ayarlayın:",
+	"settings.connect.antigravity.tokenOrStart": "(veya",
+	"settings.connect.antigravity.tokenUnder": "değerini",
+	"settings.connect.antigravity.verifyAfterMcp": " komutlarını kullanın, ardından salt okunur bir",
 	"settings.connectors.count": "{count, plural, one {# bağlı uygulama} other {# bağlı uygulama}}",
 	"settings.connectors.disconnect": "Bağlantıyı kes",
 	"settings.connectors.disconnectConfirm":

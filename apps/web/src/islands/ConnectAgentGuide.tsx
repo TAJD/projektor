@@ -1,4 +1,5 @@
 import { useEffect, useState } from "preact/hooks";
+import { type MessageKey, t } from "../i18n";
 import { apiFetch } from "../utils/api-client";
 import { resolveWorkspaceSlug } from "../utils/workspace";
 import { Badge } from "./ui/Badge";
@@ -18,46 +19,72 @@ type ClientId = "chatgpt" | "codex" | "claude-app" | "claude-code" | "antigravit
 type AuthMethod = "oauth" | "token";
 
 interface ClientDefinition {
-	name: string;
+	nameKey: MessageKey;
 	verified: boolean;
 	authMethods: AuthMethod[];
 	copyKind: "url" | "command";
 }
 
 const CLIENTS: Record<ClientId, ClientDefinition> = {
-	chatgpt: { name: "ChatGPT", verified: true, authMethods: ["oauth"], copyKind: "url" },
+	chatgpt: {
+		nameKey: "settings.connect.client.chatgpt",
+		verified: true,
+		authMethods: ["oauth"],
+		copyKind: "url",
+	},
 	codex: {
-		name: "Codex CLI",
+		nameKey: "settings.connect.client.codexCli",
 		verified: false,
 		authMethods: ["oauth", "token"],
 		copyKind: "command",
 	},
-	"claude-app": { name: "Claude app", verified: true, authMethods: ["oauth"], copyKind: "url" },
+	"claude-app": {
+		nameKey: "settings.connect.client.claudeApp",
+		verified: true,
+		authMethods: ["oauth"],
+		copyKind: "url",
+	},
 	"claude-code": {
-		name: "Claude Code",
+		nameKey: "settings.connect.client.claudeCode",
 		verified: true,
 		authMethods: ["oauth", "token"],
 		copyKind: "command",
 	},
 	antigravity: {
-		name: "Antigravity CLI",
+		nameKey: "settings.connect.client.antigravityCli",
 		verified: false,
 		authMethods: ["oauth", "token"],
 		copyKind: "command",
 	},
 	other: {
-		name: "Other / custom",
+		nameKey: "settings.connect.client.other",
 		verified: false,
 		authMethods: ["oauth", "token"],
 		copyKind: "url",
 	},
 };
 
-const CLIENT_GROUPS: { id: string; label: string; clients: ClientId[] }[] = [
-	{ id: "chatgpt-codex", label: "ChatGPT & Codex", clients: ["chatgpt", "codex"] },
-	{ id: "claude", label: "Claude & Claude Code", clients: ["claude-app", "claude-code"] },
-	{ id: "antigravity", label: "Antigravity", clients: ["antigravity"] },
-	{ id: "others", label: "Others / custom", clients: ["other"] },
+const CLIENT_GROUPS: { id: string; labelKey: MessageKey; clients: ClientId[] }[] = [
+	{
+		id: "chatgpt-codex",
+		labelKey: "settings.connect.group.chatgptCodex",
+		clients: ["chatgpt", "codex"],
+	},
+	{
+		id: "claude",
+		labelKey: "settings.connect.group.claude",
+		clients: ["claude-app", "claude-code"],
+	},
+	{
+		id: "antigravity",
+		labelKey: "settings.connect.group.antigravity",
+		clients: ["antigravity"],
+	},
+	{
+		id: "others",
+		labelKey: "settings.connect.group.others",
+		clients: ["other"],
+	},
 ];
 
 const COPY_TEXT_CLASS =
@@ -93,16 +120,14 @@ function ServerUrl({ failed, onRetry }: { failed: boolean; onRetry: () => void }
 	if (failed) {
 		return (
 			<div class="flex flex-wrap items-center gap-2">
-				<FormError class="m-0">
-					Couldn't load the server URL. Check your connection and try again.
-				</FormError>
+				<FormError class="m-0">{t("settings.connect.serverUrlFailed")}</FormError>
 				<Button variant="outline" onClick={onRetry}>
-					Retry
+					{t("common.retry")}
 				</Button>
 			</div>
 		);
 	}
-	return <p class="m-0 text-sm text-text-muted">Loading server URL…</p>;
+	return <p class="m-0 text-sm text-text-muted">{t("settings.connect.serverUrlLoading")}</p>;
 }
 
 function ClientSteps({ client, auth }: { client: ClientId; auth: AuthMethod }) {
@@ -111,84 +136,86 @@ function ClientSteps({ client, auth }: { client: ClientId; auth: AuthMethod }) {
 			return (
 				<ol class={STEP_LIST_CLASS}>
 					<li>
-						In ChatGPT on the web (Business or Enterprise/Edu), open <strong>Plugins</strong> and
-						select <strong>+ → Add custom MCP server</strong>.
+						{t("settings.connect.chatgpt.step1Before")}{" "}
+						<strong>{t("settings.connect.chatgpt.step1Plugins")}</strong>{" "}
+						{t("settings.connect.chatgpt.step1AfterPlugins")}{" "}
+						<strong>{t("settings.connect.chatgpt.step1AddServer")}</strong>.
 					</li>
 					<li>
-						Enter a name, put the server URL under <strong>Connection</strong>, choose OAuth, accept
-						the risk warning, and select <strong>Create as a plugin</strong>.
+						{t("settings.connect.chatgpt.step2BeforeConnection")}{" "}
+						<strong>{t("settings.connect.chatgpt.step2Connection")}</strong>
+						{t("settings.connect.chatgpt.step2AfterConnection")}{" "}
+						<strong>{t("settings.connect.chatgpt.step2CreatePlugin")}</strong>.
 					</li>
 					<li>
-						Sign in and approve the consent screen. Review the discovered tools, install the plugin,
-						and type <code>@</code> in a new chat to select it.
+						{t("settings.connect.chatgpt.step3BeforeCode")} <code>@</code>{" "}
+						{t("settings.connect.chatgpt.step3AfterCode")}
 					</li>
 					<li>
-						Verify by asking ChatGPT to run <code>list_workspaces</code> and confirm your workspace
-						appears. On Business only admins and owners can create one; older accounts use{" "}
-						<strong>Settings → Apps → Create</strong>.
+						{t("settings.connect.verifyByAskingChatgpt")} <code>list_workspaces</code>{" "}
+						{t("settings.connect.chatgpt.step4AfterCode")}{" "}
+						<strong>{t("settings.connect.chatgpt.step4SettingsApps")}</strong>.
 					</li>
 				</ol>
 			);
 		case "claude-app":
 			return (
 				<ol class={STEP_LIST_CLASS}>
+					<li>{t("settings.connect.claudeApp.step1")}</li>
+					<li>{t("settings.connect.claudeApp.step2")}</li>
 					<li>
-						Open Settings → Connectors and click "Add custom connector". Paste the server URL and
-						leave the advanced settings empty.
-					</li>
-					<li>
-						Sign in and approve the consent screen. Custom connectors need a paid Claude plan; the
-						connector also works in Claude Desktop.
-					</li>
-					<li>
-						Verify by asking Claude to run <code>list_workspaces</code> and confirm your workspace
-						appears.
+						{t("settings.connect.verifyByAskingClaude")} <code>list_workspaces</code>{" "}
+						{t("settings.connect.andConfirmWorkspace")}
 					</li>
 				</ol>
 			);
 		case "claude-code":
 			return (
 				<ol class={STEP_LIST_CLASS}>
-					<li>Add the server with the command above.</li>
+					<li>{t("settings.connect.addServerWithCommand")}</li>
 					{auth === "token" ? (
 						<li>
-							Create a scoped workspace API token on this page (admins only) and replace{" "}
-							<code>&lt;token&gt;</code> in the command's header.
+							{t("settings.connect.claudeCode.tokenBefore")} <code>&lt;token&gt;</code>{" "}
+							{t("settings.connect.claudeCode.tokenAfter")}
 						</li>
 					) : (
 						<li>
-							Run <code>/mcp</code> and follow the sign-in in Claude Code.
+							{t("settings.connect.claudeCode.oauthBefore")} <code>/mcp</code>{" "}
+							{t("settings.connect.claudeCode.oauthAfter")}
 						</li>
 					)}
 					<li>
-						Verify with <code>/mcp</code> and a read-only <code>list_workspaces</code> call; confirm
-						your workspace appears.
+						{t("settings.connect.verifyWith")} <code>/mcp</code>{" "}
+						{t("settings.connect.claudeCode.verifyMid")} <code>list_workspaces</code>{" "}
+						{t("settings.connect.callConfirm")}
 					</li>
 				</ol>
 			);
 		case "codex":
 			return (
 				<ol class={STEP_LIST_CLASS}>
-					<li>Add the server with the command above.</li>
+					<li>{t("settings.connect.addServerWithCommand")}</li>
 					{auth === "token" ? (
 						<>
 							<li>
-								Create a scoped workspace API token on this page (admins only), then export it:{" "}
+								{t("settings.connect.codex.tokenBefore")}{" "}
 								<code>export PROJEKTOR_TOKEN="&lt;token&gt;"</code>.
 							</li>
 							<li>
-								Codex sends <code>PROJEKTOR_TOKEN</code> as the bearer token; no OAuth sign-in is
-								needed.
+								{t("settings.connect.codex.tokenSendBefore")} <code>PROJEKTOR_TOKEN</code>{" "}
+								{t("settings.connect.codex.tokenSendAfter")}
 							</li>
 						</>
 					) : (
 						<li>
-							Run <code>codex mcp login projektor</code> and approve the sign-in in the browser.
+							{t("settings.connect.codex.oauthBefore")} <code>codex mcp login projektor</code>{" "}
+							{t("settings.connect.codex.oauthAfter")}
 						</li>
 					)}
 					<li>
-						Verify in the Codex TUI: type <code>/mcp</code> to see the server, then make a read-only{" "}
-						<code>list_workspaces</code> call.
+						{t("settings.connect.codex.verifyBefore")} <code>/mcp</code>{" "}
+						{t("settings.connect.codex.verifyMid")} <code>list_workspaces</code>{" "}
+						{t("settings.connect.call")}
 					</li>
 				</ol>
 			);
@@ -196,25 +223,33 @@ function ClientSteps({ client, auth }: { client: ClientId; auth: AuthMethod }) {
 			return (
 				<ol class={STEP_LIST_CLASS}>
 					<li>
-						Add the remote server with the command above. The URL is auto-detected if it starts with{" "}
-						<code>http(s)</code>; <code>--type http</code> makes the transport explicit.
+						{t("settings.connect.antigravity.step1Before")} <code>http(s)</code>
+						{t("settings.connect.antigravity.step1Between")}
+						<code>--type http</code> {t("settings.connect.antigravity.step1After")}
 					</li>
 					{auth === "token" ? (
 						<li>
-							Create a scoped workspace API token on this page (admins only) and replace{" "}
-							<code>&lt;token&gt;</code> in the header. Alternatively set <code>serverUrl</code> (or{" "}
-							<code>url</code>) and <code>headers</code> under <code>mcpServers.&lt;name&gt;</code>{" "}
-							in <code>~/.gemini/config/mcp_config.json</code>.
+							{t("settings.connect.antigravity.tokenBefore")} <code>&lt;token&gt;</code>{" "}
+							{t("settings.connect.antigravity.tokenAfter")} <code>serverUrl</code>{" "}
+							{t("settings.connect.antigravity.tokenOrStart")} <code>url</code>
+							{t("settings.connect.antigravity.tokenAfterUrl")} <code>headers</code>{" "}
+							{t("settings.connect.antigravity.tokenUnder")} <code>mcpServers.&lt;name&gt;</code>{" "}
+							{t("settings.connect.antigravity.tokenIn")}{" "}
+							<code>~/.gemini/config/mcp_config.json</code>.
 						</li>
 					) : (
 						<li>
-							Open <code>/mcp</code> in Antigravity CLI, select the server marked{" "}
-							<code>[Auth Needed]</code>, press Enter, and choose <strong>Authenticate</strong>.
+							{t("settings.connect.antigravity.oauthBefore")} <code>/mcp</code>{" "}
+							{t("settings.connect.antigravity.oauthAfterMcp")} <code>[Auth Needed]</code>
+							{t("settings.connect.antigravity.oauthAfterNeeded")}{" "}
+							<strong>{t("settings.connect.antigravity.authenticate")}</strong>.
 						</li>
 					)}
 					<li>
-						Verify with <code>agy mcp list</code> or <code>/mcp</code>, then make a read-only{" "}
-						<code>list_workspaces</code> call.
+						{t("settings.connect.verifyWith")} <code>agy mcp list</code> {t("common.or")}{" "}
+						<code>/mcp</code>
+						{t("settings.connect.antigravity.verifyAfterMcp")} <code>list_workspaces</code>{" "}
+						{t("settings.connect.call")}
 					</li>
 				</ol>
 			);
@@ -223,28 +258,31 @@ function ClientSteps({ client, auth }: { client: ClientId; auth: AuthMethod }) {
 				<ol class={STEP_LIST_CLASS}>
 					{auth === "token" ? (
 						<>
-							<li>Create a scoped workspace API token on this page (admins only).</li>
+							<li>{t("settings.connect.other.createToken")}</li>
 							<li>
-								In your client, add a remote MCP server using <strong>Streamable HTTP</strong>{" "}
-								(JSON-RPC 2.0) and paste the server URL above.
+								{t("settings.connect.other.streamBefore")}{" "}
+								<strong>{t("settings.connect.streamableHttp")}</strong>{" "}
+								{t("settings.connect.other.streamAfter")}
 							</li>
 							<li>
-								Send the token as <code>Authorization: Bearer &lt;token&gt;</code> in your client's
-								custom header or secret setting.
+								{t("settings.connect.other.sendTokenBefore")}{" "}
+								<code>Authorization: Bearer &lt;token&gt;</code>{" "}
+								{t("settings.connect.other.sendTokenAfter")}
 							</li>
 						</>
 					) : (
 						<>
 							<li>
-								In your client, add a remote MCP server using <strong>Streamable HTTP</strong>{" "}
-								(JSON-RPC 2.0) and paste the server URL above.
+								{t("settings.connect.other.streamBefore")}{" "}
+								<strong>{t("settings.connect.streamableHttp")}</strong>{" "}
+								{t("settings.connect.other.streamAfter")}
 							</li>
-							<li>Choose OAuth and complete the sign-in; review the permissions it requests.</li>
+							<li>{t("settings.connect.other.chooseOauth")}</li>
 						</>
 					)}
 					<li>
-						Verify by listing the available tools and making a read-only{" "}
-						<code>list_workspaces</code> call; confirm your workspace appears.
+						{t("settings.connect.other.verifyBefore")} <code>list_workspaces</code>{" "}
+						{t("settings.connect.callConfirm")}
 					</li>
 				</ol>
 			);
@@ -254,13 +292,7 @@ function ClientSteps({ client, auth }: { client: ClientId; auth: AuthMethod }) {
 }
 
 function DcrNote() {
-	return (
-		<p class={OPTIONAL_TEXT_CLASS}>
-			Projektor does not support Dynamic Client Registration (DCR), the OAuth step where a client
-			signs itself up with the server to get a client ID, so a client that can only register itself
-			should use a token instead.
-		</p>
-	);
+	return <p class={OPTIONAL_TEXT_CLASS}>{t("settings.connect.dcrNote")}</p>;
 }
 
 function ClientPanel({
@@ -291,7 +323,7 @@ function ClientPanel({
 		>
 			<div class="flex flex-wrap items-center gap-2">
 				<h3 id="connect-agent-selected-client" class="m-0 text-sm font-semibold text-text-base">
-					{definition.name}
+					{t(definition.nameKey)}
 				</h3>
 				<Badge
 					class={
@@ -300,14 +332,18 @@ function ClientPanel({
 							: "badge-pill bg-warning-bg text-text-base border border-warning-border"
 					}
 				>
-					{definition.verified ? "Verified" : "Not verified"}
+					{t(
+						definition.verified
+							? "settings.connect.verifiedBadge"
+							: "settings.connect.notVerifiedBadge"
+					)}
 				</Badge>
 			</div>
 			<div class="mt-3">
 				{supportsToken ? (
 					<fieldset class="m-0 border-0 p-0">
 						<legend class="p-0 text-xs font-semibold uppercase tracking-wider text-text-muted">
-							Sign-in method
+							{t("settings.connect.signInMethod")}
 						</legend>
 						<div class="mt-1 flex flex-wrap gap-2">
 							{(["oauth", "token"] as const).map((method) => {
@@ -324,7 +360,9 @@ function ClientPanel({
 											checked={selected}
 											onChange={() => onAuthChange(method)}
 										/>
-										{method === "oauth" ? "OAuth" : "API token"}
+										{method === "oauth"
+											? t("settings.connect.oauth")
+											: t("settings.connect.apiToken")}
 									</label>
 								);
 							})}
@@ -332,7 +370,8 @@ function ClientPanel({
 					</fieldset>
 				) : (
 					<p class="m-0 text-sm text-text-base">
-						<span class="font-semibold">Sign-in method:</span> OAuth
+						<span class="font-semibold">{t("settings.connect.signInMethod")}:</span>{" "}
+						{t("settings.connect.oauth")}
 					</p>
 				)}
 			</div>
@@ -340,27 +379,29 @@ function ClientPanel({
 				{mcpUrl && copyText ? (
 					<>
 						<p class="m-0 mb-1 text-xs font-semibold uppercase tracking-wider text-text-muted">
-							{isCommand ? "Command" : "Server URL"}
+							{t(isCommand ? "settings.connect.command" : "settings.connect.serverUrl")}
 						</p>
 						<div class="flex flex-col gap-2 sm:flex-row sm:items-start">
 							<code class={COPY_TEXT_CLASS}>{copyText}</code>
 							<CopyButton
 								key={`${client}-${effectiveAuth}-${mcpUrl}`}
 								text={copyText}
-								label={isCommand ? "Copy command" : "Copy server URL"}
+								label={t(
+									isCommand ? "settings.connect.copyCommand" : "settings.connect.copyServerUrl"
+								)}
 							/>
 						</div>
 					</>
 				) : failed ? (
 					<ServerUrl failed={failed} onRetry={onRetry} />
 				) : (
-					<p class="m-0 text-sm text-text-muted">Loading server URL…</p>
+					<p class="m-0 text-sm text-text-muted">{t("settings.connect.serverUrlLoading")}</p>
 				)}
 			</div>
 			<ClientSteps client={client} auth={effectiveAuth} />
 			{client === "other" && <DcrNote />}
 			{!definition.verified && (
-				<p class={OPTIONAL_TEXT_CLASS}>This walkthrough has not been checked against projektor.</p>
+				<p class={OPTIONAL_TEXT_CLASS}>{t("settings.connect.unverifiedWalkthrough")}</p>
 			)}
 		</section>
 	);
@@ -402,17 +443,14 @@ export default function ConnectAgentGuide({ workspaceSlug: propWorkspaceSlug }: 
 		<div class="mb-6 px-5 py-4 bg-surface border border-border rounded-lg">
 			<fieldset class="m-0 border-0 p-0">
 				<legend class="m-0 text-base font-semibold text-text-base">
-					Which client are you using?
+					{t("settings.connect.clientQuestion")}
 				</legend>
-				<p class="m-0 mt-1 text-xs text-text-muted">
-					Pick a client to see its exact setup steps, sign-in options and copyable command or server
-					URL. Only the walkthroughs marked verified have been checked against projektor.
-				</p>
+				<p class="m-0 mt-1 text-xs text-text-muted">{t("settings.connect.clientIntro")}</p>
 				<div class="mt-4 flex flex-col gap-4">
 					{CLIENT_GROUPS.map((group) => (
 						<fieldset key={group.id} class="m-0 border-0 p-0">
 							<legend id={`connect-agent-group-${group.id}`} class={`${GROUP_LABEL_CLASS} p-0`}>
-								{group.label}
+								{t(group.labelKey)}
 							</legend>
 							<div class="mt-2 grid gap-2 sm:grid-cols-2">
 								{group.clients.map((client) => {
@@ -430,7 +468,7 @@ export default function ConnectAgentGuide({ workspaceSlug: propWorkspaceSlug }: 
 												checked={selected}
 												onChange={() => selectClient(client)}
 											/>
-											<span class="font-medium">{definition.name}</span>
+											<span class="font-medium">{t(definition.nameKey)}</span>
 										</label>
 									);
 								})}
@@ -451,9 +489,7 @@ export default function ConnectAgentGuide({ workspaceSlug: propWorkspaceSlug }: 
 				/>
 			) : (
 				<>
-					<p class="m-0 mt-4 text-sm text-text-muted">
-						Select a client above to see its setup steps.
-					</p>
+					<p class="m-0 mt-4 text-sm text-text-muted">{t("settings.connect.selectClientPrompt")}</p>
 					{failed && (
 						<div class="mt-3">
 							<ServerUrl failed={failed} onRetry={() => setAttempt((n) => n + 1)} />

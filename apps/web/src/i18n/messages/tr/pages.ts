@@ -1,6 +1,10 @@
 import type { PagesKey } from "../en/pages";
 
 export const pages = {
+	"pages.auditLog.description":
+		"Bu çalışma alanında erişimi kimin değiştirdiği, en yeniden eskiye.",
+	"pages.auditLog.heading": "Denetim günlüğü",
+	"pages.auditLog.title": "Denetim günlüğü — {brand}",
 	"pages.connectAgent.apiTokens.description":
 		"Yukarıdaki bağlayıcı oturum açma akışını kullanamayan ajanlar ve betikler için paylaşılan çalışma alanı token'ları.",
 	"pages.connectAgent.apiTokens.heading": "API token'ları — yalnızca yöneticiler",

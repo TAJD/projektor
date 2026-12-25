@@ -1,4 +1,5 @@
 import { account } from "./account";
+import { auditLog } from "./auditLog";
 import { common } from "./common";
 import { feedback } from "./feedback";
 import { help } from "./help";
@@ -23,6 +24,7 @@ export const en = {
 	...common,
 	...shell,
 	...account,
+	...auditLog,
 	...pages,
 	...help,
 	...shared,
@@ -45,6 +47,7 @@ export const enAreas = {
 	common,
 	shell,
 	account,
+	auditLog,
 	pages,
 	help,
 	shared,
