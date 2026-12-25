@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 import { assigneeInitials } from "../islands/board-utils";
 import {
 	formatDate,
@@ -13,8 +13,10 @@ import { resetLocalesForTests } from "./locales";
 import { resetI18nForTests } from "./runtime";
 
 const TS = 1_700_000_000;
+let languageSpy: MockInstance;
 
 beforeEach(async () => {
+	languageSpy = vi.spyOn(navigator, "language", "get").mockReturnValue("en-US");
 	resetLocalesForTests();
 	resetI18nForTests();
 	await setLocale("tr");
@@ -22,6 +24,7 @@ beforeEach(async () => {
 
 afterEach(() => {
 	vi.useRealTimers();
+	languageSpy.mockRestore();
 	resetLocalesForTests();
 	resetI18nForTests();
 });
@@ -75,6 +78,38 @@ describe("locale-aware date and relative time", () => {
 		expect(formatRelative(TS - 180)).toBe("3m ago");
 		expect(formatShortDate("2026-03-01")).toBe("Mar 1");
 		expect(formatFullDate("2026-03-01")).toBe("Mar 1, 2026");
+	});
+
+	it("uses the browser's regional English locale for timestamps", async () => {
+		await setLocale("en");
+		languageSpy.mockReturnValue("en-GB");
+		const dateOptions = { dateStyle: "short" } as const;
+		const dateTimeOptions = { dateStyle: "short", timeStyle: "medium" } as const;
+
+		expect(formatDate(TS, dateOptions)).toBe(
+			new Date(TS * 1000).toLocaleDateString("en-GB", dateOptions)
+		);
+		expect(formatDateTime(TS, dateTimeOptions)).toBe(
+			new Date(TS * 1000).toLocaleString("en-GB", dateTimeOptions)
+		);
+		expect(formatDateTime(TS, dateTimeOptions)).not.toBe(
+			new Date(TS * 1000).toLocaleString("en-US", dateTimeOptions)
+		);
+	});
+
+	it("uses the selected language when the browser language differs", async () => {
+		await setLocale("en");
+		languageSpy.mockReturnValue("de-DE");
+		const options = { dateStyle: "short" } as const;
+
+		expect(formatDateTime(TS, options)).toBe(new Date(TS * 1000).toLocaleString("en", options));
+	});
+
+	it("keeps the browser region when it matches the selected non-English language", async () => {
+		languageSpy.mockReturnValue("tr-TR");
+		const options = { dateStyle: "short" } as const;
+
+		expect(formatDateTime(TS, options)).toBe(new Date(TS * 1000).toLocaleString("tr-TR", options));
 	});
 });
 

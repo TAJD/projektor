@@ -5,12 +5,27 @@
 // for a value that is deliberately fixed to a locale.
 import { formattingLocale, t } from "../i18n";
 
+/**
+ * Timestamps keep the browser's regional variant when its language matches the
+ * selected interface language (for example en-GB while English is selected),
+ * and otherwise use the selected language. Day-only dates keep using the
+ * selected language directly.
+ */
+function timestampLocale(): string {
+	const selected = formattingLocale();
+	if (typeof navigator === "undefined") return selected;
+	const browser = navigator.language;
+	if (!browser) return selected;
+	const languageOf = (tag: string) => tag.split("-")[0]?.toLowerCase() ?? "";
+	return languageOf(browser) === languageOf(selected) ? browser : selected;
+}
+
 export function formatDate(
 	ts: number,
 	localeOrOptions?: string | Intl.DateTimeFormatOptions,
 	options?: Intl.DateTimeFormatOptions
 ): string {
-	const locale = typeof localeOrOptions === "string" ? localeOrOptions : formattingLocale();
+	const locale = typeof localeOrOptions === "string" ? localeOrOptions : timestampLocale();
 	const formatOptions = typeof localeOrOptions === "string" ? options : localeOrOptions;
 	return new Date(ts * 1000).toLocaleDateString(locale, formatOptions);
 }
@@ -20,7 +35,7 @@ export function formatDateTime(
 	options?: Intl.DateTimeFormatOptions,
 	locale?: string
 ): string {
-	return new Date(ts * 1000).toLocaleString(locale ?? formattingLocale(), options);
+	return new Date(ts * 1000).toLocaleString(locale ?? timestampLocale(), options);
 }
 
 export function formatRelative(unixSeconds: number): string {
