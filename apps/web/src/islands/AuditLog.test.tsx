@@ -1,5 +1,8 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/preact";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { setLocale } from "../i18n/client";
+import { resetLocalesForTests } from "../i18n/locales";
+import { resetI18nForTests } from "../i18n/runtime";
 import { __resetApiFetchStateForTests } from "../utils/api-client";
 import AuditLog from "./AuditLog";
 import { AuditLogNavLink } from "./AuditLogNavLink";
@@ -587,5 +590,57 @@ describe("AuditLogNavLink", () => {
 		await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled());
 		await new Promise((resolve) => setTimeout(resolve, 0));
 		expect(container.innerHTML).toBe("");
+	});
+});
+
+describe("AuditLog — language changes", () => {
+	afterEach(() => {
+		localStorage.clear();
+		resetLocalesForTests();
+		resetI18nForTests();
+		document.documentElement.removeAttribute("lang");
+	});
+
+	it("renders entries, labels and feedback in Turkish, then updates in place", async () => {
+		await setLocale("tr");
+		const emails = { sam: "sam@one.example", alex: "alex@example.com" };
+		const member = entry({ id: "a2", diff: { role: "member" }, emails });
+		const credential = entry({ id: "c1", ...onCredential("created", app()) });
+		mockApi(ok([member, credential]));
+		page();
+
+		await screen.findByRole("list");
+		expect(rows()).toEqual([
+			"Sam, Alex adlı kişiyi member rolüyle ekledi",
+			"Sam, claude.ai uygulamasını bağladı (okuma ve yazma)",
+		]);
+		expect(screen.getByText("Yapan: sam@one.example")).toBeTruthy();
+		expect(screen.getByText("Etkilenen: alex@example.com")).toBeTruthy();
+		expect(screen.getByRole("combobox", { name: "Değişiklik türü" })).toBeTruthy();
+		expect(screen.getByText(/Kayıtlar 90 gün saklanır\./)).toBeTruthy();
+
+		await setLocale("en");
+		await screen.findByText("Sam added Alex as member");
+		expect(screen.getByText("Sam connected the app claude.ai (read and write)")).toBeTruthy();
+		expect(screen.getByText("By sam@one.example")).toBeTruthy();
+	});
+
+	it("localizes the navigation link", async () => {
+		await setLocale("tr");
+		mockApi({ status: 200, body: { currentUserRole: "owner" } });
+		render(<AuditLogNavLink workspaceSlug="acme" />);
+
+		const link = await screen.findByRole("link", { name: "Denetim günlüğü" });
+		expect(link.textContent).toContain("Denetim günlüğü");
+	});
+
+	it("renders every generated entry sentence in Turkish", async () => {
+		await setLocale("tr");
+		for (const [name, over, english] of SHAPES) {
+			const localized = describeEntry(entry(over)).text;
+			expect(localized, name).not.toBe(english);
+			expect(localized, name).not.toMatch(/\{[a-zA-Z][a-zA-Z0-9]*\}/);
+			expect(localized, name).not.toContain("undefined");
+		}
 	});
 });
