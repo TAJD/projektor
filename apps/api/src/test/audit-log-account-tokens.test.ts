@@ -93,6 +93,26 @@ describe("creating and revoking a token tied to no workspace", () => {
 		expect(await logged(third.workspace.id, "credential")).toEqual([]);
 	});
 
+	it("writes one row each, in its own workspace only, for a token tied to one", async () => {
+		const first = await workspaceWithOwner();
+		const second = await workspaceWithOwner();
+		const user = first.owner;
+		await seedMember(second.workspace.id, user.id, "member");
+
+		await createUserToken(userCtx(user.id), {
+			name: "bound",
+			scopes: ["read"],
+			workspaceId: first.workspace.id,
+		});
+		const [id] = await tokenIds(user.id);
+		await deleteUserToken(userCtx(user.id), id);
+
+		const rows = await logged(first.workspace.id, "credential");
+		expect(rows.map((r) => r.action)).toEqual(["created", "deleted"]);
+		for (const row of rows) expect(row.diff).not.toHaveProperty("allWorkspaces");
+		expect(await logged(second.workspace.id, "credential")).toEqual([]);
+	});
+
 	it("writes no row for someone in no workspace", async () => {
 		const user = await seedUser(email("loner"));
 		const before = await rowCount();
