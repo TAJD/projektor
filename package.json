@@ -8,6 +8,7 @@
     "deploy": "turbo deploy",
     "lint": "biome check .",
     "check:i18n": "pnpm --filter @projektor/web check:i18n",
+    "i18n:missing": "tsx scripts/report-missing-translations.ts",
     "lint:fix": "biome check --write .",
     "format": "biome format --write .",
     "gen:docs": "pnpm --filter @projektor/api gen:catalog && pnpm --filter @projektor/api gen:workflow-spec && pnpm --filter @projektor/api gen:playbooks && pnpm --filter @projektor/api gen:openapi && tsx scripts/gen-conventions-page.ts && tsx scripts/gen-feedback-example-page.ts",

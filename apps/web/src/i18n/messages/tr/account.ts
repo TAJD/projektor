@@ -22,4 +22,4 @@ export const account = {
 	"account.sidebar.expanded": "Geniş",
 	"account.theme": "Tema",
 	"account.trigger": "Hesap: {name}",
-} satisfies Record<AccountKey, string>;
+} satisfies Partial<Record<AccountKey, string>>;

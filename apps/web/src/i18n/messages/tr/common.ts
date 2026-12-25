@@ -49,4 +49,4 @@ export const common = {
 	"common.view": "Görüntüle",
 	"common.yes": "Evet",
 	"common.you": "Siz",
-} satisfies Record<CommonKey, string>;
+} satisfies Partial<Record<CommonKey, string>>;

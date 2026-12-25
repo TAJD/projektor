@@ -55,4 +55,4 @@ export const ui = {
 	"ui.shareLinkExpiry": "Paylaşım bağlantısı · {expiry}",
 	"ui.tagLimit":
 		"Bir işin en fazla {max, number, integer} etiketi olabilir. Yeni eklemek için birini kaldırın.",
-} satisfies Record<UiKey, string>;
+} satisfies Partial<Record<UiKey, string>>;

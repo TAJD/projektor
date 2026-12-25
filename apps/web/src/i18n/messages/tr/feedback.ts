@@ -121,4 +121,4 @@ export const feedback = {
 	"feedback.table.selectAll": "tümünü seç",
 	"feedback.title": "Geri bildirim",
 	"feedback.token": "Token",
-} satisfies Record<FeedbackKey, string>;
+} satisfies Partial<Record<FeedbackKey, string>>;

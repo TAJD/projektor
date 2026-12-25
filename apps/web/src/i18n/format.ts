@@ -24,6 +24,7 @@ export class MessageFormatError extends Error {
 
 const numberFormats = new Map<string, Intl.NumberFormat>();
 const pluralRules = new Map<string, Intl.PluralRules>();
+const pluralCategoryCache = new Map<string, readonly string[]>();
 
 function numberFormatter(locale: string, options?: Intl.NumberFormatOptions): Intl.NumberFormat {
 	const key = `${locale}|${options ? JSON.stringify(options) : ""}`;
@@ -42,6 +43,15 @@ function pluralRule(locale: string): Intl.PluralRules {
 		pluralRules.set(locale, rules);
 	}
 	return rules;
+}
+
+function requiredPluralCategories(locale: string): readonly string[] {
+	let categories = pluralCategoryCache.get(locale);
+	if (!categories) {
+		categories = pluralRule(locale).resolvedOptions().pluralCategories;
+		pluralCategoryCache.set(locale, categories);
+	}
+	return categories;
 }
 
 function findClosingBrace(input: string, openIndex: number): number {
@@ -117,6 +127,17 @@ function pluralCategory(selector: string): boolean {
 	return PLURAL_CATEGORIES.has(selector);
 }
 
+function assertPluralCategories(name: string, branches: PluralBranch[], locale: string): void {
+	const missing = requiredPluralCategories(locale).filter(
+		(category) => !branches.some((branch) => branch.selector === category)
+	);
+	if (missing.length > 0) {
+		throw new MessageFormatError(
+			`Plural "${name}" for locale ${locale} is missing: ${missing.join(", ")}`
+		);
+	}
+}
+
 function formatPlural(
 	name: string,
 	value: MessageParams[string],
@@ -140,6 +161,7 @@ function formatPlural(
 			`Message for ${name} has no "other" plural branch (locale ${templateLocale})`
 		);
 	}
+	assertPluralCategories(name, branches, templateLocale);
 	// ICU's offset subtracts from the value for plural-rule selection and for `#`,
 	// but explicit `=N` selectors match the original input value.
 	const exact = branches.find((b) => b.selector === `=${numeric}`);
@@ -251,15 +273,16 @@ function formatTemplate(
 /**
  * Returns every parameter a template reads. Throws on malformed syntax, so it
  * doubles as a catalog validator. Tests use it to compare en/tr placeholder
- * sets and to check that call sites pass the right names.
+ * sets and to check that call sites pass the right names. Passing a locale also
+ * requires each plural to cover every category that locale needs.
  */
-export function messageParameterNames(template: string): string[] {
+export function messageParameterNames(template: string, locale?: string): string[] {
 	const names = new Set<string>();
-	collectParameterNames(template, names);
+	collectParameterNames(template, names, locale);
 	return [...names].sort();
 }
 
-function collectParameterNames(template: string, names: Set<string>): void {
+function collectParameterNames(template: string, names: Set<string>, locale?: string): void {
 	let index = 0;
 	while (index < template.length) {
 		const char = template[index];
@@ -293,8 +316,9 @@ function collectParameterNames(template: string, names: Set<string>): void {
 						if (!pluralCategory(branch.selector)) {
 							throw new MessageFormatError(`Unknown plural selector "${branch.selector}"`);
 						}
-						collectParameterNames(branch.content, names);
+						collectParameterNames(branch.content, names, locale);
 					}
+					if (locale) assertPluralCategories(name, branches, locale);
 				} else if (type === "number") {
 					if (!(rest in NUMBER_STYLES)) {
 						throw new MessageFormatError(`Unknown number style "${rest}"`);

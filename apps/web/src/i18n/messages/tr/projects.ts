@@ -81,4 +81,4 @@ export const projects = {
 	"projects.showArchived": "Arşivlenenleri göster",
 	"projects.tagSettings.loadFailed": "Etiket ayarları yüklenemedi.",
 	"projects.unarchive": "Arşivden çıkar",
-} satisfies Record<ProjectsKey, string>;
+} satisfies Partial<Record<ProjectsKey, string>>;

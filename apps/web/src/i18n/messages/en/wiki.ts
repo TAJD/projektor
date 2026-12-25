@@ -1,7 +1,8 @@
 /** Wiki messages. Keys start with `wiki.`. */
 export const wiki = {
 	"wiki.attachFile": "Attach file",
-	"wiki.attachments": "{count, plural, =0 {Attachments} other {Attachments (#)}}",
+	"wiki.attachments":
+		"{count, plural, =0 {Attachments} one {Attachments (#)} other {Attachments (#)}}",
 	"wiki.childPage": "Child page",
 	"wiki.chooseFile": "Choose file",
 	"wiki.chooseProjectFirst": "Choose a project for this page first.",

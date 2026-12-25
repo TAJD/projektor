@@ -235,4 +235,4 @@ export const planning = {
 	"planning.velocity.loading": "Hız yükleniyor…",
 	"planning.velocity.title": "Hız",
 	"planning.velocity.totalSp": "Toplam SP",
-} satisfies Record<PlanningKey, string>;
+} satisfies Partial<Record<PlanningKey, string>>;

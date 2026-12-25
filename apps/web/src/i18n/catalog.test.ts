@@ -22,9 +22,9 @@ function localeCodeProblem(code: string): string | null {
 }
 
 /**
- * The contract every published catalog has to meet. Kept separate so the
- * product catalogs and the deliberately broken examples below go through the
- * same checks.
+ * The contract every published catalog has to meet. Missing non-English
+ * messages are allowed (they fall back to English); present messages must
+ * still match the English key, syntax, text and parameter contract.
  */
 function catalogProblems(code: string, catalog: MessageCatalog): string[] {
 	const problems: string[] = [];
@@ -33,10 +33,7 @@ function catalogProblems(code: string, catalog: MessageCatalog): string[] {
 
 	const keys = Object.keys(catalog).sort();
 	for (const key of englishKeys) {
-		if (!(key in catalog)) {
-			problems.push(`${code}: missing message ${key}`);
-			continue;
-		}
+		if (!(key in catalog)) continue;
 		const value = catalog[key];
 		if (typeof value !== "string") {
 			problems.push(`${code} ${key}: must be a string`);
@@ -48,7 +45,7 @@ function catalogProblems(code: string, catalog: MessageCatalog): string[] {
 		}
 		let parameters: string[];
 		try {
-			parameters = messageParameterNames(value);
+			parameters = messageParameterNames(value, codeProblem ? undefined : code);
 		} catch (error) {
 			problems.push(`${code} ${key}: ${(error as Error).message}`);
 			continue;
@@ -66,6 +63,10 @@ function catalogProblems(code: string, catalog: MessageCatalog): string[] {
 	return problems;
 }
 
+function missingMessageKeys(catalog: MessageCatalog): string[] {
+	return englishKeys.filter((key) => !(key in catalog));
+}
+
 const catalogs = new Map<string, MessageCatalog>();
 
 beforeAll(async () => {
@@ -76,7 +77,7 @@ beforeAll(async () => {
 
 describe("message catalogs", () => {
 	it.each(productLocales.map((locale) => locale.code))(
-		"meets the English key, text, syntax and parameter contract in %s",
+		"has no invalid, unknown or mismatched messages in %s",
 		(code) => {
 			expect(catalogProblems(code, catalogs.get(code) ?? {})).toEqual([]);
 		}
@@ -105,6 +106,48 @@ describe("message catalogs", () => {
 		expect(catalogProblems("eo", { ...en })).toEqual([]);
 	});
 
+	it("accepts a partial catalog and reports its missing messages separately", () => {
+		const partial: MessageCatalog = { ...en };
+		delete partial["common.close"];
+
+		expect(catalogProblems("eo", partial)).toEqual([]);
+		expect(missingMessageKeys(partial)).toEqual(["common.close"]);
+	});
+
+	it("still rejects unknown, empty, malformed and mismatched entries in partial catalogs", () => {
+		const partial: MessageCatalog = {
+			...en,
+			"common.cancel": "{broken",
+			"common.save": "",
+			"issues.count": "{count, plural, one {# issue} other {# issue for {wrong}}}",
+			"not.a.real.key": "x",
+		};
+		delete partial["common.close"];
+		const text = catalogProblems("eo", partial).join("\n");
+
+		expect(text).toContain("common.save");
+		expect(text).toContain("common.cancel");
+		expect(text).toContain("issues.count");
+		expect(text).toContain("not.a.real.key");
+		expect(text).not.toContain("common.close");
+	});
+
+	it("requires every plural category the catalog language needs", () => {
+		const incomplete: MessageCatalog = {
+			"shared.issueCount": "{count, plural, one {# zadanie} other {# zadania}}",
+		};
+		const complete: MessageCatalog = {
+			"shared.issueCount":
+				"{count, plural, one {# zadanie} few {# zadania} many {# zadań} other {# zadania}}",
+		};
+		const text = catalogProblems("pl", incomplete).join("\n");
+
+		expect(text).toContain("shared.issueCount");
+		expect(text).toContain("few");
+		expect(text).toContain("many");
+		expect(catalogProblems("pl", complete)).toEqual([]);
+	});
+
 	it("gives every area a key prefix and never lets two areas collide", () => {
 		for (const [area, messages] of Object.entries(enAreas)) {
 			for (const key of Object.keys(messages)) {
@@ -125,6 +168,6 @@ describe("message catalogs", () => {
 			0
 		);
 		expect(englishAreaKeyCount).toBe(englishKeys.length);
-		expect(turkishAreaKeyCount).toBe(englishKeys.length);
+		expect(turkishAreaKeyCount).toBeLessThanOrEqual(englishKeys.length);
 	});
 });

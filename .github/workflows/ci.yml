@@ -40,6 +40,8 @@ jobs:
       - name: Lint and formatting (Biome)
         id: lint
         run: pnpm lint
+      - name: Missing translations (informational)
+        run: pnpm i18n:missing
       - name: Untranslated interface text
         id: i18n
         run: pnpm --filter @projektor/web check:i18n

@@ -134,4 +134,4 @@ export const auditLog = {
 	"auditLog.workspace.allowSelf": "{actor}, kendine proje oluşturma izni verdi",
 	"auditLog.workspace.stop": "{actor}, {person} proje oluşturmasını engelledi",
 	"auditLog.workspace.stopSelf": "{actor}, kendisinin proje oluşturmasını engelledi",
-} satisfies Record<AuditLogKey, string>;
+} satisfies Partial<Record<AuditLogKey, string>>;

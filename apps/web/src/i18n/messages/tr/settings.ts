@@ -263,4 +263,4 @@ export const settings = {
 		"{name} token'ı iptal edilsin mi? Onu kullanan her şey çalışmayı durdurur.",
 	"settings.tokens.revokeTitle": "Token iptal edilsin mi?",
 	"settings.tokens.scopeFullAccess": "Tam erişim (*)",
-} satisfies Record<SettingsKey, string>;
+} satisfies Partial<Record<SettingsKey, string>>;

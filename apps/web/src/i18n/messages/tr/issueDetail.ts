@@ -7,7 +7,7 @@ export const issueDetail = {
 	"issueDetail.addUrl": "URL ekle",
 	"issueDetail.adding": "Ekleniyor…",
 	"issueDetail.attachFile": "Dosya ekle",
-	"issueDetail.attachments": "{count, plural, =0 {Ekler} other {Ekler (#)}}",
+	"issueDetail.attachments": "{count, plural, =0 {Ekler} one {Ekler (#)} other {Ekler (#)}}",
 	"issueDetail.attribution.agent": "Ajan",
 	"issueDetail.attribution.onBehalfOf": "· {name} adına",
 	"issueDetail.blockedBy":
@@ -17,10 +17,11 @@ export const issueDetail = {
 	"issueDetail.changeSprint": "Sprint'i değiştir",
 	"issueDetail.changeStatus": "Durumu değiştir",
 	"issueDetail.changeType": "Türü değiştir",
-	"issueDetail.childIssues": "{count, plural, =0 {Alt işler} other {Alt işler (#)}}",
+	"issueDetail.childIssues":
+		"{count, plural, =0 {Alt işler} one {Alt işler (#)} other {Alt işler (#)}}",
 	"issueDetail.chooseFile": "Dosya seç",
 	"issueDetail.comment": "Yorum yap",
-	"issueDetail.comments": "{count, plural, =0 {Yorumlar} other {Yorumlar (#)}}",
+	"issueDetail.comments": "{count, plural, =0 {Yorumlar} one {Yorumlar (#)} other {Yorumlar (#)}}",
 	"issueDetail.copied": "Kopyalandı!",
 	"issueDetail.copyLinkTo": "{ref} bağlantısını kopyala",
 	"issueDetail.deleteAttachmentFailed": "Ek silinemedi: {error}",
@@ -70,7 +71,8 @@ export const issueDetail = {
 	"issueDetail.pointsValue": "{value} puan",
 	"issueDetail.postCommentFailed": "Yorum gönderilemedi: {error}",
 	"issueDetail.posting": "Gönderiliyor…",
-	"issueDetail.relations": "{count, plural, =0 {İlişkiler} other {İlişkiler (#)}}",
+	"issueDetail.relations":
+		"{count, plural, =0 {İlişkiler} one {İlişkiler (#)} other {İlişkiler (#)}}",
 	"issueDetail.removeAttachment": "{label} öğesini kaldır",
 	"issueDetail.removeLink": "{ref} bağlantısını kaldır",
 	"issueDetail.resumeEditing": "Düzenlemeye devam et",
@@ -92,4 +94,4 @@ export const issueDetail = {
 	"issueDetail.urlLabelPlaceholder": "Etiket (isteğe bağlı)",
 	"issueDetail.urlPlaceholder": "https://example.com/…",
 	"issueDetail.wikiPageUnavailable": "Wiki sayfası kullanılamıyor",
-} satisfies Record<IssueDetailKey, string>;
+} satisfies Partial<Record<IssueDetailKey, string>>;

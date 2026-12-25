@@ -21,4 +21,4 @@ export const shell = {
 	"shell.theme.light": "Açık",
 	"shell.theme.switch": "Tema: {current} — {next} temasına geç",
 	"shell.theme.system": "Sistem",
-} satisfies Record<ShellKey, string>;
+} satisfies Partial<Record<ShellKey, string>>;

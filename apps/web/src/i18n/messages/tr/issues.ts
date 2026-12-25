@@ -146,4 +146,4 @@ export const issues = {
 	"issues.view.board": "pano",
 	"issues.view.list": "liste",
 	"issues.view.mode": "Görünüm modu",
-} satisfies Record<IssuesKey, string>;
+} satisfies Partial<Record<IssuesKey, string>>;

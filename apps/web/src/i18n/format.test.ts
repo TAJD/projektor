@@ -35,10 +35,22 @@ describe("formatMessage", () => {
 	});
 
 	it("supports exact plural branches and offset", () => {
-		const message = "{count, plural, offset:1 =0 {No issues} =1 {You} other {# others}}";
+		const message =
+			"{count, plural, offset:1 =0 {No issues} =1 {You} one {# other} other {# others}}";
 		expect(formatMessage(message, { count: 0 }, "en")).toBe("No issues");
 		expect(formatMessage(message, { count: 1 }, "en")).toBe("You");
-		expect(formatMessage(message, { count: 2 }, "en")).toBe("1 others");
+		expect(formatMessage(message, { count: 2 }, "en")).toBe("1 other");
+		expect(formatMessage(message, { count: 3 }, "en")).toBe("2 others");
+	});
+
+	it("requires every plural category for the template locale", () => {
+		const polish =
+			"{count, plural, one {# zadanie} few {# zadania} many {# zadań} other {# zadania}}";
+		const incomplete = "{count, plural, one {# zadanie} other {# zadania}}";
+
+		expect(formatMessage(polish, { count: 5 }, "pl")).toBe("5 zadań");
+		expect(() => formatMessage(incomplete, { count: 5 }, "pl")).toThrow(MessageFormatError);
+		expect(formatMessage("{count, plural, other {# 件}}", { count: 2 }, "ja")).toBe("2 件");
 	});
 
 	it("formats numbers with locale and named styles", () => {
@@ -71,6 +83,9 @@ describe("formatMessage", () => {
 		expect(() => formatMessage("{count, plural, bogus {x} other {y}}", { count: 2 }, "en")).toThrow(
 			MessageFormatError
 		);
+		expect(() => formatMessage("{count, plural, other {# items}}", { count: 1 }, "en")).toThrow(
+			MessageFormatError
+		);
 		expect(() => formatMessage("{value, number, wat}", { value: 1 }, "en")).toThrow(
 			MessageFormatError
 		);
@@ -90,5 +105,14 @@ describe("messageParameterNames", () => {
 		expect(() => messageParameterNames("{count, plural, one {# item}}")).toThrow(
 			MessageFormatError
 		);
+	});
+
+	it("requires the plural categories of a supplied locale", () => {
+		expect(messageParameterNames("{count, plural, one {# item} other {# items}}", "en")).toEqual([
+			"count",
+		]);
+		expect(() =>
+			messageParameterNames("{count, plural, one {# item} other {# items}}", "pl")
+		).toThrow(MessageFormatError);
 	});
 });

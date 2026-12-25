@@ -6,7 +6,8 @@ export const issueDetail = {
 	"issueDetail.addUrl": "Add URL",
 	"issueDetail.adding": "Adding…",
 	"issueDetail.attachFile": "Attach file",
-	"issueDetail.attachments": "{count, plural, =0 {Attachments} other {Attachments (#)}}",
+	"issueDetail.attachments":
+		"{count, plural, =0 {Attachments} one {Attachments (#)} other {Attachments (#)}}",
 	"issueDetail.attribution.agent": "Agent",
 	"issueDetail.attribution.onBehalfOf": "· on behalf of {name}",
 	"issueDetail.blockedBy": "{count, plural, one {Blocked by # issue} other {Blocked by # issues}}",
@@ -15,10 +16,11 @@ export const issueDetail = {
 	"issueDetail.changeSprint": "Change sprint",
 	"issueDetail.changeStatus": "Change status",
 	"issueDetail.changeType": "Change type",
-	"issueDetail.childIssues": "{count, plural, =0 {Child issues} other {Child issues (#)}}",
+	"issueDetail.childIssues":
+		"{count, plural, =0 {Child issues} one {Child issues (#)} other {Child issues (#)}}",
 	"issueDetail.chooseFile": "Choose file",
 	"issueDetail.comment": "Comment",
-	"issueDetail.comments": "{count, plural, =0 {Comments} other {Comments (#)}}",
+	"issueDetail.comments": "{count, plural, =0 {Comments} one {Comments (#)} other {Comments (#)}}",
 	"issueDetail.copied": "Copied!",
 	"issueDetail.copyLinkTo": "Copy link to {ref}",
 	"issueDetail.deleteAttachmentFailed": "Couldn't delete attachment: {error}",
@@ -68,7 +70,8 @@ export const issueDetail = {
 	"issueDetail.pointsValue": "{value} pts",
 	"issueDetail.postCommentFailed": "Failed to post comment: {error}",
 	"issueDetail.posting": "Posting…",
-	"issueDetail.relations": "{count, plural, =0 {Relations} other {Relations (#)}}",
+	"issueDetail.relations":
+		"{count, plural, =0 {Relations} one {Relations (#)} other {Relations (#)}}",
 	"issueDetail.removeAttachment": "Remove {label}",
 	"issueDetail.removeLink": "Remove {ref} link",
 	"issueDetail.resumeEditing": "Resume editing",

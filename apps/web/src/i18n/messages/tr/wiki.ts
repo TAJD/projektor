@@ -2,7 +2,7 @@ import type { WikiKey } from "../en/wiki";
 
 export const wiki = {
 	"wiki.attachFile": "Dosya ekle",
-	"wiki.attachments": "{count, plural, =0 {Ekler} other {Ekler (#)}}",
+	"wiki.attachments": "{count, plural, =0 {Ekler} one {Ekler (#)} other {Ekler (#)}}",
 	"wiki.childPage": "Alt sayfa",
 	"wiki.chooseFile": "Dosya seç",
 	"wiki.chooseProjectFirst": "Önce bu sayfa için bir proje seçin.",
@@ -127,4 +127,4 @@ export const wiki = {
 	"wiki.verify": "Doğrula",
 	"wiki.verifyFailed": "Doğrulama başarısız: {error}",
 	"wiki.verifying": "Doğrulanıyor…",
-} satisfies Record<WikiKey, string>;
+} satisfies Partial<Record<WikiKey, string>>;

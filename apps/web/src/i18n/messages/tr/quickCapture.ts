@@ -11,4 +11,4 @@ export const quickCapture = {
 	"quickCapture.saveFailed": "Kaydedilmedi ({error}). Başlığınız korunuyor.",
 	"quickCapture.saved": "Kaydedildi",
 	"quickCapture.shortcutTitle": "Hızlı yakalama ({shortcut})",
-} satisfies Record<QuickCaptureKey, string>;
+} satisfies Partial<Record<QuickCaptureKey, string>>;

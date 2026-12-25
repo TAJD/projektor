@@ -18,9 +18,9 @@ import { ui } from "./ui";
 import { wiki } from "./wiki";
 
 /**
- * Turkish is the first additional locale. This `satisfies` is deliberate: a
- * missing or misspelled key is a TypeScript error instead of an English
- * fallback that only shows up in production.
+ * Turkish is the first additional locale. Non-English catalogs may leave
+ * messages out; missing keys fall back to the English source at runtime.
+ * Unknown keys, including misspelled ones, are still TypeScript errors.
  */
 export const tr = {
 	...common,
@@ -40,7 +40,7 @@ export const tr = {
 	...quickCapture,
 	...planning,
 	...feedback,
-} satisfies Record<MessageKey, string>;
+} satisfies Partial<Record<MessageKey, string>>;
 
 export const trAreas = {
 	common,

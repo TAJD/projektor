@@ -42,4 +42,4 @@ export const shared = {
 	"shared.time.hoursAgo": "{count, plural, one {# saat önce} other {# saat önce}}",
 	"shared.time.justNow": "az önce",
 	"shared.time.minutesAgo": "{count, plural, one {# dakika önce} other {# dakika önce}}",
-} satisfies Record<SharedKey, string>;
+} satisfies Partial<Record<SharedKey, string>>;

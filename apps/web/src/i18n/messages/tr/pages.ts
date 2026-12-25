@@ -53,4 +53,4 @@ export const pages = {
 	"pages.tabs.wiki": "Wiki",
 	"pages.wiki.title": "Wiki — {brand}",
 	"pages.wikiTitle": "{title} — {brand} Wiki",
-} satisfies Record<PagesKey, string>;
+} satisfies Partial<Record<PagesKey, string>>;

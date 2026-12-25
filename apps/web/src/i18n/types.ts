@@ -1,7 +1,10 @@
 /** Values that can be interpolated into a message. */
 export type MessageParams = Record<string, string | number | null | undefined>;
 
-/** A flat message catalog. Keys are validated against the English catalog. */
+/**
+ * A flat message catalog. Keys are validated against the English catalog;
+ * non-English catalogs may omit messages, which fall back to English.
+ */
 export type MessageCatalog = Partial<Record<string, string>>;
 
 export type TextDirection = "ltr" | "rtl";

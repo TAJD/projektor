@@ -19,4 +19,4 @@ export const share = {
 	"share.signInToCollaborate": "Birlikte çalışmak için giriş yapın",
 	"share.updated": "Güncellenme: {date}",
 	"share.wikiEmpty": "Bu sayfa boş.",
-} satisfies Record<ShareKey, string>;
+} satisfies Partial<Record<ShareKey, string>>;
