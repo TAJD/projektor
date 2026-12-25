@@ -178,4 +178,14 @@ describe("MCP subscription operator switch", () => {
 		};
 		expect(capabilities.resources?.subscribe).toBe(true);
 	});
+
+	it.each(["0", "no", "off"])("hides subscriptions for disabled switch value %s", async (value) => {
+		env.MCP_SUBSCRIPTIONS_ENABLED = value;
+		const { token, slug, workspaceId } = await seedIssueFixture({ role: "member" });
+		const discover = await modernCall(workspaceId, token, slug, "server/discover");
+		const capabilities = discover.result.capabilities as {
+			resources?: { subscribe?: boolean };
+		};
+		expect(capabilities.resources?.subscribe).toBeUndefined();
+	});
 });
