@@ -5,7 +5,7 @@ import { purgeExpiredOAuthData } from "../index";
 import { provideOAuthHelpers } from "../lib/oauth-helpers";
 import { resetAuthCachesForTests } from "../middleware/auth";
 import { oauthApi } from "../oauth/provider";
-import { relyingPartyHost } from "../services/oauth";
+import { recordProviderRevocation, relyingPartyHost } from "../services/oauth";
 import { seedFixture, seedMember, seedToken, seedUser, seedWorkspace, toolError } from "./helpers";
 
 // PROJ-656/657: the OAuth 2.1 authorization code flow, end to end.
@@ -167,14 +167,14 @@ async function postConsent(token: string, decision: string, jwt: string): Promis
 // The token endpoint has its own IP-keyed bound (it is served by the provider and never
 // reaches Hono's limiter), and the test limit is 3. Each call presents a fresh address
 // so a multi-step flow is not throttled by a control that has its own test below.
-async function exchange(body: Record<string, string>, ip?: string): Promise<Response> {
+async function exchange(body: Record<string, string> | string, ip?: string): Promise<Response> {
 	return SELF.fetch(`${HOST}/oauth/token`, {
 		method: "POST",
 		headers: {
 			"CF-Connecting-IP": ip ?? `198.51.100.${Math.floor(Math.random() * 250) + 1}`,
 			"Content-Type": "application/x-www-form-urlencoded",
 		},
-		body: new URLSearchParams(body).toString(),
+		body: typeof body === "string" ? body : new URLSearchParams(body).toString(),
 	});
 }
 
@@ -1491,6 +1491,24 @@ describe("PROJ-1203: OAuth grants appear in the audit log", () => {
 		});
 	});
 
+	it.each(["token", "code"])(
+		"passes the provider's response on when a %s names a grant id too long for KV",
+		async (param) => {
+			const answer = new Response("from the provider", { status: 400 });
+			for (const grantId of ["g", "g".repeat(600)]) {
+				const request = new Request(`${HOST}/oauth/token`, {
+					method: "POST",
+					headers: { "Content-Type": "application/x-www-form-urlencoded" },
+					body: new URLSearchParams({
+						...(param === "code" ? { grant_type: "authorization_code" } : {}),
+						[param]: `u:${grantId}:s`,
+					}),
+				});
+				expect(await recordProviderRevocation(request, env, async () => answer)).toBe(answer);
+			}
+		}
+	);
+
 	it("records a grant revoked because its code was replayed", async () => {
 		const { workspace, user } = await member();
 		const jwt = await accessJwt(user.email);
@@ -1517,5 +1535,41 @@ describe("PROJ-1203: OAuth grants appear in the audit log", () => {
 		const rows = await grantRows(workspace.id);
 		expect(rows.map((r) => r.action)).toEqual(["created", "deleted"]);
 		expect(rows[1].diff.reason).toBe("code_reused");
+	});
+
+	it("reads a revocation body the way the provider does", async () => {
+		const { workspace, clientId, tokens } = await connected();
+		const body = new URLSearchParams({ token: tokens.refresh_token, client_id: clientId });
+
+		expect((await exchange(`?grant_type=x&${body}`)).status).toBe(200);
+
+		const rows = await grantRows(workspace.id);
+		expect(rows.map((r) => r.action)).toEqual(["created", "deleted"]);
+	});
+
+	it("reads a replayed code the way the provider does", async () => {
+		const { workspace, user } = await member();
+		const jwt = await accessJwt(user.email);
+		const { clientId } = await seedOAuthClient();
+		const { verifier, challenge } = await pkce();
+		const resource = `${HOST}/mcp/${workspace.id}`;
+		const page = await SELF.fetch(authorizeUrl({ clientId, challenge, resource }), {
+			headers: browserHeaders({ "Cf-Access-Jwt-Assertion": jwt }),
+		});
+		const approved = await postConsent(consentTokenFrom(await page.text()), "approve", jwt);
+		const body = new URLSearchParams({
+			grant_type: "authorization_code",
+			code: new URL(approved.headers.get("Location") as string).searchParams.get("code") as string,
+			redirect_uri: CLIENT_REDIRECT,
+			client_id: clientId,
+			code_verifier: verifier,
+			resource,
+		});
+
+		expect((await exchange(`${body}`)).status).toBe(200);
+		expect((await exchange(`?grant_type=x&${body}`)).status).toBe(400);
+
+		const rows = await grantRows(workspace.id);
+		expect(rows.map((r) => r.action)).toEqual(["created", "deleted"]);
 	});
 });

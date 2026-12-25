@@ -295,50 +295,64 @@ type StoredGrant = {
 	metadata?: { workspaceId?: string } | null;
 };
 
+// Parses the body and picks the parameter the way the provider does, or a request could point
+// the audit hook at one grant while the provider revokes another. formData, not
+// URLSearchParams: the latter drops a leading "?" that the provider keeps.
+async function grantNamedBy(request: Request, kv: KVNamespace) {
+	const type = request.headers.get("Content-Type")?.split(";")[0].trim().toLowerCase();
+	if (request.method !== "POST" || type !== "application/x-www-form-urlencoded") return null;
+	const form = await request.clone().formData();
+	const grantType = form.get("grant_type");
+	const reason =
+		grantType === "authorization_code"
+			? ("code_reused" as const)
+			: !grantType && form.get("token")
+				? ("client_revoked" as const)
+				: null;
+	if (!reason) return null;
+	const credential = String(form.get(reason === "code_reused" ? "code" : "token") ?? "");
+	const [userId, grantId, ...rest] = credential.split(":");
+	if (!userId || !grantId || rest.length !== 1) return null;
+	const key = `grant:${userId}:${grantId}`;
+	const grant = await kv.get<StoredGrant>(key, { type: "json" });
+	const workspaceId = grant?.metadata?.workspaceId;
+	return grant && workspaceId ? { key, grant, workspaceId, userId, grantId, reason } : null;
+}
+
 /**
  * The provider revokes grants itself on its token endpoint: RFC 7009 revocation of a
  * refresh token, and replay of a used authorization code. It reports neither, so compare
- * the grant the request names before and after. Never changes the provider's response.
+ * the grant the request names before and after. Never changes the provider's response:
+ * a failure here is logged and nothing is recorded.
  */
 export async function recordProviderRevocation(
 	request: Request,
 	env: Readonly<{ DB: D1Database; OAUTH_KV: KVNamespace }>,
 	handle: () => Promise<Response>
 ): Promise<Response> {
-	const form = new URLSearchParams(request.method === "POST" ? await request.clone().text() : "");
-	// Pick the parameter the way the provider does, or a request carrying both could point
-	// this at one grant while the provider revokes another.
-	const grantType = form.get("grant_type");
-	const reason =
-		grantType === "authorization_code"
-			? "code_reused"
-			: !grantType && form.get("token")
-				? "client_revoked"
-				: null;
-	if (!reason) return handle();
-	const credential = form.get(reason === "code_reused" ? "code" : "token") ?? "";
-	const [userId, grantId, ...rest] = credential.split(":");
-	if (!userId || !grantId || rest.length !== 1) return handle();
-
-	const key = `grant:${userId}:${grantId}`;
-	const before = await env.OAUTH_KV.get<StoredGrant>(key, { type: "json" });
+	const failed = (err: unknown) => {
+		console.error("recording an OAuth grant revocation failed", { err: String(err) });
+		return null;
+	};
+	// The request names the key, so a read can fail on input alone (over KV's 512 bytes).
+	const named = await grantNamedBy(request, env.OAUTH_KV).catch(failed);
 	const response = await handle();
-	const workspaceId = before?.metadata?.workspaceId;
-	if (!before || !workspaceId) return response;
+	if (!named) return response;
 
+	const { key, grant, workspaceId, userId, grantId, reason } = named;
 	try {
 		if ((await env.OAUTH_KV.get(key)) !== null) return response;
 		await recordGrantActivity(env.DB, { userId, authorKind: "agent", agentName: null }, "deleted", {
 			id: grantId,
-			clientId: before.clientId,
-			scopes: before.scope,
-			expiresAt: before.expiresAt,
+			clientId: grant.clientId,
+			scopes: grant.scope,
+			expiresAt: grant.expiresAt,
 			workspaceId,
 			userId,
 			reason,
 		});
 	} catch (err) {
-		console.error("recording an OAuth grant revocation failed", { err: String(err) });
+		failed(err);
 	}
 	return response;
 }

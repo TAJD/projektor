@@ -184,11 +184,28 @@ describe("member rows", () => {
 		]);
 	});
 
+	// Only a caller whose own membership has gone since their role was read can get the last
+	// owner as far as the batch: removing yourself is refused before it.
+	const staleOwner = async (workspaceId: string) =>
+		ctxFor(workspaceId, (await seedUser(email("stale"))).id);
+
 	it("records nothing when removing the last owner is refused", async () => {
-		const { workspace, owner, ctx } = await setup();
+		const { workspace, owner } = await setup();
 		await seedToken(workspace.id, owner.id);
 
-		await expect(removeMember(ctx, owner.id)).rejects.toThrow();
+		await expect(removeMember(await staleOwner(workspace.id), owner.id)).rejects.toThrow(
+			"at least one owner"
+		);
+
+		expect(await logged(workspace.id)).toEqual([]);
+	});
+
+	it("records nothing when demoting the last owner is refused", async () => {
+		const { workspace, owner } = await setup();
+
+		await expect(
+			updateMemberRole(await staleOwner(workspace.id), owner.id, { role: "admin" })
+		).rejects.toThrow("at least one owner");
 
 		expect(await logged(workspace.id)).toEqual([]);
 	});
