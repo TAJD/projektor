@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { setLocale } from "../../i18n/client";
 import { resetLocalesForTests } from "../../i18n/locales";
 import { resetI18nForTests } from "../../i18n/runtime";
+import { localeLower } from "../../utils/locale-text";
 import MultiSelect from "./MultiSelect";
 import type { SelectOption } from "./Select";
 
@@ -289,7 +290,7 @@ describe("MultiSelect — searchable menu placement (PROJ-1165)", () => {
 	});
 });
 
-describe("MultiSelect — locale-aware people search", () => {
+describe("MultiSelect — search folding", () => {
 	afterEach(() => {
 		localStorage.clear();
 		resetLocalesForTests();
@@ -312,6 +313,7 @@ describe("MultiSelect — locale-aware people search", () => {
 				onChange={() => {}}
 				ariaLabel="Assignees"
 				searchable
+				foldName={localeLower}
 			/>
 		);
 		fireEvent.click(screen.getByRole("combobox", { name: "Assignees" }));
@@ -324,5 +326,34 @@ describe("MultiSelect — locale-aware people search", () => {
 		expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual(["İPEK"]);
 		fireEvent.input(filter, { target: { value: "ayşe" } });
 		expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual(["AYŞE"]);
+	});
+
+	it("uses plain lower case by default so stored labels stay searchable", async () => {
+		localStorage.clear();
+		resetLocalesForTests();
+		resetI18nForTests();
+		expect(await setLocale("tr")).toBe(true);
+
+		render(
+			<MultiSelect
+				values={[]}
+				options={[
+					{ value: "todo", label: "Todo" },
+					{ value: "in_progress", label: "In Progress" },
+				]}
+				onChange={() => {}}
+				ariaLabel="Status"
+				searchable
+			/>
+		);
+		fireEvent.click(screen.getByRole("combobox", { name: "Status" }));
+		const filter = screen
+			.getAllByRole("combobox")
+			.find((element) => element.tagName === "INPUT") as HTMLInputElement;
+		fireEvent.input(filter, { target: { value: "in" } });
+
+		expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual([
+			"In Progress",
+		]);
 	});
 });

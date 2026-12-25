@@ -41,9 +41,10 @@ interface Props {
 	normalizeCreate?: (text: string) => string;
 	/**
 	 * The key two labels share when they are the same name. Used for both the
-	 * filter comparison and the Create-row deduplication; defaults to locale-aware
-	 * lower case. Tag callers pass the API's ASCII fold so "API" and "api" are the
-	 * same tag, while people search keeps Turkish casing.
+	 * filter comparison and the Create-row deduplication; defaults to plain lower
+	 * case so stored labels such as English status names stay searchable in every
+	 * interface language. Tag callers pass the API's ASCII fold so "API" and "api"
+	 * are the same tag, while people search can pass locale-aware lower case.
 	 */
 	foldName?: (label: string) => string;
 	/** Longer filter text gets a hint instead of the "Create" row. */
@@ -56,7 +57,7 @@ interface Props {
 
 type Row = { kind: "option"; opt: SelectOption } | { kind: "create"; text: string };
 
-const lowerName = (s: string) => localeLower(s);
+const lowerName = (s: string) => s.toLowerCase();
 const trimWhitespace = (s: string) => s.trim();
 
 function visibleRows(

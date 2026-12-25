@@ -44,7 +44,7 @@ export const help = {
 		"Bir grup işi birlikte planlamak ve izlemek için kullanılan sabit bir zaman aralığı (genellikle 1–2 hafta).",
 	"help.term.sprint.label": "Sprint",
 	"help.term.status.definition":
-		"Bir işin yaşamındaki yeri: Birikim (başlanmadı) → Yapılacak (başlamaya hazır) → Devam ediyor (üzerinde çalışılıyor) → İncelemede (bitti, kontrol ediliyor) → Tamamlandı.",
+		"Bir işin yaşamındaki yeri: Backlog (Birikim; başlanmadı) → Todo (Yapılacak; başlamaya hazır) → In Progress (Devam ediyor; üzerinde çalışılıyor) → In Review (İncelemede; bitti, kontrol ediliyor) → Done (Tamamlandı).",
 	"help.term.status.label": "Durum",
 	"help.term.tokens.definition":
 		"Harici araçların veya yapay zekâ ajanlarının sizin adınıza işlem yapmasını sağlayan API anahtarları.",
@@ -52,9 +52,9 @@ export const help = {
 	"help.workflow": "Tipik iş akışı",
 	"help.workflow.step1": "Birisi yapılacak işi anlatan bir iş oluşturur.",
 	"help.workflow.step2":
-		"İşler başlamaya hazır olduklarında değerlendirilir ve Birikim'den taşınır.",
+		"İşler başlamaya hazır olduklarında değerlendirilir ve Backlog'dan taşınır.",
 	"help.workflow.step3":
-		"Birisi — ya da bir yapay zekâ ajanı — işi alır ve üzerinde çalışır (Devam ediyor).",
-	"help.workflow.step4": "İş tamamlandığında kontrol için İncelemede'ye taşınır.",
-	"help.workflow.step5": "Kabul edildiğinde Tamamlandı olarak işaretlenir.",
-} satisfies Record<HelpKey, string>;
+		"Birisi — ya da bir yapay zekâ ajanı — işi alır ve üzerinde çalışır (In Progress — Devam ediyor).",
+	"help.workflow.step4": "İş tamamlandığında kontrol için In Review (İncelemede) durumuna taşınır.",
+	"help.workflow.step5": "Kabul edildiğinde Done (Tamamlandı) olarak işaretlenir.",
+} satisfies Partial<Record<HelpKey, string>>;
