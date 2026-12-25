@@ -110,6 +110,17 @@ function resolveWorkspaceTarget(
 	return { slug, mcpWorkspaceId };
 }
 
+/**
+ * The workspace slug named by the request (X-Workspace-Slug, or the subdomain when
+ * routing is enabled), without requiring membership. `/auth/me` uses this to report
+ * the effective workspace and the caller's membership in it.
+ */
+export function requestWorkspaceSlug(c: Context<HonoEnv>): string | undefined {
+	const headerSlug = c.req.header("X-Workspace-Slug");
+	const routingEnabled = subdomainRoutingEnabled(c.env.WORKSPACE_SUBDOMAIN_ROUTING);
+	return resolveWorkspaceTarget(c, headerSlug, routingEnabled).slug;
+}
+
 type WorkspaceRow = { id: string; name: string; slug: string; role: string | null };
 
 const prefetchedLookups = new WeakMap<Request, { workspaceId: string; row: WorkspaceRow | null }>();

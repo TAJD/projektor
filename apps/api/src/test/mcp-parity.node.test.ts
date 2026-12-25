@@ -45,6 +45,8 @@ const REST_ONLY: Record<string, string> = {
 	// Auth / token plumbing — an agent authenticates, it does not mint credentials.
 	"types.ts:ctxFromHono": "adapter from Hono context to ServiceCtx, not an operation",
 	"user-tokens.ts:getUserWorkspaces": "session bootstrap for the browser",
+	"workspaces.ts:getWorkspaceMembership":
+		"session bootstrap for GET /auth/me (effective workspace membership); agents have no /auth/me surface",
 	"user-profile.ts:readUserDisplayName":
 		"reads the browser session's own name for GET /auth/me; agents have no /auth/me surface",
 	"user-profile.ts:updateUserDisplayName": "updating own display name is a human browser action",

@@ -73,6 +73,33 @@ export async function listWorkspaces(db: D1Database, userId: string, onlyWorkspa
 	}));
 }
 
+/**
+ * Resolve a workspace by slug together with the caller's role, or null when the
+ * workspace does not exist. A missing membership is a row with a null role, so
+ * callers can tell a non-member apart from an unknown/non-effective workspace.
+ */
+export async function getWorkspaceMembership(db: D1Database, userId: string, slug: string) {
+	const orm = drizzle(db, { schema });
+	const row = await orm
+		.select({
+			id: schema.workspaces.id,
+			name: schema.workspaces.name,
+			slug: schema.workspaces.slug,
+			role: schema.workspaceMembers.role,
+		})
+		.from(schema.workspaces)
+		.leftJoin(
+			schema.workspaceMembers,
+			and(
+				eq(schema.workspaceMembers.workspaceId, schema.workspaces.id),
+				eq(schema.workspaceMembers.userId, userId)
+			)
+		)
+		.where(eq(schema.workspaces.slug, slug))
+		.get();
+	return row ?? null;
+}
+
 export async function createWorkspace(
 	db: D1Database,
 	userId: string,
