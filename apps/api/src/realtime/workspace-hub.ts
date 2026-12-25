@@ -18,6 +18,9 @@ export interface SocketAttachment {
 	// The API token that opened the socket; null for a browser session. Absent on sockets
 	// attached before this was recorded, whose credential is therefore unknown.
 	credential?: { tokenId: string; expiresAt: number | null } | null;
+	// MCP resource-subscription bridges are bounded like browser sockets, but separately,
+	// so a subscription client cannot starve the workspace's browser realtime channel.
+	client?: "mcp";
 }
 
 interface Identity {
@@ -33,6 +36,11 @@ const INTERNAL_TOKEN_ID_HEADER = "X-Internal-Token-Id";
 // How long a visibility/role snapshot is trusted on a hibernated socket before
 // it is refreshed from D1. Bounds stale access after admin demotion or removal.
 const SNAPSHOT_TTL_SECONDS = 300;
+
+// One credential may hold at most this many MCP subscription bridges per workspace.
+// The hub is the only shared place that knows how many are open; the Worker-side SSE
+// handler opens exactly one bridge per listen stream.
+export const MAX_MCP_SUBSCRIPTIONS_PER_CREDENTIAL = 50;
 
 function isWorkspaceAdmin(role: Role | undefined): boolean {
 	return role === "owner" || role === "admin";
@@ -102,7 +110,10 @@ export class WorkspaceHub {
 			return new Response("Unauthorized", { status: 401 });
 		}
 
-		return this.serialize(() => this.accept(identity));
+		// The MCP subscription bridge uses its own path so browser sockets cannot opt into
+		// (or be counted as) MCP subscriptions by spoofing a forwarded header.
+		const source = url.pathname === "/mcp-subscribe" ? "mcp" : "realtime";
+		return this.serialize(() => this.accept(identity, source));
 	}
 
 	// The tokens among these that still exist, with their expiry. A revoked token has no row.
@@ -118,7 +129,20 @@ export class WorkspaceHub {
 		return new Map(rows.map((row) => [row.id, row.expires_at]));
 	}
 
-	private async accept(identity: Identity): Promise<Response> {
+	private mcpSocketCount(identity: Identity): number {
+		let count = 0;
+		for (const ws of this.ctx.getWebSockets()) {
+			const attachment = ws.deserializeAttachment() as SocketAttachment | null;
+			if (!attachment) continue;
+			if (attachment.client !== "mcp") continue;
+			if (attachment.userId !== identity.userId) continue;
+			const tokenId = attachment.credential?.tokenId ?? null;
+			if (tokenId === identity.tokenId) count++;
+		}
+		return count;
+	}
+
+	private async accept(identity: Identity, source: "realtime" | "mcp"): Promise<Response> {
 		// The role the Worker saw may have been revoked while this upgrade was queued.
 		const access = (
 			await projectAccessByUser({ db: this.env.DB, workspaceId: identity.workspaceId }, [
@@ -133,6 +157,9 @@ export class WorkspaceHub {
 			const expiresAt = live.get(identity.tokenId);
 			if (expiresAt === undefined) return new Response("Forbidden", { status: 403 });
 			credential = { tokenId: identity.tokenId, expiresAt };
+		}
+		if (source === "mcp" && this.mcpSocketCount(identity) >= MAX_MCP_SUBSCRIPTIONS_PER_CREDENTIAL) {
+			return new Response("Too many active subscriptions", { status: 429 });
 		}
 
 		const pair = new WebSocketPair();
@@ -149,6 +176,7 @@ export class WorkspaceHub {
 			subscribedAt: now,
 			snapshotAt: now,
 			credential,
+			...(source === "mcp" ? { client: "mcp" as const } : {}),
 		};
 		server.serializeAttachment(initialAttachment);
 
@@ -296,7 +324,16 @@ export class WorkspaceHub {
 		_reason: string,
 		_wasClean: boolean
 	): Promise<void> {
-		ws.close(code, "Closed");
+		// The runtime reports abnormal closures (client disconnect, transport reset) as
+		// 1006; 1005/1015 are also reserved and rejected by WebSocket.close(). Passing them
+		// through throws an unhandled rejection, so normalize them to a normal closure and
+		// ignore the already-closed case.
+		const closeCode = code === 1005 || code === 1006 || code === 1015 ? 1000 : code;
+		try {
+			ws.close(closeCode, "Closed");
+		} catch {
+			// Socket was already closed by the runtime.
+		}
 	}
 
 	async webSocketError(ws: WebSocket, _error: unknown): Promise<void> {

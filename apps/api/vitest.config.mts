@@ -53,6 +53,11 @@ export default defineConfig({
                 // .dev.vars into the test runtime). Empty = bypass disabled.
                 DEV_USER_EMAIL: '',
               },
+              // A real WorkspaceHub Durable Object for the MCP subscription bridge
+              // tests. WORKSPACE_HUB itself stays absent from the test env so the
+              // existing graceful-degradation tests still see no hub; those tests
+              // inject this namespace as env.WORKSPACE_HUB for the duration of a test.
+              durableObjects: { TEST_WORKSPACE_HUB: "WorkspaceHub" },
             },
           }),
         ],

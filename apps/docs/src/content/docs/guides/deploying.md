@@ -227,6 +227,12 @@ overhead. **Keep the `v1` migration even if you leave the binding out**, and kee
 above the rate limiter's `v2` (below): wrangler only applies migrations after the last
 tag it deployed, so a `v1` added after `v2` is skipped and WorkspaceHub is never created.
 
+MCP clients can also subscribe to issue and comment resources through this binding (see
+[MCP connection](/projektor/agents/mcp-connection/)). To disable only those MCP
+subscriptions while keeping browser realtime, set `MCP_SUBSCRIPTIONS_ENABLED = "false"`
+under `[vars]`; resource reads, MCP tools and browser live updates continue and clients
+fall back to polling.
+
 ### 7a. Rate limiter (required)
 
 Request rate limits are counted in the `RateLimiter` Durable Object, one object per API

@@ -305,6 +305,7 @@ export const issueComments = sqliteTable(
 	},
 	(t) => ({
 		issueIdx: index("issue_comments_issue_idx").on(t.issueId),
+		issueCreatedIdx: index("issue_comments_issue_created_idx").on(t.issueId, t.createdAt),
 	})
 );
 

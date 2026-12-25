@@ -1040,6 +1040,18 @@ export async function getIssue(ctx: ServiceCtx, raw: unknown) {
 	} as Record<string, unknown>;
 }
 
+type GetIssuesBatchOptions = Readonly<{
+	/**
+	 * Internal resource-read path: return only the issue columns (plus assignees when
+	 * `includeAssignees` is set), skipping custom fields, tags and URL. The public
+	 * get_issues shape is unchanged when this is unset, and a batched visibility check
+	 * stays at one D1 round trip instead of four.
+	 */
+	resource?: boolean;
+	/** With `resource`: load assignees, which the issue resource payload includes. */
+	includeAssignees?: boolean;
+}>;
+
 // PROJ-931: fetch up to 50 issues in one call, by ref (KEY-NUMBER) and/or id, for agents
 // triaging many issues at once. Refs are resolved to ids first — one query per distinct
 // project key (batching the numbers for that key via inChunks) since a tuple IN
@@ -1048,7 +1060,11 @@ export async function getIssue(ctx: ServiceCtx, raw: unknown) {
 // workspace and project visibility like every other issue read. Shape matches listIssues'
 // items (customFields, no rollup/links) rather than getIssue's full shape, since loading
 // rollup/links per issue here would be an N+1 the batch is meant to avoid.
-export async function getIssuesBatch(ctx: ServiceCtx, raw: unknown) {
+export async function getIssuesBatch(
+	ctx: ServiceCtx,
+	raw: unknown,
+	opts: GetIssuesBatchOptions = {}
+) {
 	const result = GetIssuesBatchSchema.safeParse(raw);
 	if (!result.success) throw new ValidationError(result.error.flatten());
 	const { refs = [], ids = [], includeBody } = result.data;
@@ -1123,17 +1139,44 @@ export async function getIssuesBatch(ctx: ServiceCtx, raw: unknown) {
 		});
 
 		const issueIds = (rows as Array<{ id: string }>).map((r) => r.id);
-		const [customFieldsByIssue, assigneesByIssue, tagsByIssue] = await Promise.all([
-			batchLoadCustomFields(ctx.db, ctx.workspaceId, issueIds),
-			loadAssigneesByIssue(ctx, orm, issueIds),
-			loadTagsByIssue(ctx, issueIds),
-		]);
-		rowsById = new Map(
-			(rows as Array<Record<string, unknown>>).map((r) => {
+		// Resource reads need only the issue row (and, for the issue payload, assignees).
+		// Skipping the rest keeps a visibility batch to one round trip; the default branch
+		// below is the public get_issues shape and is untouched.
+		let customFieldsByIssue: Awaited<ReturnType<typeof batchLoadCustomFields>> = {};
+		let assigneesByIssue: Awaited<ReturnType<typeof loadAssigneesByIssue>> = new Map();
+		let tagsByIssue: Awaited<ReturnType<typeof loadTagsByIssue>> = new Map();
+		if (opts.resource) {
+			if (opts.includeAssignees) {
+				assigneesByIssue = await loadAssigneesByIssue(ctx, orm, issueIds);
+			}
+		} else {
+			[customFieldsByIssue, assigneesByIssue, tagsByIssue] = await Promise.all([
+				batchLoadCustomFields(ctx.db, ctx.workspaceId, issueIds),
+				loadAssigneesByIssue(ctx, orm, issueIds),
+				loadTagsByIssue(ctx, issueIds),
+			]);
+		}
+		rowsById = new Map<string, Record<string, unknown>>(
+			(rows as Array<Record<string, unknown>>).map((r): [string, Record<string, unknown>] => {
 				// Match list_issues: body only on request (PROJ-442) — 50 full bodies would
 				// defeat the point of a token-saving batch call.
 				const { body, ...withoutBody } = r;
 				const base = includeBody ? { ...withoutBody, body } : withoutBody;
+				if (opts.resource) {
+					return [
+						r.id as string,
+						{
+							...base,
+							closed: isClosedState(
+								r.status_category as string | null | undefined,
+								r.status as string | null | undefined
+							),
+							...(opts.includeAssignees
+								? { assignees: assigneesByIssue.get(r.id as string) ?? [] }
+								: {}),
+						},
+					];
+				}
 				return [
 					r.id as string,
 					{
@@ -1798,6 +1841,13 @@ function isCancelledState(
 	key: string | null | undefined
 ): boolean {
 	return category === "cancelled" || key === "cancelled";
+}
+
+function isClosedState(
+	category: string | null | undefined,
+	key: string | null | undefined
+): boolean {
+	return isDoneState(category, key) || isCancelledState(category, key);
 }
 
 // PROJ-921: an issue becomes "ready" when it leaves backlog for an open status —
