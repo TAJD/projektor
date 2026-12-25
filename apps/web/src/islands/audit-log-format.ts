@@ -11,11 +11,16 @@ export interface AuditEntry {
 	entityName: string | null;
 	actorName: string | null;
 	names: Record<string, string>;
+	emails: Record<string, string>;
 }
 
 export interface DescribedEntry {
 	text: string;
 	onBehalfOf: string | null;
+	/** Display names are not unique, so people are told apart by email. */
+	byEmail: string | null;
+	/** Null when the affected person is the one who acted: byEmail already says it. */
+	affectedEmail: string | null;
 }
 
 type Diff = Record<string, unknown>;
@@ -163,6 +168,15 @@ const DESCRIBERS: Record<string, (parts: Parts) => string | null> = {
 	workspace,
 };
 
+function affectedUserId(entry: AuditEntry, diff: Diff): string | null {
+	if (entry.entityType === "member") return entry.entityId;
+	if (entry.entityType === "group") return text(diff.addedMember) ?? text(diff.removedMember);
+	if (entry.entityType === "project") {
+		return text(object(diff.grant)?.userId) ?? text(diff.revokedGrant);
+	}
+	return text(diff.userId);
+}
+
 export function describeEntry(entry: AuditEntry): DescribedEntry {
 	const agent = entry.authorKind === "agent" ? text(entry.agentName?.trim()) : null;
 	const human = entry.actorName || (entry.actorId ? "A deleted user" : "The system");
@@ -187,5 +201,13 @@ export function describeEntry(entry: AuditEntry): DescribedEntry {
 		const subject = named ? [kind, named].filter(Boolean).join(" ") : "access settings";
 		sentence = `${actor} made a change to ${subject}`;
 	}
-	return { text: sentence, onBehalfOf: agent ? human : null };
+	const affected = affectedUserId(entry, diff);
+	const emailOf = (id: string | null) =>
+		id ? (text(entry.emails[id]) ?? (id === affected ? text(diff.email) : null)) : null;
+	return {
+		text: sentence,
+		onBehalfOf: agent ? human : null,
+		byEmail: emailOf(entry.actorId),
+		affectedEmail: affected === entry.actorId ? null : emailOf(affected),
+	};
 }

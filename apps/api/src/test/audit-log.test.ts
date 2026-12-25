@@ -457,6 +457,7 @@ type Item = {
 	actorName: string | null;
 	diff: unknown;
 	names: Record<string, string>;
+	emails: Record<string, string>;
 };
 
 async function read(
@@ -645,6 +646,7 @@ describe("list_audit_log", () => {
 		const grant = before.find((i) => i.entityType === "project");
 		expect(grant).toMatchObject({ entityName: "Test Project", actorName: "Test User" });
 		expect(grant?.names[user.id]).toBe("Test User");
+		expect(grant?.emails).toEqual({ [owner.id]: owner.email, [user.id]: user.email });
 
 		await revokeToken(ctx, made.id);
 		await removeMember(ctx, user.id);

@@ -34,13 +34,19 @@ function kindFromUrl(): string {
 const countOf = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
 
 function Entry({ entry }: Readonly<{ entry: AuditEntry }>) {
-	const { text, onBehalfOf } = describeEntry(entry);
+	const { text, onBehalfOf, byEmail, affectedEmail } = describeEntry(entry);
 	return (
 		<li
 			tabIndex={-1}
 			class="py-3 px-4 border border-border rounded-md bg-surface [overflow-wrap:anywhere]"
 		>
 			<p class="m-0 text-sm text-text-base">{text}</p>
+			{(byEmail || affectedEmail) && (
+				<p class="m-0 mt-1 text-xs text-text-muted">
+					{byEmail && <span class="block">By {byEmail}</span>}
+					{affectedEmail && <span class="block">Affects {affectedEmail}</span>}
+				</p>
+			)}
 			<p class="m-0 mt-1 text-xs text-text-muted">
 				<time dateTime={new Date(entry.createdAt * 1000).toISOString()}>
 					{formatDateTime(entry.createdAt, { dateStyle: "medium", timeStyle: "short" })}
@@ -119,7 +125,9 @@ export default function AuditLog({
 
 	useEffect(() => {
 		if (focusIndex === null) return;
-		(listRef.current?.children[focusIndex] as HTMLElement | undefined)?.focus();
+		const entry = listRef.current?.children[focusIndex] as HTMLElement | undefined;
+		// A retry can come back empty, leaving only the filter to take focus.
+		(entry ?? filterRef.current?.querySelector("button"))?.focus();
 		setFocusIndex(null);
 	}, [focusIndex]);
 

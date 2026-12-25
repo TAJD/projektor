@@ -80,16 +80,16 @@ function referencedProjects(row: Row, diff: Diff) {
 	].filter((id): id is string => !!id);
 }
 
-async function namesById(
+async function lookUp(
 	ctx: ServiceCtx,
 	rows: ReadonlyArray<{ row: Row; diff: Diff }>
-): Promise<Map<string, string>> {
+): Promise<{ names: Map<string, string>; emails: Map<string, string> }> {
 	const orm = drizzle(ctx.db, { schema });
 	const unique = (ids: string[]) => [...new Set(ids)];
 	const [users, projects, groups] = await Promise.all([
 		inChunks(unique(rows.flatMap((r) => referencedUsers(r.row, r.diff))), (chunk) =>
 			orm
-				.select({ id: schema.users.id, name: schema.users.name })
+				.select({ id: schema.users.id, name: schema.users.name, email: schema.users.email })
 				.from(schema.users)
 				.where(inArray(schema.users.id, chunk))
 		),
@@ -115,7 +115,10 @@ async function namesById(
 					)
 		),
 	]);
-	return new Map([...users, ...projects, ...groups].map((n) => [n.id, n.name]));
+	return {
+		names: new Map([...users, ...projects, ...groups].map((n) => [n.id, n.name])),
+		emails: new Map(users.map((u) => [u.id, u.email])),
+	};
 }
 
 // Members, tokens and groups can be gone by now; their rows kept what identifies them.
@@ -140,7 +143,14 @@ export async function listAuditLog(ctx: ServiceCtx, input: unknown) {
 	const page = results
 		.slice(0, limit)
 		.map((row) => ({ row, diff: (row.diff ? JSON.parse(row.diff) : {}) as Diff }));
-	const names = await namesById(ctx, page);
+	const { names, emails } = await lookUp(ctx, page);
+	const pick = (ids: string[], from: Map<string, string>) =>
+		Object.fromEntries(
+			ids.flatMap((id) => {
+				const value = from.get(id);
+				return value === undefined ? [] : [[id, value]];
+			})
+		);
 
 	const items = page.map(({ row, diff }) => {
 		const referenced = [...referencedUsers(row, diff), ...referencedProjects(row, diff)];
@@ -149,12 +159,8 @@ export async function listAuditLog(ctx: ServiceCtx, input: unknown) {
 			diff: row.diff ? diff : null,
 			entityName: subjectName(ctx, row, diff, names),
 			actorName: row.actorId ? (names.get(row.actorId) ?? null) : null,
-			names: Object.fromEntries(
-				referenced.flatMap((id) => {
-					const name = names.get(id);
-					return name === undefined ? [] : [[id, name]];
-				})
-			),
+			names: pick(referenced, names),
+			emails: pick(referencedUsers(row, diff), emails),
 		};
 	});
 	const last = page.at(-1)?.row;

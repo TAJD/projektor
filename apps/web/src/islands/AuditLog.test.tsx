@@ -21,6 +21,7 @@ function entry(over: Partial<AuditEntry>): AuditEntry {
 		entityName: "Alex",
 		actorName: "Sam",
 		names: NAMES,
+		emails: {},
 		...over,
 	};
 }
@@ -217,7 +218,7 @@ const SHAPES: Array<[string, Partial<AuditEntry>, string]> = [
 
 describe("describeEntry", () => {
 	it.each(SHAPES)("%s", (_, over, sentence) => {
-		expect(describeEntry(entry(over))).toEqual({ text: sentence, onBehalfOf: null });
+		expect(describeEntry(entry(over))).toMatchObject({ text: sentence, onBehalfOf: null });
 	});
 
 	it.each<[string, Partial<AuditEntry>, string]>([
@@ -268,6 +269,52 @@ describe("describeEntry", () => {
 		);
 	});
 
+	const twins = {
+		names: { ...NAMES, s1: "Sam", s2: "Sam" },
+		emails: {
+			sam: "sam@acting.example",
+			s1: "sam@one.example",
+			s2: "sam@two.example",
+		},
+		entityName: "Sam",
+	};
+	const NAMING_A_PERSON: Array<[string, (who: string) => Partial<AuditEntry>]> = [
+		["a member", (who) => ({ entityId: who, diff: { role: "member" } })],
+		["a token", (who) => onCredential("deleted", token({ userId: who }))],
+		["a group member added", (who) => onGroup({ addedMember: who })],
+		["a group member removed", (who) => onGroup({ removedMember: who })],
+		["a project grant", (who) => onProject({ grant: { userId: who, role: "viewer" } })],
+		["a project grant removed", (who) => onProject({ revokedGrant: who })],
+		["project creation", (who) => onWorkspace({ userId: who, canCreateProjects: true })],
+		["an unknown change", (who) => ({ entityId: who, action: "updated", diff: { mfa: true } })],
+	];
+
+	it.each(NAMING_A_PERSON)("tells two people called Sam apart: %s", (_, about) => {
+		const read = (who: string, actorId = "sam") =>
+			describeEntry(entry({ ...twins, ...about(who), actorId }));
+		const [one, two] = [read("s1"), read("s2")];
+
+		expect(one.text).toBe(two.text);
+		expect([one.byEmail, one.affectedEmail]).toEqual(["sam@acting.example", "sam@one.example"]);
+		expect(two.affectedEmail).toBe("sam@two.example");
+		expect(read("s1", "s2")).toMatchObject({ byEmail: "sam@two.example" });
+		// Acting on oneself: once.
+		expect(read("s1", "s1")).toMatchObject({ byEmail: "sam@one.example", affectedEmail: null });
+	});
+
+	it("falls back to the recorded email of a deleted person, and prefers the current one", () => {
+		const diff = { role: "member", email: "then@example.com" };
+		expect(describeEntry(entry({ diff, names: {} })).affectedEmail).toBe("then@example.com");
+		expect(describeEntry(entry({ diff, emails: { alex: "now@example.com" } })).affectedEmail).toBe(
+			"now@example.com"
+		);
+		expect(describeEntry(entry({ diff, actorId: "alex" })).byEmail).toBe("then@example.com");
+		expect(describeEntry(entry({ diff: { role: "member" } }))).toMatchObject({
+			byEmail: null,
+			affectedEmail: null,
+		});
+	});
+
 	it("names the acting agent, and whom it acted for, when the API says", () => {
 		const over = {
 			authorKind: "agent" as const,
@@ -277,7 +324,7 @@ describe("describeEntry", () => {
 			diff: { role: { from: "owner", to: "admin" } },
 			entityName: "Sam",
 		};
-		expect(describeEntry(entry(over))).toEqual({
+		expect(describeEntry(entry(over))).toMatchObject({
 			text: "release-bot changed Sam from owner to admin",
 			onBehalfOf: "Sam",
 		});
@@ -344,6 +391,16 @@ describe("AuditLog", () => {
 		expect(screen.getByText(/Entries are kept for 90 days\./)).toBeTruthy();
 		expect(urls(fetchMock)).toEqual(["/api/workspaces/acme/audit-log"]);
 		expect(screen.queryByRole("button", { name: "Load older" })).toBeNull();
+	});
+
+	it("shows who acted and who was affected by email", async () => {
+		const emails = { sam: "sam@one.example", alex: "alex@example.com" };
+		mockApi(ok([entry({ diff: { role: "member" }, emails })]));
+		page();
+
+		await screen.findByRole("list");
+		expect(screen.getByText("By sam@one.example")).toBeTruthy();
+		expect(screen.getByText("Affects alex@example.com")).toBeTruthy();
 	});
 
 	it("filters by kind and keeps the choice in the URL", async () => {
@@ -457,6 +514,15 @@ describe("AuditLog", () => {
 		fireEvent.click(screen.getByRole("button", { name: "Try again" }));
 		await screen.findByRole("list");
 		await vi.waitFor(() => expect(document.activeElement?.tagName).toBe("LI"));
+	});
+
+	it("moves focus to the filter when a retry finds nothing", async () => {
+		mockApi({ status: 500 }, ok([]));
+		page();
+
+		fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+		await screen.findByText("No changes recorded yet.");
+		await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole("combobox")));
 	});
 
 	it("keeps the filter when loading a filtered list fails", async () => {

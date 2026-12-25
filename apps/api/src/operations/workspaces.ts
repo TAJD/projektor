@@ -185,7 +185,7 @@ export const workspaceOperations = [
 			"Who changed access to this workspace, newest first: members, API tokens and connected apps, " +
 			"groups, and project grants. Owner/admin only. Returns {items, next?, retentionDays}; pass next " +
 			"back as cursor. retentionDays is how long rows are kept. " +
-			"names resolves the ids in diff. actorId is null for automatic joins (diff.reason says why).",
+			"names and emails resolve the user ids in actorId and diff. actorId is null for automatic joins (diff.reason says why).",
 		input: ListAuditLogSchema,
 		run: (ctx, input) => listAuditLog(ctx, input),
 		mcpResult: (result) => {
