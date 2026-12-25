@@ -1,4 +1,4 @@
-import { desc } from "drizzle-orm";
+import { desc, sql } from "drizzle-orm";
 import {
 	index,
 	integer,
@@ -341,7 +341,7 @@ export const activity = sqliteTable(
 			.notNull()
 			.references(() => workspaces.id, { onDelete: "cascade" }),
 		entityType: text("entity_type", {
-			enum: ["issue", "wiki_page", "project", "group", "workspace"],
+			enum: ["issue", "wiki_page", "project", "group", "workspace", "member", "credential"],
 		}).notNull(),
 		entityId: text("entity_id").notNull(),
 		actorId: text("actor_id").references(() => users.id, { onDelete: "set null" }),
@@ -363,6 +363,12 @@ export const activity = sqliteTable(
 			t.entityType,
 			t.createdAt
 		),
+		// PROJ-1203: only the audit log's rows, so reading it never walks issue or wiki history.
+		auditIdx: index("activity_audit_idx")
+			.on(t.workspaceId, t.createdAt, t.id)
+			.where(
+				sql`entity_type IN ('member', 'credential', 'group', 'workspace') OR (entity_type = 'project' AND (json_extract(diff, '$.grant') IS NOT NULL OR json_extract(diff, '$.revokedGrant') IS NOT NULL))`
+			),
 	})
 );
 

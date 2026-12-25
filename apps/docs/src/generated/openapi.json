@@ -10512,6 +10512,105 @@
 				]
 			}
 		},
+		"/api/workspaces/{slug}/audit-log": {
+			"get": {
+				"operationId": "list_audit_log",
+				"tags": [
+					"workspaces"
+				],
+				"summary": "Who changed access to this workspace, newest first",
+				"description": "Who changed access to this workspace, newest first: members, API tokens and connected apps, groups, and project grants. Owner/admin only. Returns {items, next?, retentionDays}; pass next back as cursor. retentionDays is how long rows are kept. names and emails resolve the user ids in actorId and diff. actorId is null for automatic joins (diff.reason says why).",
+				"parameters": [
+					{
+						"name": "slug",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					},
+					{
+						"name": "entityType",
+						"in": "query",
+						"required": false,
+						"description": "Only rows about this kind of thing (project = access grants only)",
+						"schema": {
+							"type": "string",
+							"enum": [
+								"member",
+								"credential",
+								"group",
+								"workspace",
+								"project"
+							]
+						}
+					},
+					{
+						"name": "cursor",
+						"in": "query",
+						"required": false,
+						"description": "Pagination cursor: pass the previous page's `next` (MCP) or `nextCursor` (REST) unchanged",
+						"schema": {
+							"type": "string",
+							"pattern": "^\\d+:[\\w-]+$"
+						}
+					},
+					{
+						"name": "limit",
+						"in": "query",
+						"required": false,
+						"description": "Max rows to return (1–100)",
+						"schema": {
+							"default": 50,
+							"type": "integer",
+							"minimum": 1,
+							"maximum": 100
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "OK",
+						"content": {
+							"application/json": {
+								"schema": {}
+							}
+						}
+					},
+					"400": {
+						"$ref": "#/components/responses/Error"
+					},
+					"401": {
+						"$ref": "#/components/responses/Error"
+					},
+					"403": {
+						"$ref": "#/components/responses/Error"
+					},
+					"404": {
+						"$ref": "#/components/responses/Error"
+					},
+					"409": {
+						"$ref": "#/components/responses/Error"
+					}
+				},
+				"x-tier": "read",
+				"x-min-role": "admin",
+				"x-keywords": [
+					"workspace",
+					"organisation",
+					"tenant",
+					"member",
+					"invite",
+					"team",
+					"brand",
+					"audit",
+					"history",
+					"access",
+					"token",
+					"security"
+				]
+			}
+		},
 		"/api/workspaces/{slug}/brand": {
 			"get": {
 				"operationId": "get_workspace_brand",

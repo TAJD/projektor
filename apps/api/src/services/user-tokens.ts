@@ -1,4 +1,5 @@
 import { CreateUserTokenSchema } from "../schemas/user-tokens";
+import { type Actor, tokenActivityStatement } from "./activity";
 import { ForbiddenError, ValidationError } from "./errors";
 import { revalidateRealtimeAccess } from "./realtime";
 import type { ServiceCtx } from "./types";
@@ -8,6 +9,11 @@ import type { ServiceCtx } from "./types";
 export interface UserCtx {
 	db: D1Database;
 	userId: string;
+	authKind?: ServiceCtx["authKind"];
+}
+
+function actor(ctx: UserCtx): Actor {
+	return { userId: ctx.userId, authorKind: ctx.authKind ?? null, agentName: null };
 }
 
 async function hashToken(token: string): Promise<string> {
@@ -50,13 +56,14 @@ export async function createUserToken(ctx: UserCtx, raw: unknown) {
 	const rawToken = crypto.randomUUID() + crypto.randomUUID();
 	const hash = await hashToken(rawToken);
 
-	await ctx.db
+	const id = crypto.randomUUID();
+	const insert = ctx.db
 		.prepare(
 			`INSERT INTO api_tokens (id, workspace_id, user_id, name, token_hash, scopes, expires_at, created_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
 		)
 		.bind(
-			crypto.randomUUID(),
+			id,
 			workspaceId ?? null,
 			ctx.userId,
 			name,
@@ -64,8 +71,11 @@ export async function createUserToken(ctx: UserCtx, raw: unknown) {
 			JSON.stringify(scopes),
 			expiresAt ?? null,
 			Math.floor(Date.now() / 1000)
-		)
-		.run();
+		);
+	await ctx.db.batch([
+		insert,
+		tokenActivityStatement(ctx.db, actor(ctx), "created", ["id = ?", id]),
+	]);
 
 	return { token: rawToken };
 }
@@ -81,6 +91,11 @@ export async function deleteUserToken(
 	// PROJ-923: null agent_sessions.token_id explicitly (ON DELETE SET NULL isn't
 	// guaranteed on D1, PROJ-407), in the same batch as the delete.
 	await ctx.db.batch([
+		tokenActivityStatement(ctx.db, actor(ctx), "deleted", [
+			"id = ? AND user_id = ?",
+			id,
+			ctx.userId,
+		]),
 		ctx.db
 			.prepare(
 				"UPDATE agent_sessions SET token_id = NULL WHERE token_id IN (SELECT id FROM api_tokens WHERE id = ? AND user_id = ?)"

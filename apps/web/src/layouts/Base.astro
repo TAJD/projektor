@@ -4,6 +4,7 @@ import { type MessageKey, t } from '../i18n';
 import { localeBootstrapData } from '../i18n/locales';
 import { getBrandName } from '../utils/brand';
 import { AccountMenu } from '../islands/AccountMenu';
+import { AuditLogNavLink } from '../islands/AuditLogNavLink';
 import { GlossaryHelp } from '../islands/GlossaryHelp';
 import { OfflineBanner } from '../islands/OfflineBanner';
 import { QuickCapture } from '../islands/quick-capture/QuickCapture';
@@ -267,6 +268,11 @@ const navItems: Array<{ href: string; labelKey: MessageKey; icon: NavIcon; gloss
               {item.glossaryId && <GlossaryHelp client:load id={item.glossaryId} />}
             </span>
           ))}
+          <AuditLogNavLink
+            client:load
+            active={isActive('/settings/audit-log')}
+            workspaceSlug={import.meta.env.PUBLIC_WORKSPACE_SLUG}
+          />
         </nav>
 
         <div class="sidebar-spacer"></div>

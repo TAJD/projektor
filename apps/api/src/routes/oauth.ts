@@ -11,6 +11,7 @@ import {
 	lookupConsentWorkspace,
 	OAuthRequestError,
 	parseConsentRequest,
+	recordGrantActivity,
 	relyingPartyHost,
 } from "../services/oauth";
 
@@ -368,6 +369,24 @@ oauthRouter.post("/authorize", async (c) => {
 		// would mean connecting a second workspace silently disconnects the first.
 		revokeExistingGrants: false,
 	});
+
+	// The code is `<userId>:<grantId>:<secret>`; only the grant id is kept. The grant has no
+	// expiry until the client redeems the code.
+	const grantId = new URL(redirectTo).searchParams.get("code")?.split(":")[1];
+	if (grantId) {
+		await recordGrantActivity(
+			c.env.DB,
+			{ userId: user.id, authorKind: "human", agentName: null },
+			"created",
+			{
+				id: grantId,
+				clientId: payload.authRequest.clientId,
+				scopes: payload.scopes,
+				workspaceId: payload.workspaceId,
+				userId: user.id,
+			}
+		);
+	}
 
 	return c.redirect(redirectTo, 302);
 });
