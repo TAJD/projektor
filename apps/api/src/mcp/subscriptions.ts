@@ -631,8 +631,8 @@ export async function createListenResponse(options: ListenResponseOptions): Prom
 			error: {
 				code: -32000,
 				message: "Too many active subscriptions for this credential",
+				data: { limit: MAX_MCP_SUBSCRIPTIONS_PER_CREDENTIAL },
 			},
-			data: { limit: MAX_MCP_SUBSCRIPTIONS_PER_CREDENTIAL },
 		});
 	}
 	const ws = (hubResponse as Response | null)?.webSocket ?? null;

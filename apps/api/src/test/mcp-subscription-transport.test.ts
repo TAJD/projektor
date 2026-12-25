@@ -730,8 +730,7 @@ describe("MCP subscription transport handshake and delivery", () => {
 			code: -32000,
 			messageContains: "Too many active subscriptions",
 		});
-		// The 429 body keeps its existing shape (limit alongside error).
-		expect((quotaBody as unknown as { data: { limit: number } }).data.limit).toBe(
+		expect((quotaBody as unknown as { error: { data: { limit: number } } }).error.data.limit).toBe(
 			MAX_MCP_SUBSCRIPTIONS_PER_CREDENTIAL
 		);
 	});
@@ -1054,7 +1053,7 @@ describe("MCP subscription transport handshake and delivery", () => {
 			code: -32000,
 			messageContains: "Too many active subscriptions",
 		});
-		expect((atCapBody as unknown as { data: { limit: number } }).data.limit).toBe(
+		expect((atCapBody as unknown as { error: { data: { limit: number } } }).error.data.limit).toBe(
 			MAX_MCP_SUBSCRIPTIONS_PER_CREDENTIAL
 		);
 
