@@ -183,13 +183,14 @@ export const workspaceOperations = [
 		minRole: "admin",
 		summary:
 			"Who changed access to this workspace, newest first: members, API tokens and connected apps, " +
-			"groups, and project grants. Owner/admin only. Returns {items, next?}; pass next back as cursor. " +
-			"names resolves the ids in diff. actorId is null for automatic joins (diff.reason says why).",
+			"groups, and project grants. Owner/admin only. Returns {items, next?, retentionDays}; pass next " +
+			"back as cursor. retentionDays is how long rows are kept. " +
+			"names and emails resolve the user ids in actorId and diff. actorId is null for automatic joins (diff.reason says why).",
 		input: ListAuditLogSchema,
 		run: (ctx, input) => listAuditLog(ctx, input),
 		mcpResult: (result) => {
 			const page = result as Awaited<ReturnType<typeof listAuditLog>>;
-			return toPage(page.items, page.nextCursor);
+			return toPage(page.items, page.nextCursor, { retentionDays: page.retentionDays });
 		},
 	}),
 	defineOperation({

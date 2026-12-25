@@ -1,6 +1,7 @@
 ---
 import { ClientRouter } from 'astro:transitions';
 import { AccountMenu } from '../islands/AccountMenu';
+import { AuditLogNavLink } from '../islands/AuditLogNavLink';
 import { GlossaryHelp } from '../islands/GlossaryHelp';
 import { OfflineBanner } from '../islands/OfflineBanner';
 import { QuickCapture } from '../islands/quick-capture/QuickCapture';
@@ -189,6 +190,11 @@ const navItems: Array<{ href: string; label: string; icon: NavIcon; glossaryId?:
               {item.glossaryId && <GlossaryHelp client:idle id={item.glossaryId} />}
             </span>
           ))}
+          <AuditLogNavLink
+            client:load
+            active={isActive('/settings/audit-log')}
+            workspaceSlug={import.meta.env.PUBLIC_WORKSPACE_SLUG}
+          />
         </nav>
 
         <div class="sidebar-spacer"></div>

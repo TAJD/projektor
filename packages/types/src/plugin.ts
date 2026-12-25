@@ -92,6 +92,7 @@ export interface PluginContext {
 	// the reading service.
 	config?: {
 		fileClaimTtlSeconds?: number;
+		activityRetentionDays?: number;
 		mcpUsage?: (filter: McpUsageFilter) => Promise<McpUsageRow[]>;
 		defaultWorkspaceSlug?: string;
 		deploymentAdmin?: boolean;

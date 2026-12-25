@@ -1,0 +1,13 @@
+---
+import { PageHeader } from '../../islands/ui/PageHeader';
+import Base from '../../layouts/Base.astro';
+import AuditLog from '../../islands/AuditLog';
+
+const workspaceSlug = import.meta.env.PUBLIC_WORKSPACE_SLUG as string | undefined;
+---
+<Base title="Audit log — Projektor">
+  <div class="page-container">
+    <PageHeader title="Audit log" description="Who changed access to this workspace, newest first." />
+    <AuditLog client:load workspaceSlug={workspaceSlug} />
+  </div>
+</Base>
