@@ -10,8 +10,33 @@ function respond(body: unknown, status = 200) {
 	});
 }
 
-function stubFetch(body: unknown, status = 200) {
-	const fetchMock = vi.fn().mockImplementation(() => respond(body, status));
+const PENDING_RESPONSE = {
+	id: "req-1",
+	workspaceId: "ws-1",
+	workspaceSlug: "team-a",
+	userId: "u-1",
+	status: "pending",
+	message: "Please let me in",
+	createdAt: 1_700_000_000,
+};
+
+interface FetchStubOptions {
+	post?: unknown;
+	postStatus?: number;
+	mine?: unknown;
+	mineStatus?: number;
+	mineError?: boolean;
+}
+
+function stubFetch(options: FetchStubOptions = {}) {
+	const fetchMock = vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+		const u = String(url);
+		if ((init?.method ?? "GET") === "GET" && u.startsWith("/api/access-requests/mine")) {
+			if (options.mineError) return Promise.reject(new Error("network unavailable"));
+			return respond(options.mine ?? { request: null }, options.mineStatus ?? 200);
+		}
+		return respond(options.post, options.postStatus ?? 200);
+	});
 	vi.stubGlobal("fetch", fetchMock);
 	return fetchMock;
 }
@@ -27,15 +52,7 @@ async function fillAndSubmit(slug: string, note?: string): Promise<void> {
 
 describe("RequestAccessPanel", () => {
 	it("submits the workspace slug and note, then shows a pending state without a duplicate form", async () => {
-		const fetchMock = stubFetch({
-			id: "req-1",
-			workspaceId: "ws-1",
-			workspaceSlug: "team-a",
-			userId: "u-1",
-			status: "pending",
-			message: "Please let me in",
-			createdAt: 1_700_000_000,
-		});
+		const fetchMock = stubFetch({ post: PENDING_RESPONSE });
 		render(<RequestAccessPanel workspaceSlug="team-a" />);
 		expect((screen.getByLabelText(/^Workspace slug/i) as HTMLInputElement).value).toBe("team-a");
 
@@ -45,14 +62,51 @@ describe("RequestAccessPanel", () => {
 		expect(screen.getByText(/Your note: Please let me in/i)).toBeTruthy();
 		expect(screen.queryByRole("button", { name: /^Request access$/i })).toBeNull();
 
-		const [path, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-		expect(path).toBe("/api/access-requests");
-		expect(init.method).toBe("POST");
-		expect(JSON.parse(String(init.body))).toEqual({
+		const postCall = fetchMock.mock.calls.find(
+			([, init]) => (init as RequestInit | undefined)?.method === "POST"
+		) as [string, RequestInit] | undefined;
+		expect(postCall).toBeTruthy();
+		expect(postCall?.[0]).toBe("/api/access-requests");
+		expect(JSON.parse(String(postCall?.[1].body))).toEqual({
 			workspaceSlug: "team-a",
 			message: "Please let me in",
 		});
 	});
+
+	it("restores an existing pending request on first load", async () => {
+		const fetchMock = stubFetch({ mine: { request: PENDING_RESPONSE } });
+		render(<RequestAccessPanel workspaceSlug="team-a" />);
+
+		expect(await screen.findByRole("heading", { name: "Access request sent" })).toBeTruthy();
+		expect(screen.getByText(/Your note: Please let me in/i)).toBeTruthy();
+		expect(screen.queryByRole("button", { name: /^Request access$/i })).toBeNull();
+
+		const getCall = fetchMock.mock.calls[0] as [string, RequestInit];
+		expect(getCall[0]).toBe("/api/access-requests/mine?workspaceSlug=team-a");
+		expect(getCall[1].method).toBe("GET");
+		expect(
+			fetchMock.mock.calls.some(([, init]) => (init as RequestInit | undefined)?.method === "POST")
+		).toBe(false);
+	});
+
+	it.each([
+		["401", { mineStatus: 401 }],
+		["server error", { mineStatus: 500 }],
+		["network failure", { mineError: true }],
+	] as const)(
+		"keeps the form usable when the pending lookup fails (%s)",
+		async (_label, lookup) => {
+			stubFetch({ ...lookup, post: PENDING_RESPONSE });
+			render(<RequestAccessPanel workspaceSlug="team-a" />);
+
+			expect((screen.getByLabelText(/^Workspace slug/i) as HTMLInputElement).value).toBe("team-a");
+			expect(screen.getByRole("button", { name: /^Request access$/i })).toBeTruthy();
+
+			await fillAndSubmit("team-a", "Please let me in");
+
+			expect(await screen.findByText(/Access request sent/i)).toBeTruthy();
+		}
+	);
 
 	it("validates the workspace slug before posting", async () => {
 		const fetchMock = vi.fn();
@@ -71,7 +125,7 @@ describe("RequestAccessPanel", () => {
 	});
 
 	it("treats a duplicate request 409 as already pending", async () => {
-		stubFetch({ error: "Access request already pending" }, 409);
+		stubFetch({ post: { error: "Access request already pending" }, postStatus: 409 });
 		render(<RequestAccessPanel />);
 		await fillAndSubmit("team-a");
 
@@ -81,14 +135,14 @@ describe("RequestAccessPanel", () => {
 	});
 
 	it("shows cooldown details from a rejected request clearly", async () => {
-		stubFetch(
-			{
+		stubFetch({
+			post: {
 				error: "Access request was rejected recently; try again after 2026-12-25T12:00:00.000Z",
 				retryAt: 1_798_200_000,
 				retryAfterSeconds: 86_400,
 			},
-			409
-		);
+			postStatus: 409,
+		});
 		render(<RequestAccessPanel />);
 		await fillAndSubmit("team-a");
 
@@ -100,7 +154,7 @@ describe("RequestAccessPanel", () => {
 	});
 
 	it("surfaces an already-member conflict", async () => {
-		stubFetch({ error: "Already a member of this workspace" }, 409);
+		stubFetch({ post: { error: "Already a member of this workspace" }, postStatus: 409 });
 		render(<RequestAccessPanel />);
 		await fillAndSubmit("team-a");
 
@@ -108,7 +162,7 @@ describe("RequestAccessPanel", () => {
 	});
 
 	it("surfaces a missing workspace", async () => {
-		stubFetch({ error: "Workspace not found" }, 404);
+		stubFetch({ post: { error: "Workspace not found" }, postStatus: 404 });
 		render(<RequestAccessPanel />);
 		await fillAndSubmit("unknown-ws");
 
@@ -116,15 +170,7 @@ describe("RequestAccessPanel", () => {
 	});
 
 	it("allows requesting a different workspace after a submission", async () => {
-		stubFetch({
-			id: "req-1",
-			workspaceId: "ws-1",
-			workspaceSlug: "team-a",
-			userId: "u-1",
-			status: "pending",
-			message: null,
-			createdAt: 1_700_000_000,
-		});
+		stubFetch({ post: PENDING_RESPONSE });
 		render(<RequestAccessPanel />);
 		await fillAndSubmit("team-a");
 		await screen.findByText(/Access request sent/i);

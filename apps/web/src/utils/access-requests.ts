@@ -42,6 +42,10 @@ export interface AccessRequestCountResponse {
 	count: number;
 }
 
+export interface MyAccessRequestResponse {
+	request: RequestAccessResponse | null;
+}
+
 export interface RequestAccessResponse {
 	id: string;
 	workspaceId: string;
@@ -66,6 +70,10 @@ export function listAccessRequestsPath(workspaceSlug: string, cursor?: string | 
 
 export function accessRequestCountPath(workspaceSlug: string): string {
 	return `/api/workspaces/${encodeURIComponent(workspaceSlug)}/access-requests/count`;
+}
+
+export function myAccessRequestPath(workspaceSlug: string): string {
+	return `/api/access-requests/mine?workspaceSlug=${encodeURIComponent(workspaceSlug)}`;
 }
 
 export function announceAccessRequestsChanged(): void {

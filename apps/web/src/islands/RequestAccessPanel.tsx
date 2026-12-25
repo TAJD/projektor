@@ -3,6 +3,8 @@ import { formatDateTime } from "../lib/date";
 import {
 	describeRequesterError,
 	isAlreadyPendingError,
+	type MyAccessRequestResponse,
+	myAccessRequestPath,
 	type RequestAccessResponse,
 } from "../utils/access-requests";
 import { apiFetch } from "../utils/api-client";
@@ -40,6 +42,29 @@ export default function RequestAccessPanel({ workspaceSlug }: { workspaceSlug?: 
 
 	useEffect(() => {
 		setSlug((prev) => (prev ? prev : resolveWorkspaceSlug(workspaceSlug)));
+	}, [workspaceSlug]);
+
+	useEffect(() => {
+		let cancelled = false;
+		const target = workspaceSlug?.trim() || resolveWorkspaceSlug(workspaceSlug);
+		if (!target) return;
+		apiFetch<MyAccessRequestResponse>(myAccessRequestPath(target), { on401: "throw" })
+			.then((result) => {
+				if (cancelled || !result.request) return;
+				setSlug(result.request.workspaceSlug);
+				setPending({
+					workspaceSlug: result.request.workspaceSlug,
+					message: result.request.message,
+					createdAt: result.request.createdAt,
+					alreadyPending: false,
+				});
+			})
+			.catch(() => {
+				// A failed lookup only means the form opens fresh; it must stay usable.
+			});
+		return () => {
+			cancelled = true;
+		};
 	}, [workspaceSlug]);
 
 	async function submit(e: Event) {
