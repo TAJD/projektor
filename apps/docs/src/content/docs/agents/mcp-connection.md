@@ -282,13 +282,16 @@ first: the server cannot see the client's pending question, own-sent ids or proc
    JSON-RPC error's `data.reason`/`data.retryable`, and the acknowledged URI count.
    `server/discover` omits `subscribe` when the hub (or the MCP-only switch) is unavailable.
    Do not loop on `401`/`403`/invalid params; back off with jitter and poll on retryable
-   `503`/`429` (honor `Retry-After`, and close unused streams before retrying the 50-stream
-   hub quota).
+   `503`/`429`. Honor `Retry-After` when the request rate limiter supplies it; a JSON-RPC
+   `-32000` with `error.data.limit` is the 50-stream hub quota, so close unused streams
+   before retrying.
 2. **The notification was lost or the stream ended.** Check the accepted URI count, last
-   stream error/close, reconnect count and the client's `lastSuccessfulReadAt`; a fresh
+   stream error/close, the client's reconnect count and `lastSuccessfulReadAt`; a completion
+   carries no close cause, so record the client-side reason for reconnecting. A fresh
    `resources/read` shows whether the reply exists. Notifications are hints: read
    immediately after every acknowledgement, completion and reconnect, and reconcile at
-   least every 60 seconds while subscribed. A completion is a clean end, not proof of
+   least every 60 seconds while subscribed by scheduling the host loop from `nextCheckAt`
+   (the reference client has no built-in timer). A completion is a clean end, not proof of
    delivery.
 3. **The client filtered the reply.** A notification carries only the URI; only the client
    knows its pending question, own-sent ids, processed ids, cursor and scan status. Inspect
@@ -468,7 +471,7 @@ The playbooks are also exposed as MCP prompts (for example `epic-goal`, argument
 
 Two read-only resources expose one issue without a tool call:
 
-- `projektor://projects/<projectId>/issues/<issueId>` — issue state (status, assignees, priority and timestamps)
+- `projektor://projects/<projectId>/issues/<issueId>` — issue state (status, `statusCategory`, server-computed `closed`, assignees, priority and timestamps)
 - `projektor://projects/<projectId>/issues/<issueId>/comments` — the most recent 100 comments, oldest first; the payload sets `truncated: true` when older comments exist (use `list_comments` to page the full thread)
 
 `resources/list` pages through the issues you can see, `resources/templates/list`
@@ -562,13 +565,28 @@ tools/call list_comments { "issueId": "<issueId>", "limit": 50, "cursor": "50", 
 # Continue with "100" until next is absent. `bodyChars` keeps pages under the result cap.
 ```
 
-Only after a complete window read or a stable scan may the client commit new processed ids,
-cursor and last-successful-read time. A deletion between pages shifts numeric offsets and
-positional paging can skip a row; the `total` and fresh-page checks catch that case and the
-client retries instead of treating a partial scan as complete. A delete plus insert that
-preserves every check is not detectable with the current tool; a hard snapshot guarantee
-would need an id-keyed pagination cursor. This is a retry-until-stable guarantee, not an
-atomic snapshot.
+Only after a settled complete window read or a stable scan may the client commit new
+processed ids, cursor and last-successful-read time. A read invalidated by a notification is
+provisional: re-read before acting, do not start work or commit progress from it, and keep
+new comment ids accumulated across re-reads. If notifications are still pending at the pass
+limit, return `wait/notification_pending` without starting work or advancing progress. A
+deletion between pages shifts numeric offsets and positional paging can skip a row; the
+`total` and fresh-page checks catch that case and the client retries instead of treating a
+partial scan as complete. A delete plus insert that preserves every check is not detectable
+with the current tool; a hard snapshot guarantee would need an id-keyed pagination cursor.
+This is a retry-until-stable guarantee, not an atomic snapshot.
+
+The pending question is the reply boundary. After posting it, the reference client reads the
+comments again and treats only comments after the question's server-order position as
+replies; the question itself and everything before it are baseline/own context. If the
+question is missing from a truncated window or cannot be ordered reliably, the client returns
+`wait/question_boundary_ambiguous` and starts no work.
+
+History scans are a fallback, not the normal read cost. `list_comments` currently loads the
+thread before slicing pages, so a five-page scan of a 250-comment thread can read the thread
+per page (about 1,500 comment rows) even though `bodyChars` keeps the payload small. The
+comments resource's normal tail is bounded to 101 SQL rows; pushing offset/limit into the
+comments query is a separate follow-up.
 
 #### Assignment and lease decisions
 
@@ -576,32 +594,66 @@ A subscription watches issue URIs the client already knows. It does not discover
 assigned issues; that is a separate product decision. On every reconciliation, including
 after a notification, reconnect and periodic recheck:
 
-1. Read the issue resource and evaluate the current assignees and status. Do not skip this
-   because `updatedAt` is unchanged or two assignments share the same second.
+1. Read the issue resource and evaluate the current assignees and its server-computed
+   `closed` flag. Do not use status key names or skip this because `updatedAt` is unchanged
+   or two assignments share the same second.
 2. Read live leases separately with `list_issue_leases({ "issueId": "<issueId>" })`.
 3. Start or resume the work only after an atomic `claim_issue` or `start_work` succeeds. If
    another live holder exists or the claim is rejected, do not start work.
 
 Reading and listening never renew a lease or an agent-session heartbeat. A session can
 expire while the client is waiting, so do not trust stored ownership: re-read the live
-leases and use the result of the atomic claim. The reference client returns one explicit
-decision per pass with supporting evidence:
+leases and use the result of the atomic claim. The reference client returns one settled
+decision per reconciliation with supporting evidence (provisional interrupted reads stay in
+its decision log):
 
 - **continue** — new accessible replies exist, the issue is assigned to you, and the server
-  confirms you hold the lease or atomically grants it;
-- **wait** — no new replies, an incomplete/unstable scan, another live holder, or a
-  transient failure; retry from the last successful read;
+  confirms you hold the lease (including the exact session/lease after a new claim);
+- **wait** — no new replies, notifications still pending at the pass limit, an ambiguous
+  question boundary, unresolved ownership, an incomplete/unstable scan, another live
+  holder, or a transient failure; retry from the last successful read;
 - **stop** — authorization or read-scope denial, resource unavailable, assignment lost, or
-  the issue is closed/cancelled.
+  the issue's `closed` flag is true.
+
+The client re-reads the issue resource and live leases after `start_work`. If the issue was
+reassigned or closed between the read and the ownership write, it ends the session and
+releases the lease before returning `stop`; any final `stop` with an owned session also
+releases it via `finish_work` (falling back to `end_agent`). A brief ownership/start-message
+window remains possible, which the re-read narrows but does not eliminate; the regular
+reads and the atomic claim remain the correctness boundary. If the `start_work` response is
+lost or cleanup itself fails, an unseen session/lease can remain until the 120-second
+session TTL; the client treats it as another live holder and does not assume ownership.
+
+#### Freshness and revocation
+
+`resources/read` rechecks access on every call. The hub's visibility snapshot is trusted for
+at most 300 seconds: if a revocation push is lost, old project visibility can remain
+effective for broadcasts for up to that window. If the hub receives a revalidation but its
+access refresh fails, stale sockets are withheld immediately (fail-closed). Removing one
+project grant narrows the hub's project filter and can leave a stream open while another
+project remains visible; token or workspace-membership revocation closes it. Clients learn
+project revocation from the read, not necessarily from stream closure.
 
 #### Delivery bounds, polling and reference client
 
 The 30-minute stream lifetime and 60-second stall limit are transport bounds, not freshness
-guarantees. While subscribed, the reference client also reconciles every 60 seconds, so a
-silently dropped notification is noticed within about 60 seconds plus one read. One empty
-recheck costs three MCP calls: `resources/read` for the issue, `resources/read` for the
-comments, and `list_issue_leases`. If no URI is accepted or the hub is unavailable, the same
-reconciliation runs on that polling timer; poll omitted URIs as well.
+guarantees. The reference client itself has no background timer: it exposes `nextCheckAt`
+and `pollTick()`, and the host must schedule a timer from `nextCheckAt` and feed
+notifications in. The test-local
+[`reference-client-loop.ts`](https://github.com/TAJD/projektor/blob/main/apps/api/src/test/reference-client-loop.ts)
+is the executable host contract: subscribe and do the fresh read, schedule the timer, handle
+notifications and timer ticks single-flight, keep polling when the hub is unavailable, only
+part of the URIs is accepted or the stream ends, and stop (clearing the timer/subscription)
+on `stop`. With the default 60-second policy, a host following that loop notices a silently
+dropped notification within about 60 seconds plus one read; without a host loop that bound
+is not enforced.
+
+One empty recheck costs three MCP calls: `resources/read` for the issue, `resources/read` for
+the comments, and `list_issue_leases`. A recheck that starts work now costs six calls: the
+three reads, `start_work`, and two post-claim verification reads (issue and live leases); a
+cleanup adds `finish_work` (and possibly `end_agent`). A 102-comment scan that starts work is
+11 calls. If no URI is accepted or the hub is unavailable, the same reconciliation runs on
+that polling timer; poll omitted URIs as well.
 
 Retry transient listen/read failures with exponential backoff and full jitter. Do not retry
 401/403 (including missing `read` scope), invalid params, or a resource-not-found result in
