@@ -9,6 +9,7 @@ import {
 	seedIssue,
 	seedMember,
 	seedProject,
+	seedTaskStatus,
 	seedToken,
 	seedUser,
 } from "./helpers";
@@ -24,6 +25,7 @@ import {
 	ReferenceClientHarness,
 	type ReferenceClientHarnessHooks,
 } from "./reference-client-harness";
+import { ReferenceClientHostLoop } from "./reference-client-loop";
 
 interface Fixture {
 	token: string;
@@ -110,6 +112,69 @@ async function setIssueAssignees(f: Fixture, userIds: string[], updatedAt?: numb
 		);
 	}
 	await env.DB.batch(statements);
+}
+
+/** Direct DB status update for custom task-status closure cases. */
+async function setIssueStatus(f: Fixture, status: { id: string; key: string }): Promise<void> {
+	await env.DB.prepare("UPDATE issues SET status = ?, status_id = ? WHERE id = ?")
+		.bind(status.key, status.id, f.issueId)
+		.run();
+}
+
+async function activeLeaseRows(
+	f: Fixture
+): Promise<Array<{ id: string; agent_session_id: string }>> {
+	const rows = await env.DB.prepare(
+		"SELECT id, agent_session_id FROM issue_leases WHERE issue_id = ? AND released_at IS NULL"
+	)
+		.bind(f.issueId)
+		.all<{ id: string; agent_session_id: string }>();
+	return rows.results;
+}
+
+async function referenceSessions(f: Fixture): Promise<Array<{ id: string; status: string }>> {
+	const rows = await env.DB.prepare(
+		"SELECT id, status FROM agent_sessions WHERE workspace_id = ? AND name = ?"
+	)
+		.bind(f.workspaceId, "reference-client")
+		.all<{ id: string; status: string }>();
+	return rows.results;
+}
+
+/** Reassign through another agent's real MCP update_issue call, as the reviewer did. */
+async function reassignAs(f: Fixture, agent: OtherAgent, userId: string): Promise<void> {
+	const transport = makeTransport(f, agent.token);
+	await transport.callTool("update_issue", { id: f.issueId, assigneeIds: [userId] });
+}
+
+/** Deterministic timer for host-loop tests: advance() fires due timers at their due time. */
+function manualScheduler(start = 0) {
+	let now = start;
+	let nextId = 1;
+	const timers = new Map<number, { fn: () => void; at: number }>();
+	return {
+		scheduler: {
+			now: () => now,
+			setTimer: (fn: () => void, delayMs: number) => {
+				const id = nextId++;
+				timers.set(id, { fn, at: now + delayMs });
+				return id;
+			},
+			clearTimer: (handle: unknown) => {
+				timers.delete(handle as number);
+			},
+		},
+		advance(ms: number) {
+			now += ms;
+			for (const [id, timer] of [...timers.entries()]) {
+				if (timer.at > now) continue;
+				timers.delete(id);
+				timer.fn();
+			}
+		},
+		pendingCount: () => timers.size,
+		now: () => now,
+	};
 }
 
 function makeTransport(f: Fixture, token: string) {
@@ -386,15 +451,21 @@ describe("reference MCP client", () => {
 			authorKind: "human",
 		});
 		expect(decision.evidence.reads).toMatchObject({
-			issueResource: 1,
+			issueResource: 2,
 			commentsResource: 1,
-			leases: 1,
+			leases: 2,
 			historyScanPages: 3,
 			historyScanConsistencyReads: 2,
 			ownershipCalls: 1,
-			totalMcpCalls: 9,
+			cleanupCalls: 0,
+			totalMcpCalls: 11,
 		});
 		expect(decision.evidence.ownership.attempt).toMatchObject({ tool: "start_work", ok: true });
+		expect(decision.evidence.ownership.revalidation).toMatchObject({
+			checked: true,
+			ok: true,
+			expectedLeaseLive: true,
+		});
 		expect(client.workStarted).toBe(true);
 		const after = client.exportState();
 		expect(after.work.startEvents).toHaveLength(1);
@@ -1101,7 +1172,8 @@ describe("reference MCP client", () => {
 			tool: "start_work",
 			ok: true,
 		});
-		expect(harness.mcpCallCount() - beforeReplyTick).toBe(4);
+		// 3 reads + start_work + the post-claim issue/lease revalidation (2 reads).
+		expect(harness.mcpCallCount() - beforeReplyTick).toBe(6);
 		expect(replyTick.evidence.subscription.mode).toBe("polling");
 		expect(client.workStarted).toBe(true);
 		await client.closeSubscription();
@@ -1236,5 +1308,797 @@ describe("reference MCP client", () => {
 		expect(client.exportState().work.startEvents).toHaveLength(1);
 		expect(harness.toolCalls.filter((call) => call.name === "start_work")).toHaveLength(1);
 		await client.closeSubscription();
+	});
+
+	it("releases ownership and stops when the issue is reassigned between the read and start_work", async () => {
+		const other = await seedOtherAgent(f);
+		const { client, harness } = makeClient(f);
+		await client.askQuestion("Question before a reassignment race");
+		await client.subscribe();
+		await client.closeSubscription();
+		const replyId = await humanReply(f, "Reply before a reassignment race");
+		let reassigned = false;
+		harness.hooks.beforeTool = async (name) => {
+			if (name !== "start_work" || reassigned) return;
+			reassigned = true;
+			await reassignAs(f, other, other.userId);
+		};
+
+		const decision = await client.reconcile("reassign-race");
+		expect(reassigned).toBe(true);
+		expect(decision.kind).toBe("stop");
+		expect(decision.reason).toBe("not_assigned");
+		expect(decision.evidence.newCommentIds).toEqual([replyId]);
+		expect(decision.evidence.ownership.attempt).toMatchObject({ tool: "start_work", ok: true });
+		expect(decision.evidence.ownership.revalidation).toMatchObject({
+			checked: true,
+			ok: false,
+			reason: "not_assigned",
+			expectedLeaseLive: true,
+			assignment: { viewerAssigned: false, assigneeIds: [other.userId], closed: false },
+		});
+		expect(decision.evidence.ownership.cleanup).toMatchObject({
+			reason: "not_assigned",
+			released: true,
+			attempts: [{ tool: "finish_work", ok: true, error: null }],
+		});
+		expect(decision.evidence.ownership.workStartedBefore).toBe(false);
+		expect(decision.evidence.ownership.workStartedAfter).toBe(false);
+		const state = client.exportState();
+		expect(state.work.started).toBe(false);
+		expect(state.work.sessionId).toBeNull();
+		expect(state.work.leaseId).toBeNull();
+		expect(state.work.startEvents).toHaveLength(1);
+		expect(state.work.releaseEvents).toHaveLength(1);
+		expect(state.work.releaseEvents[0]).toMatchObject({
+			tool: "finish_work",
+			reason: "not_assigned",
+			ok: true,
+		});
+		// Persistent outcome: the session start_work created is ended and its lease released.
+		expect(await activeLeaseRows(f)).toEqual([]);
+		const sessions = await referenceSessions(f);
+		expect(sessions).toHaveLength(1);
+		expect(sessions[0].status).toBe("ended");
+		expect(harness.toolCallNames()).toContain("finish_work");
+		// B can now claim the issue.
+		const bWork = await startWorkAs(f, other);
+		expect(await activeLeaseRows(f)).toEqual([
+			{ id: bWork.leaseId, agent_session_id: bWork.sessionId },
+		]);
+	});
+
+	it("releases ownership and stops when the issue closes between the read and start_work", async () => {
+		const withdrawn = await seedTaskStatus(f.workspaceId, {
+			key: "withdrawn",
+			name: "Withdrawn",
+			category: "cancelled",
+			position: 20,
+		});
+		const { client, harness } = makeClient(f);
+		await client.askQuestion("Question before a closure race");
+		await client.subscribe();
+		await client.closeSubscription();
+		const replyId = await humanReply(f, "Reply before a closure race");
+		let closed = false;
+		harness.hooks.beforeTool = async (name) => {
+			if (name !== "start_work" || closed) return;
+			closed = true;
+			await setIssueStatus(f, withdrawn);
+		};
+
+		const decision = await client.reconcile("closed-race");
+		expect(closed).toBe(true);
+		expect(decision.kind).toBe("stop");
+		expect(decision.reason).toBe("issue_closed");
+		expect(decision.evidence.newCommentIds).toEqual([replyId]);
+		expect(decision.evidence.ownership.attempt).toMatchObject({ tool: "start_work", ok: true });
+		expect(decision.evidence.ownership.revalidation).toMatchObject({
+			checked: true,
+			ok: false,
+			reason: "issue_closed",
+			expectedLeaseLive: true,
+			assignment: {
+				viewerAssigned: true,
+				status: "withdrawn",
+				statusCategory: "cancelled",
+				closed: true,
+			},
+		});
+		expect(decision.evidence.ownership.cleanup).toMatchObject({
+			reason: "issue_closed",
+			released: true,
+		});
+		expect(client.exportState().work.started).toBe(false);
+		expect(client.exportState().work.releaseEvents).toHaveLength(1);
+		expect(await activeLeaseRows(f)).toEqual([]);
+		const sessions = await referenceSessions(f);
+		expect(sessions).toHaveLength(1);
+		expect(sessions[0].status).toBe("ended");
+	});
+
+	it("releases its live session and lease when reassignment produces a stop decision", async () => {
+		const other = await seedOtherAgent(f);
+		const { client } = makeClient(f);
+		await client.askQuestion("Question before work then reassignment");
+		await client.subscribe();
+		await client.closeSubscription();
+		const replyId = await humanReply(f, "Reply that starts a lease");
+		const started = await client.reconcile("start-work");
+		expect(started.kind).toBe("continue");
+		expect(started.evidence.newCommentIds).toEqual([replyId]);
+		expect(client.workStarted).toBe(true);
+		const owned = client.exportState().work;
+		expect(await activeLeaseRows(f)).toEqual([
+			{ id: owned.leaseId!, agent_session_id: owned.sessionId! },
+		]);
+
+		await reassignAs(f, other, other.userId);
+		const stopped = await client.reconcile("reassigned");
+		expect(stopped.kind).toBe("stop");
+		expect(stopped.reason).toBe("not_assigned");
+		expect(stopped.evidence.ownership).toMatchObject({
+			workStartedBefore: true,
+			workStartedAfter: false,
+			existingLeaseUsed: true,
+		});
+		expect(stopped.evidence.ownership.cleanup).toMatchObject({
+			reason: "not_assigned",
+			released: true,
+			sessionId: owned.sessionId,
+			leaseId: owned.leaseId,
+			attempts: [{ tool: "finish_work", ok: true, error: null }],
+		});
+		const state = client.exportState();
+		expect(state.work.started).toBe(false);
+		expect(state.work.sessionId).toBeNull();
+		expect(state.work.releaseEvents).toHaveLength(1);
+		expect(await activeLeaseRows(f)).toEqual([]);
+		expect(await referenceSessions(f)).toEqual([{ id: owned.sessionId, status: "ended" }]);
+		const lease = await env.DB.prepare("SELECT released_at FROM issue_leases WHERE id = ?")
+			.bind(owned.leaseId!)
+			.first<{ released_at: number | null }>();
+		expect(lease?.released_at).not.toBeNull();
+	});
+
+	it("falls back to end_agent when finish_work cannot release the owned session", async () => {
+		const other = await seedOtherAgent(f);
+		const { client, harness } = makeClient(f);
+		await client.askQuestion("Question before a cleanup fallback");
+		await client.subscribe();
+		await client.closeSubscription();
+		await humanReply(f, "Reply that starts a lease before cleanup fallback");
+		const started = await client.reconcile("start-work");
+		expect(started.kind).toBe("continue");
+		const owned = client.exportState().work;
+		let finishFailed = false;
+		harness.hooks.beforeTool = async (name) => {
+			if (name !== "finish_work" || finishFailed) return;
+			finishFailed = true;
+			throw new McpClientError("transient", "simulated finish_work failure");
+		};
+		await reassignAs(f, other, other.userId);
+		const stopped = await client.reconcile("reassigned");
+		expect(stopped.kind).toBe("stop");
+		expect(stopped.reason).toBe("not_assigned");
+		expect(stopped.evidence.ownership.cleanup).toMatchObject({
+			released: true,
+			attempts: [
+				{ tool: "finish_work", ok: false, error: { kind: "transient" } },
+				{ tool: "end_agent", ok: true, error: null },
+			],
+		});
+		expect(client.exportState().work.releaseEvents[0]).toMatchObject({
+			tool: "end_agent",
+			ok: true,
+		});
+		expect(await activeLeaseRows(f)).toEqual([]);
+		expect(await referenceSessions(f)).toEqual([{ id: owned.sessionId, status: "ended" }]);
+	});
+
+	it("uses the server closed flag to stop on a custom done-category status without starting work", async () => {
+		const shipped = await seedTaskStatus(f.workspaceId, {
+			key: "shipped",
+			name: "Shipped",
+			category: "done",
+			position: 10,
+		});
+		const { client, harness } = makeClient(f);
+		await client.askQuestion("Question before custom done status");
+		await client.subscribe();
+		await client.closeSubscription();
+		const replyId = await humanReply(f, "Reply before custom done status");
+		await setIssueStatus(f, shipped);
+
+		const decision = await client.reconcile("shipped");
+		expect(decision.kind).toBe("stop");
+		expect(decision.reason).toBe("issue_closed");
+		expect(decision.evidence.assignment).toMatchObject({
+			checked: true,
+			viewerAssigned: true,
+			status: "shipped",
+			statusCategory: "done",
+			closed: true,
+		});
+		expect(decision.evidence.newCommentIds).toEqual([replyId]);
+		expect(decision.evidence.ownership.attempt).toBeNull();
+		expect(client.workStarted).toBe(false);
+		expect(await activeLeaseRows(f)).toEqual([]);
+		expect(await referenceSessions(f)).toEqual([]);
+		expect(harness.toolCallNames()).not.toContain("start_work");
+	});
+
+	it("stops on a custom cancelled-category status without starting work", async () => {
+		const withdrawn = await seedTaskStatus(f.workspaceId, {
+			key: "withdrawn",
+			name: "Withdrawn",
+			category: "cancelled",
+			position: 11,
+		});
+		const { client, harness } = makeClient(f);
+		await client.askQuestion("Question before custom cancelled status");
+		await client.subscribe();
+		await client.closeSubscription();
+		const replyId = await humanReply(f, "Reply before custom cancelled status");
+		await setIssueStatus(f, withdrawn);
+
+		const decision = await client.reconcile("withdrawn");
+		expect(decision.kind).toBe("stop");
+		expect(decision.reason).toBe("issue_closed");
+		expect(decision.evidence.assignment).toMatchObject({
+			status: "withdrawn",
+			statusCategory: "cancelled",
+			closed: true,
+		});
+		expect(decision.evidence.newCommentIds).toEqual([replyId]);
+		expect(client.workStarted).toBe(false);
+		expect(await activeLeaseRows(f)).toEqual([]);
+		expect(await referenceSessions(f)).toEqual([]);
+		expect(harness.toolCallNames()).not.toContain("start_work");
+	});
+
+	it("continues on an open-category custom status", async () => {
+		const triaged = await seedTaskStatus(f.workspaceId, {
+			key: "triaged",
+			name: "Triaged",
+			category: "todo",
+			position: 12,
+		});
+		const { client } = makeClient(f);
+		await client.askQuestion("Question before a custom open status");
+		await client.subscribe();
+		await client.closeSubscription();
+		const replyId = await humanReply(f, "Reply on a custom open status");
+		await setIssueStatus(f, triaged);
+
+		const decision = await client.reconcile("triaged");
+		expect(decision.kind).toBe("continue");
+		expect(decision.reason).toBe("work_started_re_evaluate");
+		expect(decision.evidence.assignment).toMatchObject({
+			status: "triaged",
+			statusCategory: "todo",
+			closed: false,
+		});
+		expect(decision.evidence.newCommentIds).toEqual([replyId]);
+		expect(decision.evidence.ownership.attempt).toMatchObject({ tool: "start_work", ok: true });
+		expect(await activeLeaseRows(f)).toHaveLength(1);
+	});
+
+	it("returns the reply and work start when the first read already saw the reply and a notification arrives during it", async () => {
+		const hooks: ReferenceClientHarnessHooks = {};
+		const { client, harness } = makeClient(f, hooks, { random: () => 0.5 });
+		await client.askQuestion("Question before reply-present ordering");
+		await client.subscribe();
+		await client.closeSubscription();
+		const replyId = await humanReply(f, "Reply already present in the first read");
+		let armed = true;
+		hooks.afterReadResource = async (uri) => {
+			if (!armed || uri !== commentsUri(f)) return;
+			armed = false;
+			client.notify(commentsUri(f));
+		};
+		const logBefore = client.decisionLog.length;
+		const decision = await client.reconcile("manual");
+		const passes = client.decisionLog.slice(logBefore);
+		expect(passes).toHaveLength(2);
+		expect(passes[0].kind).toBe("wait");
+		expect(passes[0].reason).toBe("notification_pending");
+		expect(passes[0].evidence.reconcile).toMatchObject({ pass: 1, settled: false });
+		expect(passes[0].evidence.newCommentIds).toEqual([replyId]);
+		expect(passes[0].evidence.ownership.attempt).toBeNull();
+		expect(passes[1]).toBe(decision);
+		expect(decision.kind).toBe("continue");
+		expect(decision.reason).toBe("work_started_re_evaluate");
+		expect(decision.evidence.reconcile).toMatchObject({ pass: 2, settled: true });
+		expect(decision.evidence.newCommentIds).toEqual([replyId]);
+		expect(decision.evidence.ownership.attempt).toMatchObject({ tool: "start_work", ok: true });
+		expect(client.workStarted).toBe(true);
+		expect(client.exportState().work.startEvents).toHaveLength(1);
+		expect(client.exportState().lastSuccessfulCommentCursor).toBe(replyId);
+		expect(harness.toolCalls.filter((call) => call.name === "start_work")).toHaveLength(1);
+		await client.closeSubscription();
+	});
+
+	it("stops and leaves no lease when reassignment is notified during the read", async () => {
+		const other = await seedOtherAgent(f);
+		const hooks: ReferenceClientHarnessHooks = {};
+		const { client, harness } = makeClient(f, hooks, { random: () => 0.5 });
+		await client.askQuestion("Question before reassignment during read");
+		await client.subscribe();
+		await client.closeSubscription();
+		const replyId = await humanReply(f, "Reply before reassignment during read");
+		let armed = true;
+		hooks.afterReadResource = async (uri) => {
+			if (!armed || uri !== commentsUri(f)) return;
+			armed = false;
+			await reassignAs(f, other, other.userId);
+			client.notify(commentsUri(f));
+		};
+		const logBefore = client.decisionLog.length;
+		const decision = await client.reconcile("manual");
+		const passes = client.decisionLog.slice(logBefore);
+		expect(passes).toHaveLength(2);
+		expect(passes[0].evidence.ownership.attempt).toBeNull();
+		expect(passes[0].evidence.newCommentIds).toEqual([replyId]);
+		expect(decision.kind).toBe("stop");
+		expect(decision.reason).toBe("not_assigned");
+		expect(decision.evidence.reconcile).toMatchObject({ pass: 2, settled: true });
+		expect(decision.evidence.assignment).toMatchObject({
+			viewerAssigned: false,
+			assigneeIds: [other.userId],
+		});
+		expect(decision.evidence.newCommentIds).toEqual([replyId]);
+		expect(decision.evidence.ownership.attempt).toBeNull();
+		expect(client.workStarted).toBe(false);
+		expect(client.exportState().work.startEvents).toEqual([]);
+		expect(harness.toolCallNames()).not.toContain("start_work");
+		expect(await activeLeaseRows(f)).toEqual([]);
+		expect(await referenceSessions(f)).toEqual([]);
+		await client.closeSubscription();
+	});
+
+	it("does not start work at the reconcile pass limit with pending notifications and keeps progress at the last success", async () => {
+		const hooks: ReferenceClientHarnessHooks = {};
+		const { client, harness } = makeClient(f, hooks, {
+			policy: { maxReconcilePasses: 1 },
+			random: () => 0.5,
+		});
+		await client.askQuestion("Question before pass limit");
+		await client.subscribe();
+		await client.closeSubscription();
+		const before = client.exportState();
+		const replyId = await humanReply(f, "Reply before the pass limit");
+		let armed = true;
+		hooks.afterReadResource = async (uri) => {
+			if (!armed || uri !== commentsUri(f)) return;
+			armed = false;
+			client.notify(commentsUri(f));
+		};
+
+		const decision = await client.reconcile("manual");
+		expect(decision.kind).toBe("wait");
+		expect(decision.reason).toBe("notification_pending");
+		expect(decision.evidence.reconcile).toMatchObject({ pass: 1, settled: false });
+		expect(decision.evidence.notification).toMatchObject({
+			coalescedPasses: 0,
+			pendingAfter: 1,
+		});
+		expect(decision.evidence.newCommentIds).toEqual([replyId]);
+		expect(decision.evidence.ownership.attempt).toBeNull();
+		expect(decision.evidence.retry).toMatchObject({
+			attempt: 1,
+			retryAllowed: true,
+			delayMs: 500,
+			fallback: "wait_for_settled_read",
+		});
+		expect(decision.evidence.nextCheckAt).toBe(decision.at + 500);
+		expect(client.workStarted).toBe(false);
+		const after = client.exportState();
+		expect(after.lastSuccessfulCommentCursor).toBe(before.lastSuccessfulCommentCursor);
+		expect(after.lastSuccessfulReadAt).toBe(before.lastSuccessfulReadAt);
+		expect(after.processedCommentIds).toEqual(before.processedCommentIds);
+		expect(after.consecutiveFailures).toBe(1);
+		expect(harness.toolCallNames()).not.toContain("start_work");
+		expect(await activeLeaseRows(f)).toEqual([]);
+		expect(await referenceSessions(f)).toEqual([]);
+
+		// The preserved reply is still new once a read settles.
+		const retry = await client.reconcile("retry");
+		expect(retry.kind).toBe("continue");
+		expect(retry.reason).toBe("work_started_re_evaluate");
+		expect(retry.evidence.newCommentIds).toEqual([replyId]);
+		expect(client.exportState().consecutiveFailures).toBe(0);
+		expect(client.exportState().lastSuccessfulCommentCursor).toBe(replyId);
+	});
+
+	it("does not count a comment written before the question as a reply and surfaces only a later reply", async () => {
+		const hooks: ReferenceClientHarnessHooks = {};
+		const { client, harness } = makeClient(f, hooks);
+		let preQuestionId: string | null = null;
+		let inserted = false;
+		hooks.beforeTool = async (name) => {
+			if (name !== "add_comment" || inserted) return;
+			inserted = true;
+			const preQuestion = await seedComment(
+				f.issueId,
+				f.userId,
+				"same-account human comment before the question",
+				"human"
+			);
+			preQuestionId = preQuestion.id;
+		};
+
+		const { commentId: questionId } = await client.askQuestion(
+			"Question after a pre-question comment"
+		);
+		expect(preQuestionId).not.toBeNull();
+		const afterAsk = client.exportState();
+		expect(afterAsk.pendingQuestion).toMatchObject({
+			commentId: questionId,
+			boundaryStatus: "established",
+			boundaryCommentId: preQuestionId,
+		});
+		expect(afterAsk.lastSuccessfulCommentCursor).toBe(preQuestionId);
+		expect(afterAsk.processedCommentIds).toContain(preQuestionId);
+
+		const connected = await client.subscribe();
+		expect(connected.decision.kind).toBe("wait");
+		expect(connected.decision.reason).toBe("awaiting_reply");
+		expect(connected.decision.evidence.newCommentIds).toEqual([]);
+		expect(connected.decision.evidence.filtered.ownSentIds).toEqual([questionId]);
+		expect(await activeLeaseRows(f)).toEqual([]);
+		expect(await referenceSessions(f)).toEqual([]);
+		expect(harness.toolCallNames()).not.toContain("start_work");
+		await client.closeSubscription();
+
+		const replyId = await humanReply(f, "Real reply after the question");
+		const decision = await client.reconcile("reply-after-question");
+		expect(decision.kind).toBe("continue");
+		expect(decision.reason).toBe("work_started_re_evaluate");
+		expect(decision.evidence.newCommentIds).toEqual([replyId]);
+		expect(decision.evidence.newCommentIds).not.toContain(preQuestionId);
+		expect(decision.evidence.newCommentIds).not.toContain(questionId);
+		expect(decision.evidence.ownership.attempt).toMatchObject({ tool: "start_work", ok: true });
+	});
+
+	it("waits with an ambiguous question boundary and starts no work when the question is missing", async () => {
+		const hooks: ReferenceClientHarnessHooks = {};
+		const { client, harness } = makeClient(f, hooks);
+		let deleted = false;
+		hooks.afterTool = async (name, _args, result) => {
+			if (name !== "add_comment" || deleted) return;
+			deleted = true;
+			const questionId = result.id;
+			if (typeof questionId !== "string") return;
+			await env.DB.prepare("DELETE FROM issue_comments WHERE id = ?").bind(questionId).run();
+		};
+		const { commentId: questionId } = await client.askQuestion(
+			"Question that disappears before the boundary read"
+		);
+		expect(client.exportState().pendingQuestion).toMatchObject({
+			commentId: questionId,
+			boundaryStatus: "ambiguous",
+			ambiguousReason: "question_missing_from_comment_window",
+		});
+		await humanReply(f, "Reply after the question disappeared");
+		const decision = await client.reconcile("missing-question");
+		expect(decision.kind).toBe("wait");
+		expect(decision.reason).toBe("question_boundary_ambiguous");
+		expect(decision.evidence.pendingQuestion).toMatchObject({
+			boundaryStatus: "ambiguous",
+			ambiguousReason: "question_missing_from_comment_window",
+		});
+		expect(decision.evidence.newCommentIds).toEqual([]);
+		expect(decision.evidence.retry).toMatchObject({
+			retryAllowed: true,
+			fallback: "wait_for_question_boundary",
+			delayMs: null,
+		});
+		expect(client.workStarted).toBe(false);
+		expect(harness.toolCallNames()).not.toContain("start_work");
+		expect(await activeLeaseRows(f)).toEqual([]);
+		expect(await referenceSessions(f)).toEqual([]);
+		expect(client.exportState().lastSuccessfulCommentCursor).toBeNull();
+	});
+
+	it("waits with an ambiguous question boundary when a truncated window no longer contains the question", async () => {
+		const hooks: ReferenceClientHarnessHooks = {};
+		const { client, harness } = makeClient(f, hooks);
+		let pushed = false;
+		hooks.afterTool = async (name) => {
+			if (name !== "add_comment" || pushed) return;
+			pushed = true;
+			await seedManyReplies(f, 101, () => f.userId);
+		};
+		const { commentId: questionId } = await client.askQuestion(
+			"Question pushed out of the truncated window"
+		);
+		expect(client.exportState().pendingQuestion).toMatchObject({
+			commentId: questionId,
+			boundaryStatus: "ambiguous",
+			ambiguousReason: "question_missing_from_truncated_comment_window",
+		});
+		const decision = await client.reconcile("truncated-question");
+		expect(decision.kind).toBe("wait");
+		expect(decision.reason).toBe("question_boundary_ambiguous");
+		expect(decision.evidence.pendingQuestion).toMatchObject({
+			boundaryStatus: "ambiguous",
+			ambiguousReason: "question_missing_from_truncated_comment_window",
+		});
+		expect(decision.evidence.newCommentIds).toEqual([]);
+		expect(client.workStarted).toBe(false);
+		expect(harness.toolCallNames()).not.toContain("start_work");
+		expect(await activeLeaseRows(f)).toEqual([]);
+		expect(await referenceSessions(f)).toEqual([]);
+	});
+
+	it("backs off across repeated transient start_work failures (500, 1000, 2000) and resets only after ownership succeeds", async () => {
+		let nowMs = 1_950_000_000_000;
+		const { client, harness } = makeClient(f, {}, { random: () => 0.5, now: () => nowMs });
+		const { commentId: questionId } = await client.askQuestion(
+			"Question before transient ownership failures"
+		);
+		await client.subscribe();
+		await client.closeSubscription();
+		const replyId = await humanReply(f, "Reply before transient ownership failures");
+		let failures = 0;
+		harness.hooks.beforeTool = async (name) => {
+			if (name !== "start_work" || failures >= 3) return;
+			failures++;
+			throw new McpClientError("transient", `simulated start_work failure ${failures}`);
+		};
+		const expectedDelays = [500, 1000, 2000];
+		for (let attempt = 1; attempt <= 3; attempt++) {
+			nowMs += 10_000;
+			const decision = await client.reconcile(`start-work-failure-${attempt}`);
+			expect(decision.kind).toBe("wait");
+			expect(decision.reason).toBe("transient_failure");
+			expect(decision.evidence.error).toMatchObject({ kind: "transient" });
+			expect(decision.evidence.ownership.attempt).toMatchObject({
+				tool: "start_work",
+				ok: false,
+				error: { kind: "transient" },
+			});
+			expect(decision.evidence.retry).toMatchObject({
+				attempt,
+				retryAllowed: true,
+				delayMs: expectedDelays[attempt - 1],
+			});
+			expect(decision.evidence.nextCheckAt).toBe(decision.at + expectedDelays[attempt - 1]);
+			const state = client.exportState();
+			expect(state.consecutiveFailures).toBe(attempt);
+			expect(state.lastSuccessfulCommentCursor).toBe(questionId);
+			expect(state.processedCommentIds).not.toContain(replyId);
+			expect(state.work.started).toBe(false);
+			expect(await activeLeaseRows(f)).toEqual([]);
+			expect(await referenceSessions(f)).toEqual([]);
+		}
+		nowMs += 10_000;
+		const success = await client.reconcile("start-work-recovered");
+		expect(success.kind).toBe("continue");
+		expect(success.reason).toBe("work_started_re_evaluate");
+		expect(success.evidence.newCommentIds).toEqual([replyId]);
+		expect(success.evidence.ownership.attempt).toMatchObject({ tool: "start_work", ok: true });
+		expect(client.exportState().consecutiveFailures).toBe(0);
+		expect(client.exportState().lastSuccessfulCommentCursor).toBe(replyId);
+		expect(await activeLeaseRows(f)).toHaveLength(1);
+		expect(harness.toolCalls.filter((call) => call.name === "start_work")).toHaveLength(4);
+	});
+
+	it("host loop notices a comment written directly to D1 on its scheduled timer while a real subscription is open", async () => {
+		const hooks: ReferenceClientHarnessHooks = { useRealSubscription: true };
+		const { client, harness } = makeClient(f, hooks, {
+			policy: { pollIntervalMs: 40, maxSilentLossMs: 40 },
+		});
+		await client.askQuestion("Question before silent broadcast loss");
+		const loop = new ReferenceClientHostLoop(client);
+		try {
+			const initial = await loop.start();
+			expect(initial.kind).toBe("wait");
+			expect(initial.reason).toBe("awaiting_reply");
+			expect(initial.evidence.subscription).toMatchObject({
+				mode: "subscription",
+				acceptedUris: [issueUri(f), commentsUri(f)],
+			});
+			const [replyId] = await seedManyReplies(f, 1, () => f.userId);
+			const decision = await loop.waitForDecision(
+				(candidate) => candidate.evidence.newCommentIds.includes(replyId),
+				3_000
+			);
+			expect(decision.kind).toBe("continue");
+			expect(decision.reason).toBe("work_started_re_evaluate");
+			expect(decision.evidence.reconcile.trigger).toBe("timer");
+			expect(decision.evidence.notification.queuedUris).toEqual([]);
+			expect(decision.evidence.newCommentIds).toEqual([replyId]);
+			expect(decision.evidence.ownership.attempt).toMatchObject({ tool: "start_work", ok: true });
+			expect(harness.subscriptionCalls).toHaveLength(1);
+		} finally {
+			await loop.stop();
+			await client.closeSubscription();
+		}
+	});
+
+	it("host loop still checks an unaccepted URI after partial subscription acceptance", async () => {
+		const clock = manualScheduler(1_000_000);
+		const hooks: ReferenceClientHarnessHooks = {
+			fakeAcceptedUris: (uris) => uris.filter((uri) => uri === issueUri(f)),
+		};
+		const { client, harness } = makeClient(f, hooks, {
+			now: () => clock.now(),
+			policy: { pollIntervalMs: 1_000 },
+		});
+		await client.askQuestion("Question before partial acceptance");
+		const loop = new ReferenceClientHostLoop(client, { scheduler: clock.scheduler });
+		try {
+			const initial = await loop.start();
+			expect(initial.kind).toBe("wait");
+			expect(initial.evidence.subscription).toMatchObject({
+				mode: "subscription",
+				acceptedUris: [issueUri(f)],
+			});
+			const [replyId] = await seedManyReplies(f, 1, () => f.userId);
+			clock.advance(1_000);
+			const decision = await loop.waitForDecision(
+				(candidate) => candidate.evidence.newCommentIds.includes(replyId),
+				3_000
+			);
+			expect(decision.kind).toBe("continue");
+			expect(decision.evidence.reconcile.trigger).toBe("timer");
+			expect(decision.evidence.subscription.acceptedUris).toEqual([issueUri(f)]);
+			expect(decision.evidence.newCommentIds).toEqual([replyId]);
+			expect(harness.subscriptionCalls).toEqual([[issueUri(f), commentsUri(f)]]);
+		} finally {
+			await loop.stop();
+			await client.closeSubscription();
+		}
+	});
+
+	it("host loop keeps polling on its timer when the hub is unavailable", async () => {
+		const clock = manualScheduler(2_000_000);
+		env.WORKSPACE_HUB = undefined;
+		const hooks: ReferenceClientHarnessHooks = { useRealSubscription: true };
+		const { client } = makeClient(f, hooks, {
+			now: () => clock.now(),
+			policy: { pollIntervalMs: 1_000 },
+		});
+		await client.askQuestion("Question before hub unavailable loop");
+		const loop = new ReferenceClientHostLoop(client, { scheduler: clock.scheduler });
+		try {
+			const initial = await loop.start();
+			expect(initial.kind).toBe("wait");
+			expect(initial.evidence.subscription).toMatchObject({
+				mode: "polling",
+				acceptedUris: [],
+			});
+			expect(client.pollingPolicy().nextCheckAt).toBe(clock.now() + 1_000);
+			const [replyId] = await seedManyReplies(f, 1, () => f.userId);
+			clock.advance(1_000);
+			const decision = await loop.waitForDecision(
+				(candidate) => candidate.evidence.newCommentIds.includes(replyId),
+				3_000
+			);
+			expect(decision.kind).toBe("continue");
+			expect(decision.evidence.reconcile.trigger).toBe("timer");
+			expect(decision.evidence.subscription.mode).toBe("polling");
+			expect(decision.evidence.newCommentIds).toEqual([replyId]);
+		} finally {
+			await loop.stop();
+		}
+	});
+
+	it("host loop runs one reconciliation when a notification and the timer race", async () => {
+		const clock = manualScheduler(3_000_000);
+		const hooks: ReferenceClientHarnessHooks = {};
+		const { client, harness } = makeClient(f, hooks, {
+			now: () => clock.now(),
+			policy: { pollIntervalMs: 1_000 },
+		});
+		await client.askQuestion("Question before timer-notification race");
+		const loop = new ReferenceClientHostLoop(client, { scheduler: clock.scheduler });
+		try {
+			const initial = await loop.start();
+			expect(initial.kind).toBe("wait");
+			const fake = harness.fakeSubscriptions[harness.fakeSubscriptions.length - 1]!;
+			expect(fake).toBeDefined();
+			let entered!: () => void;
+			const enteredPromise = new Promise<void>((resolve) => {
+				entered = resolve;
+			});
+			let release!: () => void;
+			const gate = new Promise<void>((resolve) => {
+				release = resolve;
+			});
+			let armed = true;
+			hooks.beforeReadResource = async (uri) => {
+				if (!armed || uri !== issueUri(f)) return;
+				armed = false;
+				entered();
+				await gate;
+			};
+			const logBefore = client.decisionLog.length;
+			const reconcileBefore = loop.reconcileCount;
+			clock.advance(1_000);
+			await enteredPromise;
+			fake.pushUpdated(commentsUri(f));
+			await new Promise((resolve) => setTimeout(resolve, 0));
+			expect(client.pendingNotificationCount).toBe(1);
+			release();
+			const decision = await loop.waitForDecision(
+				(candidate) =>
+					candidate.kind === "wait" &&
+					candidate.reason === "awaiting_reply" &&
+					candidate.evidence.reconcile.trigger === "notification",
+				3_000
+			);
+			expect(loop.reconcileCount - reconcileBefore).toBe(1);
+			const passes = client.decisionLog.slice(logBefore);
+			expect(passes).toHaveLength(2);
+			expect(passes[0].evidence.reconcile).toMatchObject({
+				trigger: "timer",
+				pass: 1,
+				settled: false,
+			});
+			expect(passes[1].evidence.reconcile).toMatchObject({
+				trigger: "notification",
+				pass: 2,
+				settled: true,
+			});
+			expect(decision).toBe(passes[1]);
+			expect(decision.evidence.notification).toMatchObject({
+				coalescedPasses: 1,
+				pendingAfter: 0,
+			});
+		} finally {
+			await loop.stop();
+			await client.closeSubscription();
+		}
+	});
+
+	it("host loop stops on a stop decision, clears its timer and subscription, and resumes safely", async () => {
+		const clock = manualScheduler(4_000_000);
+		const other = await seedOtherAgent(f);
+		const { client, harness } = makeClient(
+			f,
+			{},
+			{
+				now: () => clock.now(),
+				policy: { pollIntervalMs: 1_000 },
+			}
+		);
+		await client.askQuestion("Question before loop stop");
+		const loop = new ReferenceClientHostLoop(client, { scheduler: clock.scheduler });
+		try {
+			const initial = await loop.start();
+			expect(initial.kind).toBe("wait");
+			const fake = harness.fakeSubscriptions[harness.fakeSubscriptions.length - 1]!;
+			expect(fake.closed).toBe(false);
+			expect(clock.pendingCount()).toBe(1);
+			await setIssueAssignees(f, [other.userId]);
+			clock.advance(1_000);
+			const stopped = await loop.waitForDecision((decision) => decision.kind === "stop", 3_000);
+			expect(stopped.reason).toBe("not_assigned");
+			await loop.waitForStop();
+			expect(loop.isRunning).toBe(false);
+			expect(fake.closed).toBe(true);
+			expect(clock.pendingCount()).toBe(0);
+			expect(loop.reconcileCount).toBe(1);
+			expect(harness.toolCallNames()).not.toContain("start_work");
+			// A stopped loop ignores stale timers and notifications.
+			clock.advance(10_000);
+			fake.pushUpdated(commentsUri(f));
+			await new Promise((resolve) => setTimeout(resolve, 10));
+			expect(loop.reconcileCount).toBe(1);
+			expect(loop.decisions.filter((decision) => decision.kind === "stop")).toHaveLength(1);
+			// start() resumes from the same persisted state and still sees the reassignment.
+			const resumed = await loop.start();
+			expect(resumed.kind).toBe("stop");
+			expect(resumed.reason).toBe("not_assigned");
+			await loop.waitForStop();
+			expect(loop.isRunning).toBe(false);
+			expect(harness.toolCallNames()).not.toContain("start_work");
+		} finally {
+			await loop.stop();
+			await client.closeSubscription();
+		}
 	});
 });

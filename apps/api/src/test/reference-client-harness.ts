@@ -45,25 +45,48 @@ export class FakeReferenceSubscription implements ReferenceSubscription {
 	readonly acceptedUris: string[];
 	closed = false;
 	private readonly queue: ReferenceSubscriptionEvent[] = [];
+	private waiter: ((event: ReferenceSubscriptionEvent) => void) | null = null;
 
 	constructor(acceptedUris: string[]) {
 		this.acceptedUris = [...acceptedUris];
 	}
 
 	pushUpdated(uri: string): void {
-		this.queue.push({ type: "updated", uri });
+		const event: ReferenceSubscriptionEvent = { type: "updated", uri };
+		if (this.waiter) {
+			const resolve = this.waiter;
+			this.waiter = null;
+			resolve(event);
+		} else {
+			this.queue.push(event);
+		}
 	}
 
 	pushComplete(): void {
-		this.queue.push({ type: "complete" });
+		const event: ReferenceSubscriptionEvent = { type: "complete" };
+		if (this.waiter) {
+			const resolve = this.waiter;
+			this.waiter = null;
+			resolve(event);
+		} else {
+			this.queue.push(event);
+		}
 	}
 
 	async nextNotification(): Promise<ReferenceSubscriptionEvent> {
-		return this.queue.shift() ?? { type: "complete" };
+		const queued = this.queue.shift();
+		if (queued) return queued;
+		if (this.closed) return { type: "complete" };
+		return new Promise((resolve) => {
+			this.waiter = resolve;
+		});
 	}
 
 	async close(): Promise<void> {
 		this.closed = true;
+		const resolve = this.waiter;
+		this.waiter = null;
+		resolve?.({ type: "complete" });
 	}
 }
 
@@ -92,6 +115,7 @@ export class ReferenceClientHarness implements ReferenceMcpTransport {
 	readonly readCalls: string[] = [];
 	readonly toolCalls: Array<{ name: string; args: Record<string, unknown> }> = [];
 	readonly subscriptionCalls: string[][] = [];
+	readonly fakeSubscriptions: FakeReferenceSubscription[] = [];
 	readonly events: string[] = [];
 	private readonly readCountsByUri = new Map<string, number>();
 
@@ -147,6 +171,8 @@ export class ReferenceClientHarness implements ReferenceMcpTransport {
 		}
 		const accepted = this.hooks.fakeAcceptedUris ? this.hooks.fakeAcceptedUris(uris) : [...uris];
 		this.events.push(`ack:${accepted.length}`);
-		return new LoggedSubscription(new FakeReferenceSubscription(accepted), this.events);
+		const fake = new FakeReferenceSubscription(accepted);
+		this.fakeSubscriptions.push(fake);
+		return new LoggedSubscription(fake, this.events);
 	}
 }

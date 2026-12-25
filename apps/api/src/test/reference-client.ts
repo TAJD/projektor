@@ -235,6 +235,15 @@ export interface PendingQuestion {
 	commentId: string;
 	issueId: string;
 	askedAt: number;
+	/**
+	 * Comment immediately before the question in server order (the boundary). Comments at
+	 * or before it are pre-question context, never replies; the question itself is filtered
+	 * by ownSentCommentIds.
+	 */
+	boundaryCommentId: string | null;
+	/** "established" once the question's position in server order is known. */
+	boundaryStatus: "established" | "ambiguous";
+	ambiguousReason: string | null;
 }
 
 export interface WorkStartEvent {
@@ -252,6 +261,16 @@ export interface ResumeEvent {
 	kind: "restored_live_lease" | "reclaimed_after_ownership_lost";
 }
 
+export interface WorkReleaseEvent {
+	at: number;
+	tool: "finish_work" | "end_agent";
+	sessionId: string;
+	leaseId: string | null;
+	reason: string;
+	ok: boolean;
+	error: ClassifiedError | null;
+}
+
 export interface PersistedWork {
 	started: boolean;
 	sessionId: string | null;
@@ -259,6 +278,7 @@ export interface PersistedWork {
 	lastObservedLeaseLive: boolean | null;
 	startEvents: WorkStartEvent[];
 	resumeEvents: ResumeEvent[];
+	releaseEvents: WorkReleaseEvent[];
 }
 
 export interface LastScanAttempt {
@@ -324,6 +344,7 @@ function createInitialState(
 			lastObservedLeaseLive: null,
 			startEvents: [],
 			resumeEvents: [],
+			releaseEvents: [],
 		},
 		acceptedUris: [],
 		subscriptionMode: "unknown",
@@ -394,6 +415,41 @@ function validateReferenceClientState(raw: unknown): PersistedReferenceClientSta
 		if (typeof raw.pendingQuestion.askedAt !== "number") {
 			throw new Error("Invalid reference client state: pendingQuestion.askedAt must be a number");
 		}
+		// Boundary fields were added after the first persisted format. A state without them
+		// predates the pre-question boundary fix: its saved cursor was already established
+		// before the question was posted, so treat it as an established boundary.
+		if (raw.pendingQuestion.boundaryStatus === undefined) {
+			raw.pendingQuestion.boundaryStatus = "established";
+			raw.pendingQuestion.boundaryCommentId =
+				typeof raw.lastSuccessfulCommentCursor === "string"
+					? raw.lastSuccessfulCommentCursor
+					: null;
+			raw.pendingQuestion.ambiguousReason = null;
+		}
+		if (
+			raw.pendingQuestion.boundaryStatus !== "established" &&
+			raw.pendingQuestion.boundaryStatus !== "ambiguous"
+		) {
+			throw new Error(
+				"Invalid reference client state: pendingQuestion.boundaryStatus is not recognised"
+			);
+		}
+		if (
+			raw.pendingQuestion.boundaryCommentId !== null &&
+			typeof raw.pendingQuestion.boundaryCommentId !== "string"
+		) {
+			throw new Error(
+				"Invalid reference client state: pendingQuestion.boundaryCommentId must be a string or null"
+			);
+		}
+		if (
+			raw.pendingQuestion.ambiguousReason !== null &&
+			typeof raw.pendingQuestion.ambiguousReason !== "string"
+		) {
+			throw new Error(
+				"Invalid reference client state: pendingQuestion.ambiguousReason must be a string or null"
+			);
+		}
 	}
 	const work = raw.work;
 	if (!isRecord(work)) throw new Error("Invalid reference client state: work must be an object");
@@ -413,6 +469,10 @@ function validateReferenceClientState(raw: unknown): PersistedReferenceClientSta
 	}
 	if (!Array.isArray(work.startEvents) || !Array.isArray(work.resumeEvents)) {
 		throw new Error("Invalid reference client state: work events must be arrays");
+	}
+	if (work.releaseEvents === undefined) work.releaseEvents = [];
+	if (!Array.isArray(work.releaseEvents)) {
+		throw new Error("Invalid reference client state: work.releaseEvents must be an array");
 	}
 	if (!["unknown", "subscription", "polling"].includes(String(raw.subscriptionMode))) {
 		throw new Error("Invalid reference client state: subscriptionMode is not recognised");
@@ -475,6 +535,9 @@ export interface AssignmentEvidence {
 	viewerAssigned: boolean;
 	assigneeIds: string[];
 	status: string | null;
+	statusCategory: string | null;
+	/** Server-computed closure (status category or legacy key); the client never guesses. */
+	closed: boolean | null;
 	updatedAt: number | null;
 }
 
@@ -499,11 +562,39 @@ export interface OwnershipAttempt {
 	error: ClassifiedError | null;
 }
 
+export interface OwnershipRevalidation {
+	checked: boolean;
+	ok: boolean;
+	reason: string | null;
+	assignment: AssignmentEvidence;
+	live: LiveLeaseEvidence[];
+	expectedLeaseLive: boolean;
+	error: ClassifiedError | null;
+}
+
+export interface CleanupAttempt {
+	tool: "finish_work" | "end_agent";
+	ok: boolean;
+	error: ClassifiedError | null;
+}
+
+export interface CleanupEvidence {
+	reason: string;
+	attempts: CleanupAttempt[];
+	released: boolean;
+	sessionId: string | null;
+	leaseId: string | null;
+}
+
 export interface OwnershipEvidence {
 	workStartedBefore: boolean;
 	workStartedAfter: boolean;
 	existingLeaseUsed: boolean;
 	attempt: OwnershipAttempt | null;
+	/** Fresh issue + live-lease read performed after start_work, before continuing. */
+	revalidation: OwnershipRevalidation | null;
+	/** finish_work/end_agent release of an owned session on a stop or failed revalidation. */
+	cleanup: CleanupEvidence | null;
 }
 
 export interface SubscriptionEvidence {
@@ -533,6 +624,7 @@ export interface ReadsEvidence {
 	historyScanPages: number;
 	historyScanConsistencyReads: number;
 	ownershipCalls: number;
+	cleanupCalls: number;
 	totalMcpCalls: number;
 }
 
@@ -561,7 +653,7 @@ export interface DecisionEvidence {
 	polling: PollingEvidence;
 	nextCheckAt: number | null;
 	reads: ReadsEvidence;
-	reconcile: { trigger: string; pass: number };
+	reconcile: { trigger: string; pass: number; settled: boolean };
 	notification: NotificationEvidence;
 	error: ClassifiedError | null;
 }
@@ -912,6 +1004,8 @@ interface IssueResourcePayload {
 		id: string;
 		projectId: string | null;
 		status: string | null;
+		statusCategory: string | null;
+		closed: boolean;
 		assigneeIds: string[];
 		updatedAt: number | null;
 	};
@@ -951,12 +1045,27 @@ function parseIssueResource(raw: Record<string, unknown>): IssueResourcePayload 
 	if (assigneeIds.length === 0 && typeof issueRaw.assigneeId === "string") {
 		assigneeIds.push(issueRaw.assigneeId);
 	}
+	const status = typeof issueRaw.status === "string" ? issueRaw.status : null;
+	const statusCategory =
+		typeof issueRaw.statusCategory === "string" ? issueRaw.statusCategory : null;
+	if (issueRaw.closed !== undefined && typeof issueRaw.closed !== "boolean") {
+		throw new McpClientError("protocol", "issue resource closed field is not a boolean");
+	}
+	// The resource computes `closed` from the status category or the legacy key with the
+	// same service rule the issue service uses. Only a payload from an older server that
+	// does not carry the field falls back to the two legacy keys.
+	const closed =
+		typeof issueRaw.closed === "boolean"
+			? issueRaw.closed
+			: status === "done" || status === "cancelled";
 	return {
 		viewer,
 		issue: {
 			id,
 			projectId: typeof issueRaw.projectId === "string" ? issueRaw.projectId : null,
-			status: typeof issueRaw.status === "string" ? issueRaw.status : null,
+			status,
+			statusCategory,
+			closed,
 			assigneeIds: [...new Set(assigneeIds)],
 			updatedAt: typeof issueRaw.updatedAt === "number" ? issueRaw.updatedAt : null,
 		},
@@ -1112,9 +1221,79 @@ function emptyPassCounters(): PassCounters {
 		historyScanPages: 0,
 		historyScanConsistencyReads: 0,
 		ownershipCalls: 0,
+		cleanupCalls: 0,
 		totalMcpCalls: 0,
 	};
 }
+
+interface CommitResult {
+	seenIds: string[];
+	seenCursor: string | null;
+	boundaryResolved: boolean;
+	boundaryCommentId: string | null;
+}
+
+/**
+ * A decided outcome plus the state mutation it is allowed to apply. Read-only outcomes
+ * (waits for a lease, scan failure, pass limit) carry commit=false, so processed IDs and
+ * the cursor only move together with the decision delivered to the caller.
+ */
+interface DecisionPlan {
+	decision: ReferenceDecision;
+	commit: boolean;
+	commitResult: CommitResult | null;
+	retryEffect: "clean" | "backoff" | "neutral";
+	retryAttempt: number;
+	advanceRead: boolean;
+	settled: boolean;
+}
+
+interface PlanOptions {
+	commit: boolean;
+	commitResult: CommitResult | null;
+	advanceRead: boolean;
+	settled: boolean;
+}
+
+interface StopOptions extends PlanOptions {
+	clean: boolean;
+	error?: ClassifiedError | null;
+	fallback?: string;
+}
+
+const STOP_NO_COMMIT: PlanOptions = {
+	commit: false,
+	commitResult: null,
+	advanceRead: false,
+	settled: false,
+};
+const STOP_NO_COMMIT_SETTLED: PlanOptions = {
+	commit: false,
+	commitResult: null,
+	advanceRead: false,
+	settled: true,
+};
+
+interface CompleteRead {
+	at: number;
+	evidence: DecisionEvidence;
+	counters: PassCounters;
+	assignment: AssignmentEvidence;
+	newComments: CommentEvidence[];
+	seenIds: string[];
+	seenCursor: string | null;
+	scanResult: HistoryScanResult | null;
+	liveLeases: LiveLeaseEvidence[];
+	mine: LiveLeaseEvidence | null;
+	heldByAnother: boolean;
+	classificationAllowed: boolean;
+	boundaryAmbiguous: boolean;
+	boundaryAmbiguousReason: string | null;
+	boundaryResolved: boolean;
+	boundaryCommentId: string | null;
+}
+
+type ReadOutcome = { ok: true; read: CompleteRead } | { ok: false; plan: DecisionPlan };
 
 // ---------------------------------------------------------------------------
 // Client
@@ -1217,6 +1396,11 @@ export class ReferenceClient {
 		return this.decisionHistory;
 	}
 
+	/** URIs marked dirty by notifications that have not been consumed yet. */
+	get pendingNotificationCount(): number {
+		return this.queuedUris.size;
+	}
+
 	exportState(): PersistedReferenceClientState {
 		return deserializeReferenceClientState(this.serialize());
 	}
@@ -1240,9 +1424,12 @@ export class ReferenceClient {
 	}
 
 	/**
-	 * Ask the pending question as the authenticated user. Establishes a comment baseline
-	 * first when this client has never read the thread, so comments that predate the
-	 * question are not later mistaken for replies.
+	 * Ask the pending question as the authenticated user. A fresh comments read after
+	 * add_comment locates the question in server order; every comment before it is
+	 * pre-question context and never a reply. The question itself stays filtered by its
+	 * own comment ID. If the question's position cannot be established (for example the
+	 * resource window is truncated or the question is missing), the client records an
+	 * ambiguous boundary and reconciliation waits instead of starting work.
 	 */
 	async askQuestion(body: string): Promise<{ commentId: string }> {
 		await this.ensureBaseline();
@@ -1258,11 +1445,71 @@ export class ReferenceClient {
 			commentId,
 			issueId: this.state.issueId,
 			askedAt: this.now(),
+			boundaryCommentId: null,
+			boundaryStatus: "ambiguous",
+			ambiguousReason: "question_boundary_not_established",
 		};
 		if (!this.state.ownSentCommentIds.includes(commentId)) {
 			this.state.ownSentCommentIds.push(commentId);
 		}
+		await this.establishQuestionBoundary(commentId);
 		return { commentId };
+	}
+
+	private async establishQuestionBoundary(commentId: string): Promise<void> {
+		try {
+			const payload = parseCommentsResource(
+				await this.transport.readResource(this.state.commentsUri)
+			);
+			if (this.state.viewerId !== null && payload.viewer !== this.state.viewerId) {
+				throw new McpClientError("protocol", "comments resource viewer changed");
+			}
+			if (payload.issueId !== null && payload.issueId !== this.state.issueId) {
+				throw new McpClientError("protocol", "comments resource did not match the persisted issue");
+			}
+			if (payload.projectId !== null && payload.projectId !== this.state.projectId) {
+				throw new McpClientError(
+					"protocol",
+					"comments resource did not match the persisted project"
+				);
+			}
+			const index = payload.comments.findIndex((comment) => comment.id === commentId);
+			if (index === -1) {
+				this.state.pendingQuestion = {
+					...(this.state.pendingQuestion as PendingQuestion),
+					boundaryCommentId: null,
+					boundaryStatus: "ambiguous",
+					ambiguousReason: payload.truncated
+						? "question_missing_from_truncated_comment_window"
+						: "question_missing_from_comment_window",
+				};
+				return;
+			}
+			const boundaryCommentId = index > 0 ? payload.comments[index - 1].id : null;
+			const processed = new Set(this.state.processedCommentIds);
+			for (const comment of payload.comments.slice(0, index)) processed.add(comment.id);
+			this.state.processedCommentIds = [...processed];
+			this.state.lastSuccessfulCommentCursor = boundaryCommentId;
+			this.state.lastSuccessfulReadAt = this.now();
+			this.state.viewerId = payload.viewer;
+			this.state.pendingQuestion = {
+				...(this.state.pendingQuestion as PendingQuestion),
+				boundaryCommentId,
+				boundaryStatus: "established",
+				ambiguousReason: null,
+			};
+		} catch (error) {
+			const classified = classifyError(error);
+			this.state.pendingQuestion = {
+				...(this.state.pendingQuestion as PendingQuestion),
+				boundaryCommentId: null,
+				boundaryStatus: "ambiguous",
+				ambiguousReason:
+					classified.kind === "protocol"
+						? "question_boundary_identity_or_protocol_error"
+						: "question_boundary_read_failed",
+			};
+		}
 	}
 
 	async subscribe(uris?: string[]): Promise<SubscribeResult> {
@@ -1342,22 +1589,86 @@ export class ReferenceClient {
 	}
 
 	async reconcile(trigger = "manual"): Promise<ReferenceDecision> {
-		let decision = await this.reconcileOnce(trigger, 1, this.takeQueuedUris());
-		let passes = 1;
-		while (this.queuedUris.size > 0 && passes < this.policy.maxReconcilePasses) {
-			const queued = this.takeQueuedUris();
-			decision = await this.reconcileOnce("notification", passes + 1, queued);
-			passes++;
+		const restoredResumePending = this.canLogRestoredResume;
+		const accumulated = new Map<string, CommentEvidence>();
+		let pass = 1;
+		let nextTrigger = trigger;
+		let queued = this.takeQueuedUris();
+		while (true) {
+			const outcome = await this.readState(nextTrigger, pass, queued);
+			if (!outcome.ok) {
+				this.applyAccumulatedEvidence(outcome.plan.decision.evidence, accumulated);
+				const decision = this.finalizePlan(outcome.plan, pass);
+				this.canLogRestoredResume = false;
+				return decision;
+			}
+			const read = outcome.read;
+			for (const comment of read.newComments) {
+				if (!accumulated.has(comment.id)) accumulated.set(comment.id, comment);
+			}
+			if (this.queuedUris.size > 0) {
+				if (pass >= this.policy.maxReconcilePasses) {
+					this.applyAccumulatedEvidence(read.evidence, accumulated);
+					const plan = this.planBackoff(
+						"notification_pending",
+						read.at,
+						read.evidence,
+						{ commit: false, commitResult: null, advanceRead: false, settled: false },
+						null,
+						"wait_for_settled_read"
+					);
+					const decision = this.finalizePlan(plan, pass);
+					this.canLogRestoredResume = false;
+					return decision;
+				}
+				// The read was invalidated by a notification that arrived while it was in
+				// flight. Record it for diagnostics only: no work start, no processed ID or
+				// cursor advance, no failure-counter change. Re-read before deciding.
+				const provisional = this.buildProvisionalDecision(read.evidence, read.at);
+				this.recordProvisional(provisional, pass);
+				queued = this.takeQueuedUris();
+				pass++;
+				nextTrigger = "notification";
+				continue;
+			}
+			const plan = await this.decide(read, accumulated, restoredResumePending);
+			const decision = this.finalizePlan(plan, pass);
+			this.canLogRestoredResume = false;
+			return decision;
 		}
-		decision.evidence.notification.coalescedPasses = passes - 1;
-		decision.evidence.notification.pendingAfter = this.queuedUris.size;
-		return decision;
 	}
 
 	private takeQueuedUris(): string[] {
 		const queued = [...this.queuedUris];
 		this.queuedUris.clear();
 		return queued;
+	}
+
+	private applyAccumulatedEvidence(
+		evidence: DecisionEvidence,
+		accumulated: Map<string, CommentEvidence>
+	): void {
+		if (accumulated.size === 0) return;
+		const comments = [...accumulated.values()];
+		evidence.newComments = comments;
+		evidence.newCommentIds = comments.map((comment) => comment.id);
+	}
+
+	private buildProvisionalDecision(evidence: DecisionEvidence, at: number): ReferenceDecision {
+		evidence.retry = {
+			attempt: this.state.consecutiveFailures,
+			retryAllowed: true,
+			delayMs: null,
+			fallback: "wait_for_settled_read",
+		};
+		evidence.reconcile.settled = false;
+		return this.buildDecision("wait", "notification_pending", at, evidence);
+	}
+
+	private recordProvisional(decision: ReferenceDecision, pass: number): void {
+		decision.evidence.notification.coalescedPasses = pass - 1;
+		decision.evidence.notification.pendingAfter = this.queuedUris.size;
+		this.decisionHistory.push(decision);
 	}
 
 	private baseEvidence(
@@ -1393,6 +1704,8 @@ export class ReferenceClient {
 				viewerAssigned: false,
 				assigneeIds: [],
 				status: null,
+				statusCategory: null,
+				closed: null,
 				updatedAt: null,
 			},
 			lease: { checked: false, live: [], mine: null, heldByAnother: false },
@@ -1401,6 +1714,8 @@ export class ReferenceClient {
 				workStartedAfter: this.state.work.started,
 				existingLeaseUsed: false,
 				attempt: null,
+				revalidation: null,
+				cleanup: null,
 			},
 			subscription: {
 				mode: this.state.subscriptionMode,
@@ -1421,13 +1736,13 @@ export class ReferenceClient {
 			},
 			nextCheckAt: null,
 			reads: counters,
-			reconcile: { trigger, pass },
+			reconcile: { trigger, pass, settled: true },
 			notification: { queuedUris: [...queuedUris], coalescedPasses: 0, pendingAfter: 0 },
 			error: null,
 		};
 	}
 
-	private finishDecision(
+	private buildDecision(
 		kind: DecisionKind,
 		reason: string,
 		at: number,
@@ -1436,62 +1751,148 @@ export class ReferenceClient {
 		if (kind !== "stop" && evidence.nextCheckAt === null) {
 			evidence.nextCheckAt = at + (evidence.retry.delayMs ?? this.policy.pollIntervalMs);
 		}
-		evidence.notification.pendingAfter = this.queuedUris.size;
-		const decision: ReferenceDecision = { kind, reason, at, evidence };
+		return { kind, reason, at, evidence };
+	}
+
+	private planClean(
+		kind: DecisionKind,
+		reason: string,
+		at: number,
+		evidence: DecisionEvidence,
+		opts: PlanOptions
+	): DecisionPlan {
+		evidence.retry = { attempt: 0, retryAllowed: true, delayMs: null, fallback: null };
+		return {
+			decision: this.buildDecision(kind, reason, at, evidence),
+			commit: opts.commit,
+			commitResult: opts.commitResult,
+			retryEffect: "clean",
+			retryAttempt: 0,
+			advanceRead: opts.advanceRead,
+			settled: opts.settled,
+		};
+	}
+
+	private planCleanWait(
+		reason: string,
+		at: number,
+		evidence: DecisionEvidence,
+		opts: PlanOptions,
+		fallback: string | null
+	): DecisionPlan {
+		evidence.retry = { attempt: 0, retryAllowed: true, delayMs: null, fallback };
+		return {
+			decision: this.buildDecision("wait", reason, at, evidence),
+			commit: opts.commit,
+			commitResult: opts.commitResult,
+			retryEffect: "clean",
+			retryAttempt: 0,
+			advanceRead: opts.advanceRead,
+			settled: opts.settled,
+		};
+	}
+
+	private planBackoff(
+		reason: string,
+		at: number,
+		evidence: DecisionEvidence,
+		opts: PlanOptions,
+		error: ClassifiedError | null,
+		fallback: string | null
+	): DecisionPlan {
+		if (error) evidence.error = error;
+		const attempt = this.state.consecutiveFailures + 1;
+		const delayMs = fullJitterBackoff(attempt, this.policy.backoff, this.random);
+		evidence.retry = { attempt, retryAllowed: true, delayMs, fallback };
+		return {
+			decision: this.buildDecision("wait", reason, at, evidence),
+			commit: false,
+			commitResult: null,
+			retryEffect: "backoff",
+			retryAttempt: attempt,
+			advanceRead: opts.advanceRead,
+			settled: opts.settled,
+		};
+	}
+
+	private planNeutralWait(
+		reason: string,
+		at: number,
+		evidence: DecisionEvidence,
+		opts: PlanOptions,
+		error: ClassifiedError | null,
+		fallback: string | null
+	): DecisionPlan {
+		if (error) evidence.error = error;
+		const attempt = this.state.consecutiveFailures;
+		evidence.retry = { attempt, retryAllowed: true, delayMs: null, fallback };
+		return {
+			decision: this.buildDecision("wait", reason, at, evidence),
+			commit: false,
+			commitResult: null,
+			retryEffect: "neutral",
+			retryAttempt: attempt,
+			advanceRead: opts.advanceRead,
+			settled: opts.settled,
+		};
+	}
+
+	private planStop(
+		reason: string,
+		at: number,
+		evidence: DecisionEvidence,
+		opts: PlanOptions,
+		error: ClassifiedError | null,
+		fallback: string,
+		clean: boolean
+	): DecisionPlan {
+		if (error) evidence.error = error;
+		const attempt = this.state.consecutiveFailures;
+		evidence.retry = {
+			attempt,
+			retryAllowed: false,
+			delayMs: null,
+			fallback,
+		};
+		return {
+			decision: this.buildDecision("stop", reason, at, evidence),
+			commit: opts.commit,
+			commitResult: opts.commitResult,
+			retryEffect: clean ? "clean" : "neutral",
+			retryAttempt: attempt,
+			advanceRead: opts.advanceRead,
+			settled: opts.settled,
+		};
+	}
+
+	private finalizePlan(plan: DecisionPlan, pass: number): ReferenceDecision {
+		const decision = plan.decision;
+		decision.evidence.reconcile.settled = plan.settled;
+		decision.evidence.notification.coalescedPasses = pass - 1;
+		decision.evidence.notification.pendingAfter = this.queuedUris.size;
+		if (plan.commit && plan.commitResult) this.commitRead(plan.commitResult, decision);
+		if (plan.advanceRead) this.state.lastSuccessfulReadAt = decision.at;
+		if (plan.retryEffect === "clean") this.state.consecutiveFailures = 0;
+		else if (plan.retryEffect === "backoff") this.state.consecutiveFailures = plan.retryAttempt;
 		this.decisionHistory.push(decision);
 		this.state.lastDecision = decision;
 		return decision;
 	}
 
-	private continueDecision(
-		evidence: DecisionEvidence,
-		reason: string,
-		at: number
-	): ReferenceDecision {
-		evidence.retry = { attempt: 0, retryAllowed: true, delayMs: null, fallback: null };
-		return this.finishDecision("continue", reason, at, evidence);
-	}
-
-	private waitForRetry(
-		evidence: DecisionEvidence,
-		reason: string,
-		at: number,
-		fallback: string | null
-	): ReferenceDecision {
-		evidence.retry = { attempt: 0, retryAllowed: true, delayMs: null, fallback };
-		return this.finishDecision("wait", reason, at, evidence);
-	}
-
-	private waitWithBackoff(
-		evidence: DecisionEvidence,
-		reason: string,
-		at: number,
-		error: ClassifiedError | null,
-		fallback: string | null
-	): ReferenceDecision {
-		if (error) evidence.error = error;
-		const attempt = this.state.consecutiveFailures + 1;
-		this.state.consecutiveFailures = attempt;
-		const delayMs = fullJitterBackoff(attempt, this.policy.backoff, this.random);
-		evidence.retry = { attempt, retryAllowed: true, delayMs, fallback };
-		return this.finishDecision("wait", reason, at, evidence);
-	}
-
-	private stopDecision(
-		evidence: DecisionEvidence,
-		reason: string,
-		at: number,
-		error: ClassifiedError | null,
-		fallback: string
-	): ReferenceDecision {
-		if (error) evidence.error = error;
-		evidence.retry = {
-			attempt: this.state.consecutiveFailures,
-			retryAllowed: false,
-			delayMs: null,
-			fallback,
-		};
-		return this.finishDecision("stop", reason, at, evidence);
+	private commitRead(result: CommitResult, decision: ReferenceDecision): void {
+		const processed = new Set(this.state.processedCommentIds);
+		for (const id of result.seenIds) processed.add(id);
+		this.state.processedCommentIds = [...processed];
+		this.state.lastSuccessfulCommentCursor = result.seenCursor;
+		if (result.boundaryResolved && this.state.pendingQuestion) {
+			this.state.pendingQuestion = {
+				...this.state.pendingQuestion,
+				boundaryCommentId: result.boundaryCommentId,
+				boundaryStatus: "established",
+				ambiguousReason: null,
+			};
+			decision.evidence.pendingQuestion = { ...this.state.pendingQuestion };
+		}
 	}
 
 	private logResume(at: number, lease: LiveLeaseEvidence, kind: ResumeEvent["kind"]): void {
@@ -1553,7 +1954,6 @@ export class ReferenceClient {
 			this.state.processedCommentIds = [...processed];
 			this.state.lastSuccessfulCommentCursor = cursor;
 			this.state.lastSuccessfulReadAt = at;
-			this.state.consecutiveFailures = 0;
 		} catch (error) {
 			if (error instanceof McpClientError) throw error;
 			throw new McpClientError(
@@ -1803,36 +2203,29 @@ export class ReferenceClient {
 		}
 	}
 
-	private async reconcileOnce(
+	private async readState(
 		trigger: string,
 		pass: number,
 		queuedUris: string[]
-	): Promise<ReferenceDecision> {
+	): Promise<ReadOutcome> {
 		const at = this.now();
 		const counters = emptyPassCounters();
 		const evidence = this.baseEvidence(trigger, pass, queuedUris, counters);
-		const restoredResumePending = this.canLogRestoredResume;
-		this.canLogRestoredResume = false;
-
-		let scanResult: HistoryScanResult | null = null;
-		let seenIds: string[] = [];
-		let seenCursor: string | null = null;
-		let candidates: CommentEvidence[] = [];
 
 		try {
-			// 1. Current issue state (assignees/status), always read fresh.
+			// 1. Current issue state (assignees/status/closed), always read fresh.
 			counters.issueResource++;
 			counters.totalMcpCalls++;
 			const issuePayload = parseIssueResource(
 				await this.transport.readResource(this.state.issueUri)
 			);
 			if (this.state.viewerId !== null && issuePayload.viewer !== this.state.viewerId) {
-				return this.stopDecision(
+				return this.identityStop(
 					evidence,
 					"viewer_changed",
+					"issue resource viewer changed",
 					at,
-					classifyError(new McpClientError("protocol", "issue resource viewer changed")),
-					"stop"
+					counters
 				);
 			}
 			if (
@@ -1840,26 +2233,27 @@ export class ReferenceClient {
 				(issuePayload.issue.projectId !== null &&
 					issuePayload.issue.projectId !== this.state.projectId)
 			) {
-				return this.stopDecision(
+				return this.identityStop(
 					evidence,
 					"issue_identity_mismatch",
+					"issue resource did not match the persisted issue",
 					at,
-					classifyError(
-						new McpClientError("protocol", "issue resource did not match the persisted issue")
-					),
-					"stop"
+					counters
 				);
 			}
 			this.state.viewerId = issuePayload.viewer;
 			evidence.viewerId = issuePayload.viewer;
 			const assigneeIds = issuePayload.issue.assigneeIds;
-			evidence.assignment = {
+			const assignment: AssignmentEvidence = {
 				checked: true,
 				viewerAssigned: assigneeIds.includes(issuePayload.viewer),
 				assigneeIds,
 				status: issuePayload.issue.status,
+				statusCategory: issuePayload.issue.statusCategory,
+				closed: issuePayload.issue.closed,
 				updatedAt: issuePayload.issue.updatedAt,
 			};
+			evidence.assignment = assignment;
 
 			// 2. Comment thread resource (latest 100 comments, oldest first).
 			counters.commentsResource++;
@@ -1868,80 +2262,141 @@ export class ReferenceClient {
 				await this.transport.readResource(this.state.commentsUri)
 			);
 			if (commentsPayload.viewer !== issuePayload.viewer) {
-				return this.stopDecision(
+				return this.identityStop(
 					evidence,
 					"viewer_changed",
+					"issue and comments resources reported different viewers",
 					at,
-					classifyError(
-						new McpClientError(
-							"protocol",
-							"issue and comments resources reported different viewers"
-						)
-					),
-					"stop"
+					counters
 				);
 			}
 			if (commentsPayload.issueId !== null && commentsPayload.issueId !== this.state.issueId) {
-				return this.stopDecision(
+				return this.identityStop(
 					evidence,
 					"issue_identity_mismatch",
+					"comments resource did not match the persisted issue",
 					at,
-					classifyError(
-						new McpClientError("protocol", "comments resource did not match the persisted issue")
-					),
-					"stop"
+					counters
 				);
 			}
 			if (
 				commentsPayload.projectId !== null &&
 				commentsPayload.projectId !== this.state.projectId
 			) {
-				return this.stopDecision(
+				return this.identityStop(
 					evidence,
 					"issue_identity_mismatch",
+					"comments resource did not match the persisted project",
 					at,
-					classifyError(
-						new McpClientError("protocol", "comments resource did not match the persisted project")
-					),
-					"stop"
+					counters
 				);
 			}
 
 			const windowById = new Map(commentsPayload.comments.map((comment) => [comment.id, comment]));
 			const windowIds = commentsPayload.comments.map((comment) => comment.id);
-			const savedCursor = this.state.lastSuccessfulCommentCursor;
-			const savedIndex = savedCursor === null ? -1 : windowIds.indexOf(savedCursor);
-			const mustScan =
-				(savedCursor !== null && savedIndex === -1) ||
-				(savedCursor === null && commentsPayload.truncated);
-			if (mustScan) {
-				scanResult = await this.scanHistory(counters, windowById);
-				evidence.scan = scanEvidenceFromResult(scanResult);
-				this.state.lastScanAttempt = {
-					at,
-					status: scanResult.status,
-					reason: scanResult.status === "complete" ? null : scanResult.reason,
-					pages: scanResult.pages,
-					total: scanResult.total,
-				};
-				if (scanResult.status === "complete") {
-					seenIds = scanResult.comments.map((comment) => comment.id);
-					seenCursor = seenIds.length > 0 ? seenIds[seenIds.length - 1] : null;
-					candidates = scanResult.comments;
+			const pending = this.state.pendingQuestion;
+			let effectiveCursor = this.state.lastSuccessfulCommentCursor;
+			let boundaryResolved = false;
+			let boundaryCommentId = pending?.boundaryCommentId ?? null;
+			let boundaryAmbiguous = pending !== null && pending.boundaryStatus === "ambiguous";
+			let boundaryAmbiguousReason: string | null = boundaryAmbiguous
+				? (pending?.ambiguousReason ?? "question_boundary_not_established")
+				: null;
+
+			if (boundaryAmbiguous && pending) {
+				const index = windowIds.indexOf(pending.commentId);
+				if (index === -1) {
+					boundaryAmbiguousReason = commentsPayload.truncated
+						? "question_missing_from_truncated_comment_window"
+						: "question_missing_from_comment_window";
+				} else {
+					boundaryCommentId = index > 0 ? commentsPayload.comments[index - 1].id : null;
+					boundaryResolved = true;
+					boundaryAmbiguous = false;
+					boundaryAmbiguousReason = null;
+					effectiveCursor = boundaryCommentId;
 				}
-			} else {
-				const start = savedCursor === null ? 0 : savedIndex + 1;
-				candidates = commentsPayload.comments
-					.slice(start)
-					.map((comment) => resourceCommentEvidence(comment));
-				seenIds = windowIds;
-				seenCursor = commentsPayload.cursor;
+			}
+			evidence.pendingQuestion = pending
+				? {
+						...pending,
+						boundaryCommentId,
+						boundaryStatus: boundaryAmbiguous ? "ambiguous" : "established",
+						ambiguousReason: boundaryAmbiguousReason,
+					}
+				: null;
+
+			let scanResult: HistoryScanResult | null = null;
+			let candidates: CommentEvidence[] = [];
+			let seenIds: string[] = [];
+			let seenCursor: string | null = null;
+			let classificationAllowed = !boundaryAmbiguous;
+
+			if (!boundaryAmbiguous) {
+				const mustScan =
+					effectiveCursor === null
+						? pending === null && commentsPayload.truncated
+						: !windowIds.includes(effectiveCursor);
+				if (mustScan) {
+					scanResult = await this.scanHistory(counters, windowById);
+					evidence.scan = scanEvidenceFromResult(scanResult);
+					this.state.lastScanAttempt = {
+						at,
+						status: scanResult.status,
+						reason: scanResult.status === "complete" ? null : scanResult.reason,
+						pages: scanResult.pages,
+						total: scanResult.total,
+					};
+					if (scanResult.status === "complete") {
+						seenIds = scanResult.comments.map((comment) => comment.id);
+						seenCursor = seenIds.length > 0 ? seenIds[seenIds.length - 1] : null;
+						if (boundaryResolved && boundaryCommentId !== null) {
+							const boundaryIndex = scanResult.comments.findIndex(
+								(comment) => comment.id === boundaryCommentId
+							);
+							if (boundaryIndex === -1) {
+								classificationAllowed = false;
+								boundaryAmbiguous = true;
+								boundaryAmbiguousReason = "question_boundary_missing_from_scan";
+								candidates = [];
+							} else {
+								candidates = scanResult.comments.slice(boundaryIndex + 1);
+							}
+						} else {
+							candidates = scanResult.comments;
+						}
+					} else {
+						classificationAllowed = false;
+					}
+				} else {
+					const start = effectiveCursor === null ? 0 : windowIds.indexOf(effectiveCursor) + 1;
+					if (effectiveCursor !== null && start === 0) {
+						classificationAllowed = false;
+						boundaryAmbiguous = true;
+						boundaryAmbiguousReason = "question_boundary_missing_from_comment_window";
+					} else {
+						candidates = commentsPayload.comments.slice(start).map(resourceCommentEvidence);
+						seenIds = windowIds;
+						seenCursor = commentsPayload.cursor;
+					}
+				}
+			}
+			if (boundaryAmbiguous) {
+				classificationAllowed = false;
+				evidence.pendingQuestion = pending
+					? {
+							...pending,
+							boundaryCommentId,
+							boundaryStatus: "ambiguous",
+							ambiguousReason: boundaryAmbiguousReason,
+						}
+					: null;
 			}
 
-			if (scanResult === null || scanResult.status === "complete") {
+			const newComments: CommentEvidence[] = [];
+			if (classificationAllowed) {
 				const own = new Set(this.state.ownSentCommentIds);
 				const processed = new Set(this.state.processedCommentIds);
-				const newComments: CommentEvidence[] = [];
 				const ownFiltered: string[] = [];
 				const processedFiltered: string[] = [];
 				for (const comment of candidates) {
@@ -1952,10 +2407,18 @@ export class ReferenceClient {
 				evidence.filtered = {
 					ownSentIds: ownFiltered,
 					alreadyProcessedIds: processedFiltered,
-					pendingQuestionId: this.state.pendingQuestion?.commentId ?? null,
+					pendingQuestionId: pending?.commentId ?? null,
 				};
 				evidence.newComments = newComments;
 				evidence.newCommentIds = newComments.map((comment) => comment.id);
+			} else {
+				evidence.filtered = {
+					ownSentIds: [],
+					alreadyProcessedIds: [],
+					pendingQuestionId: pending?.commentId ?? null,
+				};
+				evidence.newComments = [];
+				evidence.newCommentIds = [];
 			}
 
 			// 3. Live leases, read separately from issue state and from any updated_at cursor.
@@ -1975,97 +2438,253 @@ export class ReferenceClient {
 			evidence.lease.mine = mine;
 			evidence.lease.heldByAnother = heldByAnother;
 			evidence.ownership.existingLeaseUsed = mine !== null;
+			evidence.ownership.workStartedAfter = this.state.work.started;
 			this.state.work.lastObservedLeaseLive = mine !== null;
+
+			return {
+				ok: true,
+				read: {
+					at,
+					evidence,
+					counters,
+					assignment,
+					newComments,
+					seenIds,
+					seenCursor,
+					scanResult,
+					liveLeases,
+					mine,
+					heldByAnother,
+					classificationAllowed,
+					boundaryAmbiguous,
+					boundaryAmbiguousReason,
+					boundaryResolved,
+					boundaryCommentId,
+				},
+			};
 		} catch (error) {
-			const classified = classifyError(error);
-			if (isAuthorizationError(classified.kind)) {
-				return this.stopDecision(
+			return {
+				ok: false,
+				plan: await this.resourceFailedPlan(evidence, classifyError(error), at, counters),
+			};
+		}
+	}
+
+	private async identityStop(
+		evidence: DecisionEvidence,
+		reason: "viewer_changed" | "issue_identity_mismatch",
+		message: string,
+		at: number,
+		counters: PassCounters
+	): Promise<ReadOutcome> {
+		return {
+			ok: false,
+			plan: await this.stopWithCleanup(evidence, reason, at, counters, {
+				...STOP_NO_COMMIT_SETTLED,
+				clean: false,
+				error: classifyError(new McpClientError("protocol", message)),
+			}),
+		};
+	}
+
+	private async resourceFailedPlan(
+		evidence: DecisionEvidence,
+		classified: ClassifiedError,
+		at: number,
+		counters: PassCounters
+	): Promise<DecisionPlan> {
+		if (isAuthorizationError(classified.kind)) {
+			return this.stopWithCleanup(evidence, "authorization_denied", at, counters, {
+				...STOP_NO_COMMIT,
+				clean: false,
+				error: classified,
+				fallback: "reauthenticate_then_stop",
+			});
+		}
+		if (classified.kind === "not_found") {
+			return this.stopWithCleanup(evidence, "resource_unavailable", at, counters, {
+				...STOP_NO_COMMIT,
+				clean: false,
+				error: classified,
+				fallback: "stop",
+			});
+		}
+		if (classified.kind === "transient" || classified.kind === "rate_limited") {
+			return this.planBackoff("transient_failure", at, evidence, STOP_NO_COMMIT, classified, null);
+		}
+		return this.stopWithCleanup(evidence, "protocol_error", at, counters, {
+			...STOP_NO_COMMIT,
+			clean: false,
+			error: classified,
+			fallback: "stop",
+		});
+	}
+
+	private async decide(
+		read: CompleteRead,
+		accumulated: Map<string, CommentEvidence>,
+		restoredResumePending: boolean
+	): Promise<DecisionPlan> {
+		const { evidence, at, counters } = read;
+		this.applyAccumulatedEvidence(evidence, accumulated);
+		const commitAllowed = read.classificationAllowed;
+		const commitResult: CommitResult | null = commitAllowed
+			? {
+					seenIds: read.seenIds,
+					seenCursor: read.seenCursor,
+					boundaryResolved: read.boundaryResolved,
+					boundaryCommentId: read.boundaryCommentId,
+				}
+			: null;
+
+		if (!read.assignment.viewerAssigned) {
+			return this.stopWithCleanup(evidence, "not_assigned", at, counters, {
+				clean: true,
+				commit: commitAllowed,
+				commitResult,
+				advanceRead: true,
+				settled: true,
+			});
+		}
+		if (read.assignment.closed) {
+			return this.stopWithCleanup(evidence, "issue_closed", at, counters, {
+				clean: true,
+				commit: commitAllowed,
+				commitResult,
+				advanceRead: true,
+				settled: true,
+			});
+		}
+		if (read.scanResult !== null && read.scanResult.status !== "complete") {
+			const scanError = read.scanResult.error;
+			if (scanError) evidence.error = scanError;
+			if (scanError && (isAuthorizationError(scanError.kind) || scanError.kind === "not_found")) {
+				return this.stopWithCleanup(
 					evidence,
-					"authorization_denied",
+					scanError.kind === "not_found" ? "resource_unavailable" : "authorization_denied",
 					at,
-					classified,
-					"reauthenticate_then_stop"
+					counters,
+					{
+						clean: false,
+						commit: false,
+						commitResult: null,
+						advanceRead: false,
+						settled: false,
+						error: scanError,
+						fallback: scanError.kind === "not_found" ? "stop" : "reauthenticate_then_stop",
+					}
 				);
 			}
-			if (classified.kind === "not_found") {
-				return this.stopDecision(evidence, "resource_unavailable", at, classified, "stop");
-			}
-			if (classified.kind === "transient" || classified.kind === "rate_limited") {
-				return this.waitWithBackoff(evidence, "transient_failure", at, classified, null);
-			}
-			return this.stopDecision(evidence, "protocol_error", at, classified, "stop");
-		}
-
-		// A complete stable read of issue + comments/history + leases.
-		if (scanResult !== null && scanResult.status !== "complete") {
-			if (scanResult.error) evidence.error = scanResult.error;
-			if (
-				scanResult.error &&
-				(isAuthorizationError(scanResult.error.kind) || scanResult.error.kind === "not_found")
-			) {
-				return this.stopDecision(
-					evidence,
-					scanResult.error.kind === "not_found" ? "resource_unavailable" : "authorization_denied",
+			if (read.scanResult.status === "unstable") {
+				return this.planBackoff(
+					"history_scan_unstable",
 					at,
-					scanResult.error,
-					scanResult.error.kind === "not_found" ? "stop" : "reauthenticate_then_stop"
+					evidence,
+					{ commit: false, commitResult: null, advanceRead: false, settled: false },
+					null,
+					null
 				);
 			}
-			if (scanResult.status === "unstable") {
-				return this.waitWithBackoff(evidence, "history_scan_unstable", at, null, null);
-			}
-			return this.waitWithBackoff(evidence, "history_scan_incomplete", at, scanResult.error, null);
+			return this.planBackoff(
+				"history_scan_incomplete",
+				at,
+				evidence,
+				{ commit: false, commitResult: null, advanceRead: false, settled: false },
+				scanError,
+				null
+			);
 		}
+		if (read.boundaryAmbiguous) {
+			evidence.pendingQuestion = this.state.pendingQuestion
+				? {
+						...this.state.pendingQuestion,
+						boundaryStatus: "ambiguous",
+						ambiguousReason: read.boundaryAmbiguousReason,
+					}
+				: null;
+			return this.planNeutralWait(
+				"question_boundary_ambiguous",
+				at,
+				evidence,
+				{ commit: false, commitResult: null, advanceRead: true, settled: false },
+				null,
+				"wait_for_question_boundary"
+			);
+		}
+		if (read.newComments.length === 0) {
+			if (restoredResumePending && read.mine) {
+				this.logResume(at, read.mine, "restored_live_lease");
+			}
+			evidence.ownership.workStartedAfter = this.state.work.started;
+			return this.planCleanWait(
+				"awaiting_reply",
+				at,
+				evidence,
+				{ commit: commitAllowed, commitResult, advanceRead: true, settled: true },
+				null
+			);
+		}
+		if (read.mine) {
+			if (restoredResumePending) {
+				this.logResume(at, read.mine, "restored_live_lease");
+			}
+			evidence.ownership.workStartedAfter = this.state.work.started;
+			return this.planClean("continue", "new_comments_re_evaluate", at, evidence, {
+				commit: commitAllowed,
+				commitResult,
+				advanceRead: true,
+				settled: true,
+			});
+		}
+		if (read.heldByAnother) {
+			evidence.ownership.workStartedAfter = this.state.work.started;
+			return this.planCleanWait(
+				"lease_held_by_another",
+				at,
+				evidence,
+				{ commit: false, commitResult: null, advanceRead: true, settled: true },
+				"wait_for_lease"
+			);
+		}
+		return this.attemptOwnership(read, commitResult);
+	}
 
-		this.state.lastSuccessfulReadAt = at;
-		this.state.consecutiveFailures = 0;
+	private async stopWithCleanup(
+		evidence: DecisionEvidence,
+		reason: string,
+		at: number,
+		counters: PassCounters,
+		opts: StopOptions
+	): Promise<DecisionPlan> {
+		evidence.ownership.workStartedAfter = this.state.work.started;
+		if (this.state.work.started && this.state.work.sessionId) {
+			evidence.ownership.cleanup = await this.releaseOwnedWork(reason, at, counters);
+			evidence.ownership.workStartedAfter = this.state.work.started;
+		}
+		return this.planStop(
+			reason,
+			at,
+			evidence,
+			{
+				commit: opts.commit,
+				commitResult: opts.commitResult,
+				advanceRead: opts.advanceRead,
+				settled: opts.settled,
+			},
+			opts.error ?? null,
+			opts.fallback ?? "stop",
+			opts.clean
+		);
+	}
 
+	private async attemptOwnership(
+		read: CompleteRead,
+		commitResult: CommitResult | null
+	): Promise<DecisionPlan> {
+		const { evidence, at, counters } = read;
+		const commitAllowed = read.classificationAllowed;
 		const workStartedBefore = this.state.work.started;
 		evidence.ownership.workStartedBefore = workStartedBefore;
-
-		const commitProcessed = (): void => {
-			const processed = new Set(this.state.processedCommentIds);
-			for (const id of seenIds) processed.add(id);
-			this.state.processedCommentIds = [...processed];
-			this.state.lastSuccessfulCommentCursor = seenCursor;
-		};
-
-		if (!evidence.assignment.viewerAssigned) {
-			commitProcessed();
-			evidence.ownership.workStartedAfter = this.state.work.started;
-			return this.stopDecision(evidence, "not_assigned", at, null, "stop");
-		}
-		if (evidence.assignment.status === "done" || evidence.assignment.status === "cancelled") {
-			commitProcessed();
-			evidence.ownership.workStartedAfter = this.state.work.started;
-			return this.stopDecision(evidence, "issue_closed", at, null, "stop");
-		}
-
-		if (evidence.newCommentIds.length === 0) {
-			commitProcessed();
-			if (restoredResumePending && evidence.lease.mine) {
-				this.logResume(at, evidence.lease.mine, "restored_live_lease");
-			}
-			evidence.ownership.workStartedAfter = this.state.work.started;
-			return this.waitForRetry(evidence, "awaiting_reply", at, null);
-		}
-
-		// New external comments trigger re-evaluation only. Comments are never approvals.
-		if (evidence.lease.mine) {
-			commitProcessed();
-			if (restoredResumePending) {
-				this.logResume(at, evidence.lease.mine, "restored_live_lease");
-			}
-			evidence.ownership.workStartedAfter = this.state.work.started;
-			return this.continueDecision(evidence, "new_comments_re_evaluate", at);
-		}
-		if (evidence.lease.heldByAnother) {
-			// Do not advance the cursor/processed set: another retry must still see the reply.
-			evidence.ownership.workStartedAfter = this.state.work.started;
-			return this.waitForRetry(evidence, "lease_held_by_another", at, "wait_for_lease");
-		}
-
-		// No live lease: attempt atomic ownership through start_work (register session + claim).
 		const cause: WorkStartEvent["cause"] = workStartedBefore ? "expired_session" : "new_work";
 		counters.ownershipCalls++;
 		counters.totalMcpCalls++;
@@ -2093,39 +2712,279 @@ export class ReferenceClient {
 					kind: "reclaimed_after_ownership_lost",
 				});
 			}
-			commitProcessed();
 			evidence.ownership.attempt = { tool: "start_work", ok: true, error: null };
-			evidence.ownership.workStartedAfter = true;
-			evidence.ownership.existingLeaseUsed = false;
-			return this.continueDecision(
+
+			// start_work does not check the assignee or the open state. A fresh issue and
+			// live-lease read immediately afterwards decides whether the ownership can be
+			// used; if not, the session/lease this call just created is released before the
+			// client returns a stop/wait decision. (The start message start_work posts exists
+			// for this short window — see the local report.)
+			const revalidation = await this.revalidateOwnership(sessionId, leaseId, counters);
+			evidence.ownership.revalidation = revalidation;
+			if (revalidation.ok) {
+				evidence.ownership.workStartedAfter = true;
+				evidence.ownership.existingLeaseUsed = false;
+				return this.planClean(
+					"continue",
+					workStartedBefore ? "ownership_reclaimed_re_evaluate" : "work_started_re_evaluate",
+					at,
+					evidence,
+					{ commit: commitAllowed, commitResult, advanceRead: true, settled: true }
+				);
+			}
+
+			const cleanupReason = revalidation.reason ?? "ownership_not_confirmed";
+			evidence.ownership.cleanup = await this.releaseOwnedWork(cleanupReason, at, counters);
+			evidence.ownership.workStartedAfter = this.state.work.started;
+			if (revalidation.reason === "not_assigned" || revalidation.reason === "issue_closed") {
+				return this.planStop(
+					revalidation.reason,
+					at,
+					evidence,
+					{ commit: commitAllowed, commitResult, advanceRead: true, settled: true },
+					revalidation.error,
+					"stop",
+					true
+				);
+			}
+			if (
+				revalidation.reason === "viewer_changed" ||
+				revalidation.reason === "issue_identity_mismatch"
+			) {
+				return this.planStop(
+					revalidation.reason,
+					at,
+					evidence,
+					{ commit: false, commitResult: null, advanceRead: false, settled: true },
+					revalidation.error,
+					"stop",
+					false
+				);
+			}
+			const revalidationError = revalidation.error;
+			if (revalidationError) {
+				if (isAuthorizationError(revalidationError.kind)) {
+					return this.planStop(
+						"authorization_denied",
+						at,
+						evidence,
+						{ commit: false, commitResult: null, advanceRead: false, settled: false },
+						revalidationError,
+						"reauthenticate_then_stop",
+						false
+					);
+				}
+				if (revalidationError.kind === "not_found") {
+					return this.planStop(
+						"resource_unavailable",
+						at,
+						evidence,
+						{ commit: false, commitResult: null, advanceRead: false, settled: false },
+						revalidationError,
+						"stop",
+						false
+					);
+				}
+				if (revalidationError.kind === "transient" || revalidationError.kind === "rate_limited") {
+					return this.planBackoff(
+						"transient_failure",
+						at,
+						evidence,
+						{ commit: false, commitResult: null, advanceRead: false, settled: false },
+						revalidationError,
+						null
+					);
+				}
+				return this.planStop(
+					"protocol_error",
+					at,
+					evidence,
+					{ commit: false, commitResult: null, advanceRead: false, settled: false },
+					revalidationError,
+					"stop",
+					false
+				);
+			}
+			return this.planNeutralWait(
+				"ownership_not_confirmed",
+				at,
 				evidence,
-				workStartedBefore ? "ownership_reclaimed_re_evaluate" : "work_started_re_evaluate",
-				at
+				{ commit: false, commitResult: null, advanceRead: true, settled: false },
+				null,
+				"wait_for_lease"
 			);
 		} catch (error) {
 			const classified = classifyError(error);
 			evidence.ownership.attempt = { tool: "start_work", ok: false, error: classified };
 			evidence.ownership.workStartedAfter = this.state.work.started;
-			evidence.error = classified;
 			if (classified.kind === "conflict") {
-				return this.waitForRetry(evidence, "ownership_rejected", at, "wait_for_lease");
-			}
-			if (isAuthorizationError(classified.kind)) {
-				return this.stopDecision(
-					evidence,
-					"authorization_denied",
+				evidence.error = classified;
+				return this.planCleanWait(
+					"ownership_rejected",
 					at,
-					classified,
-					"reauthenticate_then_stop"
+					evidence,
+					{ commit: false, commitResult: null, advanceRead: true, settled: true },
+					"wait_for_lease"
 				);
 			}
-			if (classified.kind === "not_found") {
-				return this.stopDecision(evidence, "resource_unavailable", at, classified, "stop");
-			}
-			if (classified.kind === "transient" || classified.kind === "rate_limited") {
-				return this.waitWithBackoff(evidence, "transient_failure", at, classified, null);
-			}
-			return this.stopDecision(evidence, "protocol_error", at, classified, "stop");
+			return this.resourceFailedPlan(evidence, classified, at, counters);
 		}
+	}
+
+	private async revalidateOwnership(
+		sessionId: string,
+		leaseId: string,
+		counters: PassCounters
+	): Promise<OwnershipRevalidation> {
+		const result: OwnershipRevalidation = {
+			checked: true,
+			ok: false,
+			reason: null,
+			assignment: {
+				checked: false,
+				viewerAssigned: false,
+				assigneeIds: [],
+				status: null,
+				statusCategory: null,
+				closed: null,
+				updatedAt: null,
+			},
+			live: [],
+			expectedLeaseLive: false,
+			error: null,
+		};
+		try {
+			counters.issueResource++;
+			counters.totalMcpCalls++;
+			const issuePayload = parseIssueResource(
+				await this.transport.readResource(this.state.issueUri)
+			);
+			if (this.state.viewerId !== null && issuePayload.viewer !== this.state.viewerId) {
+				result.reason = "viewer_changed";
+				result.error = classifyError(
+					new McpClientError("protocol", "issue resource viewer changed after start_work")
+				);
+				return result;
+			}
+			if (
+				issuePayload.issue.id !== this.state.issueId ||
+				(issuePayload.issue.projectId !== null &&
+					issuePayload.issue.projectId !== this.state.projectId)
+			) {
+				result.reason = "issue_identity_mismatch";
+				result.error = classifyError(
+					new McpClientError(
+						"protocol",
+						"issue resource did not match the persisted issue after start_work"
+					)
+				);
+				return result;
+			}
+			const assigneeIds = issuePayload.issue.assigneeIds;
+			result.assignment = {
+				checked: true,
+				viewerAssigned: assigneeIds.includes(issuePayload.viewer),
+				assigneeIds,
+				status: issuePayload.issue.status,
+				statusCategory: issuePayload.issue.statusCategory,
+				closed: issuePayload.issue.closed,
+				updatedAt: issuePayload.issue.updatedAt,
+			};
+			counters.leases++;
+			counters.totalMcpCalls++;
+			const liveLeases = parseLiveLeases(
+				await this.transport.callTool("list_issue_leases", { issueId: this.state.issueId })
+			);
+			result.live = liveLeases;
+			result.expectedLeaseLive =
+				liveLeases.find((lease) => lease.id === leaseId && lease.agentSessionId === sessionId) !==
+				undefined;
+			if (!result.assignment.viewerAssigned) {
+				result.reason = "not_assigned";
+				return result;
+			}
+			if (result.assignment.closed) {
+				result.reason = "issue_closed";
+				return result;
+			}
+			if (!result.expectedLeaseLive) {
+				result.reason = "lease_not_live";
+				return result;
+			}
+			result.ok = true;
+			return result;
+		} catch (error) {
+			result.error = classifyError(error);
+			result.reason = "revalidation_read_failed";
+			return result;
+		}
+	}
+
+	private async releaseOwnedWork(
+		reason: string,
+		at: number,
+		counters: PassCounters
+	): Promise<CleanupEvidence> {
+		const sessionId = this.state.work.sessionId;
+		const leaseId = this.state.work.leaseId;
+		const attempts: CleanupAttempt[] = [];
+		const cleanup: CleanupEvidence = {
+			reason,
+			attempts,
+			released: false,
+			sessionId,
+			leaseId,
+		};
+		if (!sessionId) return cleanup;
+		counters.cleanupCalls++;
+		counters.totalMcpCalls++;
+		try {
+			await this.transport.callTool("finish_work", { sessionId, issue: this.state.issueId });
+			attempts.push({ tool: "finish_work", ok: true, error: null });
+		} catch (error) {
+			const classified = classifyError(error);
+			attempts.push({ tool: "finish_work", ok: false, error: classified });
+			counters.cleanupCalls++;
+			counters.totalMcpCalls++;
+			try {
+				await this.transport.callTool("end_agent", { id: sessionId });
+				attempts.push({ tool: "end_agent", ok: true, error: null });
+			} catch (fallbackError) {
+				attempts.push({
+					tool: "end_agent",
+					ok: false,
+					error: classifyError(fallbackError),
+				});
+			}
+		}
+		const succeeded = attempts.find((attempt) => attempt.ok) ?? null;
+		cleanup.released = succeeded !== null;
+		if (succeeded) {
+			this.state.work.releaseEvents.push({
+				at,
+				tool: succeeded.tool,
+				sessionId,
+				leaseId,
+				reason,
+				ok: true,
+				error: null,
+			});
+			this.state.work.started = false;
+			this.state.work.sessionId = null;
+			this.state.work.leaseId = null;
+			this.state.work.lastObservedLeaseLive = false;
+		} else {
+			const last = attempts[attempts.length - 1];
+			this.state.work.releaseEvents.push({
+				at,
+				tool: last.tool,
+				sessionId,
+				leaseId,
+				reason,
+				ok: false,
+				error: last.error,
+			});
+		}
+		return cleanup;
 	}
 }
