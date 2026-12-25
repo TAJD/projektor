@@ -41,6 +41,7 @@ const HAND_WRITTEN_WRITES = [
 	"DELETE /api/workspaces/:slug/brand/logo",
 	"DELETE /api/workspaces/:slug/connectors/:grantId",
 	"DELETE /api/workspaces/:slug/tokens/:tokenId",
+	"PATCH /api/workspaces/:slug/credential-limits",
 	"POST /api/files",
 	"POST /api/issues/:id/share",
 	"POST /api/projects/:id/feedback/bulk-convert-to-issue",

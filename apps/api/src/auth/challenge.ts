@@ -41,9 +41,17 @@ export function protectedResourceMetadataUrl(requestUrl: string, workspaceId: st
 	return `${origin}/.well-known/oauth-protected-resource/mcp/${encodeURIComponent(workspaceId)}`;
 }
 
-/** `WWW-Authenticate` for an unauthenticated MCP request (401). */
-export function unauthorizedChallenge(requestUrl: string, workspaceId: string): string {
+/**
+ * `WWW-Authenticate` for an unauthenticated MCP request (401). `description` says why a
+ * credential that was recognised is no longer accepted.
+ */
+export function unauthorizedChallenge(
+	requestUrl: string,
+	workspaceId: string,
+	description?: string
+): string {
 	return bearerChallenge({
+		...(description ? { error: "invalid_token", error_description: description } : {}),
 		resource_metadata: protectedResourceMetadataUrl(requestUrl, workspaceId),
 		scope: OAUTH_SCOPES_SUPPORTED.join(" "),
 	});

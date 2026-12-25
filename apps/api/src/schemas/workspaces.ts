@@ -41,6 +41,15 @@ export const CreateTokenSchema = z.object({
 	expiresInDays: z.number().int().min(1).max(365).optional(),
 });
 
+export const UpdateCredentialLimitsSchema = z
+	.object({
+		maxTokenLifetimeDays: z.number().int().min(1).max(365).optional(),
+		credentialLapseDays: z.number().int().min(1).max(90).optional(),
+	})
+	.refine((v) => v.maxTokenLifetimeDays !== undefined || v.credentialLapseDays !== undefined, {
+		message: "Give at least one setting",
+	});
+
 export const DeleteWorkspaceInput = z.object({
 	workspaceSlug: z.string().meta({ description: "Slug of the workspace to delete" }),
 });

@@ -11,6 +11,17 @@ against an older release may rely on fields or errors that have since changed. T
 lists those changes, newest first. The REST API (`/api/*`) is not covered here: its rows
 keep the full shape.
 
+## v0.18.0
+
+- **Tokens expire** (PROJ-1204). Every API token now has an expiry, up to the workspace limit
+  (90 days by default, 365 at most). Tokens that had none expire 90 days after the upgrade,
+  and expiries more than a year away are cut to a year. An expired token gets `401` with
+  `Token expired. …`.
+- **Credentials lapse** (PROJ-1205). API tokens and connected apps stop with `401`
+  `Credential lapsed: …` when their owner has not signed in to the web app for the workspace's
+  period (30 days by default). Headless agents run on their token owner's sign-in. The owner
+  signs in to renew; there is nothing to reconnect or replace. No tool changed.
+
 ## v0.16.8
 
 - **New tool `list_audit_log`** (PROJ-1203). Owners and admins can read who changed access to

@@ -214,6 +214,16 @@ const SHAPES: Array<[string, Partial<AuditEntry>, string]> = [
 		onWorkspace({ userId: "alex", canCreateProjects: false }),
 		"Sam stopped Alex from creating projects",
 	],
+	[
+		"token lifetime limit",
+		onWorkspace({ maxTokenLifetimeDays: { from: 90, to: 30 } }),
+		"Sam changed the longest token lifetime from 90 to 30 days",
+	],
+	[
+		"sign-in lapse period",
+		onWorkspace({ credentialLapseDays: { from: 30, to: 60 } }),
+		"Sam changed the sign-in lapse period from 30 to 60 days",
+	],
 ];
 
 describe("describeEntry", () => {
