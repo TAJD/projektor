@@ -11,10 +11,16 @@ import { PageHeader } from "./ui/PageHeader";
 interface MeResponse {
 	user: { id: string; email: string; name: string };
 	workspaces: Array<{ id: string; name: string; slug: string; role: string }>;
+	currentWorkspace?: {
+		id: string;
+		name: string;
+		slug: string;
+		role: string | null;
+	} | null;
 }
 
 export default function WorkspaceHome({ workspaceSlug }: { workspaceSlug?: string }) {
-	const [workspaces, setWorkspaces] = useState<MeResponse["workspaces"] | null>(null);
+	const [me, setMe] = useState<MeResponse | null>(null);
 	const [loading, setLoading] = useState(true);
 	const [error, setError] = useState<string | null>(null);
 	const [attempt, setAttempt] = useState(0);
@@ -29,7 +35,7 @@ export default function WorkspaceHome({ workspaceSlug }: { workspaceSlug?: strin
 		})
 			.then((data) => {
 				if (cancelled) return;
-				setWorkspaces(data.workspaces ?? []);
+				setMe({ ...data, workspaces: data.workspaces ?? [] });
 			})
 			.catch((e) => {
 				if (!cancelled) setError(String(e));
@@ -42,7 +48,7 @@ export default function WorkspaceHome({ workspaceSlug }: { workspaceSlug?: strin
 		};
 	}, [workspaceSlug, attempt]);
 
-	if (loading && workspaces === null) {
+	if (loading && me === null) {
 		return (
 			<>
 				<PageHeader title="Projects" />
@@ -63,14 +69,17 @@ export default function WorkspaceHome({ workspaceSlug }: { workspaceSlug?: strin
 		);
 	}
 
-	if (workspaces !== null && workspaces.length === 0) {
+	const workspaces = me?.workspaces ?? [];
+	const currentWorkspace = me?.currentWorkspace ?? null;
+	const notMemberOfCurrentWorkspace = currentWorkspace !== null && currentWorkspace.role == null;
+	if (workspaces.length === 0 || notMemberOfCurrentWorkspace) {
 		return (
 			<>
 				<PageHeader
 					title="Request workspace access"
-					description="You’re signed in but not a member of any workspace yet. Ask an owner to add you."
+					description="You’re signed in but not a member of this workspace yet. Ask an owner to add you."
 				/>
-				<RequestAccessPanel workspaceSlug={workspaceSlug} />
+				<RequestAccessPanel workspaceSlug={currentWorkspace?.slug ?? workspaceSlug} />
 			</>
 		);
 	}
