@@ -54,6 +54,12 @@ const REST_ONLY: Record<string, string> = {
 	"workspaces.ts:listTokens": "token inventory is a human audit view",
 	"workspaces.ts:revokeToken": "revoking a workspace token is a human action",
 	"workspaces.ts:getWorkspaceMcpInfo": "connection instructions for a human setting up a client",
+	// PROJ-1203: audit rows written by REST-only flows. Helpers, not operations.
+	"activity.ts:memberActivityStatement": "audit row for the dev bootstrap endpoint",
+	"activity.ts:tokenActivityStatement": "audit row for the dev bootstrap endpoint",
+	"activity.ts:whenNotMember": "audit guard for the dev bootstrap endpoint",
+	"oauth.ts:recordGrantActivity": "audit row for the human-only OAuth consent post",
+	"oauth.ts:recordProviderRevocation": "audit hook around the provider's own token endpoint",
 	// Public share links — issued by a human, consumed anonymously.
 	"share.ts:createShareToken": "public share links are issued by a human",
 	"share.ts:getSharedIssue": "anonymous read path, no workspace auth",

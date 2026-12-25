@@ -1333,3 +1333,183 @@ describe("PROJ-1232: removing a member revokes their grants for that workspace",
 		expect(removed.status).toBe(409);
 	});
 });
+
+describe("PROJ-1203: OAuth grants appear in the audit log", () => {
+	async function member(role = "member") {
+		const workspace = await seedWorkspace(`oauth-1203-${crypto.randomUUID().slice(0, 8)}`);
+		const user = await seedUser(`grant-1203-${crypto.randomUUID().slice(0, 8)}@example.com`);
+		await seedMember(workspace.id, user.id, role);
+		return { workspace, user };
+	}
+
+	async function grantRows(workspaceId: string) {
+		const { results } = await env.DB.prepare(
+			`SELECT entity_id AS entityId, actor_id AS actorId, author_kind AS authorKind, action, diff
+			 FROM activity WHERE workspace_id = ? AND entity_type = 'credential' ORDER BY rowid`
+		)
+			.bind(workspaceId)
+			.all<{
+				entityId: string;
+				actorId: string;
+				authorKind: string;
+				action: string;
+				diff: string;
+			}>();
+		return results.map((r) => ({ ...r, diff: JSON.parse(r.diff) }));
+	}
+
+	async function grantIds(userId: string) {
+		const { keys } = await env.OAUTH_KV.list({ prefix: `grant:${userId}:` });
+		return keys.map((k) => k.name.split(":")[2]);
+	}
+
+	const diffFor = (user: { id: string; email: string }, clientId: string) => ({
+		type: "oauth",
+		name: clientId,
+		scopes: ["projektor:read"],
+		expiresAt: null,
+		userId: user.id,
+		email: user.email,
+	});
+
+	async function connected(role?: string) {
+		const fixture = await member(role);
+		const connection = await connect({
+			email: fixture.user.email,
+			workspaceId: fixture.workspace.id,
+			scope: "projektor:read",
+		});
+		const [grantId] = await grantIds(fixture.user.id);
+		return { ...fixture, ...connection, grantId };
+	}
+
+	it("records consent, without the code or a token", async () => {
+		const { workspace, user, clientId, grantId, tokens } = await connected();
+
+		const rows = await grantRows(workspace.id);
+		expect(rows).toEqual([
+			{
+				entityId: grantId,
+				actorId: user.id,
+				authorKind: "human",
+				action: "created",
+				diff: diffFor(user, clientId),
+			},
+		]);
+		const stored = JSON.stringify(rows);
+		expect(stored).not.toContain(tokens.access_token.split(":")[2]);
+		expect(stored).not.toContain(tokens.refresh_token.split(":")[2]);
+	});
+
+	it("records nothing when consent is denied", async () => {
+		const { workspace, user } = await member();
+		const jwt = await accessJwt(user.email);
+		const { clientId } = await seedOAuthClient();
+		const { challenge } = await pkce();
+		const page = await SELF.fetch(
+			authorizeUrl({ clientId, challenge, resource: `${HOST}/mcp/${workspace.id}` }),
+			{ headers: browserHeaders({ "Cf-Access-Jwt-Assertion": jwt }) }
+		);
+		await postConsent(consentTokenFrom(await page.text()), "deny", jwt);
+
+		expect(await grantRows(workspace.id)).toEqual([]);
+	});
+
+	it("records a connector withdrawn in Settings, once", async () => {
+		const { workspace, user, grantId } = await connected();
+		const withdraw = async (ip: number) => {
+			clientIp = `203.0.113.${ip}`;
+			return SELF.fetch(`${HOST}/api/workspaces/${workspace.slug}/connectors/${grantId}`, {
+				method: "DELETE",
+				headers: browserHeaders({
+					"Cf-Access-Jwt-Assertion": await accessJwt(user.email),
+					"X-Workspace-Slug": workspace.slug,
+				}),
+			});
+		};
+
+		expect((await withdraw(250)).status).toBe(200);
+		expect((await withdraw(251)).status).toBe(404);
+
+		const rows = await grantRows(workspace.id);
+		expect(rows.map((r) => r.action)).toEqual(["created", "deleted"]);
+		expect(rows[1]).toMatchObject({ entityId: grantId, actorId: user.id, authorKind: "human" });
+		expect(rows[1].diff).toMatchObject({
+			type: "oauth",
+			userId: user.id,
+			scopes: rows[0].diff.scopes,
+		});
+		expect(rows[1].diff.expiresAt).toBeGreaterThan(Math.floor(Date.now() / 1000));
+	});
+
+	it("records grants removed along with a member, with the remover as actor", async () => {
+		const { workspace, user, grantId } = await connected();
+		const owner = await seedUser(`owner-1203-${crypto.randomUUID().slice(0, 8)}@example.com`);
+		await seedMember(workspace.id, owner.id, "owner");
+
+		const removed = await SELF.fetch(
+			`${HOST}/api/workspaces/${workspace.slug}/members/${user.id}`,
+			{
+				method: "DELETE",
+				headers: {
+					Authorization: `Bearer ${await seedToken(workspace.id, owner.id)}`,
+					"X-Workspace-Slug": workspace.slug,
+				},
+			}
+		);
+		expect(removed.status).toBe(200);
+
+		const rows = await grantRows(workspace.id);
+		expect(rows.map((r) => [r.action, r.entityId, r.actorId])).toEqual([
+			["created", grantId, user.id],
+			["deleted", grantId, owner.id],
+		]);
+	});
+
+	it("records a client revoking its refresh token, not its access token", async () => {
+		const { workspace, user, clientId, grantId, tokens } = await connected();
+
+		await exchange({ token: tokens.access_token, client_id: clientId });
+		expect(await grantRows(workspace.id)).toHaveLength(1);
+		const revoked = await exchange({ token: tokens.refresh_token, client_id: clientId });
+		expect(revoked.status).toBe(200);
+		await exchange({ token: tokens.refresh_token, client_id: clientId });
+
+		const rows = await grantRows(workspace.id);
+		expect(rows).toHaveLength(2);
+		expect(rows[1]).toMatchObject({
+			entityId: grantId,
+			actorId: user.id,
+			authorKind: "agent",
+			action: "deleted",
+			diff: { userId: user.id, reason: "client_revoked" },
+		});
+	});
+
+	it("records a grant revoked because its code was replayed", async () => {
+		const { workspace, user } = await member();
+		const jwt = await accessJwt(user.email);
+		const { clientId } = await seedOAuthClient();
+		const { verifier, challenge } = await pkce();
+		const resource = `${HOST}/mcp/${workspace.id}`;
+		const page = await SELF.fetch(authorizeUrl({ clientId, challenge, resource }), {
+			headers: browserHeaders({ "Cf-Access-Jwt-Assertion": jwt }),
+		});
+		const approved = await postConsent(consentTokenFrom(await page.text()), "approve", jwt);
+		const body = {
+			grant_type: "authorization_code",
+			code: new URL(approved.headers.get("Location") as string).searchParams.get("code") as string,
+			redirect_uri: CLIENT_REDIRECT,
+			client_id: clientId,
+			code_verifier: verifier,
+			resource,
+		};
+
+		expect((await exchange(body)).status).toBe(200);
+		expect((await exchange(body)).status).toBe(400);
+
+		const rows = await grantRows(workspace.id);
+		expect(rows.map((r) => r.action)).toEqual(["created", "deleted"]);
+		expect(rows[1].diff.reason).toBe("code_reused");
+	});
+});

@@ -1,5 +1,5 @@
 import { drizzle, schema } from "@projektor/db";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, ne } from "drizzle-orm";
 import {
 	AddGroupMemberSchema,
 	CreateGroupSchema,
@@ -216,7 +216,12 @@ export async function updateGroup(ctx: ServiceCtx, groupId: string, input: unkno
 		throw new ValidationError({ formErrors: ["Nothing to update"], fieldErrors: {} });
 
 	const orm = drizzle(ctx.db, { schema });
-	await loadGroup(orm, ctx, groupId);
+	const current = await loadGroup(orm, ctx, groupId);
+	if (
+		Object.entries(setObj).every(([key, value]) => current[key as keyof typeof current] === value)
+	) {
+		return { ok: true };
+	}
 
 	if (setObj.name !== undefined) {
 		const clash = await orm
@@ -250,7 +255,7 @@ export async function updateGroup(ctx: ServiceCtx, groupId: string, input: unkno
 }
 
 export async function deleteGroup(ctx: ServiceCtx, groupId: string) {
-	await requireAdminGroup(ctx, groupId);
+	const { group } = await requireAdminGroup(ctx, groupId);
 
 	// PROJ-923: D1 doesn't guarantee the FK cascades (PROJ-407) — remove the group's
 	// members and project grants explicitly, in the same batch as the group itself.
@@ -263,7 +268,12 @@ export async function deleteGroup(ctx: ServiceCtx, groupId: string) {
 	]);
 	await revalidateRealtimeAccess(ctx);
 
-	await recordActivity(ctx, { entityType: "group", entityId: groupId, action: "deleted" });
+	await recordActivity(ctx, {
+		entityType: "group",
+		entityId: groupId,
+		action: "deleted",
+		diff: { name: group.name },
+	});
 	return { ok: true };
 }
 
@@ -291,10 +301,11 @@ export async function addGroupMember(ctx: ServiceCtx, groupId: string, input: un
 		throw new ValidationError({ formErrors: ["User is not a workspace member"], fieldErrors: {} });
 
 	const now = Math.floor(Date.now() / 1000);
-	await orm
+	const added = await orm
 		.insert(schema.userGroupMembers)
 		.values({ groupId, userId, addedBy: ctx.userId, addedAt: now })
 		.onConflictDoNothing();
+	if (added.meta.changes === 0) return { ok: true };
 
 	await recordActivity(ctx, {
 		entityType: "group",
@@ -308,11 +319,12 @@ export async function addGroupMember(ctx: ServiceCtx, groupId: string, input: un
 export async function removeGroupMember(ctx: ServiceCtx, groupId: string, userId: string) {
 	const { orm } = await requireAdminGroup(ctx, groupId);
 
-	await orm
+	const removed = await orm
 		.delete(schema.userGroupMembers)
 		.where(
 			and(eq(schema.userGroupMembers.groupId, groupId), eq(schema.userGroupMembers.userId, userId))
 		);
+	if (removed.meta.changes === 0) return { ok: true };
 	await revalidateRealtimeAccess(ctx);
 
 	await recordActivity(ctx, {
@@ -341,13 +353,15 @@ export async function setGroupGrant(ctx: ServiceCtx, groupId: string, input: unk
 		.get();
 	if (!project) throw new NotFoundError("Project not found");
 
-	await orm
+	const granted = await orm
 		.insert(schema.groupProjectGrants)
 		.values({ groupId, projectId, role })
 		.onConflictDoUpdate({
 			target: [schema.groupProjectGrants.groupId, schema.groupProjectGrants.projectId],
 			set: { role },
+			setWhere: ne(schema.groupProjectGrants.role, role),
 		});
+	if (granted.meta.changes === 0) return { ok: true };
 	await revalidateRealtimeAccess(ctx);
 
 	await recordActivity(ctx, {
@@ -364,7 +378,7 @@ export async function removeGroupGrant(ctx: ServiceCtx, groupId: string, project
 	const orm = drizzle(ctx.db, { schema });
 	await loadGroup(orm, ctx, groupId);
 
-	await orm
+	const removed = await orm
 		.delete(schema.groupProjectGrants)
 		.where(
 			and(
@@ -372,6 +386,7 @@ export async function removeGroupGrant(ctx: ServiceCtx, groupId: string, project
 				eq(schema.groupProjectGrants.projectId, projectId)
 			)
 		);
+	if (removed.meta.changes === 0) return { ok: true };
 	await revalidateRealtimeAccess(ctx);
 
 	await recordActivity(ctx, {

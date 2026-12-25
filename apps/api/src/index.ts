@@ -26,6 +26,7 @@ import {
 	isOAuthAccessToken,
 	isOAuthProviderPath,
 	oauthApi,
+	TOKEN_ENDPOINT,
 	tokenEndpointRateLimited,
 } from "./oauth/provider";
 import { buildOpenApi } from "./openapi";
@@ -64,8 +65,15 @@ import { wikiRouter } from "./routes/wiki";
 import { workflowRouter } from "./routes/workflow";
 import { workspaceRootRouter, workspacesRouter } from "./routes/workspaces";
 import { ProjectOrderBySchema } from "./schemas/projects";
+import {
+	memberActivityStatement,
+	SYSTEM_ACTOR,
+	tokenActivityStatement,
+	whenNotMember,
+} from "./services/activity";
 import { seedDefaultCustomFields } from "./services/custom-fields";
 import { ServiceError, ValidationError } from "./services/errors";
+import { recordProviderRevocation } from "./services/oauth";
 import { listProjectsAcrossWorkspaces } from "./services/projects";
 import { runRankRebalance } from "./services/rank-rebalance";
 import { seedDefaultTaskStatuses } from "./services/task-statuses";
@@ -201,12 +209,21 @@ app.get("/bootstrap", async (c) => {
 		.first<{ id: string; name: string; slug: string }>();
 
 	// Upsert membership
-	await c.env.DB.prepare(
-		`INSERT INTO workspace_members (workspace_id, user_id, role, joined_at) VALUES (?, ?, 'owner', ?)
+	// biome-ignore lint/style/noNonNullAssertion: both rows were just upserted above
+	const member = { workspaceId: ws!.id, userId: user!.id };
+	await c.env.DB.batch([
+		memberActivityStatement(c.env.DB, SYSTEM_ACTOR, {
+			...member,
+			action: "created",
+			role: ["'owner'"],
+			reason: "bootstrap",
+			from: whenNotMember(member.workspaceId, member.userId),
+		}),
+		c.env.DB.prepare(
+			`INSERT INTO workspace_members (workspace_id, user_id, role, joined_at) VALUES (?, ?, 'owner', ?)
      ON CONFLICT(workspace_id, user_id) DO NOTHING`
-	)
-		.bind(ws?.id, user?.id, now)
-		.run();
+		).bind(member.workspaceId, member.userId, now),
+	]);
 
 	// Seed default task types, statuses, and custom fields (idempotent)
 	// biome-ignore lint/style/noNonNullAssertion: ws was just upserted above; SELECT after guarantees it exists
@@ -225,12 +242,13 @@ app.get("/bootstrap", async (c) => {
 			.join("");
 	const hash = await sha256hex(token);
 	const tokenId = crypto.randomUUID();
-	await c.env.DB.prepare(
-		`INSERT INTO api_tokens (id, workspace_id, user_id, name, token_hash, scopes, created_at)
+	await c.env.DB.batch([
+		c.env.DB.prepare(
+			`INSERT INTO api_tokens (id, workspace_id, user_id, name, token_hash, scopes, created_at)
      VALUES (?, ?, ?, 'bootstrap', ?, '["read","write"]', ?)`
-	)
-		.bind(tokenId, ws?.id, user?.id, hash, now)
-		.run();
+		).bind(tokenId, ws?.id, user?.id, hash, now),
+		tokenActivityStatement(c.env.DB, SYSTEM_ACTOR, "created", ["id = ?", tokenId]),
+	]);
 
 	const origin = new URL(c.req.url).origin;
 	const mcpUrl = `${origin}/mcp/${ws?.id}`;
@@ -1039,7 +1057,11 @@ export default {
 			// /oauth/* limiter mounted above does not cover it. It is unauthenticated by
 			// definition (public clients, no secret), so it gets its own IP-keyed bound.
 			const limited = await tokenEndpointRateLimited(request, env);
-			return limited ?? oauthProvider.fetch(request, env, ctx);
+			if (limited) return limited;
+			const handle = async () => oauthProvider.fetch(request, env, ctx);
+			return pathname === TOKEN_ENDPOINT
+				? recordProviderRevocation(request, env, handle)
+				: handle();
 		}
 		if (isOAuthAccessToken(request)) return oauthProvider.fetch(request, env, ctx);
 		return app.fetch(request, env, ctx);

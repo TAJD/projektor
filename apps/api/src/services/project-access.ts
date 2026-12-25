@@ -1,5 +1,5 @@
 import { drizzle, schema } from "@projektor/db";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, ne } from "drizzle-orm";
 import { PUBLIC_VIEWER_EMAIL, refusePublicCaller } from "../auth/public-viewer";
 import {
 	ListProjectAccessSchema,
@@ -71,13 +71,15 @@ export async function setProjectAccess(ctx: ServiceCtx, raw: unknown) {
 			"Grant the project to the Public viewers group instead of the public viewer account"
 		);
 	}
-	await orm
+	const granted = await orm
 		.insert(schema.projectAccessGrants)
 		.values({ projectId, userId, role })
 		.onConflictDoUpdate({
 			target: [schema.projectAccessGrants.projectId, schema.projectAccessGrants.userId],
 			set: { role },
+			setWhere: ne(schema.projectAccessGrants.role, role),
 		});
+	if (granted.meta.changes === 0) return { ok: true };
 	await revalidateRealtimeAccess(ctx);
 	await recordActivity(ctx, {
 		entityType: "project",
@@ -95,7 +97,7 @@ export async function removeProjectAccess(ctx: ServiceCtx, raw: unknown) {
 	const projectId = await requireProjectAccessManager(ctx, parsed.data.projectId);
 
 	const orm = drizzle(ctx.db, { schema });
-	await orm
+	const removed = await orm
 		.delete(schema.projectAccessGrants)
 		.where(
 			and(
@@ -103,6 +105,7 @@ export async function removeProjectAccess(ctx: ServiceCtx, raw: unknown) {
 				eq(schema.projectAccessGrants.userId, parsed.data.userId)
 			)
 		);
+	if (removed.meta.changes === 0) return { ok: true };
 	await revalidateRealtimeAccess(ctx);
 	await recordActivity(ctx, {
 		entityType: "project",

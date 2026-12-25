@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { refusePublicCaller } from "../auth/public-viewer";
 import { DESTRUCTIVE, PLAIN_WRITE } from "../mcp/annotations";
+import { toPage } from "../mcp/serialize";
+import { ListAuditLogSchema } from "../schemas/audit-log";
 import {
 	CreateWorkspaceSchema,
 	DeleteWorkspaceInput,
@@ -10,6 +12,7 @@ import {
 	UpdateWorkspaceBrandSchema,
 	UpdateWorkspaceSchema,
 } from "../schemas/workspaces";
+import { listAuditLog } from "../services/audit-log";
 import { ForbiddenError } from "../services/errors";
 import type { ServiceCtx } from "../services/types";
 import {
@@ -71,7 +74,10 @@ export const workspaceOperations = [
 			if (ctx.tokenWorkspaceId) {
 				throw new ForbiddenError("This credential is confined to one workspace");
 			}
-			return createWorkspace(ctx.db, ctx.userId, input);
+			const authorKind = ctx.authKind ?? ctx.auth?.kind ?? null;
+			return createWorkspace(ctx.db, ctx.userId, input, {
+				actor: { userId: ctx.userId, authorKind, agentName: null },
+			});
 		},
 	}),
 	defineOperation({
@@ -166,6 +172,25 @@ export const workspaceOperations = [
 			userId: z.string().min(1).meta({ description: "ID of the member whose permissions change" }),
 		}),
 		run: (ctx, { userId, ...fields }) => updateMemberPermissions(ctx, userId, fields),
+	}),
+	defineOperation({
+		...base,
+		keywords: [...base.keywords, "audit", "history", "access", "token", "security"],
+		id: "list_audit_log",
+		method: "GET",
+		path: `${WS}/audit-log`,
+		tier: "read",
+		minRole: "admin",
+		summary:
+			"Who changed access to this workspace, newest first: members, API tokens and connected apps, " +
+			"groups, and project grants. Owner/admin only. Returns {items, next?}; pass next back as cursor. " +
+			"names resolves the ids in diff. actorId is null for automatic joins (diff.reason says why).",
+		input: ListAuditLogSchema,
+		run: (ctx, input) => listAuditLog(ctx, input),
+		mcpResult: (result) => {
+			const page = result as Awaited<ReturnType<typeof listAuditLog>>;
+			return toPage(page.items, page.nextCursor);
+		},
 	}),
 	defineOperation({
 		...base,

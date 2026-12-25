@@ -1,6 +1,8 @@
 import type { AuthRequest, OAuthHelpers } from "@cloudflare/workers-oauth-provider";
 import { OAUTH_SCOPE_READ, OAUTH_SCOPE_WRITE, OAUTH_SCOPES_SUPPORTED } from "../auth/scopes";
+import { type Actor, activityStatement, actorOf } from "./activity";
 import { NotFoundError } from "./errors";
+import type { ServiceCtx } from "./types";
 
 // PROJ-656: the parts of the authorization request that are projektor's business
 // rather than the OAuth library's.
@@ -253,6 +255,84 @@ export async function listConnectorGrants(
 	return grants.sort((a, b) => b.grantedAt - a.grantedAt);
 }
 
+export type AuditedGrant = Readonly<{
+	id: string;
+	clientId: string;
+	scopes: string[];
+	expiresAt?: number;
+}>;
+
+// Grants live in KV, so these rows can't share a batch with the change: call after it succeeds.
+export async function recordGrantActivity(
+	db: D1Database,
+	actor: Actor,
+	action: "created" | "deleted",
+	grant: AuditedGrant &
+		Readonly<{ workspaceId: string; userId: string; reason?: "client_revoked" | "code_reused" }>
+): Promise<void> {
+	await activityStatement(db, actor, {
+		workspaceId: ["?", grant.workspaceId],
+		entityType: "credential",
+		entityId: ["?", grant.id],
+		action,
+		diff: [
+			`json_object('type', 'oauth', 'name', ?, 'scopes', json(?), 'expiresAt', ?, 'userId', ?,
+			  'email', (SELECT email FROM users WHERE id = ?)${grant.reason ? ", 'reason', ?" : ""})`,
+			relyingPartyHost(grant.clientId),
+			JSON.stringify(grant.scopes),
+			grant.expiresAt ?? null,
+			grant.userId,
+			grant.userId,
+			...(grant.reason ? [grant.reason] : []),
+		],
+	}).run();
+}
+
+type StoredGrant = {
+	clientId: string;
+	scope: string[];
+	expiresAt?: number;
+	metadata?: { workspaceId?: string } | null;
+};
+
+/**
+ * The provider revokes grants itself on its token endpoint: RFC 7009 revocation of a
+ * refresh token, and replay of a used authorization code. It reports neither, so compare
+ * the grant the request names before and after. Never changes the provider's response.
+ */
+export async function recordProviderRevocation(
+	request: Request,
+	env: Readonly<{ DB: D1Database; OAUTH_KV: KVNamespace }>,
+	handle: () => Promise<Response>
+): Promise<Response> {
+	const form = new URLSearchParams(request.method === "POST" ? await request.clone().text() : "");
+	const code = form.get("code");
+	const [userId, grantId, ...rest] = (form.get("token") ?? code ?? "").split(":");
+	if (!userId || !grantId || rest.length !== 1) return handle();
+
+	const key = `grant:${userId}:${grantId}`;
+	const before = await env.OAUTH_KV.get<StoredGrant>(key, { type: "json" });
+	const response = await handle();
+	const workspaceId = before?.metadata?.workspaceId;
+	if (!before || !workspaceId) return response;
+
+	try {
+		if ((await env.OAUTH_KV.get(key)) !== null) return response;
+		await recordGrantActivity(env.DB, { userId, authorKind: "agent", agentName: null }, "deleted", {
+			id: grantId,
+			clientId: before.clientId,
+			scopes: before.scope,
+			expiresAt: before.expiresAt,
+			workspaceId,
+			userId,
+			reason: code ? "code_reused" : "client_revoked",
+		});
+	} catch (err) {
+		console.error("recording an OAuth grant revocation failed", { err: String(err) });
+	}
+	return response;
+}
+
 /**
  * Withdraw one connector.
  *
@@ -262,16 +342,20 @@ export async function listConnectorGrants(
  * workspace B, which would silently disconnect a client the page never showed them.
  */
 export async function revokeConnectorGrant(
+	ctx: ServiceCtx,
 	api: OAuthHelpers,
-	userId: string,
-	workspaceId: string,
 	grantId: string
 ): Promise<{ ok: true }> {
+	const { userId, workspaceId } = ctx;
 	const grants = await listConnectorGrants(api, userId, workspaceId);
-	if (!grants.some((grant) => grant.id === grantId)) {
-		throw new NotFoundError("Connector not found");
-	}
+	const grant = grants.find((g) => g.id === grantId);
+	if (!grant) throw new NotFoundError("Connector not found");
 	await api.revokeGrant(grantId, userId);
+	await recordGrantActivity(ctx.db, await actorOf(ctx), "deleted", {
+		...grant,
+		workspaceId,
+		userId,
+	});
 	return { ok: true };
 }
 
@@ -280,19 +364,33 @@ export async function revokeConnectorGrant(
 export async function revokeWorkspaceGrants(
 	api: OAuthHelpers,
 	userId: string,
-	workspaceId: string
+	workspaceId: string,
+	onRevoked?: (grant: AuditedGrant) => Promise<void>
 ): Promise<void> {
-	const ids: string[] = [];
+	const grants: AuditedGrant[] = [];
 	let cursor: string | undefined;
 	do {
 		const page = await api.listUserGrants(userId, { limit: GRANT_PAGE_SIZE, cursor });
 		for (const grant of page.items) {
 			if ((grant.metadata as { workspaceId?: string } | null)?.workspaceId === workspaceId) {
-				ids.push(grant.id);
+				grants.push({
+					id: grant.id,
+					clientId: grant.clientId,
+					scopes: grant.scope,
+					expiresAt: grant.expiresAt,
+				});
 			}
 		}
 		cursor = page.cursor;
 	} while (cursor);
 
-	for (const id of ids) await api.revokeGrant(id, userId);
+	for (const grant of grants) {
+		await api.revokeGrant(grant.id, userId);
+		// A failed write to the log must not stop the remaining grants being revoked.
+		try {
+			await onRevoked?.(grant);
+		} catch (err) {
+			console.error("recording an OAuth grant revocation failed", { err: String(err) });
+		}
+	}
 }
