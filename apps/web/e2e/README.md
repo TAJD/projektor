@@ -58,12 +58,14 @@ as headers on every request made by the `page` and `request` fixtures. `globalSe
 uses plain `fetch` and does not send them.
 
 For the rare test that needs a second signed-in identity (the access-request spec needs
-a requester with no workspace), `serve.sh` also sets `DEV_USER_EMAIL_HEADER=1` and
+a requester who is not a member of the seeded workspace), `serve.sh` also sets `DEV_USER_EMAIL_HEADER=1` and
 `AUTO_JOIN_ROLE=none`. In development, with that gate enabled, a request may send
 `X-Dev-User-Email: <email>` to authenticate as that email through the same dev bypass;
 this is test-only. The header is ignored when the gate is unset or in production, an
 invalid value is rejected, and `/mcp/` stays unauthenticated. See
-`access-requests.spec.ts` for the requester context.
+`access-requests.spec.ts` for the requester context. Those contexts also send the seeded
+`X-Workspace-Slug` so the page's effective workspace is the e2e workspace, matching the
+fixture rewrite the owner pages get.
 
 ---
 

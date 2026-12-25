@@ -1,8 +1,9 @@
 import { expect, readCtx, test, waitForHydration } from "./fixtures";
 
-// The access-request flow needs a signed-in requester with no workspace. serve.sh enables
-// the gated dev-only X-Dev-User-Email override so a throwaway browser context can act as
-// a fresh email while the shared dev-bypass identity remains the workspace owner.
+// The access-request flow needs a signed-in requester who is not a member of this
+// workspace (including one who belongs to another workspace). serve.sh enables the gated
+// dev-only X-Dev-User-Email override so a throwaway browser context can act as a fresh
+// email while the shared dev-bypass identity remains the workspace owner.
 function uniqueRequesterEmail() {
 	return `requester-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.com`;
 }
@@ -15,7 +16,7 @@ function cfAccessHeaders(headers: Record<string, string> | undefined): Record<st
 	return preserved;
 }
 
-test("a workspace-less visitor requests access and an owner approves with and without a group", async ({
+test("a visitor who is not a member of this workspace requests access and an owner approves with and without a group", async ({
 	page,
 	request,
 	browser,
@@ -24,6 +25,7 @@ test("a workspace-less visitor requests access and an owner approves with and wi
 	test.setTimeout(90_000);
 	const ctx = readCtx();
 	const projectUse = test.info().project.use;
+	const baseURL = projectUse.baseURL ?? process.env.E2E_BASE_URL;
 	const deviceOptions = {
 		...(projectUse.viewport !== undefined ? { viewport: projectUse.viewport } : {}),
 		...(projectUse.isMobile !== undefined ? { isMobile: projectUse.isMobile } : {}),
@@ -41,18 +43,31 @@ test("a workspace-less visitor requests access and an owner approves with and wi
 	expect(groupRes.status()).toBe(201);
 	const group = (await groupRes.json()) as { id: string; name: string };
 
-	async function submitRequest(email: string, note?: string) {
+	async function submitRequest(
+		email: string,
+		note?: string,
+		options: { memberOfOtherWorkspace?: boolean } = {}
+	) {
 		const context = await browser.newContext({
-			baseURL: projectUse.baseURL ?? process.env.E2E_BASE_URL,
+			baseURL,
 			...deviceOptions,
 			// Keep this context as the requester identity: only CF Access headers from
-			// the project survive, never the shared bearer token or workspace header.
+			// the project survive, never the shared bearer token. The seeded workspace
+			// matches the e2e fixture's effective workspace for this site.
 			extraHTTPHeaders: {
 				...cfAccessHeaders(projectUse.extraHTTPHeaders),
 				"X-Dev-User-Email": email,
+				"X-Workspace-Slug": ctx.workspaceSlug,
 			},
 			serviceWorkers: "block",
 		});
+		if (options.memberOfOtherWorkspace) {
+			const otherSlug = `e2e-other-${Date.now()}-${Math.floor(Math.random() * 1_000_000)}`;
+			const created = await context.request.post("/api/workspaces", {
+				data: { name: "Other E2E Workspace", slug: otherSlug },
+			});
+			expect(created.status()).toBe(201);
+		}
 		const requester = await context.newPage();
 		if (projectUse.viewport) {
 			expect(requester.viewportSize()).toEqual(projectUse.viewport);
@@ -67,19 +82,34 @@ test("a workspace-less visitor requests access and an owner approves with and wi
 		await expect(
 			requester.getByRole("heading", { name: "Request workspace access" })
 		).toBeVisible({ timeout: 15_000 });
+		await expect(requester.locator("#access-request-workspace-slug")).toHaveValue(
+			ctx.workspaceSlug
+		);
 		await requester.locator("#access-request-workspace-slug").fill(ctx.workspaceSlug);
 		if (note) await requester.locator("#access-request-message").fill(note);
 		await requester.getByRole("button", { name: "Request access", exact: true }).click();
 		await expect(requester.getByRole("heading", { name: "Access request sent" })).toBeVisible({
 			timeout: 15_000,
 		});
+		// The caller's own pending read restores that state after a reload.
+		await requester.reload();
+		await waitForHydration(requester, "WorkspaceHome");
+		await expect(requester.getByRole("heading", { name: "Access request sent" })).toBeVisible({
+			timeout: 15_000,
+		});
+		await expect(
+			requester.getByRole("button", { name: "Request access", exact: true })
+		).toHaveCount(0);
 		await context.close();
 	}
 
-	// 1. Requester A asks to join; the owner approves with a group selected.
+	// 1. Requester A belongs to another workspace but not this one; asks to join; the
+	// owner approves with a group selected.
 	const emailA = uniqueRequesterEmail();
 	const nameA = emailA.split("@")[0];
-	await submitRequest(emailA, "Please let me in for the E2E access check");
+	await submitRequest(emailA, "Please let me in for the E2E access check", {
+		memberOfOtherWorkspace: true,
+	});
 
 	await page.goto("/settings/groups");
 	await waitForHydration(page, "GroupManager");
