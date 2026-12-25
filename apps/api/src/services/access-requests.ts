@@ -4,6 +4,7 @@ import { refusePublicCaller } from "../auth/public-viewer";
 import {
 	ApproveAccessRequestSchema,
 	GetAccessRequestCountSchema,
+	GetMyAccessRequestSchema,
 	ListAccessRequestsSchema,
 	RejectAccessRequestSchema,
 	RequestWorkspaceAccessSchema,
@@ -128,6 +129,52 @@ export async function requestWorkspaceAccess(ctx: ServiceCtx, input: unknown) {
 		status: "pending" as const,
 		message: normalizedMessage,
 		createdAt: now,
+	};
+}
+
+/**
+ * Read the caller's own pending access request for a workspace by slug. Auth-only,
+ * never exposes another user's request, and deliberately does not require membership
+ * in the target workspace. Invalid/unknown slugs behave like requestWorkspaceAccess.
+ */
+export async function getMyAccessRequest(ctx: ServiceCtx, input: unknown) {
+	refusePublicCaller(ctx);
+	if (ctx.tokenWorkspaceId) {
+		throw new ForbiddenError("This credential is confined to one workspace");
+	}
+	const parsed = GetMyAccessRequestSchema.safeParse(input);
+	if (!parsed.success) throw new ValidationError(parsed.error.flatten());
+	const { workspaceSlug } = parsed.data;
+
+	const orm = drizzle(ctx.db, { schema });
+	const ws = await orm
+		.select({ id: schema.workspaces.id, slug: schema.workspaces.slug })
+		.from(schema.workspaces)
+		.where(eq(schema.workspaces.slug, workspaceSlug))
+		.get();
+	if (!ws) throw new NotFoundError("Workspace not found");
+
+	const request = await orm
+		.select({
+			id: schema.workspaceAccessRequests.id,
+			workspaceId: schema.workspaceAccessRequests.workspaceId,
+			userId: schema.workspaceAccessRequests.userId,
+			status: schema.workspaceAccessRequests.status,
+			message: schema.workspaceAccessRequests.message,
+			createdAt: schema.workspaceAccessRequests.createdAt,
+		})
+		.from(schema.workspaceAccessRequests)
+		.where(
+			and(
+				eq(schema.workspaceAccessRequests.workspaceId, ws.id),
+				eq(schema.workspaceAccessRequests.userId, ctx.userId),
+				eq(schema.workspaceAccessRequests.status, "pending")
+			)
+		)
+		.get();
+
+	return {
+		request: request ? { ...request, workspaceSlug: ws.slug } : null,
 	};
 }
 

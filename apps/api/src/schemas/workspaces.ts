@@ -62,6 +62,15 @@ export const RequestWorkspaceAccessSchema = z.object({
 		.meta({ description: "Optional note for the workspace owner" }),
 });
 
+export const GetMyAccessRequestSchema = z.object({
+	workspaceSlug: z
+		.string()
+		.min(2)
+		.max(50)
+		.regex(/^[a-z0-9-]+$/)
+		.meta({ description: "Slug of the workspace to read your own pending request for" }),
+});
+
 export const ListAccessRequestsSchema = z.object({
 	status: AccessRequestStatusEnum.default("pending").meta({
 		description: "Filter requests by status (defaults to pending)",

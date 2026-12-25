@@ -8,6 +8,7 @@ import {
 	CreateWorkspaceSchema,
 	DeleteWorkspaceInput,
 	GetAccessRequestCountSchema,
+	GetMyAccessRequestSchema,
 	InviteMemberSchema,
 	ListAccessRequestsSchema,
 	RejectAccessRequestSchema,
@@ -20,6 +21,7 @@ import {
 import {
 	approveAccessRequest,
 	getAccessRequestCount,
+	getMyAccessRequest,
 	listAccessRequests,
 	rejectAccessRequest,
 	requestWorkspaceAccess,
@@ -242,6 +244,22 @@ export const workspaceOperations = [
 			"Refused for anonymous visitors, workspace-confined credentials, existing members, duplicate pending requests, or a request made within 24 hours of the latest rejection for this workspace (the refusal carries retryAt/retryAfterSeconds).",
 		input: RequestWorkspaceAccessSchema,
 		run: (ctx, input) => requestWorkspaceAccess(ctx, input),
+	}),
+	defineOperation({
+		...base,
+		id: "get_my_access_request",
+		method: "GET",
+		path: "/api/access-requests/mine",
+		tier: "read",
+		workspace: false,
+		summary:
+			"Read the caller's own pending access request for a workspace. Returns {request: null} when none exists. " +
+			"Never returns another user's request and needs no membership in the target workspace. " +
+			"Users who do not yet belong to any workspace must use REST (GET /api/access-requests/mine?workspaceSlug=...), because MCP endpoints (/mcp/:workspaceId) require membership in that endpoint's workspace. " +
+			"A token or connected app confined to one workspace is refused, matching request_workspace_access. " +
+			"An invalid slug is a validation error; an unknown workspace is a 404.",
+		input: GetMyAccessRequestSchema,
+		run: (ctx, input) => getMyAccessRequest(ctx, input),
 	}),
 	defineOperation({
 		...base,

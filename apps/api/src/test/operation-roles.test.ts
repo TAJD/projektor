@@ -15,6 +15,7 @@ import { seedIssue, seedMember, seedProject, seedUser, seedWorkspace } from "./h
 
 const WORKSPACE_LESS = [
 	"create_workspace",
+	"get_my_access_request",
 	"get_playbook",
 	"get_workflow",
 	"list_playbooks",

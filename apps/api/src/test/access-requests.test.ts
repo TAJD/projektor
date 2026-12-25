@@ -343,6 +343,106 @@ describe("Workspace access requests", () => {
 		expect(wsBPending.items.map((r) => r.id)).toEqual([reqB.id]);
 	});
 
+	it("returns only the caller's own pending request over REST and MCP without requiring target membership", async () => {
+		const suffix = crypto.randomUUID().slice(0, 8);
+		const alice = await seedNamedUser(`alice-mine-${suffix}@example.com`, "Alice Mine");
+		const bob = await seedNamedUser(`bob-mine-${suffix}@example.com`, "Bob Mine");
+		const carol = await seedNamedUser(`carol-mine-${suffix}@example.com`, "Carol Mine");
+		const aliceToken = await seedUserToken(alice.id);
+		const bobToken = await seedUserToken(bob.id);
+		const carolToken = await seedUserToken(carol.id);
+
+		async function createRequest(token: string, workspaceSlug: string, message: string) {
+			const res = await SELF.fetch(`${HOST}/api/access-requests`, {
+				method: "POST",
+				headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+				body: JSON.stringify({ workspaceSlug, message }),
+			});
+			expect(res.status).toBe(201);
+		}
+		async function mine(token: string | null, workspaceSlug: string) {
+			const headers: Record<string, string> = {};
+			if (token) headers.Authorization = `Bearer ${token}`;
+			return SELF.fetch(
+				`${HOST}/api/access-requests/mine?workspaceSlug=${encodeURIComponent(workspaceSlug)}`,
+				{ headers }
+			);
+		}
+
+		await createRequest(aliceToken, wsB.slug, "Alice to B");
+		await createRequest(bobToken, wsB.slug, "Bob to B");
+		await createRequest(carolToken, wsA.slug, "Carol to A");
+
+		const unauthenticated = await mine(null, wsB.slug);
+		expect(unauthenticated.status).toBe(401);
+		const invalid = await mine(bobToken, "Not_A_Slug");
+		expect(invalid.status).toBe(400);
+		const unknown = await mine(bobToken, `does-not-exist-${suffix}`);
+		expect(unknown.status).toBe(404);
+
+		const aliceRes = await mine(aliceToken, wsB.slug);
+		expect(aliceRes.status).toBe(200);
+		expect(await aliceRes.json()).toMatchObject({
+			request: {
+				workspaceId: wsB.id,
+				workspaceSlug: wsB.slug,
+				userId: alice.id,
+				status: "pending",
+				message: "Alice to B",
+			},
+		});
+
+		const bobRes = await mine(bobToken, wsB.slug);
+		expect(bobRes.status).toBe(200);
+		expect(await bobRes.json()).toMatchObject({
+			request: { userId: bob.id, workspaceId: wsB.id, message: "Bob to B" },
+		});
+
+		// Querying the other workspace returns no request (Carol's request is not leaked).
+		const aliceOtherWorkspace = await mine(aliceToken, wsA.slug);
+		expect(aliceOtherWorkspace.status).toBe(200);
+		expect(await aliceOtherWorkspace.json()).toEqual({ request: null });
+
+		// Only pending requests are returned.
+		await env.DB.prepare(
+			"UPDATE workspace_access_requests SET status = 'approved' WHERE workspace_id = ? AND user_id = ?"
+		)
+			.bind(wsB.id, alice.id)
+			.run();
+		expect(await (await mine(aliceToken, wsB.slug)).json()).toEqual({ request: null });
+
+		// A workspace member can use the MCP tool to read their own request to another workspace.
+		const member = await seedNamedUser(`member-mine-${suffix}@example.com`, "Member Mine");
+		await seedMember(wsA.id, member.id, "member");
+		const memberToken = await seedUserToken(member.id);
+		await createRequest(memberToken, wsB.slug, "Member to B");
+
+		const mcpMine = mcpData<{ request: { userId: string; message: string } | null }>(
+			await mcpCall(
+				wsA.id,
+				"get_my_access_request",
+				{ workspaceSlug: wsB.slug },
+				authHeaders(memberToken, wsA.slug)
+			)
+		);
+		expect(mcpMine.request).toMatchObject({ userId: member.id, message: "Member to B" });
+
+		// Another member of wsA cannot read the member's request.
+		const ownerMine = mcpData<{ request: unknown }>(
+			await mcpCall(
+				wsA.id,
+				"get_my_access_request",
+				{ workspaceSlug: wsB.slug },
+				authHeaders(ownerAToken, wsA.slug)
+			)
+		);
+		expect(ownerMine.request).toBeNull();
+
+		// Workspace-confined credentials are refused, matching request_workspace_access.
+		const confined = await mine(await seedToken(wsA.id, ownerA.id), wsB.slug);
+		expect(confined.status).toBe(403);
+	});
+
 	it("approving grants membership, clears removal tombstones/stale groups, and removes request from pending list", async () => {
 		const suffix = crypto.randomUUID().slice(0, 8);
 		const alice = await seedNamedUser(`alice-approve-${suffix}@example.com`, "Alice");
