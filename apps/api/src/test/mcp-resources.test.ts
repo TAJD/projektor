@@ -8,9 +8,11 @@ import {
 	type JsonRpcResult,
 	seedComment,
 	seedGroupGrant,
+	seedIssue,
 	seedIssueFixture,
 	seedMember,
 	seedProject,
+	seedTaskStatus,
 	seedToken,
 	seedUser,
 } from "./helpers";
@@ -191,6 +193,75 @@ describe("MCP resources", () => {
 			body: "First reply",
 		});
 		expect(commentsPayload.cursor).toBe(comment.id);
+	});
+
+	it("exposes the status category and server-computed closed state for custom statuses", async () => {
+		const readIssue = async (id: string) => {
+			const res = await legacyCall(workspaceId, token, slug, "resources/read", {
+				uri: issueUri(projectId, id),
+			});
+			const content = (
+				res.body as JsonRpcResult<{
+					contents: Array<{ text: string }>;
+				}>
+			).result.contents[0];
+			return JSON.parse(content.text) as {
+				issue: { statusCategory: string | null; closed: boolean };
+			};
+		};
+
+		const shipped = await seedTaskStatus(workspaceId, {
+			key: "shipped",
+			name: "Shipped",
+			category: "done",
+			position: 10,
+		});
+		const withdrawn = await seedTaskStatus(workspaceId, {
+			key: "withdrawn",
+			name: "Withdrawn",
+			category: "cancelled",
+			position: 11,
+		});
+		const triaged = await seedTaskStatus(workspaceId, {
+			key: "triaged",
+			name: "Triaged",
+			category: "todo",
+			position: 12,
+		});
+		const shippedIssue = await seedIssue(workspaceId, projectId, userId, {
+			title: "Shipped custom status",
+			status: shipped.key,
+			statusId: shipped.id,
+		});
+		const withdrawnIssue = await seedIssue(workspaceId, projectId, userId, {
+			title: "Withdrawn custom status",
+			status: withdrawn.key,
+			statusId: withdrawn.id,
+		});
+		const triagedIssue = await seedIssue(workspaceId, projectId, userId, {
+			title: "Open custom status",
+			status: triaged.key,
+			statusId: triaged.id,
+		});
+		const legacyDoneIssue = await seedIssue(workspaceId, projectId, userId, {
+			title: "Legacy done key",
+			status: "done",
+		});
+
+		expect(await readIssue(shippedIssue.id)).toMatchObject({
+			issue: { statusCategory: "done", closed: true },
+		});
+		expect(await readIssue(withdrawnIssue.id)).toMatchObject({
+			issue: { statusCategory: "cancelled", closed: true },
+		});
+		expect(await readIssue(triagedIssue.id)).toMatchObject({
+			issue: { statusCategory: "todo", closed: false },
+		});
+		// Without a custom status row the service's legacy-key fallback still computes
+		// the closed boolean; the client does not have to compare status keys itself.
+		expect(await readIssue(legacyDoneIssue.id)).toMatchObject({
+			issue: { closed: true },
+		});
 	});
 
 	it("hides an unreadable resource and treats another project's URI as not found", async () => {

@@ -128,6 +128,8 @@ function issueJson(issue: Record<string, unknown>) {
 		ref: `${String(issue.project_key ?? "")}-${String(issue.number ?? "")}`,
 		title: issue.title,
 		status: issue.status,
+		statusCategory: issue.status_category ?? null,
+		closed: issue.closed === true,
 		priority: issue.priority,
 		assigneeId: issue.assignee_id ?? null,
 		assignees: issue.assignees ?? [],

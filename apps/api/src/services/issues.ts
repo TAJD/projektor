@@ -1156,8 +1156,8 @@ export async function getIssuesBatch(
 				loadTagsByIssue(ctx, issueIds),
 			]);
 		}
-		rowsById = new Map(
-			(rows as Array<Record<string, unknown>>).map((r) => {
+		rowsById = new Map<string, Record<string, unknown>>(
+			(rows as Array<Record<string, unknown>>).map((r): [string, Record<string, unknown>] => {
 				// Match list_issues: body only on request (PROJ-442) — 50 full bodies would
 				// defeat the point of a token-saving batch call.
 				const { body, ...withoutBody } = r;
@@ -1167,6 +1167,10 @@ export async function getIssuesBatch(
 						r.id as string,
 						{
 							...base,
+							closed: isClosedState(
+								r.status_category as string | null | undefined,
+								r.status as string | null | undefined
+							),
 							...(opts.includeAssignees
 								? { assignees: assigneesByIssue.get(r.id as string) ?? [] }
 								: {}),
@@ -1837,6 +1841,13 @@ function isCancelledState(
 	key: string | null | undefined
 ): boolean {
 	return category === "cancelled" || key === "cancelled";
+}
+
+function isClosedState(
+	category: string | null | undefined,
+	key: string | null | undefined
+): boolean {
+	return isDoneState(category, key) || isCancelledState(category, key);
 }
 
 // PROJ-921: an issue becomes "ready" when it leaves backlog for an open status —
