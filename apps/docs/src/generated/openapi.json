@@ -88,6 +88,65 @@
 				]
 			}
 		},
+		"/api/access-requests/mine": {
+			"get": {
+				"operationId": "get_my_access_request",
+				"tags": [
+					"workspaces"
+				],
+				"summary": "Read the caller's own pending access request for a workspace",
+				"description": "Read the caller's own pending access request for a workspace. Returns {request: null} when none exists. Never returns another user's request and needs no membership in the target workspace. Users who do not yet belong to any workspace must use REST (GET /api/access-requests/mine?workspaceSlug=...), because MCP endpoints (/mcp/:workspaceId) require membership in that endpoint's workspace. A token or connected app confined to one workspace is refused, matching request_workspace_access. An invalid slug is a validation error; an unknown workspace is a 404.",
+				"parameters": [
+					{
+						"name": "workspaceSlug",
+						"in": "query",
+						"required": true,
+						"description": "Slug of the workspace to read your own pending request for",
+						"schema": {
+							"type": "string",
+							"minLength": 2,
+							"maxLength": 50,
+							"pattern": "^[a-z0-9-]+$"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "OK",
+						"content": {
+							"application/json": {
+								"schema": {}
+							}
+						}
+					},
+					"400": {
+						"$ref": "#/components/responses/Error"
+					},
+					"401": {
+						"$ref": "#/components/responses/Error"
+					},
+					"403": {
+						"$ref": "#/components/responses/Error"
+					},
+					"404": {
+						"$ref": "#/components/responses/Error"
+					},
+					"409": {
+						"$ref": "#/components/responses/Error"
+					}
+				},
+				"x-tier": "read",
+				"x-keywords": [
+					"workspace",
+					"organisation",
+					"tenant",
+					"member",
+					"invite",
+					"team",
+					"brand"
+				]
+			}
+		},
 		"/api/admin/resource-limits": {
 			"get": {
 				"operationId": "get_resource_limits",

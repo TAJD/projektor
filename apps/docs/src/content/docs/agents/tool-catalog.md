@@ -12,7 +12,7 @@ running server.
 
 <!-- gen-mcp-catalog:start - generated block; run `pnpm --filter @projektor/api gen:catalog` to refresh -->
 
-**144 tools across 26 domains.**
+**145 tools across 26 domains.**
 
 ## Coordination
 
@@ -83,6 +83,7 @@ running server.
 | `get_workspace_brand` | Get the current workspace's white-label branding overrides (display name, accent colors, logo, font). Unset fields are null. | read-only |
 | `update_workspace_brand` | Update the current workspace's white-label branding overrides. Admin+ only. Pass a field as null to clear it back to the deploy-level default; omit a field to leave it unchanged. | write |
 | `request_workspace_access` | Submit an explicit access request for a workspace by slug. Does not grant membership. Users who do not yet belong to any workspace must use REST (POST /api/access-requests), because MCP endpoints (/mcp/:workspaceId) require membership in that endpoint's workspace; an existing workspace member using a user-scoped credential can also call this tool over MCP to request access to another workspace. Refused for anonymous visitors, workspace-confined credentials, existing members, duplicate pending requests, or a request made within 24 hours of the latest rejection for this workspace (the refusal carries retryAt/retryAfterSeconds). | write |
+| `get_my_access_request` | Read the caller's own pending access request for a workspace. Returns {request: null} when none exists. Never returns another user's request and needs no membership in the target workspace. Users who do not yet belong to any workspace must use REST (GET /api/access-requests/mine?workspaceSlug=...), because MCP endpoints (/mcp/:workspaceId) require membership in that endpoint's workspace. A token or connected app confined to one workspace is refused, matching request_workspace_access. An invalid slug is a validation error; an unknown workspace is a 404. | read-only |
 | `list_access_requests` | List access requests for the current workspace (defaults to pending), oldest first and paged with limit/cursor (default 50, max 100). Each row includes previouslyRemovedAt when an owner removed the requester from this workspace before. Owner only; never exposes users who have not requested access to this workspace. Returns {items, nextCursor} on REST and {items, next} over MCP. | read-only |
 | `get_access_request_count` | Count access requests for the current workspace (defaults to pending) without returning the rows. Owner only. Returns {count}. | read-only |
 | `approve_access_request` | Approve a pending access request for the current workspace and add the requester as a member with the chosen role and optional groupIds (groups in this workspace; none is allowed, and a member with no group or direct grant sees no projects). Clears stale direct project grants before the membership insert, plus stale group rows and the removal tombstone. Writes a workspace activity row for the approval (reviewer, time, assigned role, selected groups) that also preserves any prior removal of the requester. Owner only. | write |

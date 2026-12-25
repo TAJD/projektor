@@ -235,15 +235,19 @@ over MCP, so an agent can provision access end-to-end.
 
 ## Access requests
 
-A user without workspace membership can ask an owner to add them by submitting an
-access request for the workspace slug (`POST /api/access-requests`; the MCP tool is
-`request_workspace_access`). Requesting access never grants it: owners list the
-pending queue (`list_access_requests`) and approve (`approve_access_request`) or
-reject (`reject_access_request`) each request. Approval adds the member with the
-chosen role and any selected workspace groups, clears stale direct project grants
-before the membership insert (plus stale group rows and any prior removal marker),
-and writes a workspace activity row with the reviewer, time, assigned role, selected
-groups and any prior removal.
+A user who is not a member of a workspace can ask an owner to add them by submitting
+an access request for the workspace slug (`POST /api/access-requests`; the MCP tool is
+`request_workspace_access`). This includes a member of a different workspace: the
+home page shows the request form whenever `/auth/me` reports a null role for the
+effective workspace (resolved from `X-Workspace-Slug` or the subdomain), or when the
+caller has no workspace memberships at all. The request form is pre-filled with the
+site workspace slug. Requesting access never grants it: owners list the pending queue
+(`list_access_requests`) and approve (`approve_access_request`) or reject
+(`reject_access_request`) each request. Approval adds the member with the chosen role
+and any selected workspace groups, clears stale direct project grants before the
+membership insert (plus stale group rows and any prior removal marker), and writes a
+workspace activity row with the reviewer, time, assigned role, selected groups and
+any prior removal.
 
 - The list is oldest-first and paged (`limit`/`cursor`, default 50, max 100).
 - Approving may include `groupIds` from the current workspace. Choosing no group is
@@ -258,6 +262,13 @@ groups and any prior removal.
 - A count-only endpoint (`get_access_request_count`, `GET
   /api/workspaces/:slug/access-requests/count`) drives the owner sidebar pending badge,
   refreshed on page load, focus/visibility and approval/rejection events.
+- A requester can read back their own pending request with
+  `get_my_access_request` (`GET /api/access-requests/mine?workspaceSlug=...`). It
+  requires authentication, never returns another user's request, requires no
+  membership in the target workspace, and returns `{request: null}` when none is
+  pending. The request panel calls it on load so a pending request survives a reload;
+  a failed or unauthenticated lookup leaves the form usable. Workspace-confined
+  credentials are refused, matching `request_workspace_access`.
 
 Direct project grants are a separate per-project list managed through the project
 access operations (`list_project_access`, `set_project_access`,
