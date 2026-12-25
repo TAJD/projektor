@@ -99,6 +99,7 @@ import m0094 from "../../../../packages/db/migrations/0094_agent_session_user.sq
 import m0095 from "../../../../packages/db/migrations/0095_user_display_name_source.sql?raw";
 import m0096 from "../../../../packages/db/migrations/0096_action_attribution.sql?raw";
 import m0097 from "../../../../packages/db/migrations/0097_delegated_project_creation.sql?raw";
+import m0098 from "../../../../packages/db/migrations/0098_audit_log_index.sql?raw";
 
 export const MIGRATIONS = [
 	m0000,
@@ -200,4 +201,5 @@ export const MIGRATIONS = [
 	m0095,
 	m0096,
 	m0097,
+	m0098,
 ];

@@ -99,14 +99,7 @@ router.delete("/:slug/connectors/:grantId", async (c) => {
 	if (denied) return denied;
 	const ctx = ctxFromHono(c);
 	try {
-		return c.json(
-			await revokeConnectorGrant(
-				oauthApi(c.env),
-				ctx.userId,
-				ctx.workspaceId,
-				c.req.param("grantId")
-			)
-		);
+		return c.json(await revokeConnectorGrant(ctx, oauthApi(c.env), c.req.param("grantId")));
 	} catch (e) {
 		return serviceErrToResponse(c, e);
 	}

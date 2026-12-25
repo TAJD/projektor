@@ -14,7 +14,14 @@ import {
 	UpdateWorkspaceSchema,
 } from "../schemas/workspaces";
 import { canCreateProjects, isWorkspaceAdmin } from "./access";
-import { recordActivity } from "./activity";
+import {
+	type Actor,
+	activityStatement,
+	actorOf,
+	memberActivityStatement,
+	type Sql,
+	tokenActivityStatement,
+} from "./activity";
 import { seedDefaultCustomFields } from "./custom-fields";
 import {
 	ConflictError,
@@ -24,6 +31,7 @@ import {
 	UnsupportedMediaTypeError,
 	ValidationError,
 } from "./errors";
+import { recordGrantActivity } from "./oauth";
 import { revalidateRealtimeAccess } from "./realtime";
 import { seedDefaultTaskStatuses } from "./task-statuses";
 import { seedDefaultTaskTypes } from "./task-types";
@@ -65,7 +73,14 @@ export async function listWorkspaces(db: D1Database, userId: string, onlyWorkspa
 	}));
 }
 
-export async function createWorkspace(db: D1Database, userId: string, input: unknown) {
+export async function createWorkspace(
+	db: D1Database,
+	userId: string,
+	input: unknown,
+	audit: Readonly<{ actor: Actor; reason?: "admin_list" }> = {
+		actor: { userId, authorKind: null, agentName: null },
+	}
+) {
 	const parsed = CreateWorkspaceSchema.safeParse(input);
 	if (!parsed.success) throw new ValidationError(parsed.error.flatten());
 	const { name, slug } = parsed.data;
@@ -80,10 +95,25 @@ export async function createWorkspace(db: D1Database, userId: string, input: unk
 
 	const id = crypto.randomUUID();
 	const now = Math.floor(Date.now() / 1000);
-	await orm.insert(schema.workspaces).values({ id, name, slug, createdAt: now });
-	await orm
+	const workspace = orm
+		.insert(schema.workspaces)
+		.values({ id, name, slug, createdAt: now })
+		.toSQL();
+	const owner = orm
 		.insert(schema.workspaceMembers)
-		.values({ workspaceId: id, userId, role: "owner", joinedAt: now });
+		.values({ workspaceId: id, userId, role: "owner", joinedAt: now })
+		.toSQL();
+	await db.batch([
+		db.prepare(workspace.sql).bind(...workspace.params),
+		db.prepare(owner.sql).bind(...owner.params),
+		memberActivityStatement(db, audit.actor, {
+			workspaceId: id,
+			userId,
+			action: "created",
+			role: ["'owner'"],
+			reason: audit.reason,
+		}),
+	]);
 	await seedDefaultTaskTypes(db, id);
 	await seedDefaultTaskStatuses(db, id);
 	await seedDefaultCustomFields(db, id);
@@ -192,6 +222,12 @@ export async function inviteMember(ctx: ServiceCtx, input: unknown) {
 				"INSERT INTO workspace_members (workspace_id, user_id, role, joined_at) VALUES (?, ?, ?, ?)"
 			)
 			.bind(ctx.workspaceId, user.id, newRole, now),
+		memberActivityStatement(ctx.db, await actorOf(ctx), {
+			workspaceId: ctx.workspaceId,
+			userId: user.id,
+			action: "created",
+			role: ["?", newRole],
+		}),
 	]);
 	if (ctx.role === "owner") await orm.delete(schema.provisioningRemovals).where(tombstone);
 	return { ok: true };
@@ -211,6 +247,15 @@ function keepsAnOwner(ctx: ServiceCtx, userId: string) {
 		ne(schema.workspaceMembers.role, "owner"),
 		sql`EXISTS (SELECT 1 FROM workspace_members o WHERE o.workspace_id = ${ctx.workspaceId} AND o.role = 'owner' AND o.user_id != ${userId})`
 	);
+}
+
+// keepsAnOwner for the raw audit statement that runs ahead of the guarded write.
+function keepsAnOwnerSql(ctx: ServiceCtx, userId: string): Sql {
+	return [
+		`(role != 'owner' OR EXISTS (SELECT 1 FROM workspace_members o WHERE o.workspace_id = ? AND o.role = 'owner' AND o.user_id != ?))`,
+		ctx.workspaceId,
+		userId,
+	];
 }
 
 const LAST_OWNER = "A workspace must keep at least one owner";
@@ -241,14 +286,23 @@ export function deleteDirectGrantsOfNonMember(db: D1Database, workspaceId: strin
 }
 
 // Workspace-scoped tokens only: a user-scoped token may serve other workspaces.
-function deleteTokensOfNonMember(ctx: ServiceCtx, userId: string) {
+function deleteTokensOfNonMember(ctx: ServiceCtx, actor: Actor, userId: string) {
 	const theirs = `SELECT id FROM api_tokens
 		 WHERE user_id = ?1 AND workspace_id = ?2
 		   AND NOT EXISTS (SELECT 1 FROM workspace_members WHERE workspace_id = ?2 AND user_id = ?1)`;
-	return [
+	const remove = [
 		`UPDATE agent_sessions SET token_id = NULL WHERE token_id IN (${theirs})`,
 		`DELETE FROM api_tokens WHERE id IN (${theirs})`,
 	].map((statement) => ctx.db.prepare(statement).bind(userId, ctx.workspaceId));
+	const record = tokenActivityStatement(ctx.db, actor, "deleted", [
+		`user_id = ? AND workspace_id = ?
+		   AND NOT EXISTS (SELECT 1 FROM workspace_members m WHERE m.workspace_id = ? AND m.user_id = ?)`,
+		userId,
+		ctx.workspaceId,
+		ctx.workspaceId,
+		userId,
+	]);
+	return [record, ...remove];
 }
 
 const CONNECTORS_NOT_REVOKED =
@@ -268,11 +322,25 @@ export async function removeMember(ctx: ServiceCtx, targetUserId: string) {
 		.delete(schema.workspaceMembers)
 		.where(and(target, keepsAnOwner(ctx, targetUserId)))
 		.toSQL();
-	const [result] = await ctx.db.batch([
+	const actor = await actorOf(ctx);
+	const [ownerGuard, ...ownerParams] = keepsAnOwnerSql(ctx, targetUserId);
+	const [, result] = await ctx.db.batch([
+		memberActivityStatement(ctx.db, actor, {
+			workspaceId: ctx.workspaceId,
+			userId: targetUserId,
+			action: "deleted",
+			role: ["role"],
+			from: [
+				`FROM workspace_members WHERE workspace_id = ? AND user_id = ? AND ${ownerGuard}`,
+				ctx.workspaceId,
+				targetUserId,
+				...ownerParams,
+			],
+		}),
 		ctx.db.prepare(removal.sql).bind(...removal.params),
 		deleteGroupRowsOfNonMember(ctx.db, ctx.workspaceId, targetUserId),
 		deleteDirectGrantsOfNonMember(ctx.db, ctx.workspaceId, targetUserId),
-		...deleteTokensOfNonMember(ctx, targetUserId),
+		...deleteTokensOfNonMember(ctx, actor, targetUserId),
 	]);
 	if (result.meta.changes === 0 && (await orm.$count(schema.workspaceMembers, target)) > 0) {
 		throw new ConflictError(LAST_OWNER);
@@ -293,7 +361,13 @@ export async function removeMember(ctx: ServiceCtx, targetUserId: string) {
 			set: { removedAt: Math.floor(Date.now() / 1000) },
 		});
 	try {
-		await ctx.revokeUserConnectors?.(targetUserId);
+		await ctx.revokeUserConnectors?.(targetUserId, (grant) =>
+			recordGrantActivity(ctx.db, actor, "deleted", {
+				...grant,
+				workspaceId: ctx.workspaceId,
+				userId: targetUserId,
+			})
+		);
 	} catch (err) {
 		console.error("removeMember: revoking OAuth grants failed", { err: String(err) });
 		throw new ConflictError(CONNECTORS_NOT_REVOKED);
@@ -308,10 +382,29 @@ export async function updateMemberRole(ctx: ServiceCtx, targetUserId: string, in
 	const newRole = parsed.data.role;
 	const orm = drizzle(ctx.db, { schema });
 	const target = memberRow(ctx, targetUserId);
-	const result = await orm
+	const update = orm
 		.update(schema.workspaceMembers)
 		.set({ role: newRole })
-		.where(and(target, newRole === "owner" ? undefined : keepsAnOwner(ctx, targetUserId)));
+		.where(and(target, newRole === "owner" ? undefined : keepsAnOwner(ctx, targetUserId)))
+		.toSQL();
+	const [ownerGuard, ...ownerParams] =
+		newRole === "owner" ? (["1"] as Sql) : keepsAnOwnerSql(ctx, targetUserId);
+	const [, result] = await ctx.db.batch([
+		memberActivityStatement(ctx.db, await actorOf(ctx), {
+			workspaceId: ctx.workspaceId,
+			userId: targetUserId,
+			action: "updated",
+			role: ["json_object('from', role, 'to', ?)", newRole],
+			from: [
+				`FROM workspace_members WHERE workspace_id = ? AND user_id = ? AND role != ? AND ${ownerGuard}`,
+				ctx.workspaceId,
+				targetUserId,
+				newRole,
+				...ownerParams,
+			],
+		}),
+		ctx.db.prepare(update.sql).bind(...update.params),
+	]);
 	if (result.meta.changes === 0) {
 		if ((await orm.$count(schema.workspaceMembers, target)) === 0) {
 			throw new NotFoundError("Member not found");
@@ -333,17 +426,33 @@ export async function updateMemberPermissions(
 	if (!parsed.success) throw new ValidationError(parsed.error.flatten());
 	const orm = drizzle(ctx.db, { schema });
 	const target = memberRow(ctx, targetUserId);
-	const result = await orm
+	const { canCreateProjects: allowed } = parsed.data;
+	const update = orm
 		.update(schema.workspaceMembers)
-		.set({ canCreateProjects: parsed.data.canCreateProjects })
-		.where(target);
+		.set({ canCreateProjects: allowed })
+		.where(target)
+		.toSQL();
+	const [, result] = await ctx.db.batch([
+		activityStatement(ctx.db, await actorOf(ctx), {
+			workspaceId: ["?", ctx.workspaceId],
+			entityType: "workspace",
+			entityId: ["?", ctx.workspaceId],
+			action: "updated",
+			diff: [
+				"json_object('userId', ?, 'canCreateProjects', json(?))",
+				targetUserId,
+				String(allowed),
+			],
+			from: [
+				"FROM workspace_members WHERE workspace_id = ? AND user_id = ? AND can_create_projects != ?",
+				ctx.workspaceId,
+				targetUserId,
+				allowed ? 1 : 0,
+			],
+		}),
+		ctx.db.prepare(update.sql).bind(...update.params),
+	]);
 	if (result.meta.changes === 0) throw new NotFoundError("Member not found");
-	await recordActivity(ctx, {
-		entityType: "workspace",
-		entityId: ctx.workspaceId,
-		action: "updated",
-		diff: { userId: targetUserId, canCreateProjects: parsed.data.canCreateProjects },
-	});
 	return { ok: true };
 }
 
@@ -366,16 +475,23 @@ export async function createToken(ctx: ServiceCtx, input: unknown) {
 	const expiresAt = expiresInDays ? now + expiresInDays * 86400 : null;
 
 	const orm = drizzle(ctx.db, { schema });
-	await orm.insert(schema.apiTokens).values({
-		id,
-		workspaceId: ctx.workspaceId,
-		userId: ctx.userId,
-		name,
-		tokenHash: hash,
-		scopes,
-		expiresAt,
-		createdAt: now,
-	});
+	const insert = orm
+		.insert(schema.apiTokens)
+		.values({
+			id,
+			workspaceId: ctx.workspaceId,
+			userId: ctx.userId,
+			name,
+			tokenHash: hash,
+			scopes,
+			expiresAt,
+			createdAt: now,
+		})
+		.toSQL();
+	await ctx.db.batch([
+		ctx.db.prepare(insert.sql).bind(...insert.params),
+		tokenActivityStatement(ctx.db, await actorOf(ctx), "created", ["id = ?", id]),
+	]);
 
 	return { id, token, name, scopes, expiresAt };
 }
@@ -402,6 +518,11 @@ export async function revokeToken(ctx: ServiceCtx, tokenId: string) {
 	// PROJ-923: agent_sessions.token_id is ON DELETE SET NULL, which D1 doesn't
 	// guarantee (PROJ-407) — null it explicitly in the same batch.
 	await ctx.db.batch([
+		tokenActivityStatement(ctx.db, await actorOf(ctx), "deleted", [
+			"id = ? AND workspace_id = ?",
+			tokenId,
+			ctx.workspaceId,
+		]),
 		ctx.db
 			.prepare(
 				`UPDATE agent_sessions SET token_id = NULL WHERE token_id IN (

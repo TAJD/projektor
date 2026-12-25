@@ -31,8 +31,8 @@ export function ctxFromHono(c: Context<HonoEnv>): ServiceCtx {
 		tokenWorkspaceId: c.get("tokenWorkspaceId") ?? undefined,
 		workspaceHub: c.env.WORKSPACE_HUB,
 		waitUntil: c.executionCtx?.waitUntil ? (p) => c.executionCtx.waitUntil(p) : undefined,
-		revokeUserConnectors: async (userId) => {
-			await revokeWorkspaceGrants(suppliedOAuthHelpers(c.env), userId, workspace.id);
+		revokeUserConnectors: async (userId, onRevoked) => {
+			await revokeWorkspaceGrants(suppliedOAuthHelpers(c.env), userId, workspace.id, onRevoked);
 		},
 		// PROJ-928 fix-up: parsed once here (never the raw env — see PluginContext.config's
 		// doc comment for why) so REST and MCP (both build their ctx via ctxFromHono) agree.
