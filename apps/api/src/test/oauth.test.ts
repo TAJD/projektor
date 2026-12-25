@@ -1471,7 +1471,12 @@ describe("PROJ-1203: OAuth grants appear in the audit log", () => {
 
 		await exchange({ token: tokens.access_token, client_id: clientId });
 		expect(await grantRows(workspace.id)).toHaveLength(1);
-		const revoked = await exchange({ token: tokens.refresh_token, client_id: clientId });
+		// The provider ignores `code` on a revocation, so it must not change what is recorded.
+		const revoked = await exchange({
+			token: tokens.refresh_token,
+			client_id: clientId,
+			code: "a:b:c",
+		});
 		expect(revoked.status).toBe(200);
 		await exchange({ token: tokens.refresh_token, client_id: clientId });
 
@@ -1506,7 +1511,8 @@ describe("PROJ-1203: OAuth grants appear in the audit log", () => {
 		};
 
 		expect((await exchange(body)).status).toBe(200);
-		expect((await exchange(body)).status).toBe(400);
+		// The provider ignores `token` on this grant type, so it must not hide the replay.
+		expect((await exchange({ ...body, token: "a:b:c" })).status).toBe(400);
 
 		const rows = await grantRows(workspace.id);
 		expect(rows.map((r) => r.action)).toEqual(["created", "deleted"]);

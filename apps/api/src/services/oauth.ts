@@ -306,8 +306,18 @@ export async function recordProviderRevocation(
 	handle: () => Promise<Response>
 ): Promise<Response> {
 	const form = new URLSearchParams(request.method === "POST" ? await request.clone().text() : "");
-	const code = form.get("code");
-	const [userId, grantId, ...rest] = (form.get("token") ?? code ?? "").split(":");
+	// Pick the parameter the way the provider does, or a request carrying both could point
+	// this at one grant while the provider revokes another.
+	const grantType = form.get("grant_type");
+	const reason =
+		grantType === "authorization_code"
+			? "code_reused"
+			: !grantType && form.get("token")
+				? "client_revoked"
+				: null;
+	if (!reason) return handle();
+	const credential = form.get(reason === "code_reused" ? "code" : "token") ?? "";
+	const [userId, grantId, ...rest] = credential.split(":");
 	if (!userId || !grantId || rest.length !== 1) return handle();
 
 	const key = `grant:${userId}:${grantId}`;
@@ -325,7 +335,7 @@ export async function recordProviderRevocation(
 			expiresAt: before.expiresAt,
 			workspaceId,
 			userId,
-			reason: code ? "code_reused" : "client_revoked",
+			reason,
 		});
 	} catch (err) {
 		console.error("recording an OAuth grant revocation failed", { err: String(err) });
