@@ -184,6 +184,7 @@ Wait for hydration, not visibility, before interacting with an island:
 
 | Spec | Runs in | What it proves | Notes |
 |---|---|---|---|
+| `audit-log` | any | An owner opens the audit log from the sidebar, sees an invitation, filters by kind, and a long address does not overflow. | PROJ-1260. |
 | `board` | mobile only | The columns stack. Drag on the board is in `touch-drag`. | PROJ-61. |
 | `create-issue` | any | The "New issue" modal creates an issue that shows in the list and on its detail page with a status control. Typing "hello" in the description does not insert `**` markers. | Second test guards PROJ-566 / CD-294. |
 | `editor-freeze` | desktop only | Fast typing in the wiki page editor and the issue description editor loses no keystrokes, the Bold button wraps the text, and Save renders it. | PROJ-305/310. See below. |

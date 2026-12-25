@@ -12,7 +12,7 @@ running server.
 
 <!-- gen-mcp-catalog:start - generated block; run `pnpm --filter @projektor/api gen:catalog` to refresh -->
 
-**143 tools across 26 domains.**
+**144 tools across 26 domains.**
 
 ## Coordination
 
@@ -79,6 +79,7 @@ running server.
 | `remove_member` | Remove a member from the workspace. Owner only. Cannot remove yourself or the last owner. | destructive |
 | `update_member_role` | Change a workspace member's role. Owner only. The last owner can't be demoted. | destructive |
 | `update_member_permissions` | Grant or revoke a workspace member's ability to create projects (owner/admin only). Does not change their role, groups, or existing project access; off by default. | write |
+| `list_audit_log` | Who changed access to this workspace, newest first: members, API tokens and connected apps, groups, and project grants. Owner/admin only. Returns {items, next?, retentionDays}; pass next back as cursor. retentionDays is how long rows are kept. names and emails resolve the user ids in actorId and diff. actorId is null for automatic joins (diff.reason says why). | read-only |
 | `get_workspace_brand` | Get the current workspace's white-label branding overrides (display name, accent colors, logo, font). Unset fields are null. | read-only |
 | `update_workspace_brand` | Update the current workspace's white-label branding overrides. Admin+ only. Pass a field as null to clear it back to the deploy-level default; omit a field to leave it unchanged. | write |
 | `request_workspace_access` | Submit an explicit access request for a workspace by slug. Does not grant membership. Users who do not yet belong to any workspace must use REST (POST /api/access-requests), because MCP endpoints (/mcp/:workspaceId) require membership in that endpoint's workspace; an existing workspace member using a user-scoped credential can also call this tool over MCP to request access to another workspace. Refused for anonymous visitors, workspace-confined credentials, existing members, duplicate pending requests, or a request made within 24 hours of the latest rejection for this workspace (the refusal carries retryAt/retryAfterSeconds). | write |

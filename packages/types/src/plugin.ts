@@ -75,7 +75,15 @@ export interface PluginContext {
 	workspaceHub?: DurableObjectNamespace;
 	waitUntil?: (promise: Promise<unknown>) => void;
 	// Revokes every OAuth grant this user holds for this workspace.
-	revokeUserConnectors?: (userId: string) => Promise<void>;
+	revokeUserConnectors?: (
+		userId: string,
+		onRevoked?: (grant: {
+			id: string;
+			clientId: string;
+			scopes: string[];
+			expiresAt?: number;
+		}) => Promise<void>
+	) => Promise<void>;
 	// PROJ-928: parsed, narrowly-typed config tunables a service may need — never the raw
 	// worker env. A prior version of this put the whole `env` here, which (since
 	// PluginContext is shared by every service and MCP/plugin handler) would have handed
@@ -84,6 +92,7 @@ export interface PluginContext {
 	// the reading service.
 	config?: {
 		fileClaimTtlSeconds?: number;
+		activityRetentionDays?: number;
 		mcpUsage?: (filter: McpUsageFilter) => Promise<McpUsageRow[]>;
 		defaultWorkspaceSlug?: string;
 		deploymentAdmin?: boolean;

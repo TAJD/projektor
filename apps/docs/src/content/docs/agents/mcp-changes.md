@@ -11,6 +11,12 @@ against an older release may rely on fields or errors that have since changed. T
 lists those changes, newest first. The REST API (`/api/*`) is not covered here: its rows
 keep the full shape.
 
+## v0.16.8
+
+- **New tool `list_audit_log`** (PROJ-1203). Owners and admins can read who changed access to
+  the workspace: members, API tokens, OAuth grants, groups and project grants. It returns
+  `{items, next?}`; pass `next` back as `cursor`.
+
 ## v0.16.6
 
 - **`create_link_attachment` answers a hidden target like a missing one** (PROJ-1233). An

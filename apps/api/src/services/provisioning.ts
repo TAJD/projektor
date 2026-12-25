@@ -2,6 +2,7 @@ import { drizzle, schema } from "@projektor/db";
 import type { Env } from "@projektor/types";
 import { and, eq } from "drizzle-orm";
 import { setBounded } from "../lib/bounded-map";
+import { memberActivityStatement, SYSTEM_ACTOR, whenNotMember } from "./activity";
 import { ConflictError } from "./errors";
 import {
 	createWorkspace,
@@ -125,7 +126,8 @@ async function joinWorkspace(
 	db: D1Database,
 	workspaceId: string,
 	userId: string,
-	role: Role
+	role: Role,
+	reason: "auto_join" | "domain_map" | "public_viewer"
 ): Promise<void> {
 	const member = await db
 		.prepare("SELECT 1 FROM workspace_members WHERE workspace_id = ? AND user_id = ?")
@@ -136,6 +138,14 @@ async function joinWorkspace(
 	await db.batch([
 		deleteGroupRowsOfNonMember(db, workspaceId, userId),
 		deleteDirectGrantsOfNonMember(db, workspaceId, userId),
+		memberActivityStatement(db, SYSTEM_ACTOR, {
+			workspaceId,
+			userId,
+			action: "created",
+			role: ["?", role],
+			reason,
+			from: whenNotMember(workspaceId, userId),
+		}),
 		db
 			.prepare(
 				`INSERT INTO workspace_members (workspace_id, user_id, role, joined_at) VALUES (?, ?, ?, ?)
@@ -180,6 +190,26 @@ async function grantOwner(
 	await db.batch([
 		deleteGroupRowsOfNonMember(db, workspaceId, userId),
 		deleteDirectGrantsOfNonMember(db, workspaceId, userId),
+		memberActivityStatement(db, SYSTEM_ACTOR, {
+			workspaceId,
+			userId,
+			action: "created",
+			role: ["'owner'"],
+			reason: "admin_list",
+			from: whenNotMember(workspaceId, userId),
+		}),
+		memberActivityStatement(db, SYSTEM_ACTOR, {
+			workspaceId,
+			userId,
+			action: "updated",
+			role: ["json_object('from', role, 'to', 'owner')"],
+			reason: "admin_list",
+			from: [
+				"FROM workspace_members WHERE workspace_id = ? AND user_id = ? AND role != 'owner'",
+				workspaceId,
+				userId,
+			],
+		}),
 		db
 			.prepare(
 				`INSERT INTO workspace_members (workspace_id, user_id, role, joined_at) VALUES (?, ?, 'owner', ?)
@@ -232,7 +262,12 @@ async function provisionAdmin(
 	// never lands on the warm path.
 	if (!rows.some((r) => r.slug === slug)) {
 		try {
-			await createWorkspace(env.DB, user.id, { name, slug });
+			await createWorkspace(
+				env.DB,
+				user.id,
+				{ name, slug },
+				{ actor: SYSTEM_ACTOR, reason: "admin_list" }
+			);
 		} catch (e) {
 			// Lost a race with another admin's concurrent login — they created it, so we are
 			// not its owner and the join above never saw it. Ensure membership explicitly.
@@ -380,7 +415,7 @@ async function runProvisioning(env: Env, user: { id: string; email: string }): P
 		if (!ws) return false; // mapped workspace doesn't exist yet — nothing to join
 		// PROJ-436: a removed user's domain mapping no longer re-adds them to this workspace.
 		if (await isRemovalTombstoned(orm, ws.id, user.id)) return true;
-		await joinWorkspace(env.DB, ws.id, user.id, mapped.role);
+		await joinWorkspace(env.DB, ws.id, user.id, mapped.role, "domain_map");
 		return true;
 	}
 
@@ -397,7 +432,7 @@ async function runProvisioning(env: Env, user: { id: string; email: string }): P
 
 	// PROJ-436: a removed user isn't auto-rejoined to the default workspace.
 	if (await isRemovalTombstoned(orm, ws.id, user.id)) return true;
-	await joinWorkspace(env.DB, ws.id, user.id, role);
+	await joinWorkspace(env.DB, ws.id, user.id, role, "auto_join");
 	return true;
 }
 
@@ -437,7 +472,7 @@ export async function provisionPublicViewer(
 		.get();
 	if (!ws) return;
 
-	await joinWorkspace(env.DB, ws.id, user.id, "viewer");
+	await joinWorkspace(env.DB, ws.id, user.id, "viewer", "public_viewer");
 
 	const now = Math.floor(Date.now() / 1000);
 	await orm

@@ -79,7 +79,10 @@ router.post("/tokens", authMiddleware, async (c) => {
 	if (denied) return denied;
 	const user = c.get("user") as { id: string };
 	try {
-		const result = await createUserToken({ db: c.env.DB, userId: user.id }, await jsonBody(c));
+		const result = await createUserToken(
+			{ db: c.env.DB, userId: user.id, authKind: c.get("authKind") },
+			await jsonBody(c)
+		);
 		return c.json(result, 201);
 	} catch (e) {
 		return serviceErrToResponse(c, e);
@@ -95,6 +98,7 @@ router.delete("/tokens/:id", authMiddleware, async (c) => {
 		{
 			db: c.env.DB,
 			userId: user.id,
+			authKind: c.get("authKind"),
 			workspaceHub: c.env.WORKSPACE_HUB,
 			waitUntil: (p) => c.executionCtx.waitUntil(p),
 		},
