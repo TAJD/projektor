@@ -21,6 +21,10 @@ keep the full shape.
   `Credential lapsed: …` when their owner has not signed in to the web app for the workspace's
   period (30 days by default). Headless agents run on their token owner's sign-in. The owner
   signs in to renew; there is nothing to reconnect or replace. No tool changed.
+- **`list_audit_log` includes tokens for all workspaces** (PROJ-1263). Creating or revoking a
+  personal token tied to no workspace now adds a `credential` row, with `diff.allWorkspaces`,
+  to the log of each of the owner's workspaces. A join's `member` row has
+  `diff.allWorkspaceTokens` when the person already holds unexpired tokens of this kind.
 
 ## v0.16.8
 

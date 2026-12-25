@@ -1,5 +1,6 @@
 import { drizzle, schema } from "@projektor/db";
 import { type ActionAttribution, resolveActionAttribution } from "./attribution";
+import { tokenExpirySql } from "./credential-limits";
 import type { ServiceCtx } from "./types";
 
 export async function recordActivity(
@@ -97,16 +98,24 @@ export function memberActivityStatement(
 	}>
 ): D1PreparedStatement {
 	const [roleSql, ...roleParams] = row.role;
+	const diffSql = `json_object('email', (SELECT email FROM users WHERE id = ?), 'role', ${roleSql}${row.reason ? ", 'reason', ?" : ""})`;
+	// A join brings the person's tokens for all workspaces with it. json_patch drops a null
+	// key, so a count of zero leaves nothing behind.
+	const joined = row.action === "created";
+	const patched = `json_patch(${diffSql}, json_object('allWorkspaceTokens', NULLIF((
+		SELECT COUNT(*) FROM api_tokens t
+		WHERE t.user_id = ? AND t.workspace_id IS NULL AND ${tokenExpirySql("t")} >= unixepoch()), 0)))`;
 	return activityStatement(db, actor, {
 		workspaceId: ["?", row.workspaceId],
 		entityType: "member",
 		entityId: ["?", row.userId],
 		action: row.action,
 		diff: [
-			`json_object('email', (SELECT email FROM users WHERE id = ?), 'role', ${roleSql}${row.reason ? ", 'reason', ?" : ""})`,
+			joined ? patched : diffSql,
 			row.userId,
 			...roleParams,
 			...(row.reason ? [row.reason] : []),
+			...(joined ? [row.userId] : []),
 		],
 		from: row.from,
 	});
@@ -120,7 +129,8 @@ export function whenNotMember(workspaceId: string, userId: string): Sql {
 	];
 }
 
-// `where` picks api_tokens rows. A token with no workspace belongs to no workspace's log.
+// `where` picks api_tokens rows. A token with no workspace is recorded in the log of every
+// workspace its owner belongs to, by one statement, so nothing is bound per workspace.
 // Only these columns are copied: never token_hash.
 export function tokenActivityStatement(
 	db: D1Database,
@@ -130,16 +140,22 @@ export function tokenActivityStatement(
 ): D1PreparedStatement {
 	const [whereSql, ...whereParams] = where;
 	return activityStatement(db, actor, {
-		workspaceId: ["workspace_id"],
+		workspaceId: ["COALESCE(t.workspace_id, wm.workspace_id)"],
 		entityType: "credential",
-		entityId: ["id"],
+		entityId: ["t.id"],
 		action,
 		diff: [
-			`json_object('type', 'token', 'name', name,
-			  'scopes', json(CASE WHEN json_valid(scopes) THEN scopes ELSE json_quote(scopes) END),
-			  'expiresAt', expires_at, 'userId', user_id,
-			  'email', (SELECT email FROM users WHERE users.id = api_tokens.user_id))`,
+			`json_patch(json_object('type', 'token', 'name', t.name,
+			  'scopes', json(CASE WHEN json_valid(t.scopes) THEN t.scopes ELSE json_quote(t.scopes) END),
+			  'expiresAt', t.expires_at, 'userId', t.user_id,
+			  'email', (SELECT email FROM users WHERE users.id = t.user_id)),
+			  CASE WHEN t.workspace_id IS NULL THEN '{"allWorkspaces":true}' ELSE '{}' END)`,
 		],
-		from: [`FROM api_tokens WHERE workspace_id IS NOT NULL AND (${whereSql})`, ...whereParams],
+		from: [
+			`FROM (SELECT * FROM api_tokens WHERE ${whereSql}) t
+			 LEFT JOIN workspace_members wm ON t.workspace_id IS NULL AND wm.user_id = t.user_id
+			 WHERE COALESCE(t.workspace_id, wm.workspace_id) IS NOT NULL`,
+			...whereParams,
+		],
 	});
 }

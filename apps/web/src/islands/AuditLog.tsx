@@ -201,8 +201,7 @@ export default function AuditLog({
 	return (
 		<div>
 			<p class="m-0 mb-4 text-sm text-text-muted">
-				Entries are kept for {countOf(retentionDays ?? 0, "day")}. Personal tokens not tied to one
-				workspace aren't logged yet.
+				Entries are kept for {countOf(retentionDays ?? 0, "day")}.
 			</p>
 			<div ref={filterRef} class="mb-4 sm:max-w-xs">
 				<Select

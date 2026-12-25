@@ -64,6 +64,12 @@ interface Parts {
 	project: (projectId: unknown) => string;
 }
 
+function tokensHeld(count: unknown): string {
+	if (typeof count !== "number" || count < 1) return "";
+	const tokens = count === 1 ? "API token that works" : "API tokens that work";
+	return `; they already hold ${count} ${tokens} in all of their workspaces`;
+}
+
 function member({ entry, diff, actor, isActor, person }: Parts): string | null {
 	const subject = person(entry.entityId, diff.email);
 	const why = AUTOMATIC_REASONS[text(diff.reason) ?? ""] ?? " automatically";
@@ -73,9 +79,10 @@ function member({ entry, diff, actor, isActor, person }: Parts): string | null {
 	const to = text(change?.to);
 
 	if (entry.action === "created" && role) {
-		if (!entry.actorId) return `${subject} was added as ${role}${why}`;
-		if (isActor(entry.entityId)) return `${actor} joined as ${role}`;
-		return `${actor} added ${subject} as ${role}`;
+		const held = tokensHeld(diff.allWorkspaceTokens);
+		if (!entry.actorId) return `${subject} was added as ${role}${why}${held}`;
+		if (isActor(entry.entityId)) return `${actor} joined as ${role}${held}`;
+		return `${actor} added ${subject} as ${role}${held}`;
 	}
 	if (entry.action === "updated" && from && to) {
 		if (!entry.actorId) return `${subject} was changed from ${from} to ${to}${why}`;
@@ -101,7 +108,8 @@ function credential({ entry, diff, actor, isActor, person }: Parts): string | nu
 
 	if (entry.action === "created") {
 		const verb = oauth ? "connected" : "created";
-		return `${actor} ${verb} ${what}${forOwner}${access(diff.scopes)}`;
+		const everywhere = diff.allWorkspaces ? ", which works in all of their workspaces" : "";
+		return `${actor} ${verb} ${what}${forOwner}${access(diff.scopes)}${everywhere}`;
 	}
 	if (entry.action !== "deleted") return null;
 	if (diff.reason === "client_revoked")
@@ -109,7 +117,8 @@ function credential({ entry, diff, actor, isActor, person }: Parts): string | nu
 	if (diff.reason === "code_reused") {
 		return `Access for ${what} for ${owner} was revoked because its sign-in code was used twice`;
 	}
-	return `${actor} ${oauth ? "disconnected" : "revoked"} ${what}${forOwner}`;
+	const everywhere = diff.allWorkspaces ? ", which worked in all of their workspaces" : "";
+	return `${actor} ${oauth ? "disconnected" : "revoked"} ${what}${forOwner}${everywhere}`;
 }
 
 function group({ entry, diff, actor, person, project }: Parts): string | null {
