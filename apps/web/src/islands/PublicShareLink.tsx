@@ -1,4 +1,5 @@
 import { useState } from "preact/hooks";
+import { t } from "../i18n";
 import { apiFetch } from "../utils/api-client";
 import { formatUnixDate } from "../utils/date-input";
 import { Button } from "./ui/Button";
@@ -14,9 +15,9 @@ interface ShareResponse {
 export function PublicShareLink({
 	endpoint,
 	workspaceSlug,
-	buttonLabel = "Share",
-	buttonTitle = "Share issue",
-	expiryNote = "Expires in 3 days",
+	buttonLabel = t("ui.share"),
+	buttonTitle = t("ui.shareIssue"),
+	expiryNote = t("ui.expiresIn3Days"),
 	activeUntil = null,
 	revocable = false,
 }: Readonly<{
@@ -70,10 +71,10 @@ export function PublicShareLink({
 			{revocable && until && (
 				<>
 					<span class="text-xs text-text-muted">
-						Public link active until {formatUnixDate(until)}
+						{t("ui.publicLinkActiveUntil", { date: formatUnixDate(until) })}
 					</span>
 					<Button onClick={revoke} disabled={busy} variant="outline">
-						Revoke
+						{t("ui.revoke")}
 					</Button>
 				</>
 			)}
@@ -83,17 +84,22 @@ export function PublicShareLink({
 						shadow-elevation-sm p-3 w-72 max-w-[calc(100vw-2rem)]"
 				>
 					<p class="text-xs text-text-muted mb-2">
-						Share link · {until && revocable ? `Expires ${formatUnixDate(until)}` : expiryNote}
+						{t("ui.shareLinkExpiry", {
+							expiry:
+								until && revocable
+									? t("ui.expiresOn", { date: formatUnixDate(until) })
+									: expiryNote,
+						})}
 					</p>
 					<div class="flex items-center gap-1">
 						<Input
 							type="text"
 							readOnly
 							value={shareUrl}
-							aria-label="Share link"
+							aria-label={t("ui.shareLink")}
 							class="flex-1 min-w-0 font-mono truncate"
 						/>
-						<CopyButton text={shareUrl} label="Copy share link" />
+						<CopyButton text={shareUrl} label={t("ui.copyShareLink")} />
 					</div>
 				</div>
 			)}

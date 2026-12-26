@@ -5,8 +5,8 @@ import FeedbackInbox from '../islands/FeedbackInbox';
 
 const workspaceSlug = import.meta.env.PUBLIC_WORKSPACE_SLUG as string | undefined;
 ---
-<Base title="Feedback — Projektor">
-  <ProjectNav client:load workspaceSlug={workspaceSlug} pageLabel="Feedback" />
+<Base titleKey="pages.feedback.title">
+  <ProjectNav client:load workspaceSlug={workspaceSlug} pageLabelKey="pages.tabs.feedback" />
   <div class="page-container">
     <FeedbackInbox client:load workspaceSlug={workspaceSlug} />
   </div>

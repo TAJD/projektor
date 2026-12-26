@@ -1,3 +1,5 @@
+import { formatNumber, type MessageKey, t } from "../i18n";
+import { formatDate as formatDateLocale, formatRelative } from "../lib/date";
 import type { AssigneeRef, CustomFieldValue, TaskStatus } from "./board-utils";
 
 export type { AssigneeRef, CustomFieldValue, TaskStatus };
@@ -116,11 +118,12 @@ export interface CommentAttribution {
  * Historical rows (`author_kind` null/absent) preserve the account name without guessing.
  */
 export function formatCommentAttribution(
-	comment: Pick<Comment, "author_name" | "author_email" | "author_kind" | "agent_name">
+	comment: Pick<Comment, "author_name" | "author_email" | "author_kind" | "agent_name">,
+	agentFallback: string
 ): CommentAttribution {
 	const person = comment.author_name || comment.author_email;
 	if (comment.author_kind === "agent") {
-		const actor = comment.agent_name?.trim() || "Agent";
+		const actor = comment.agent_name?.trim() || agentFallback;
 		return { primary: actor, onBehalfOf: person };
 	}
 	return { primary: person, onBehalfOf: null };
@@ -147,33 +150,107 @@ export const PRIORITY_COLORS: Record<string, { bg: string; text: string }> = {
 };
 
 export const LINK_TYPE_LABELS: Record<string, string> = {
-	blocks: "Blocks",
-	blocked_by: "Blocked by",
-	relates_to: "Relates to",
-	duplicates: "Duplicates",
-	follows_from: "Follows from",
-	followed_by: "Followed by",
+	get blocks() {
+		return t("shared.linkType.blocks");
+	},
+	get blocked_by() {
+		return t("shared.linkType.blockedBy");
+	},
+	get relates_to() {
+		return t("shared.linkType.relatesTo");
+	},
+	get duplicates() {
+		return t("shared.linkType.duplicates");
+	},
+	get follows_from() {
+		return t("shared.linkType.followsFrom");
+	},
+	get followed_by() {
+		return t("shared.linkType.followedBy");
+	},
 };
 
 export const LINK_TYPE_OPTIONS = [
-	{ value: "relates_to", label: "Relates to" },
-	{ value: "blocks", label: "Blocks" },
-	{ value: "blocked_by", label: "Blocked by" },
-	{ value: "duplicates", label: "Duplicates" },
-	{ value: "follows_from", label: "Follows from" },
+	{
+		value: "relates_to",
+		get label() {
+			return t("shared.linkType.relatesTo");
+		},
+	},
+	{
+		value: "blocks",
+		get label() {
+			return t("shared.linkType.blocks");
+		},
+	},
+	{
+		value: "blocked_by",
+		get label() {
+			return t("shared.linkType.blockedBy");
+		},
+	},
+	{
+		value: "duplicates",
+		get label() {
+			return t("shared.linkType.duplicates");
+		},
+	},
+	{
+		value: "follows_from",
+		get label() {
+			return t("shared.linkType.followsFrom");
+		},
+	},
 ];
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const PRIORITY_KEYS: Record<string, MessageKey> = {
+	urgent: "shared.priority.urgent",
+	high: "shared.priority.high",
+	medium: "shared.priority.medium",
+	low: "shared.priority.low",
+	none: "shared.priority.noPriority",
+};
 
-export function formatDate(unixSeconds: number): string {
-	const d = new Date(unixSeconds * 1000);
-	return `${MONTHS[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}`;
+const PRIORITY_OPTION_KEYS: Record<string, MessageKey> = {
+	urgent: "shared.priorityOption.urgent",
+	high: "shared.priorityOption.high",
+	medium: "shared.priorityOption.medium",
+	low: "shared.priorityOption.low",
+	none: "shared.priorityOption.none",
+};
+
+/** User-facing priority label; unknown values pass through as stored. */
+export function priorityLabel(value: string): string {
+	const key = PRIORITY_KEYS[value];
+	return key ? t(key) : value;
 }
 
-export { formatRelative as relativeTime } from "../lib/date";
+/** Compact lowercase variant used by inline meta/detail rows. */
+export function priorityOptionLabel(value: string): string {
+	const key = PRIORITY_OPTION_KEYS[value];
+	return key ? t(key) : value;
+}
+
+export function formatDate(unixSeconds: number): string {
+	return formatDateLocale(unixSeconds, {
+		month: "short",
+		day: "numeric",
+		year: "numeric",
+	});
+}
+
+export { formatRelative as relativeTime };
 
 export function formatBytes(bytes: number): string {
 	if (bytes < 1024) return `${bytes} B`;
-	if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-	return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+	if (bytes < 1024 * 1024) {
+		return `${formatNumber(bytes / 1024, {
+			minimumFractionDigits: 1,
+			maximumFractionDigits: 1,
+		})} KB`;
+	}
+	return `${formatNumber(bytes / (1024 * 1024), {
+		minimumFractionDigits: 1,
+		maximumFractionDigits: 1,
+	})} MB`;
 }

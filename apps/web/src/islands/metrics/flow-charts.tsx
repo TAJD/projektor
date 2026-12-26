@@ -1,5 +1,6 @@
 import { useMemo } from "preact/hooks";
 import uPlot from "uplot";
+import { formatNumber, formattingLocale, t } from "../../i18n";
 import { formatFullDate, formatShortDate } from "../../lib/date";
 import UplotChart, { createTooltipPlugin } from "../charts/UplotChart";
 
@@ -63,6 +64,8 @@ export function ThroughputChart({ data }: { data: ThroughputPoint[] }) {
 		() => [data.map((_, i) => i), data.map((d) => d.count)],
 		[data]
 	);
+	const seriesLabel = t("planning.charts.series.issuesCompleted");
+	const locale = formattingLocale();
 
 	const buildOptions = useMemo(() => {
 		return (width: number, height: number): uPlot.Options => {
@@ -78,7 +81,7 @@ export function ThroughputChart({ data }: { data: ThroughputPoint[] }) {
 				series: [
 					{},
 					{
-						label: "Issues completed",
+						label: seriesLabel,
 						stroke: accent,
 						fill: hexToRgba(accent, 0.25),
 						paths: uPlot.paths.bars?.(),
@@ -96,15 +99,16 @@ export function ThroughputChart({ data }: { data: ThroughputPoint[] }) {
 				plugins: [
 					createTooltipPlugin({
 						formatX: (xVal) => formatFullDate(labels[xVal] ?? ""),
-						formatY: (yVal) => `${yVal} completed`,
+						formatY: (yVal) =>
+							t("planning.charts.tooltip.completed", { value: formatNumber(yVal) }),
 					}),
 				],
 			};
 		};
-	}, [labels]);
+	}, [labels, seriesLabel, locale]);
 
 	if (data.length === 0 || data.every((d) => d.count === 0)) {
-		return <EmptyChartState message="No completed issues yet" />;
+		return <EmptyChartState message={t("planning.charts.noCompletedIssues")} />;
 	}
 
 	return <UplotChart data={chartData} buildOptions={buildOptions} />;
@@ -123,6 +127,11 @@ export function CfdChart({ data }: { data: CfdPoint[] }) {
 		const done = data.map((d) => d.done);
 		return [data.map((_, i) => i), total, upToInProgress, upToInReview, done];
 	}, [data]);
+	const backlogTodoLabel = t("planning.charts.series.backlogTodo");
+	const inProgressLabel = t("planning.charts.series.inProgress");
+	const inReviewLabel = t("planning.charts.series.inReview");
+	const doneLabel = t("planning.charts.series.done");
+	const locale = formattingLocale();
 
 	const buildOptions = useMemo(() => {
 		return (width: number, height: number): uPlot.Options => {
@@ -141,28 +150,28 @@ export function CfdChart({ data }: { data: CfdPoint[] }) {
 					// `value` de-cumulates each back to its own band count — otherwise the legend
 					// would report the running total, not the band's actual size.
 					{
-						label: "Backlog/todo",
+						label: backlogTodoLabel,
 						stroke: seq.backlogTodo,
 						fill: seq.backlogTodo,
 						value: (u, _v, _si, i) =>
 							i == null ? "" : (u.data[1][i] as number) - (u.data[2][i] as number),
 					},
 					{
-						label: "In progress",
+						label: inProgressLabel,
 						stroke: seq.inProgress,
 						fill: seq.inProgress,
 						value: (u, _v, _si, i) =>
 							i == null ? "" : (u.data[2][i] as number) - (u.data[3][i] as number),
 					},
 					{
-						label: "In review",
+						label: inReviewLabel,
 						stroke: seq.inReview,
 						fill: seq.inReview,
 						value: (u, _v, _si, i) =>
 							i == null ? "" : (u.data[3][i] as number) - (u.data[4][i] as number),
 					},
 					{
-						label: "Done",
+						label: doneLabel,
 						stroke: seq.done,
 						fill: seq.done,
 						value: (_u, v) => v ?? "",
@@ -179,13 +188,13 @@ export function CfdChart({ data }: { data: CfdPoint[] }) {
 				],
 			};
 		};
-	}, [labels]);
+	}, [labels, backlogTodoLabel, inProgressLabel, inReviewLabel, doneLabel, locale]);
 
 	if (
 		data.length === 0 ||
 		data.every((d) => d.backlogTodo + d.inProgress + d.inReview + d.done === 0)
 	) {
-		return <EmptyChartState message="No issues in this window yet" />;
+		return <EmptyChartState message={t("planning.charts.noIssuesInWindow")} />;
 	}
 
 	return <UplotChart data={chartData} buildOptions={buildOptions} />;

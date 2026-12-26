@@ -1,4 +1,5 @@
 import { useEffect, useState } from "preact/hooks";
+import { t } from "../i18n";
 
 /** Minimal offline indicator (PROJ-414) — the app shell loads from the service-worker cache
  * even offline, but data-fetching islands otherwise fail silently with no shared signal. */
@@ -24,7 +25,7 @@ export function OfflineBanner() {
 			role="status"
 			class="px-3 py-1.5 text-sm font-medium text-center bg-danger-bg text-danger-text"
 		>
-			You're offline — changes won't save until your connection returns.
+			{t("shell.offline")}
 		</div>
 	);
 }

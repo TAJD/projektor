@@ -5,8 +5,8 @@ import SprintManager from '../islands/SprintManager';
 
 const workspaceSlug = import.meta.env.PUBLIC_WORKSPACE_SLUG as string | undefined;
 ---
-<Base title="Sprints — Projektor">
-  <ProjectNav client:load workspaceSlug={workspaceSlug} pageLabel="Sprints" />
+<Base titleKey="pages.sprints.title">
+  <ProjectNav client:load workspaceSlug={workspaceSlug} pageLabelKey="pages.tabs.sprints" />
   <div class="page-container">
     <SprintManager client:load workspaceSlug={workspaceSlug} />
   </div>

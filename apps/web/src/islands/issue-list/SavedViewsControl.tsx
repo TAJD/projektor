@@ -1,3 +1,4 @@
+import { t } from "../../i18n";
 import { Button } from "../ui/Button";
 import { Input } from "../ui/Input";
 import { XMarkIcon } from "../ui/icons";
@@ -16,7 +17,10 @@ function ViewsMenu({ saved }: { saved: Saved }) {
 	const options: SelectOption[] = savedViews.map((v) => ({
 		value: v.name,
 		label: v.name,
-		action: { ariaLabel: `Delete view ${v.name}`, onClick: () => deleteView(v.name) },
+		action: {
+			ariaLabel: t("issues.saved.deleteView", { view: v.name }),
+			onClick: () => deleteView(v.name),
+		},
 	}));
 
 	return (
@@ -27,8 +31,8 @@ function ViewsMenu({ saved }: { saved: Saved }) {
 				const view = savedViews.find((v) => v.name === name);
 				if (view) applyView(view);
 			}}
-			ariaLabel="Saved views"
-			placeholder="Views"
+			ariaLabel={t("issues.saved.viewsLabel")}
+			placeholder={t("issues.saved.viewsPlaceholder")}
 		/>
 	);
 }
@@ -39,7 +43,7 @@ function SaveViewControl({ saved }: { saved: Saved }) {
 	if (!showSaveInput) {
 		return (
 			<Button variant="outline" onClick={() => setShowSaveInput(true)}>
-				Save view
+				{t("issues.saved.saveView")}
 			</Button>
 		);
 	}
@@ -57,16 +61,16 @@ function SaveViewControl({ saved }: { saved: Saved }) {
 						setShowSaveInput(false);
 					}
 				}}
-				placeholder="View name…"
+				placeholder={t("issues.saved.viewName")}
 				autoFocus
 				class="w-32"
 			/>
 			<Button variant="outline" onClick={doSaveView}>
-				Save
+				{t("common.save")}
 			</Button>
 			<Button
 				variant="outline"
-				aria-label="Cancel save view"
+				aria-label={t("issues.saved.cancelSave")}
 				onClick={() => {
 					setSaveViewName("");
 					setShowSaveInput(false);

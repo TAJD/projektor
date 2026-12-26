@@ -1,5 +1,7 @@
 import { useEffect, useRef } from "preact/hooks";
+import { t } from "../../i18n";
 import { foldTagName, MAX_LABELS, TAG_NAME_MAX, trimTagName } from "../../lib/project-tags";
+import { localeLower } from "../../utils/locale-text";
 import { projectBadgeStyle } from "../../utils/project-color";
 import { XMarkIcon } from "./icons";
 import MultiSelect from "./MultiSelect";
@@ -80,7 +82,7 @@ export default function TagPicker({
 		<div ref={rootRef} class="flex flex-col items-start gap-1.5 min-w-0">
 			{selected.length > 0 && (
 				<ul
-					aria-label={`Selected ${ariaLabel.toLowerCase()}`}
+					aria-label={t("ui.selectedAria", { label: localeLower(ariaLabel) })}
 					class="m-0 p-0 list-none flex flex-wrap gap-1.5 min-w-0"
 				>
 					{selected.map((name, index) => (
@@ -95,8 +97,8 @@ export default function TagPicker({
 							<span class="truncate">{name}</span>
 							<button
 								type="button"
-								aria-label={`Remove tag ${name}`}
-								title={`Remove ${name}`}
+								aria-label={t("ui.removeTagAria", { name })}
+								title={t("ui.removeNamed", { name })}
 								disabled={disabled}
 								onClick={() => remove(index)}
 								class={[
@@ -118,17 +120,13 @@ export default function TagPicker({
 				onChange={commit}
 				disabled={disabled}
 				compact={compact}
-				triggerLabel={selected.length > 0 ? "Edit tags" : "Add tags"}
+				triggerLabel={selected.length > 0 ? t("ui.editTags") : t("ui.addTags")}
 				searchable
 				onCreate={(text) => commit([...selected, text])}
 				normalizeCreate={trimTagName}
 				foldName={foldTagName}
 				maxCreateLength={TAG_NAME_MAX}
-				notice={
-					atLimit
-						? `An issue can have at most ${MAX_LABELS} tags. Remove one to add another.`
-						: null
-				}
+				notice={atLimit ? t("ui.tagLimit", { max: MAX_LABELS }) : null}
 				renderOption={(opt) => <TagChip tag={{ name: opt.label, color: colorOf(opt.label) }} />}
 			/>
 		</div>

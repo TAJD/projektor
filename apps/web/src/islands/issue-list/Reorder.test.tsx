@@ -10,6 +10,7 @@ import {
 } from "@testing-library/preact";
 import { useState } from "preact/hooks";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { renderUiError } from "../../i18n";
 import { hitTest, mouseDrag, pointerDown, pointerMove, pointerUp } from "../../test/pointer";
 import { apiFetch } from "../../utils/api-client";
 import {
@@ -523,7 +524,7 @@ describe("moveIssue", () => {
 		expect(result.current.issues.find((i) => i.id === "i2")?.rank).toBe("0|a0");
 		await act(() => done);
 		expect(result.current.issues.find((i) => i.id === "i2")?.rank).toBe("0|a2");
-		expect(result.current.updateError).toContain("Reorder failed");
+		expect(renderUiError(result.current.updateError)).toContain("Reorder failed");
 	});
 
 	it("sends quick successive moves one after another", async () => {

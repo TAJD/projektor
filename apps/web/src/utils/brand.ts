@@ -40,29 +40,27 @@ function layerWorkspaceBrand(base: BrandConfig, ws: WorkspaceBrandDto): BrandCon
 }
 
 let cached: BrandConfig | null = null;
+let applied: BrandConfig | null = null;
+
+export const BRAND_APPLIED_EVENT = "projektor:brand-applied";
 
 export function getBrandName(): string {
-	return cached && typeof cached.name === "string" ? cached.name : DEFAULT_NAME;
+	const current = applied ?? cached;
+	return current && typeof current.name === "string" ? current.name : DEFAULT_NAME;
 }
 
-function replaceBrandName(text: string, name: string): string {
-	return text.replace(/\bProjektor\b/g, name);
+/** Test helper: forget both the fetch cache and the currently applied brand. */
+export function resetBrandForTests(): void {
+	cached = null;
+	applied = null;
 }
 
 export function applyBrandToDocument(brand: BrandConfig): void {
 	const name = typeof brand.name === "string" && brand.name ? brand.name : DEFAULT_NAME;
 	const mark = typeof brand.mark === "string" && brand.mark ? brand.mark : DEFAULT_MARK;
+	applied = { ...brand, name, mark };
 
 	if (name !== DEFAULT_NAME) {
-		document.title = replaceBrandName(document.title, name);
-		for (const selector of [
-			'meta[name="description"]',
-			'meta[property="og:title"]',
-			'meta[property="og:description"]',
-		]) {
-			const el = document.querySelector(selector);
-			if (el) el.setAttribute("content", replaceBrandName(el.getAttribute("content") ?? "", name));
-		}
 		const appleTitle = document.querySelector('meta[name="apple-mobile-web-app-title"]');
 		if (appleTitle) appleTitle.setAttribute("content", name);
 		const brandNameEl = document.querySelector(".topbar-brand .brand-name");
@@ -95,6 +93,12 @@ export function applyBrandToDocument(brand: BrandConfig): void {
 		document.documentElement.style.setProperty("--light-on-accent", brand.onAccent);
 		document.documentElement.style.setProperty("--dark-on-accent", brand.onAccent);
 	}
+
+	// Title and description tags are rendered by i18n/page-title from the active
+	// locale, the current brand and the page's own metadata. Tell it the brand
+	// changed instead of rewriting free-form text here: replacing "Projektor"
+	// would also corrupt user-entered issue titles and descriptions.
+	document.dispatchEvent(new CustomEvent(BRAND_APPLIED_EVENT));
 }
 
 export function applyCachedBrand(): void {

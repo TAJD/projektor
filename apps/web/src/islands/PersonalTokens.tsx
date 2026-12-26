@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "preact/hooks";
+import { t } from "../i18n";
 import { ApiError, apiFetch } from "../utils/api-client";
 import { formatUnixDate } from "../utils/date-input";
 import { PUBLIC_VIEWER_EMAIL } from "../utils/public-viewer";
@@ -34,7 +35,8 @@ interface Page {
 const WRAP = "[overflow-wrap:anywhere]";
 
 const message = (e: unknown) => (e instanceof ApiError ? e.detail : String(e));
-const lastUsed = (ts: number | null) => (ts === null ? "Never" : formatUnixDate(ts));
+const lastUsed = (ts: number | null) =>
+	ts === null ? t("settings.tokens.never") : formatUnixDate(ts);
 
 function Owner({ token }: { token: PersonalToken }) {
 	return (
@@ -62,10 +64,17 @@ function RevokeButton({
 		<Button
 			variant="danger"
 			size="sm"
-			aria-label={`Revoke ${token.name}${token.ownerEmail ? ` of ${token.ownerEmail}` : ""}`}
+			aria-label={
+				token.ownerEmail
+					? t("settings.personalTokens.revokeNamedOwner", {
+							name: token.name,
+							email: token.ownerEmail,
+						})
+					: t("settings.personalTokens.revokeNamed", { name: token.name })
+			}
 			onClick={() => onSelect(token)}
 		>
-			Revoke
+			{t("settings.tokens.revoke")}
 		</Button>
 	);
 }
@@ -76,12 +85,12 @@ function TokenTable({ tokens, showOwner, onSelect }: ListProps) {
 			<Table>
 				<TableHead>
 					<TableRow>
-						{showOwner && <TableHeaderCell>Owner</TableHeaderCell>}
-						<TableHeaderCell>Name</TableHeaderCell>
-						<TableHeaderCell>Scope</TableHeaderCell>
-						<TableHeaderCell>Created</TableHeaderCell>
-						<TableHeaderCell>Expires</TableHeaderCell>
-						<TableHeaderCell>Last used</TableHeaderCell>
+						{showOwner && <TableHeaderCell>{t("settings.column.owner")}</TableHeaderCell>}
+						<TableHeaderCell>{t("settings.name")}</TableHeaderCell>
+						<TableHeaderCell>{t("settings.scope.label")}</TableHeaderCell>
+						<TableHeaderCell>{t("settings.column.created")}</TableHeaderCell>
+						<TableHeaderCell>{t("settings.column.expires")}</TableHeaderCell>
+						<TableHeaderCell>{t("settings.column.lastUsed")}</TableHeaderCell>
 						<TableHeaderCell />
 					</TableRow>
 				</TableHead>
@@ -120,21 +129,21 @@ function TokenCards({ tokens, showOwner, onSelect }: ListProps) {
 					<dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-1 text-ui text-text-muted mb-3">
 						{showOwner && (
 							<>
-								<dt class="font-semibold">Owner</dt>
+								<dt class="font-semibold">{t("settings.column.owner")}</dt>
 								<dd class="m-0">
 									<Owner token={token} />
 								</dd>
 							</>
 						)}
-						<dt class="font-semibold">Scope</dt>
+						<dt class="font-semibold">{t("settings.scope.label")}</dt>
 						<dd class="m-0">{formatScopeList(token.scopes)}</dd>
-						<dt class="font-semibold">Created</dt>
+						<dt class="font-semibold">{t("settings.column.created")}</dt>
 						<dd class="m-0">{formatUnixDate(token.createdAt)}</dd>
-						<dt class="font-semibold">Expires</dt>
+						<dt class="font-semibold">{t("settings.column.expires")}</dt>
 						<dd class={`m-0 ${pastClass(token.expiresAt, "")}`}>
 							{formatUnixDate(token.expiresAt)}
 						</dd>
-						<dt class="font-semibold">Last used</dt>
+						<dt class="font-semibold">{t("settings.column.lastUsed")}</dt>
 						<dd class="m-0">{lastUsed(token.lastUsedAt)}</dd>
 					</dl>
 					<RevokeButton token={token} onSelect={onSelect} />
@@ -218,50 +227,55 @@ function TokenSection({ everyone, workspaceSlug, revoked, onRevoked }: SectionPr
 		setRevokeError(null);
 	}
 
-	const shown = tokens?.filter((t) => !revoked.has(t.id));
+	const shown = tokens?.filter((token) => !revoked.has(token.id));
 
 	return (
 		<section class="mt-10">
 			<header class="mb-4">
 				<h2 class="section-title m-0 mb-1">
-					{everyone ? "Everyone's personal tokens" : "Your personal tokens"}
+					{everyone
+						? t("settings.personalTokens.everyoneHeading")
+						: t("settings.personalTokens.ownHeading")}
 				</h2>
 				<p class="m-0 text-sm text-text-muted">
 					{everyone
-						? "Seen by deployment admins only. Each token works in all of its owner's workspaces."
-						: "These work in all of your workspaces, not only this one."}
+						? t("settings.personalTokens.everyoneDescription")
+						: t("settings.personalTokens.ownDescription")}
 				</p>
 			</header>
 
 			<ConfirmDialog
 				open={selected !== null}
-				title="Revoke token?"
-				confirmLabel={revoking ? "…" : "Revoke"}
+				title={t("settings.tokens.revokeTitle")}
+				confirmLabel={revoking ? "…" : t("settings.tokens.revoke")}
 				busy={revoking}
 				onConfirm={() => selected && revoke(selected.id)}
 				onCancel={() => setSelected(null)}
 			>
 				<span class={WRAP}>
-					Revoke “{selected?.name}”
-					{selected?.ownerEmail ? `, which belongs to ${selected.ownerEmail}` : ""}? Anything using
-					it stops working, in every workspace.
+					{selected?.ownerEmail
+						? t("settings.personalTokens.revokeConfirmOwner", {
+								name: selected.name,
+								email: selected.ownerEmail,
+							})
+						: t("settings.personalTokens.revokeConfirm", { name: selected?.name })}
 				</span>
 				{revokeError && <FormError class="mt-2">{revokeError}</FormError>}
 			</ConfirmDialog>
 
 			{error && (
 				<FormError class="mb-3">
-					Failed to load tokens: {error}{" "}
+					{t("settings.tokens.loadFailed", { error })}{" "}
 					<Button variant="outline" size="sm" onClick={() => load(nextCursor ?? undefined)}>
-						Retry
+						{t("common.retry")}
 					</Button>
 				</FormError>
 			)}
-			{!shown && !error && <Loading text="Loading personal tokens…" />}
+			{!shown && !error && <Loading text={t("settings.personalTokens.loading")} />}
 			{shown && shown.length === 0 && !nextCursor && (
 				<EmptyState
 					class="bg-surface rounded-lg border border-border"
-					title="No personal tokens."
+					title={t("settings.personalTokens.empty")}
 				/>
 			)}
 			{shown && shown.length > 0 && (
@@ -277,7 +291,7 @@ function TokenSection({ everyone, workspaceSlug, revoked, onRevoked }: SectionPr
 					disabled={loadingMore}
 					onClick={() => load(nextCursor)}
 				>
-					{loadingMore ? "Loading…" : "Load more"}
+					{loadingMore ? t("common.loading") : t("settings.personalTokens.loadMore")}
 				</Button>
 			)}
 		</section>

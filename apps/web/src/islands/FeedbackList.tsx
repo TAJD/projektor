@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
+import { t } from "../i18n";
 import { apiFetch } from "../utils/api-client";
 import { Rating as FeedbackRating, formatDate, ratingLabel, StatusPill } from "./feedback-format";
 import { Button } from "./ui/Button";
@@ -39,10 +40,30 @@ interface Props {
 }
 
 const STATUS_OPTIONS = [
-	{ value: "", label: "All" },
-	{ value: "new", label: "New" },
-	{ value: "reviewed", label: "Reviewed" },
-	{ value: "actioned", label: "Actioned" },
+	{
+		value: "",
+		get label() {
+			return t("common.all");
+		},
+	},
+	{
+		value: "new",
+		get label() {
+			return t("feedback.itemStatus.new");
+		},
+	},
+	{
+		value: "reviewed",
+		get label() {
+			return t("feedback.itemStatus.reviewed");
+		},
+	},
+	{
+		value: "actioned",
+		get label() {
+			return t("feedback.itemStatus.actioned");
+		},
+	},
 ];
 
 const META = "text-xs text-text-muted";
@@ -93,7 +114,7 @@ function FeedbackContext({
 				aria-expanded={expanded}
 				onClick={onToggle}
 			>
-				Context ({context.params.length})
+				{t("feedback.context.toggle", { count: context.params.length })}
 			</button>
 			{expanded && (
 				<div class="text-xs text-text-muted mt-1 flex flex-col gap-0.5 break-all">
@@ -124,7 +145,7 @@ function FeedbackRowActions({
 		<div class="flex gap-2 flex-wrap items-center">
 			{row.status === "new" && (
 				<Button type="button" variant="outline" size="sm" onClick={() => onMarkReviewed(row.id)}>
-					Mark reviewed
+					{t("feedback.actions.markReviewed")}
 				</Button>
 			)}
 			{row.linkedIssueId ? (
@@ -132,11 +153,13 @@ function FeedbackRowActions({
 					href={`/issues/view?id=${encodeURIComponent(row.linkedIssueId)}`}
 					class="text-ui text-accent underline"
 				>
-					{row.linkedIssueRef ? `Issue ${row.linkedIssueRef}` : "View issue"}
+					{row.linkedIssueRef
+						? t("feedback.actions.issueRef", { ref: row.linkedIssueRef })
+						: t("feedback.actions.viewIssue")}
 				</a>
 			) : (
 				<Button type="button" variant="outline" size="sm" onClick={() => onConvert(row.id)}>
-					Convert to issue
+					{t("feedback.actions.convertToIssue")}
 				</Button>
 			)}
 		</div>
@@ -156,7 +179,7 @@ interface RowsProps {
 
 function rowLabel(r: Feedback): string {
 	const text = r.body ? `"${r.body.slice(0, 40)}"` : ratingLabel(r.rating, r.ratingScale);
-	return `Select feedback ${text} from ${formatDate(r.createdAt)}`;
+	return t("feedback.row.selectLabel", { text, date: formatDate(r.createdAt) });
 }
 
 function FeedbackMobileCards({
@@ -224,17 +247,17 @@ function FeedbackTable({
 						<TableHeaderCell>
 							<input
 								type="checkbox"
-								aria-label="select all"
+								aria-label={t("feedback.table.selectAll")}
 								checked={rows.length > 0 && selected.size === rows.length}
 								onChange={onToggleSelectAll}
 							/>
 						</TableHeaderCell>
-						<TableHeaderCell>Rating</TableHeaderCell>
-						<TableHeaderCell>Feedback</TableHeaderCell>
-						<TableHeaderCell>Status</TableHeaderCell>
-						<TableHeaderCell>Received</TableHeaderCell>
+						<TableHeaderCell>{t("feedback.table.rating")}</TableHeaderCell>
+						<TableHeaderCell>{t("feedback.title")}</TableHeaderCell>
+						<TableHeaderCell>{t("feedback.status")}</TableHeaderCell>
+						<TableHeaderCell>{t("feedback.table.received")}</TableHeaderCell>
 						<TableHeaderCell>
-							<span class="sr-only">Actions</span>
+							<span class="sr-only">{t("common.actions")}</span>
 						</TableHeaderCell>
 					</TableRow>
 				</TableHead>
@@ -384,16 +407,16 @@ function EmptyFeedback({ status }: Readonly<{ status: string }>) {
 		return (
 			<EmptyState
 				class="bg-surface rounded-lg border border-border"
-				title="No new feedback"
-				description="Everything has been triaged. Switch the status filter to All to see older items."
+				title={t("feedback.empty.noNew")}
+				description={t("feedback.empty.noNewDescription")}
 			/>
 		);
 	}
 	return (
 		<EmptyState
 			class="bg-surface rounded-lg border border-border"
-			title="No feedback yet"
-			description="Submissions appear here as soon as a site or app posts to one of this project's feedback sources."
+			title={t("feedback.empty.noFeedback")}
+			description={t("feedback.empty.noFeedbackDescription")}
 		/>
 	);
 }
@@ -440,9 +463,9 @@ export default function FeedbackList({
 		<section>
 			<div class="flex flex-wrap gap-4 items-end mb-4">
 				<div class="flex flex-col gap-1">
-					<span class="text-ui font-semibold text-text-muted">Status</span>
+					<span class="text-ui font-semibold text-text-muted">{t("feedback.status")}</span>
 					<Select
-						ariaLabel="Status"
+						ariaLabel={t("feedback.status")}
 						value={status}
 						onChange={(v) => {
 							setStatus(v);
@@ -453,16 +476,16 @@ export default function FeedbackList({
 				</div>
 				{showSourceFilter && (
 					<div class="flex flex-col gap-1">
-						<span class="text-ui font-semibold text-text-muted">Source</span>
+						<span class="text-ui font-semibold text-text-muted">{t("feedback.filter.source")}</span>
 						<Select
-							ariaLabel="Source"
+							ariaLabel={t("feedback.filter.source")}
 							value={sourceFilter}
 							onChange={(v) => {
 								setSourceFilter(v);
 								setSelected(new Set());
 							}}
 							options={[
-								{ value: "", label: "All sources" },
+								{ value: "", label: t("feedback.filter.allSources") },
 								...(sources ?? []).map((s) => ({ value: s.id, label: s.name })),
 							]}
 						/>
@@ -473,17 +496,19 @@ export default function FeedbackList({
 			{error && <FormError>{error}</FormError>}
 			{selected.size > 0 && (
 				<div class="flex flex-wrap gap-2 items-center mb-3 p-2 bg-surface border border-border rounded-sm">
-					<span class="text-ui text-text-muted">{selected.size} selected</span>
+					<span class="text-ui text-text-muted">
+						{t("feedback.bulk.selected", { count: selected.size })}
+					</span>
 					<Button type="button" variant="outline" onClick={() => bulkMarkReviewed(selected)}>
-						Mark all reviewed
+						{t("feedback.actions.markAllReviewed")}
 					</Button>
 					<Button type="button" variant="outline" onClick={() => bulkConvertToIssue(selected)}>
-						Convert all to issue
+						{t("feedback.actions.convertAllToIssue")}
 					</Button>
 				</div>
 			)}
 			{loading ? (
-				<Loading text="Loading feedback…" />
+				<Loading text={t("feedback.loading")} />
 			) : rows.length === 0 ? (
 				<EmptyFeedback status={status} />
 			) : (

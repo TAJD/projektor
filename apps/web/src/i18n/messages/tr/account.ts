@@ -1,0 +1,25 @@
+import type { AccountKey } from "../en/account";
+
+export const account = {
+	"account.density": "Yoğunluk",
+	"account.density.comfortable": "Rahat",
+	"account.density.compact": "Sıkışık",
+	"account.displayName.description": "Bu ad yorumlarınızın ve etkinliğinizin yanında görünür.",
+	"account.displayName.edit": "Görünen adı düzenle",
+	"account.displayName.label": "Görünen ad",
+	"account.displayName.promptTitle": "Sizi nasıl çağıralım?",
+	"account.displayName.required": "Bir görünen ad girin.",
+	"account.displayName.skip": "Şimdilik atla",
+	"account.language": "Dil",
+	"account.languageFailed": "Dil değiştirilemedi. Tekrar deneyin.",
+	"account.loading": "Hesap yükleniyor",
+	"account.logOut": "Çıkış yap",
+	"account.login": "Giriş yap",
+	"account.menu": "Hesap",
+	"account.refreshSession": "Oturumu yenile",
+	"account.sidebar": "Kenar çubuğu",
+	"account.sidebar.collapsed": "Dar",
+	"account.sidebar.expanded": "Geniş",
+	"account.theme": "Tema",
+	"account.trigger": "Hesap: {name}",
+} satisfies Partial<Record<AccountKey, string>>;

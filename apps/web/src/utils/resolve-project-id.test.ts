@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { renderUiError } from "../i18n";
 import { fetchProjects, readUrlProjectId, resolveProjectId } from "./resolve-project-id";
 
 const PROJECTS = [
@@ -57,7 +58,8 @@ describe("resolveProjectId", () => {
 		mockProjects();
 		const res = await resolveProjectId(undefined, "does-not-exist");
 		expect(res.project).toBeNull();
-		expect(res.error).toBe("Project not found");
+		expect(res.error).toMatchObject({ key: "shared.projectNotFound" });
+		expect(renderUiError(res.error)).toBe("Project not found");
 	});
 
 	it("names no project when there is no URL hint, ignoring a last-visited id (PROJ-1155)", async () => {
@@ -80,7 +82,8 @@ describe("resolveProjectId", () => {
 		vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")));
 		const res = await resolveProjectId(undefined, null);
 		expect(res.project).toBeNull();
-		expect(res.error).toBe("Failed to load projects");
+		expect(res.error).toMatchObject({ key: "shared.projectLoadFailed" });
+		expect(renderUiError(res.error)).toBe("Failed to load projects");
 	});
 
 	it("accepts a custom matcher, e.g. to resolve a hint by key as well as id", async () => {

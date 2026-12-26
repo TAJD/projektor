@@ -21,6 +21,6 @@ const { slug } = Astro.params as { slug: string };
 // page (issues, projects). No client-side hostname resolution needed for this route.
 const workspaceSlug = import.meta.env.PUBLIC_WORKSPACE_SLUG as string | undefined;
 ---
-<Base title="Wiki — Projektor">
+<Base titleKey="pages.wiki.title">
   <WikiPage client:load workspaceSlug={workspaceSlug} slug={slug} />
 </Base>

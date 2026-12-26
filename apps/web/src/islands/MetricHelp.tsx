@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from "preact/hooks";
+import { t } from "../i18n";
 import { METRIC_DEFINITIONS, type MetricId } from "./metric-definitions";
 import { InformationCircleIcon } from "./ui/icons";
 import { Popover } from "./ui/Popover";
@@ -103,7 +104,7 @@ export function MetricHelp({ id }: { id: MetricId }) {
 				ref={triggerRef}
 				type="button"
 				class="metric-help-trigger"
-				aria-label={`About ${def.label}`}
+				aria-label={t("help.glossary.about", { term: def.label })}
 				aria-expanded={open}
 				aria-describedby={open ? popoverId : undefined}
 				onClick={() => (open ? setOpen(false) : openPopover())}
@@ -117,7 +118,7 @@ export function MetricHelp({ id }: { id: MetricId }) {
 					class="popover-metric-help"
 					role="dialog"
 					ariaModal={false}
-					ariaLabel={`${def.label} definition`}
+					ariaLabel={t("help.glossary.definitionLabel", { term: def.label })}
 					elementRef={popoverRef}
 					position={popoverPos}
 				>

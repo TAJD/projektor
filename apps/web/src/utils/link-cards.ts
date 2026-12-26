@@ -1,4 +1,5 @@
-import { relativeTime } from "../islands/issue-detail-helpers";
+import { t } from "../i18n";
+import { priorityOptionLabel, relativeTime } from "../islands/issue-detail-helpers";
 import { apiFetch } from "./api-client";
 import { formatUnixDate } from "./date-input";
 
@@ -164,10 +165,17 @@ function metaLine(preview: LinkPreview): HTMLElement[] {
 	add("link-card__site", preview.siteName);
 	add("link-card__section", preview.section && `§ ${preview.section}`);
 	add("link-card__detail", preview.type);
-	add("link-card__detail", preview.priority && `${preview.priority} priority`);
-	add("link-card__detail", preview.assignee, "Assignee");
+	add(
+		"link-card__detail",
+		preview.priority &&
+			t("shared.linkCard.priority", { priority: priorityOptionLabel(preview.priority) })
+	);
+	add("link-card__detail", preview.assignee, t("shared.linkCard.assignee"));
 	if (preview.kind === "wiki" && preview.updatedAt) {
-		add("link-card__detail", `Updated ${relativeTime(preview.updatedAt)}`);
+		add(
+			"link-card__detail",
+			t("shared.linkCard.updated", { time: relativeTime(preview.updatedAt) })
+		);
 	}
 	if (preview.kind === "sprint") {
 		if (preview.startDate || preview.endDate) {
@@ -177,7 +185,7 @@ function metaLine(preview: LinkPreview): HTMLElement[] {
 			);
 		}
 		if (preview.issueCount !== null) {
-			add("link-card__detail", `${preview.issueCount} issue${preview.issueCount === 1 ? "" : "s"}`);
+			add("link-card__detail", t("shared.issueCount", { count: preview.issueCount }));
 		}
 	}
 	return parts;

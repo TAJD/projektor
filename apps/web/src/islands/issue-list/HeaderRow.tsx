@@ -1,3 +1,4 @@
+import { type MessageKey, t } from "../../i18n";
 import { type BacklogSprint, groupIssuesBySprint, type Issue } from "../board-utils";
 import { Button } from "../ui/Button";
 import { PlusIcon } from "../ui/icons";
@@ -9,8 +10,8 @@ import type { SearchResult } from "./useIssueSearch";
  * project filter is set, so the count says which: "across all projects" or "in WEB".
  */
 export function scopeSuffix(filterProject: string, projectsCount: number): string {
-	if (filterProject) return ` in ${filterProject}`;
-	return projectsCount > 1 ? " across all projects" : "";
+	if (filterProject) return t("issues.scope.inProject", { project: filterProject });
+	return projectsCount > 1 ? t("issues.scope.allProjects") : "";
 }
 
 function backlogCount(filtered: Issue[], sprints: BacklogSprint[] | null): number {
@@ -27,13 +28,24 @@ export function countLabel(
 ): string {
 	const listCount = view === "backlog" ? backlogCount(filtered, sprints) : filtered.length;
 	const suffix =
-		view !== "backlog" && totalIssues !== filtered.length ? ` (of ${totalIssues})` : "";
-	return `${listCount} issue${listCount !== 1 ? "s" : ""}${scope}${suffix}`;
+		view !== "backlog" && totalIssues !== filtered.length
+			? t("issues.count.ofTotal", { total: totalIssues })
+			: "";
+	const trimmedScope = scope.trim();
+	return trimmedScope
+		? t("issues.countLabelScoped", { count: listCount, scope: trimmedScope, suffix })
+		: t("issues.countLabel", { count: listCount, suffix });
 }
 
 function searchCountLabel(results: readonly SearchResult[], query: string): string {
-	return `${results.length} result${results.length !== 1 ? "s" : ""} for «${query.trim()}»`;
+	return t("issues.search.countLabel", { count: results.length, query: query.trim() });
 }
+
+const VIEW_LABEL_KEYS: Record<ViewMode, MessageKey> = {
+	list: "issues.view.list",
+	board: "issues.view.board",
+	backlog: "issues.view.backlog",
+};
 
 interface HeaderRowProps {
 	isSearchActive: boolean;
@@ -82,16 +94,16 @@ export default function HeaderRow({
 			<div class="flex gap-2 items-center max-sm:justify-between">
 				{projectsCount > 0 && (
 					<Button variant="primary" onClick={openCreateModal}>
-						<PlusIcon className="h-4 w-4" aria-hidden="true" /> New issue
+						<PlusIcon className="h-4 w-4" aria-hidden="true" /> {t("issues.create")}
 					</Button>
 				)}
 
 				{!isSearchActive && (
 					<fieldset
-						aria-label="View mode"
+						aria-label={t("issues.view.mode")}
 						class="segmented flex border border-border rounded-md overflow-hidden m-0 p-0"
 					>
-						<legend class="hidden">View mode</legend>
+						<legend class="hidden">{t("issues.view.mode")}</legend>
 						{(["list", "board", "backlog"] as const).map((v) => (
 							<button
 								type="button"
@@ -106,7 +118,7 @@ export default function HeaderRow({
 									fontWeight: view === v ? 600 : 400,
 								}}
 							>
-								{v}
+								{t(VIEW_LABEL_KEYS[v])}
 							</button>
 						))}
 					</fieldset>

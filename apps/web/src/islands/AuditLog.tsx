@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
+import { type MessageKey, t } from "../i18n";
 import { formatDateTime } from "../lib/date";
 import { ApiError, apiFetch } from "../utils/api-client";
 import { resolveWorkspaceSlug } from "../utils/workspace";
@@ -9,13 +10,13 @@ import { FormError } from "./ui/FormError";
 import { Loading } from "./ui/Loading";
 import Select from "./ui/Select";
 
-const KINDS = [
-	{ value: "", label: "All changes" },
-	{ value: "member", label: "Members" },
-	{ value: "credential", label: "Tokens and connected apps" },
-	{ value: "group", label: "Groups" },
-	{ value: "project", label: "Project access" },
-	{ value: "workspace", label: "Project creation" },
+const KINDS: Array<{ value: string; labelKey: MessageKey }> = [
+	{ value: "", labelKey: "auditLog.filter.all" },
+	{ value: "member", labelKey: "auditLog.filter.member" },
+	{ value: "credential", labelKey: "auditLog.filter.credential" },
+	{ value: "group", labelKey: "auditLog.filter.group" },
+	{ value: "project", labelKey: "auditLog.filter.project" },
+	{ value: "workspace", labelKey: "auditLog.filter.workspace" },
 ];
 
 interface Page {
@@ -25,13 +26,12 @@ interface Page {
 }
 
 type Status = "loading" | "ready" | "error" | "forbidden";
+type Announcement = { kind: "showing"; count: number } | { kind: "loaded"; count: number };
 
 function kindFromUrl(): string {
 	const kind = new URLSearchParams(location.search).get("kind");
 	return KINDS.some((k) => k.value === kind) ? (kind as string) : "";
 }
-
-const countOf = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
 
 function Entry({ entry }: Readonly<{ entry: AuditEntry }>) {
 	const { text, onBehalfOf, byEmail, affectedEmail } = describeEntry(entry);
@@ -43,15 +43,17 @@ function Entry({ entry }: Readonly<{ entry: AuditEntry }>) {
 			<p class="m-0 text-sm text-text-base">{text}</p>
 			{(byEmail || affectedEmail) && (
 				<p class="m-0 mt-1 text-xs text-text-muted">
-					{byEmail && <span class="block">By {byEmail}</span>}
-					{affectedEmail && <span class="block">Affects {affectedEmail}</span>}
+					{byEmail && <span class="block">{t("auditLog.by", { email: byEmail })}</span>}
+					{affectedEmail && (
+						<span class="block">{t("auditLog.affects", { email: affectedEmail })}</span>
+					)}
 				</p>
 			)}
 			<p class="m-0 mt-1 text-xs text-text-muted">
 				<time dateTime={new Date(entry.createdAt * 1000).toISOString()}>
 					{formatDateTime(entry.createdAt, { dateStyle: "medium", timeStyle: "short" })}
 				</time>
-				{onBehalfOf && <span> · on behalf of {onBehalfOf}</span>}
+				{onBehalfOf && <span> · {t("auditLog.onBehalfOf", { name: onBehalfOf })}</span>}
 			</p>
 		</li>
 	);
@@ -68,7 +70,7 @@ export default function AuditLog({
 	const [cursor, setCursor] = useState<string | null>(null);
 	const [retentionDays, setRetentionDays] = useState<number | null>(null);
 	const [more, setMore] = useState<"idle" | "loading" | "error">("idle");
-	const [announcement, setAnnouncement] = useState("");
+	const [announcement, setAnnouncement] = useState<Announcement | null>(null);
 	const [focusIndex, setFocusIndex] = useState<number | null>(null);
 	const request = useRef(0);
 	const listRef = useRef<HTMLOListElement>(null);
@@ -77,6 +79,7 @@ export default function AuditLog({
 	// Server-rendered output has no URL or hostname to read, so both wait for the browser.
 	useEffect(() => setKind(kindFromUrl()), []);
 	const slug = kind === null ? null : resolveWorkspaceSlug(propWorkspaceSlug);
+	const kindOptions = KINDS.map((option) => ({ value: option.value, label: t(option.labelKey) }));
 
 	const fetchPage = useCallback(
 		(filter: string, after?: string) => {
@@ -100,7 +103,7 @@ export default function AuditLog({
 		async (filter: string, { announce = false, focus = false } = {}) => {
 			const id = ++request.current;
 			setMore("idle");
-			setAnnouncement("");
+			setAnnouncement(null);
 			try {
 				const page = await fetchPage(filter);
 				if (id !== request.current) return;
@@ -109,7 +112,7 @@ export default function AuditLog({
 				setRetentionDays(page.retentionDays);
 				setAllowed(true);
 				setStatus("ready");
-				if (announce) setAnnouncement(`Showing ${countOf(page.items.length, "change")}.`);
+				if (announce) setAnnouncement({ kind: "showing", count: page.items.length });
 				if (focus) setFocusIndex(0);
 			} catch (e) {
 				if (id === request.current) fail(e, () => setStatus("error"));
@@ -150,14 +153,14 @@ export default function AuditLog({
 		const button = document.activeElement;
 		const shown = items.length;
 		setMore("loading");
-		setAnnouncement("");
+		setAnnouncement(null);
 		try {
 			const page = await fetchPage(kind, cursor);
 			if (id !== request.current) return;
 			setItems((current) => [...current, ...page.items]);
 			setCursor(page.nextCursor);
 			setMore("idle");
-			setAnnouncement(`Loaded ${countOf(page.items.length, "older change")}.`);
+			setAnnouncement({ kind: "loaded", count: page.items.length });
 			// The button goes away with the last page, which would drop focus to the body.
 			if (!page.nextCursor && document.activeElement === button) {
 				setFocusIndex(Math.min(shown, shown + page.items.length - 1));
@@ -168,18 +171,18 @@ export default function AuditLog({
 	}
 
 	if (kind !== null && !slug) {
-		return <p class="text-sm text-text-muted">No workspace configured.</p>;
+		return <p class="text-sm text-text-muted">{t("auditLog.noWorkspace")}</p>;
 	}
 
 	if (status === "forbidden") {
 		return (
 			<EmptyState
 				class="bg-surface rounded-lg border border-border"
-				title="Only owners and admins can read the audit log."
-				description="Ask an owner or admin of this workspace if you need to know who changed access."
+				title={t("auditLog.forbidden.title")}
+				description={t("auditLog.forbidden.description")}
 				action={
 					<Button as="a" href="/" variant="outline">
-						Go to projects
+						{t("auditLog.forbidden.goToProjects")}
 					</Button>
 				}
 			/>
@@ -187,12 +190,12 @@ export default function AuditLog({
 	}
 
 	if (!allowed) {
-		if (status !== "error") return <Loading text="Loading the audit log…" />;
+		if (status !== "error") return <Loading text={t("auditLog.loading")} />;
 		return (
 			<div class="flex flex-col items-start gap-2">
-				<FormError>Couldn't load the audit log.</FormError>
+				<FormError>{t("auditLog.loadFailed")}</FormError>
 				<Button variant="outline" onClick={() => kind !== null && load(kind, { focus: true })}>
-					Try again
+					{t("auditLog.tryAgain")}
 				</Button>
 			</div>
 		);
@@ -201,27 +204,30 @@ export default function AuditLog({
 	return (
 		<div>
 			<p class="m-0 mb-4 text-sm text-text-muted">
-				Entries are kept for {countOf(retentionDays ?? 0, "day")}.
+				{t("auditLog.retention", { count: retentionDays ?? 0 })}
 			</p>
 			<div ref={filterRef} class="mb-4 sm:max-w-xs">
 				<Select
-					ariaLabel="Kind of change"
+					ariaLabel={t("auditLog.filter.label")}
 					value={kind ?? ""}
-					options={KINDS}
+					options={kindOptions}
 					onChange={changeKind}
 				/>
 			</div>
 			<p role="status" class="sr-only">
-				{announcement}
+				{announcement?.kind === "showing" &&
+					t("auditLog.announcement.showing", { count: announcement.count })}
+				{announcement?.kind === "loaded" &&
+					t("auditLog.announcement.loaded", { count: announcement.count })}
 			</p>
 
-			{status === "loading" && <Loading text="Loading the audit log…" />}
+			{status === "loading" && <Loading text={t("auditLog.loading")} />}
 
 			{status === "error" && (
 				<div class="flex flex-col items-start gap-2">
-					<FormError>Couldn't load the audit log.</FormError>
+					<FormError>{t("auditLog.loadFailed")}</FormError>
 					<Button variant="outline" onClick={() => kind !== null && load(kind, { focus: true })}>
-						Try again
+						{t("auditLog.tryAgain")}
 					</Button>
 				</div>
 			)}
@@ -229,12 +235,8 @@ export default function AuditLog({
 			{status === "ready" && items.length === 0 && (
 				<EmptyState
 					class="bg-surface rounded-lg border border-border"
-					title={kind ? "No changes of this kind." : "No changes recorded yet."}
-					description={
-						kind
-							? undefined
-							: "Changes to members, tokens, connected apps, groups and project access appear here."
-					}
+					title={kind ? t("auditLog.empty.filteredTitle") : t("auditLog.empty.title")}
+					description={kind ? undefined : t("auditLog.empty.description")}
 					action={
 						kind ? (
 							<Button
@@ -244,7 +246,7 @@ export default function AuditLog({
 									changeKind("");
 								}}
 							>
-								Show all changes
+								{t("auditLog.showAll")}
 							</Button>
 						) : undefined
 					}
@@ -254,7 +256,7 @@ export default function AuditLog({
 			{items.length > 0 && (
 				<ol
 					ref={listRef}
-					aria-label="Audit log entries, newest first"
+					aria-label={t("auditLog.listLabel")}
 					class="list-none m-0 p-0 flex flex-col gap-2"
 				>
 					{items.map((entry) => (
@@ -265,10 +267,14 @@ export default function AuditLog({
 
 			{cursor && (
 				<div class="mt-4 flex flex-col items-start gap-2">
-					{more === "error" && <FormError>Couldn't load older changes.</FormError>}
+					{more === "error" && <FormError>{t("auditLog.loadOlderFailed")}</FormError>}
 					{/* Not `disabled` while loading: that would take keyboard focus away. */}
 					<Button variant="outline" aria-disabled={more === "loading"} onClick={loadOlder}>
-						{more === "loading" ? "Loading…" : more === "error" ? "Try again" : "Load older"}
+						{more === "loading"
+							? t("common.loading")
+							: more === "error"
+								? t("auditLog.tryAgain")
+								: t("auditLog.loadOlder")}
 					</Button>
 				</div>
 			)}

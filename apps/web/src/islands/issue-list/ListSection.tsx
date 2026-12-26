@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "preact/hooks";
+import { t } from "../../i18n";
 import { formatIssueRef } from "../../lib/issue-ref";
 import { issueUrl } from "../../utils/issue-url";
 import { projectColorForIssue, projectRefStyle } from "../../utils/project-color";
@@ -79,7 +80,7 @@ function DesktopTable({
 					<TableRow class="bg-surface">
 						{reorder && (
 							<TableHeaderCell class="px-2">
-								<span class="sr-only">Reorder</span>
+								<span class="sr-only">{t("issues.table.reorder")}</span>
 							</TableHeaderCell>
 						)}
 						<SortableHeader
@@ -90,7 +91,7 @@ function DesktopTable({
 							onSort={onSort}
 						/>
 						<SortableHeader
-							label="Title"
+							label={t("issues.field.title")}
 							sortKey="title"
 							sortBy={sortBy}
 							sortDir={sortDir}
@@ -98,21 +99,21 @@ function DesktopTable({
 							extraClass="w-full"
 						/>
 						<SortableHeader
-							label="Priority"
+							label={t("issues.field.priority")}
 							sortKey="priority"
 							sortBy={sortBy}
 							sortDir={sortDir}
 							onSort={onSort}
 						/>
 						<SortableHeader
-							label="Assignee"
+							label={t("issues.field.assignee")}
 							sortKey="assignee"
 							sortBy={sortBy}
 							sortDir={sortDir}
 							onSort={onSort}
 						/>
 						<SortableHeader
-							label="Status"
+							label={t("issues.field.status")}
 							sortKey="status"
 							sortBy={sortBy}
 							sortDir={sortDir}
@@ -300,7 +301,7 @@ export default function ListSection({
 	const isMobile = useMediaQuery("(max-width: 639.98px)");
 
 	if (issues.length === 0) {
-		return <EmptyState compact title="No issues match the current filters." />;
+		return <EmptyState compact title={t("issues.empty.list")} />;
 	}
 
 	const rows: RowsProps = {
@@ -326,7 +327,9 @@ export default function ListSection({
 			    into view; only rendered while the server has another page. */}
 			{nextCursor != null && (
 				<div ref={sentinelRef} class="flex justify-center mt-4 py-2">
-					{loadingMore && <Loading text="Loading more…" class="text-sm text-text-muted" />}
+					{loadingMore && (
+						<Loading text={t("issues.loadingMore")} class="text-sm text-text-muted" />
+					)}
 				</div>
 			)}
 		</>

@@ -1,19 +1,49 @@
 // Every displayed timestamp goes through these. All take unix seconds.
+//
+// The default locale is the active interface locale, so callers never need to
+// know what language the user chose. Pass an explicit locale only for tests or
+// for a value that is deliberately fixed to a locale.
+import { formattingLocale, t } from "../i18n";
 
-export function formatDate(ts: number, locale?: string, options?: Intl.DateTimeFormatOptions) {
-	return new Date(ts * 1000).toLocaleDateString(locale, options);
+/**
+ * Timestamps keep the browser's regional variant when its language matches the
+ * selected interface language (for example en-GB while English is selected),
+ * and otherwise use the selected language. Day-only dates keep using the
+ * selected language directly.
+ */
+function timestampLocale(): string {
+	const selected = formattingLocale();
+	if (typeof navigator === "undefined") return selected;
+	const browser = navigator.language;
+	if (!browser) return selected;
+	const languageOf = (tag: string) => tag.split("-")[0]?.toLowerCase() ?? "";
+	return languageOf(browser) === languageOf(selected) ? browser : selected;
 }
 
-export function formatDateTime(ts: number, options?: Intl.DateTimeFormatOptions) {
-	return new Date(ts * 1000).toLocaleString(undefined, options);
+export function formatDate(
+	ts: number,
+	localeOrOptions?: string | Intl.DateTimeFormatOptions,
+	options?: Intl.DateTimeFormatOptions
+): string {
+	const locale = typeof localeOrOptions === "string" ? localeOrOptions : timestampLocale();
+	const formatOptions = typeof localeOrOptions === "string" ? options : localeOrOptions;
+	return new Date(ts * 1000).toLocaleDateString(locale, formatOptions);
+}
+
+export function formatDateTime(
+	ts: number,
+	options?: Intl.DateTimeFormatOptions,
+	locale?: string
+): string {
+	return new Date(ts * 1000).toLocaleString(locale ?? timestampLocale(), options);
 }
 
 export function formatRelative(unixSeconds: number): string {
 	const diff = Date.now() / 1000 - unixSeconds;
-	if (diff < 60) return "just now";
-	if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
-	if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
-	if (diff < 7 * 86400) return `${Math.floor(diff / 86400)}d ago`;
+	if (diff < 60) return t("shared.time.justNow");
+	if (diff < 3600) return t("shared.time.minutesAgo", { count: Math.floor(diff / 60) });
+	if (diff < 86400) return t("shared.time.hoursAgo", { count: Math.floor(diff / 3600) });
+	if (diff < 7 * 86400) return t("shared.time.daysAgo", { count: Math.floor(diff / 86400) });
 	return formatDate(unixSeconds);
 }
 
@@ -21,13 +51,17 @@ export function formatRelative(unixSeconds: number): string {
 export function formatShortDate(iso: string): string {
 	const d = new Date(`${iso}T00:00:00Z`);
 	if (Number.isNaN(d.getTime())) return iso;
-	return d.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+	return d.toLocaleDateString(formattingLocale(), {
+		month: "short",
+		day: "numeric",
+		timeZone: "UTC",
+	});
 }
 
 export function formatFullDate(iso: string): string {
 	const d = new Date(`${iso}T00:00:00Z`);
 	if (Number.isNaN(d.getTime())) return iso;
-	return d.toLocaleDateString("en-US", {
+	return d.toLocaleDateString(formattingLocale(), {
 		month: "short",
 		day: "numeric",
 		year: "numeric",

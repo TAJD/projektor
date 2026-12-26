@@ -1,5 +1,6 @@
 import type { Dispatch, StateUpdater } from "preact/hooks";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
+import { type MessageKey, t } from "../../i18n";
 import { type ProjectTag, useProjectTags } from "../../lib/project-tags";
 import { categoryColor, type TaskStatus } from "../board-utils";
 import { Field } from "../ui/Field";
@@ -46,6 +47,13 @@ const PILL_COLORS: Record<string, { bg: string; text: string }> = {
 	high: { bg: "var(--priority-high-solid)", text: "var(--on-accent)" },
 	medium: { bg: "var(--priority-medium-solid)", text: "var(--on-accent)" },
 	low: { bg: "var(--priority-low-solid)", text: "var(--on-accent)" },
+};
+
+const PRIORITY_KEYS: Record<"urgent" | "high" | "medium" | "low", MessageKey> = {
+	urgent: "shared.priorityOption.urgent",
+	high: "shared.priorityOption.high",
+	medium: "shared.priorityOption.medium",
+	low: "shared.priorityOption.low",
 };
 
 function StatusPills({
@@ -115,7 +123,7 @@ function PriorityPills({
 							fontWeight: active ? 600 : 400,
 						}}
 					>
-						{p}
+						{t(PRIORITY_KEYS[p])}
 					</button>
 				);
 			})}
@@ -142,35 +150,35 @@ function DateRangeFilter({
 		<>
 			{/* Date range (PROJ-212) — bound a chosen timestamp column server-side */}
 			<div class="text-xs font-semibold text-text-muted uppercase tracking-[0.04em] mb-2 mt-3">
-				Date range
+				{t("issues.filter.dateRange")}
 			</div>
 			<select
-				aria-label="Date filter field"
+				aria-label={t("issues.filter.dateField")}
 				value={filterDateField}
 				onChange={(e) => setFilterDateField((e.target as HTMLSelectElement).value as DateField)}
 				class="select-native w-full"
 			>
-				<option value="">No date filter</option>
-				<option value="completed">Completed date</option>
-				<option value="updated">Last edited date</option>
+				<option value="">{t("issues.filter.noDateFilter")}</option>
+				<option value="completed">{t("issues.filter.completedDate")}</option>
+				<option value="updated">{t("issues.filter.lastEditedDate")}</option>
 			</select>
 			{filterDateField && (
 				<div class="flex gap-2 mt-2">
-					<Field label="From" htmlFor="filter-from" class="flex-1" flush>
+					<Field label={t("issues.filter.from")} htmlFor="filter-from" class="flex-1" flush>
 						<Input
 							id="filter-from"
 							type="date"
-							aria-label="From date"
+							aria-label={t("issues.filter.fromDate")}
 							value={filterDateFrom}
 							onInput={(e) => setFilterDateFrom((e.target as HTMLInputElement).value)}
 							class="w-full mt-[0.2rem]"
 						/>
 					</Field>
-					<Field label="To" htmlFor="filter-to" class="flex-1" flush>
+					<Field label={t("issues.filter.to")} htmlFor="filter-to" class="flex-1" flush>
 						<Input
 							id="filter-to"
 							type="date"
-							aria-label="To date"
+							aria-label={t("issues.filter.toDate")}
 							value={filterDateTo}
 							onInput={(e) => setFilterDateTo((e.target as HTMLInputElement).value)}
 							class="w-full mt-[0.2rem]"
@@ -227,7 +235,9 @@ function FiltersToggleButton({
 			aria-pressed={active}
 			class={`btn ${active ? "btn-primary" : "btn-outline"}`}
 		>
-			{activeFilterCount > 0 ? `Filters (${activeFilterCount})` : "Filters"}
+			{activeFilterCount > 0
+				? t("issues.filters.count", { count: activeFilterCount })
+				: t("common.filters")}
 		</button>
 	);
 }
@@ -259,7 +269,7 @@ function FiltersPopoverContent(
 	return (
 		<>
 			<div class="text-xs font-semibold text-text-muted uppercase tracking-[0.04em] mb-2">
-				Status
+				{t("issues.field.status")}
 			</div>
 			<StatusPills
 				derivedStatuses={derivedStatuses}
@@ -267,7 +277,7 @@ function FiltersPopoverContent(
 				setFilterStatuses={setFilterStatuses}
 			/>
 			<div class="text-xs font-semibold text-text-muted uppercase tracking-[0.04em] mb-2">
-				Priority
+				{t("issues.field.priority")}
 			</div>
 			<PriorityPills
 				filterPriorities={filterPriorities}
@@ -297,7 +307,7 @@ function FiltersPopoverContent(
 						}}
 						class="bg-transparent border-none text-text-muted cursor-pointer text-ui p-0 inline-flex items-center gap-1"
 					>
-						<XMarkIcon className="h-4 w-4" aria-hidden="true" /> Clear all
+						<XMarkIcon className="h-4 w-4" aria-hidden="true" /> {t("issues.filters.clearAll")}
 					</button>
 				</div>
 			)}

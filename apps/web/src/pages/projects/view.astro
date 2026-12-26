@@ -5,8 +5,8 @@ import ProjectLanding from '../../islands/ProjectLanding';
 
 const workspaceSlug = import.meta.env.PUBLIC_WORKSPACE_SLUG as string | undefined;
 ---
-<Base title="Project — Projektor">
-  <ProjectNav client:load workspaceSlug={workspaceSlug} pageLabel="Overview" />
+<Base titleKey="pages.projects.title">
+  <ProjectNav client:load workspaceSlug={workspaceSlug} pageLabelKey="pages.tabs.overview" />
   <div class="page-container">
     <ProjectLanding client:load workspaceSlug={workspaceSlug} />
   </div>

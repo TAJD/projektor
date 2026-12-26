@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
+import { t } from "../i18n";
 import { ensureProjectResolved } from "../lib/project-context";
 import { safeDecodeURIComponent } from "../lib/urls";
 import { apiFetch } from "../utils/api-client";
@@ -22,9 +23,15 @@ interface Props {
 type TabId = "items" | "summary" | "settings";
 const TABS: TabId[] = ["items", "summary", "settings"];
 const TAB_LABELS: Record<TabId, string> = {
-	items: "Items",
-	summary: "Summary",
-	settings: "Settings",
+	get items() {
+		return t("feedback.tab.items");
+	},
+	get summary() {
+		return t("feedback.tab.summary");
+	},
+	get settings() {
+		return t("feedback.tab.settings");
+	},
 };
 
 const TAB_LIST = "flex gap-1 border-b border-border mb-4";
@@ -35,8 +42,8 @@ const tabBtnClass = (active: boolean) =>
 		: "border-transparent text-text-muted hover:text-text-base");
 
 function statusLabel(s: FeedbackSource): string {
-	if (s.revokedAt !== null) return "Revoked";
-	return s.isActive ? "Active" : "Paused";
+	if (s.revokedAt !== null) return t("feedback.sourceStatus.revoked");
+	return s.isActive ? t("feedback.sourceStatus.active") : t("feedback.sourceStatus.paused");
 }
 
 function FeedbackSourceHeader({
@@ -60,7 +67,7 @@ function FeedbackSourceHeader({
 			/>
 			{sources.length > 1 && (
 				<Select
-					ariaLabel="Switch feedback source"
+					ariaLabel={t("feedback.source.switchLabel")}
 					value={source.id}
 					onChange={(id) => {
 						window.location.href = `/feedback/${id}${projectId ? `?projectId=${projectId}` : ""}`;
@@ -133,7 +140,12 @@ function FeedbackTabBar({
 	onTabClick: (id: TabId) => void;
 }) {
 	return (
-		<div role="tablist" aria-label="Feedback source" class={TAB_LIST} onKeyDown={onTabKeyDown}>
+		<div
+			role="tablist"
+			aria-label={t("feedback.source.tabsAriaLabel")}
+			class={TAB_LIST}
+			onKeyDown={onTabKeyDown}
+		>
 			{tabs.map((id) => (
 				<button
 					key={id}
@@ -256,7 +268,7 @@ export default function FeedbackSourceDetail({
 		focusTab(nextId);
 	}
 
-	if (loading) return <Loading text="Loading source…" />;
+	if (loading) return <Loading text={t("feedback.source.loading")} />;
 	if (fetchError) {
 		return <FormError>{fetchError}</FormError>;
 	}
@@ -265,7 +277,7 @@ export default function FeedbackSourceDetail({
 	if (!source) {
 		return (
 			<div class="p-6 text-center text-text-muted bg-surface rounded-lg border border-border">
-				Feedback source not found.
+				{t("feedback.source.notFound")}
 			</div>
 		);
 	}

@@ -5,9 +5,9 @@ import AuditLog from '../../islands/AuditLog';
 
 const workspaceSlug = import.meta.env.PUBLIC_WORKSPACE_SLUG as string | undefined;
 ---
-<Base title="Audit log — Projektor">
+<Base titleKey="pages.auditLog.title">
   <div class="page-container">
-    <PageHeader title="Audit log" description="Who changed access to this workspace, newest first." />
+    <PageHeader titleKey="pages.auditLog.heading" descriptionKey="pages.auditLog.description" />
     <AuditLog client:load workspaceSlug={workspaceSlug} />
   </div>
 </Base>

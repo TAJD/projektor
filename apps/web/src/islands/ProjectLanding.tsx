@@ -1,5 +1,6 @@
 import type { RefObject } from "preact";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
+import { messageRef, renderUiError, t, type UiError } from "../i18n";
 import { formatDate } from "../lib/date";
 import {
 	currentProject,
@@ -126,7 +127,7 @@ function useDescriptionEditing(
 	const [editingDesc, setEditingDesc] = useState(false);
 	const [editDesc, setEditDesc] = useState("");
 	const [saving, setSaving] = useState(false);
-	const [saveError, setSaveError] = useState<string | null>(null);
+	const [saveError, setSaveError] = useState<UiError | null>(null);
 	const textareaRef = useRef<HTMLTextAreaElement>(null);
 
 	function startEditDesc() {
@@ -156,7 +157,7 @@ function useDescriptionEditing(
 			onSaved(description);
 			setEditingDesc(false);
 		} catch (e) {
-			setSaveError(`Save failed: ${String(e)}`);
+			setSaveError(messageRef("projects.saveFailed", { error: String(e) }));
 		} finally {
 			setSaving(false);
 		}
@@ -182,7 +183,7 @@ function useProjectColor(
 	onSaved: (color: string | null) => void
 ) {
 	const [saving, setSaving] = useState(false);
-	const [saveError, setSaveError] = useState<string | null>(null);
+	const [saveError, setSaveError] = useState<UiError | null>(null);
 
 	async function saveColor(color: string | null) {
 		if (!project || saving) return;
@@ -196,7 +197,7 @@ function useProjectColor(
 			});
 			onSaved(color);
 		} catch (e) {
-			setSaveError(`Save failed: ${String(e)}`);
+			setSaveError(messageRef("projects.saveFailed", { error: String(e) }));
 		} finally {
 			setSaving(false);
 		}
@@ -215,13 +216,13 @@ function ProjectColorPicker({
 }: {
 	color: string | null;
 	saving: boolean;
-	saveError: string | null;
+	saveError: UiError | null;
 	onPick: (color: string | null) => void;
 }) {
 	return (
-		<fieldset class="mt-3 border-0 p-0 m-0" aria-label="Project colour">
+		<fieldset class="mt-3 border-0 p-0 m-0" aria-label={t("projects.color.pickerLabel")}>
 			<div class="text-xs font-semibold text-text-muted uppercase tracking-[0.05em] mb-2">
-				Colour
+				{t("projects.color.label")}
 			</div>
 			<div class="flex items-center gap-2 flex-wrap">
 				{PROJECT_COLORS.map((c) => {
@@ -231,7 +232,7 @@ function ProjectColorPicker({
 							key={c.value}
 							type="button"
 							title={c.name}
-							aria-label={`Set colour ${c.name}`}
+							aria-label={t("projects.color.set", { name: c.name })}
 							aria-pressed={selected}
 							disabled={saving}
 							onClick={() => onPick(c.value)}
@@ -268,10 +269,10 @@ function ProjectColorPicker({
 					}`}
 					style={color == null ? { borderColor: "var(--text-base)" } : undefined}
 				>
-					None
+					{t("common.none")}
 				</button>
 			</div>
-			{saveError && <FormError class="m-0 mt-1">{saveError}</FormError>}
+			{saveError && <FormError class="m-0 mt-1">{renderUiError(saveError)}</FormError>}
 		</fieldset>
 	);
 }
@@ -296,9 +297,9 @@ function ProjectTagSettings(props: Readonly<{ projectId: string; workspaceSlug?:
 
 	if (Section) return <Section {...props} />;
 	return failed ? (
-		<FormError class="m-0 mt-6">Couldn't load the tag settings.</FormError>
+		<FormError class="m-0 mt-6">{t("projects.tagSettings.loadFailed")}</FormError>
 	) : (
-		<Loading text="Loading tags…" class="m-0 mt-6 text-sm text-text-muted" />
+		<Loading text={t("projects.loadingTags")} class="m-0 mt-6 text-sm text-text-muted" />
 	);
 }
 
@@ -322,9 +323,9 @@ function ProjectAccess(props: Readonly<{ projectId: string; workspaceSlug?: stri
 
 	if (Section) return <Section {...props} />;
 	return failed ? (
-		<FormError class="m-0 mt-6">Couldn't load project access.</FormError>
+		<FormError class="m-0 mt-6">{t("projects.access.loadFailed")}</FormError>
 	) : (
-		<Loading text="Loading access…" class="m-0 mt-6 text-sm text-text-muted" />
+		<Loading text={t("projects.access.loading")} class="m-0 mt-6 text-sm text-text-muted" />
 	);
 }
 
@@ -345,7 +346,7 @@ function ProjectSettingsModal({
 	project: Project;
 	workspaceSlug: string | undefined;
 	colorSaving: boolean;
-	colorSaveError: string | null;
+	colorSaveError: UiError | null;
 	saveColor: (color: string | null) => void;
 	onClose: () => void;
 }) {
@@ -353,10 +354,12 @@ function ProjectSettingsModal({
 		<Dialog
 			open
 			onClose={onClose}
-			ariaLabel={`Settings for ${project.name}`}
+			ariaLabel={t("projects.settings.dialogLabel", { name: project.name })}
 			panelClass="bg-bg border border-border rounded-lg w-full max-w-[480px] max-h-[80dvh] mx-4 flex flex-col overflow-hidden max-sm:h-[100dvh] max-sm:max-h-[100dvh] max-sm:rounded-none max-sm:mx-0"
 		>
-			<h2 class="section-title shrink-0 px-6 pt-6 pb-4">{project.name} settings</h2>
+			<h2 class="section-title shrink-0 px-6 pt-6 pb-4">
+				{t("projects.settings.heading", { name: project.name })}
+			</h2>
 			<div class="flex-1 min-h-0 overflow-y-auto overscroll-contain px-6 pb-6">
 				<ProjectColorPicker
 					color={project.color}
@@ -369,7 +372,7 @@ function ProjectSettingsModal({
 			</div>
 			<div class="shrink-0 sticky bottom-0 flex gap-2 border-t border-border bg-bg px-6 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
 				<Button type="button" variant="outline" onClick={onClose}>
-					Done
+					{t("projects.settings.done")}
 				</Button>
 			</div>
 		</Dialog>
@@ -394,7 +397,7 @@ function DescriptionEditor({
 	editDesc: string;
 	setEditDesc: (value: string) => void;
 	saving: boolean;
-	saveError: string | null;
+	saveError: UiError | null;
 	textareaRef: RefObject<HTMLTextAreaElement>;
 	onSave: () => void;
 	onCancel: () => void;
@@ -429,7 +432,7 @@ function DescriptionEditForm({
 	editDesc: string;
 	setEditDesc: (value: string) => void;
 	saving: boolean;
-	saveError: string | null;
+	saveError: UiError | null;
 	textareaRef: RefObject<HTMLTextAreaElement>;
 	onSave: () => void;
 	onCancel: () => void;
@@ -443,15 +446,15 @@ function DescriptionEditForm({
 				onInput={(e) => setEditDesc((e.target as HTMLTextAreaElement).value)}
 				class={TEXTAREA_CLASS}
 				maxLength={500}
-				aria-label="Project description"
+				aria-label={t("projects.description.label")}
 			/>
-			{saveError && <FormError class="my-1">{saveError}</FormError>}
+			{saveError && <FormError class="my-1">{renderUiError(saveError)}</FormError>}
 			<div class="flex gap-2 mt-2">
 				<Button type="button" variant="primary" onClick={onSave} disabled={saving}>
-					{saving ? "Saving…" : "Save"}
+					{saving ? t("common.saving") : t("common.save")}
 				</Button>
 				<Button type="button" variant="outline" onClick={onCancel} disabled={saving}>
-					Cancel
+					{t("common.cancel")}
 				</Button>
 			</div>
 		</div>
@@ -469,7 +472,9 @@ function DescriptionView({
 		return project.description ? (
 			<p class="m-0 text-text-base text-sm leading-[1.6] py-[0.375rem]">{project.description}</p>
 		) : (
-			<p class="m-0 text-text-muted text-sm italic py-[0.375rem]">No description.</p>
+			<p class="m-0 text-text-muted text-sm italic py-[0.375rem]">
+				{t("projects.description.empty")}
+			</p>
 		);
 	}
 	return (
@@ -482,13 +487,13 @@ function DescriptionView({
 			onKeyDown={(e) => {
 				if (e.key === "Enter" || e.key === " ") onStartEdit();
 			}}
-			title="Click to edit description"
-			aria-label="Edit project description"
+			title={t("projects.description.editTitle")}
+			aria-label={t("projects.description.editLabel")}
 		>
 			{project.description ? (
 				<p class="m-0 text-text-base text-sm leading-[1.6]">{project.description}</p>
 			) : (
-				<p class="m-0 text-text-muted text-sm italic">Add a description…</p>
+				<p class="m-0 text-text-muted text-sm italic">{t("projects.description.add")}</p>
 			)}
 		</div>
 	);
@@ -497,7 +502,7 @@ function DescriptionView({
 /** "Jan 15, 2026" — the same style the issue detail page uses (issue-detail-helpers'
  * formatDate), done inline so this island doesn't pull that module into its chunk. */
 function shortDate(unixSeconds: number): string {
-	return formatDate(unixSeconds, "en-US", {
+	return formatDate(unixSeconds, {
 		month: "short",
 		day: "numeric",
 		year: "numeric",
@@ -512,10 +517,10 @@ function RecentIssuesSection({ issues }: { issues: RecentIssue[] }) {
 	return (
 		<section class="mb-8" aria-labelledby="recent-issues-heading">
 			<h2 id="recent-issues-heading" class={SECTION_HEADING_CLASS}>
-				Recent Issues
+				{t("projects.recent.issues")}
 			</h2>
 			{issues.length === 0 ? (
-				<EmptyState compact title="No issues yet." />
+				<EmptyState compact title={t("projects.recent.emptyIssues")} />
 			) : (
 				<div>
 					{issues.map((issue) => {
@@ -547,10 +552,10 @@ function RecentWikiSection({ pages }: { pages: RecentWikiPage[] }) {
 	return (
 		<section class="mb-8" aria-labelledby="recent-wiki-heading">
 			<h2 id="recent-wiki-heading" class={SECTION_HEADING_CLASS}>
-				Recent Wiki Pages
+				{t("projects.recent.wiki")}
 			</h2>
 			{pages.length === 0 ? (
-				<EmptyState compact title="No wiki pages yet." />
+				<EmptyState compact title={t("projects.recent.emptyWiki")} />
 			) : (
 				<div>
 					{pages.map((page) => (
@@ -681,7 +686,7 @@ export default function ProjectLanding({ workspaceSlug }: Props) {
 
 	if (redirecting) return null;
 	if (loading) return <Loading />;
-	if (error) return <FormError>{error}</FormError>;
+	if (error) return <FormError>{renderUiError(error)}</FormError>;
 	if (!project) return null;
 
 	return (
@@ -690,20 +695,22 @@ export default function ProjectLanding({ workspaceSlug }: Props) {
 			<div class="mb-6">
 				<PageHeader
 					title={project.name}
-					breadcrumb={[{ label: "Projects", href: "/" }, { label: project.name }]}
+					breadcrumb={[{ label: t("pages.home.heading"), href: "/" }, { label: project.name }]}
 					keyBadge={
 						<>
 							<Badge class={KEY_BADGE_CLASS} style={projectBadgeStyle(project.color)}>
 								{project.key}
 							</Badge>
-							{project.archivedAt != null && <Badge class={KEY_BADGE_CLASS}>Archived</Badge>}
+							{project.archivedAt != null && (
+								<Badge class={KEY_BADGE_CLASS}>{t("projects.archived")}</Badge>
+							)}
 						</>
 					}
 					actions={
 						isPublicViewer ? undefined : (
 							<>
 								<Button type="button" variant="outline" onClick={() => setShowSettings(true)}>
-									Settings
+									{t("projects.settings.open")}
 								</Button>
 								<Button
 									type="button"
@@ -711,7 +718,7 @@ export default function ProjectLanding({ workspaceSlug }: Props) {
 									onClick={toggleArchived}
 									disabled={archiving}
 								>
-									{project.archivedAt != null ? "Unarchive" : "Archive"}
+									{project.archivedAt != null ? t("projects.unarchive") : t("projects.archive")}
 								</Button>
 							</>
 						)
