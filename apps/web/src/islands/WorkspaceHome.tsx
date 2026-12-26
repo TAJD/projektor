@@ -76,7 +76,14 @@ export default function WorkspaceHome({ workspaceSlug }: { workspaceSlug?: strin
 	if (workspaces.length === 0 || notMemberOfCurrentWorkspace) {
 		return (
 			<>
+				{/*
+				 * The loading state's h1 hydrates with the "Projects" data-i18n key, and
+				 * Preact skips prop diffing while hydrating, so the static translator would
+				 * overwrite the new title from that stale key. A distinct key remounts the
+				 * header once the request state is known.
+				 */}
 				<PageHeader
+					key="access-request"
 					titleKey="accessRequests.home.requestTitle"
 					descriptionKey="accessRequests.home.requestDescription"
 				/>
