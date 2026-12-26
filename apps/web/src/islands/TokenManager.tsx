@@ -4,6 +4,7 @@ import { messageRef, renderUiError, t, type UiError } from "../i18n";
 import { apiFetch } from "../utils/api-client";
 import { formatUnixDate } from "../utils/date-input";
 import { resolveWorkspaceSlug } from "../utils/workspace";
+import { type CredentialLimits, CredentialLimitsPanel } from "./CredentialLimitsPanel";
 import { Button } from "./ui/Button";
 import { ConfirmDialog } from "./ui/ConfirmDialog";
 import { EmptyState } from "./ui/EmptyState";
@@ -20,6 +21,8 @@ interface ApiToken {
 	scopes: string; // raw JSON string e.g. '["read","write"]'
 	lastUsedAt: number | null;
 	expiresAt: number | null;
+	/** When it stops working unless its owner signs in first; null if nothing lapses. */
+	lapsesAt?: number | null;
 	createdAt: number;
 }
 
@@ -60,7 +63,10 @@ function formatDate(ts: number | null): string {
 }
 
 function formatScopes(raw: string): string {
-	const scopes = parseScopes(raw);
+	return formatScopeList(parseScopes(raw));
+}
+
+export function formatScopeList(scopes: string[]): string {
 	if (scopes.includes("*")) return t("settings.tokens.scopeFullAccess");
 	if (scopes.includes("write")) return t("settings.scope.readWrite");
 	if (scopes.includes("read")) return t("settings.scope.readOnly");
@@ -153,12 +159,25 @@ function buildCreateTokenBody(
 	return body;
 }
 
-export function validateExpiryDays(expiryDays: string): UiError | null {
+function formatExpiry(ts: number | null): string {
+	return ts === null ? t("settings.tokens.noExpiry") : formatDate(ts);
+}
+
+function formatLapse(ts: number | null | undefined): string {
+	if (ts === null || ts === undefined) return "—";
+	return ts < Date.now() / 1000 ? t("settings.tokens.lapsed") : formatDate(ts);
+}
+
+export function pastClass(ts: number | null | undefined, otherwise: string): string {
+	return ts && ts < Date.now() / 1000 ? "text-danger-text" : otherwise;
+}
+
+export function validateExpiryDays(expiryDays: string, maxDays = 365): UiError | null {
 	const v = expiryDays.trim();
 	if (v === "") return null;
 	if (!/^\d+$/.test(v)) return messageRef("settings.tokens.expiryNumber");
 	const n = Number(v);
-	if (n < 1 || n > 365) return messageRef("settings.tokens.expiryRange");
+	if (n < 1 || n > maxDays) return messageRef("settings.tokens.expiryRange", { max: maxDays });
 	return null;
 }
 
@@ -167,6 +186,7 @@ interface CreateTokenInput {
 	name: string;
 	scope: TokenScope;
 	expiryDays: string;
+	maxDays: number | undefined;
 }
 
 interface CreateTokenSetters {
@@ -180,11 +200,11 @@ async function performCreate(
 	setters: CreateTokenSetters,
 	refetch: () => Promise<void>
 ) {
-	const { workspaceSlug, name, scope, expiryDays } = input;
+	const { workspaceSlug, name, scope, expiryDays, maxDays } = input;
 	if (!workspaceSlug || !name.trim()) return;
 	// The field is free text (GOV.UK pattern), so validate here: an unparseable value must
-	// not silently become "no expiry".
-	const expiryError = validateExpiryDays(expiryDays);
+	// not silently become the default.
+	const expiryError = validateExpiryDays(expiryDays, maxDays);
 	if (expiryError) {
 		setters.setCreateError(expiryError);
 		return;
@@ -262,6 +282,11 @@ function NewTokenPanel({
 				<ExclamationTriangleIcon className="h-4 w-4" aria-hidden="true" />{" "}
 				{t("settings.tokens.copyNow")}
 			</p>
+			{newToken.expiresAt && (
+				<p class="text-ui text-text-muted my-1">
+					{t("settings.tokens.expiresOn", { date: formatDate(newToken.expiresAt) })}
+				</p>
+			)}
 			<div class="flex items-center gap-2 my-2">
 				<code class={TOKEN_CODE_CLASS}>{newToken.token}</code>
 				<Button variant="outline" onClick={() => copyToClipboard(newToken.token)}>
@@ -302,6 +327,7 @@ interface CreateTokenFormProps {
 	setCreateScope: (v: TokenScope) => void;
 	createExpiry: string;
 	setCreateExpiry: (v: string) => void;
+	maxDays: number | undefined;
 	createError: UiError | null;
 	creating: boolean;
 	onSubmit: (e: Event) => void;
@@ -316,6 +342,7 @@ function CreateTokenForm({
 	setCreateScope,
 	createExpiry,
 	setCreateExpiry,
+	maxDays,
 	createError,
 	creating,
 	onSubmit,
@@ -370,6 +397,11 @@ function CreateTokenForm({
 			<Field
 				label={t("settings.tokens.expiryField")}
 				htmlFor="tok-expiry"
+				help={
+					maxDays
+						? t("settings.tokens.expiryHelp", { max: maxDays })
+						: t("settings.tokens.expiryHelpDefault")
+				}
 				class="flex flex-col gap-1 mb-[0.875rem]"
 			>
 				<Input
@@ -379,7 +411,9 @@ function CreateTokenForm({
 					inputMode="numeric"
 					spellcheck={false}
 					autoComplete="off"
-					placeholder={t("settings.tokens.expiryPlaceholder")}
+					placeholder={t("settings.tokens.expiryPlaceholder", {
+						days: Math.min(maxDays ?? 30, 30),
+					})}
 					value={createExpiry}
 					onInput={(e) => setCreateExpiry((e.target as HTMLInputElement).value)}
 				/>
@@ -411,6 +445,7 @@ interface CreateTokenSectionProps {
 	setCreateScope: (v: TokenScope) => void;
 	createExpiry: string;
 	setCreateExpiry: (v: string) => void;
+	maxDays: number | undefined;
 	createError: UiError | null;
 	creating: boolean;
 	onSubmit: (e: Event) => void;
@@ -438,6 +473,7 @@ function CreateTokenSection(props: CreateTokenSectionProps) {
 					setCreateScope={props.setCreateScope}
 					createExpiry={props.createExpiry}
 					setCreateExpiry={props.setCreateExpiry}
+					maxDays={props.maxDays}
 					createError={props.createError}
 					creating={props.creating}
 					onSubmit={props.onSubmit}
@@ -454,16 +490,16 @@ interface TokenTableRowProps {
 }
 
 function TokenTableRow({ tok, onSelectRevoke }: TokenTableRowProps) {
-	const expiresClass = `text-ui ${
-		tok.expiresAt && tok.expiresAt < Date.now() / 1000 ? "text-danger-text" : "text-text-muted"
-	}`;
 	return (
 		<TableRow>
 			<TableCell class="text-text-base font-medium">{tok.name}</TableCell>
 			<TableCell muted>{formatScopes(tok.scopes)}</TableCell>
 			<TableCell muted>{formatDate(tok.createdAt)}</TableCell>
-			<TableCell class={expiresClass}>
-				{tok.expiresAt === null ? t("settings.tokens.noExpiry") : formatDate(tok.expiresAt)}
+			<TableCell class={`text-ui ${pastClass(tok.expiresAt, "text-text-muted")}`}>
+				{formatExpiry(tok.expiresAt)}
+			</TableCell>
+			<TableCell class={`text-ui ${pastClass(tok.lapsesAt, "text-text-muted")}`}>
+				{formatLapse(tok.lapsesAt)}
 			</TableCell>
 			<TableCell muted>{formatDate(tok.lastUsedAt)}</TableCell>
 			<TableCell class="whitespace-nowrap">
@@ -493,11 +529,9 @@ function TokenMobileCards({ tokens, onSelectRevoke }: TokenTableProps) {
 						<dt class="font-semibold">{t("settings.column.created")}</dt>
 						<dd class="m-0">{formatDate(tok.createdAt)}</dd>
 						<dt class="font-semibold">{t("settings.column.expires")}</dt>
-						<dd
-							class={`m-0 ${tok.expiresAt && tok.expiresAt < Date.now() / 1000 ? "text-danger-text" : ""}`}
-						>
-							{tok.expiresAt === null ? t("settings.tokens.noExpiry") : formatDate(tok.expiresAt)}
-						</dd>
+						<dd class={`m-0 ${pastClass(tok.expiresAt, "")}`}>{formatExpiry(tok.expiresAt)}</dd>
+						<dt class="font-semibold">{t("settings.column.lapses")}</dt>
+						<dd class={`m-0 ${pastClass(tok.lapsesAt, "")}`}>{formatLapse(tok.lapsesAt)}</dd>
 						<dt class="font-semibold">{t("settings.column.lastUsed")}</dt>
 						<dd class="m-0">{formatDate(tok.lastUsedAt)}</dd>
 					</dl>
@@ -525,6 +559,9 @@ function TokenTable({ tokens, onSelectRevoke }: TokenTableProps) {
 	}
 	return (
 		<>
+			{tokens.some((t) => t.lapsesAt) && (
+				<p class="mt-0 mb-3 text-xs text-text-muted">{t("settings.tokens.lapseNote")}</p>
+			)}
 			<div class="overflow-x-auto max-sm:hidden">
 				<Table>
 					<TableHead>
@@ -533,6 +570,7 @@ function TokenTable({ tokens, onSelectRevoke }: TokenTableProps) {
 							<TableHeaderCell>{t("settings.scope.label")}</TableHeaderCell>
 							<TableHeaderCell>{t("settings.column.created")}</TableHeaderCell>
 							<TableHeaderCell>{t("settings.column.expires")}</TableHeaderCell>
+							<TableHeaderCell>{t("settings.column.lapses")}</TableHeaderCell>
 							<TableHeaderCell>{t("settings.column.lastUsed")}</TableHeaderCell>
 							<TableHeaderCell></TableHeaderCell>
 						</TableRow>
@@ -569,6 +607,8 @@ interface TokenManagerContentProps {
 	onSubmit: (e: Event) => void;
 	closeCreate: () => void;
 	onSelectRevoke: (id: string) => void;
+	limits: CredentialLimits | null;
+	onLimitsSaved: (limits: CredentialLimits) => void;
 }
 
 function TokenManagerContent({
@@ -591,9 +631,19 @@ function TokenManagerContent({
 	onSubmit,
 	closeCreate,
 	onSelectRevoke,
+	limits,
+	onLimitsSaved,
 }: TokenManagerContentProps) {
 	return (
 		<div>
+			{limits && (
+				<CredentialLimitsPanel
+					workspaceSlug={workspaceSlug}
+					limits={limits}
+					onSaved={onLimitsSaved}
+				/>
+			)}
+
 			<div class="flex justify-between items-center mb-5">
 				<p class="m-0 text-sm text-text-muted">
 					{t("settings.tokens.count", { count: tokens.length })}
@@ -618,6 +668,7 @@ function TokenManagerContent({
 					setCreateScope={setCreateScope}
 					createExpiry={createExpiry}
 					setCreateExpiry={setCreateExpiry}
+					maxDays={limits?.maxTokenLifetimeDays}
 					createError={createError}
 					creating={creating}
 					onSubmit={onSubmit}
@@ -647,6 +698,24 @@ function useWorkspaceMcpMeta(workspaceSlug: string | undefined) {
 	return { mcpCommandTemplate, mcpUrl };
 }
 
+function useCredentialLimits(workspaceSlug: string | undefined) {
+	const [limits, setLimits] = useState<CredentialLimits | null>(null);
+
+	useEffect(() => {
+		if (!workspaceSlug) return;
+		apiFetch<CredentialLimits>(`/api/workspaces/${workspaceSlug}/credential-limits`, {
+			workspaceSlug,
+		})
+			.then((data) => {
+				if (typeof data?.maxTokenLifetimeDays === "number") setLimits(data);
+			})
+			// The token list reports access and load errors; without limits the panel is hidden.
+			.catch(() => {});
+	}, [workspaceSlug]);
+
+	return [limits, setLimits] as const;
+}
+
 export default function TokenManager({ workspaceSlug: propWorkspaceSlug }: Props) {
 	const workspaceSlug = resolveWorkspaceSlug(propWorkspaceSlug);
 	const [tokens, setTokens] = useState<ApiToken[]>([]);
@@ -655,6 +724,7 @@ export default function TokenManager({ workspaceSlug: propWorkspaceSlug }: Props
 	const [forbidden, setForbidden] = useState(false);
 
 	const { mcpCommandTemplate, mcpUrl } = useWorkspaceMcpMeta(workspaceSlug);
+	const [limits, setLimits] = useCredentialLimits(workspaceSlug);
 
 	const [showCreate, setShowCreate] = useState(false);
 	const [createName, setCreateName] = useState("");
@@ -679,6 +749,14 @@ export default function TokenManager({ workspaceSlug: propWorkspaceSlug }: Props
 		fetchTokens();
 	}, [fetchTokens]);
 
+	// Lapse dates follow the period. Not fetchTokens: its spinner would unmount the form.
+	function handleLimitsSaved(next: CredentialLimits) {
+		setLimits(next);
+		apiFetch<ApiToken[]>(`/api/workspaces/${workspaceSlug}/tokens`, { workspaceSlug })
+			.then((data) => setTokens(Array.isArray(data) ? data : []))
+			.catch((e) => setError(String(e)));
+	}
+
 	function openCreate() {
 		setShowCreate(true);
 		setCreateName("");
@@ -698,7 +776,13 @@ export default function TokenManager({ workspaceSlug: propWorkspaceSlug }: Props
 	function handleCreate(e: Event) {
 		e.preventDefault();
 		performCreate(
-			{ workspaceSlug, name: createName, scope: createScope, expiryDays: createExpiry },
+			{
+				workspaceSlug,
+				name: createName,
+				scope: createScope,
+				expiryDays: createExpiry,
+				maxDays: limits?.maxTokenLifetimeDays,
+			},
 			{ setCreating, setCreateError, setNewToken },
 			fetchTokens
 		);
@@ -761,6 +845,8 @@ export default function TokenManager({ workspaceSlug: propWorkspaceSlug }: Props
 				creating={creating}
 				onSubmit={handleCreate}
 				closeCreate={closeCreate}
+				limits={limits}
+				onLimitsSaved={handleLimitsSaved}
 				onSelectRevoke={(id) => {
 					setRevokeId(id);
 					setRevokeError(null);

@@ -8,8 +8,6 @@ export const pages = {
 	"pages.connectAgent.apiTokens.description":
 		"Yukarıdaki bağlayıcı oturum açma akışını kullanamayan ajanlar ve betikler için paylaşılan çalışma alanı token'ları.",
 	"pages.connectAgent.apiTokens.heading": "API token'ları — yalnızca yöneticiler",
-	"pages.connectAgent.connectedApplications.description":
-		"Bu çalışma alanına sizin adınıza erişmesi için yetkilendirdiğiniz uygulamalar. Yalnızca sizinkiler — diğer üyeler kendilerinkini yönetir.",
 	"pages.connectAgent.connectedApplications.heading": "Bağlı uygulamalar",
 	"pages.connectAgent.description":
 		"Her çalışma alanı üyesi kendi ajanını bağlayabilir — erişim otomatik olarak rolünüz ve grup izinlerinizle sınırlandırılır.",

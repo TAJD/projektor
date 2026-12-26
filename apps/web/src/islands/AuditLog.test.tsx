@@ -217,6 +217,16 @@ const SHAPES: Array<[string, Partial<AuditEntry>, string]> = [
 		onWorkspace({ userId: "alex", canCreateProjects: false }),
 		"Sam stopped Alex from creating projects",
 	],
+	[
+		"token lifetime limit",
+		onWorkspace({ maxTokenLifetimeDays: { from: 90, to: 30 } }),
+		"Sam changed the longest token lifetime from 90 to 30 days",
+	],
+	[
+		"sign-in lapse period",
+		onWorkspace({ credentialLapseDays: { from: 30, to: 60 } }),
+		"Sam changed the sign-in lapse period from 30 to 60 days",
+	],
 ];
 
 describe("describeEntry", () => {
@@ -394,6 +404,45 @@ describe("AuditLog", () => {
 		expect(screen.getByText(/Entries are kept for 90 days\./)).toBeTruthy();
 		expect(urls(fetchMock)).toEqual(["/api/workspaces/acme/audit-log"]);
 		expect(screen.queryByRole("button", { name: "Load older" })).toBeNull();
+	});
+
+	it.each<[string, Partial<AuditEntry>, string]>([
+		[
+			"a token for all workspaces",
+			onCredential("created", token({ allWorkspaces: true })),
+			'Sam created the API token "ci" (read-only), which works in all of their workspaces',
+		],
+		[
+			"revoking one",
+			onCredential("deleted", token({ allWorkspaces: true })),
+			'Sam revoked the API token "ci", which worked in all of their workspaces',
+		],
+		[
+			"a join with one such token",
+			{ diff: { role: "member", allWorkspaceTokens: 1 } },
+			"Sam added Alex as member; they already hold 1 API token that works in all of their workspaces",
+		],
+		[
+			"a join with two",
+			{ diff: { role: "member", allWorkspaceTokens: 2 } },
+			"Sam added Alex as member; they already hold 2 API tokens that work in all of their workspaces",
+		],
+		[
+			"the person's own join",
+			{ entityId: "sam", diff: { role: "owner", allWorkspaceTokens: 2 } },
+			"Sam joined as owner; they already hold 2 API tokens that work in all of their workspaces",
+		],
+		[
+			"an automatic join",
+			{ ...automatic, diff: { role: "viewer", reason: "auto_join", allWorkspaceTokens: 1 } },
+			"Alex was added as viewer because new sign-ins join automatically; they already hold 1 API token that works in all of their workspaces",
+		],
+	])("says so for %s", async (_, over, sentence) => {
+		mockApi(ok([entry(over)]));
+		page();
+
+		await screen.findByRole("list");
+		expect(rows()).toEqual([sentence]);
 	});
 
 	it("shows who acted and who was affected by email", async () => {

@@ -370,7 +370,7 @@ describe("credential rows", () => {
 				type: "token",
 				name: "ci",
 				scopes: ["read"],
-				expiresAt: null,
+				expiresAt: expect.any(Number),
 				userId: owner.id,
 				email: owner.email,
 			},
@@ -381,17 +381,15 @@ describe("credential rows", () => {
 		]);
 	});
 
-	it("records a user token that belongs to the workspace, and not one that belongs to none", async () => {
+	it("records a user token that belongs to the workspace", async () => {
 		const { workspace, owner } = await setup();
 		const userCtx = { db: env.DB, userId: owner.id, authKind: "human" as const };
 		await createUserToken(userCtx, { name: "mine", scopes: ["read"], workspaceId: workspace.id });
-		await createUserToken(userCtx, { name: "everywhere", scopes: ["read"] });
 		const { results } = await env.DB.prepare("SELECT id, name FROM api_tokens WHERE user_id = ?")
 			.bind(owner.id)
 			.all<{ id: string; name: string }>();
 		const id = (name: string) => results.find((t) => t.name === name)?.id as string;
 
-		await deleteUserToken(userCtx, id("everywhere"));
 		await deleteUserToken(userCtx, id("mine"));
 		await deleteUserToken(userCtx, id("mine")).catch(() => {});
 
@@ -403,7 +401,7 @@ describe("credential rows", () => {
 				type: "token",
 				name: "mine",
 				scopes: ["read"],
-				expiresAt: null,
+				expiresAt: expect.any(Number),
 				userId: owner.id,
 				email: owner.email,
 			},

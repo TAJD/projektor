@@ -27,9 +27,16 @@ const HAND_WRITTEN: Record<string, string> = {
 	"GET /api/openapi.json": "infrastructure: this spec",
 	"POST /auth/tokens": "tokens: personal access tokens are minted in the UI",
 	"DELETE /auth/tokens/:id": "tokens: revoking a personal access token is a UI action",
+	"GET /auth/tokens": "tokens: personal access tokens are managed in the UI",
+	"GET /auth/admin/tokens": "tokens: deployment admins manage personal access tokens in the UI",
+	"DELETE /auth/admin/tokens/:id":
+		"tokens: deployment admins manage personal access tokens in the UI",
 	"GET /api/workspaces/:slug/tokens": "tokens: token inventory is a human audit view",
 	"POST /api/workspaces/:slug/tokens": "tokens: workspace tokens are minted in the UI",
 	"DELETE /api/workspaces/:slug/tokens/:tokenId": "tokens: revoking one is a human action",
+	"GET /api/workspaces/:slug/credential-limits": "settings screen read",
+	"PATCH /api/workspaces/:slug/credential-limits":
+		"browser only: a leaked owner token must not extend its own life",
 	"GET /api/workspaces/:slug/connectors": "connectors: an agent must not enumerate credentials",
 	"DELETE /api/workspaces/:slug/connectors/:grantId": "connectors: revoking is a browser action",
 	"GET /api/workspaces/:slug/mcp-info": "mcp-info: connection instructions for a human",

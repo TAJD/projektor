@@ -126,8 +126,6 @@ export const auditLog = {
 	"auditLog.project.grantRemoved": "{actor}, {person} {project} doğrudan erişimini kaldırdı",
 	"auditLog.project.grantRemovedSelf": "{actor}, {project} kendi doğrudan erişimini kaldırdı",
 	"auditLog.project.loc": "“{name}” adlı projede",
-	"auditLog.retention":
-		"Kayıtlar {count, plural, one {# gün} other {# gün}} saklanır. Tek bir çalışma alanına bağlı olmayan kişisel token'lar henüz günlüğe yazılmıyor.",
 	"auditLog.showAll": "Tüm değişiklikleri göster",
 	"auditLog.tryAgain": "Yeniden dene",
 	"auditLog.workspace.allow": "{actor}, {person} proje oluşturma izni verdi",

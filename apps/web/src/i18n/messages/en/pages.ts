@@ -6,7 +6,7 @@ export const pages = {
 		"Shared workspace tokens for agents and scripts that can't use the connector sign-in flow above.",
 	"pages.connectAgent.apiTokens.heading": "API tokens — admins only",
 	"pages.connectAgent.connectedApplications.description":
-		"Applications you have authorized to reach this workspace on your behalf. Yours only — other members manage their own.",
+		"Applications you have authorized to reach this workspace on your behalf. Yours only — other members manage their own. They stop working if you don't sign in to the web app for longer than the workspace allows.",
 	"pages.connectAgent.connectedApplications.heading": "Connected applications",
 	"pages.connectAgent.description":
 		"Any workspace member can connect their own agent — access is automatically scoped to your role and group grants.",

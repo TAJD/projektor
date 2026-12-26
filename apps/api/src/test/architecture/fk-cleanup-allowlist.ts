@@ -24,7 +24,7 @@ export const FK_CLEANUP_ALLOWLIST: Record<string, FkCleanupEntry> = {
 		cleanedBy: ["services/workspaces.ts#WORKSPACE_CLEANUP_SQL"],
 	},
 	"agent_sessions -> api_tokens (SET NULL)": {
-		cleanedBy: ["services/workspaces.ts#revokeToken", "services/user-tokens.ts#deleteUserToken"],
+		cleanedBy: ["services/workspaces.ts#revokeToken", "services/user-tokens.ts#revokeTokens"],
 	},
 	"agent_sessions -> issues (SET NULL)": {
 		cleanedBy: ["services/issues.ts#deleteIssue", "services/projects.ts#PROJECT_CLEANUP_SQL"],

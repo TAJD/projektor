@@ -1,5 +1,11 @@
 import type { Env, RealtimeEvent, Role } from "@projektor/types";
 import { projectAccessByUser } from "../services/access";
+import {
+	DAY_SECONDS,
+	lapseEnforced,
+	signedInAtSql,
+	tokenExpirySql,
+} from "../services/credential-limits";
 import { inChunks } from "../services/sql";
 
 export interface SubscriptionFilters {
@@ -105,14 +111,28 @@ export class WorkspaceHub {
 		return this.serialize(() => this.accept(identity));
 	}
 
-	// The tokens among these that still exist, with their expiry. A revoked token has no row.
-	private async liveTokens(tokenIds: string[]): Promise<Map<string, number | null>> {
+	// The tokens among these that still work in this workspace, with their expiry. A revoked
+	// token has no row, and neither has one whose owner's sign-in has lapsed.
+	private async liveTokens(
+		tokenIds: string[],
+		workspaceId: string
+	): Promise<Map<string, number | null>> {
+		const enforced = lapseEnforced(this.env);
+		const now = Math.floor(Date.now() / 1000);
 		const rows = await inChunks([...new Set(tokenIds)], async (chunk) => {
 			const { results } = await this.env.DB.prepare(
-				`SELECT id, expires_at FROM api_tokens WHERE id IN (${chunk.map(() => "?").join(", ")})`
+				`SELECT t.id, ${tokenExpirySql("t")} AS expires_at FROM api_tokens t
+				 ${
+						enforced
+							? `JOIN workspaces w ON w.id = ?
+				 LEFT JOIN users u ON u.id = t.user_id`
+							: ""
+}
+				 WHERE t.id IN (${chunk.map(() => "?").join(", ")})
+				 ${enforced ? `AND (u.id IS NULL OR ${signedInAtSql("u")} + w.credential_lapse_days * ${DAY_SECONDS} >= ?)` : ""}`
 			)
-				.bind(...chunk)
-				.all<{ id: string; expires_at: number | null }>();
+				.bind(...(enforced ? [workspaceId, ...chunk, now] : chunk))
+				.all<{ id: string; expires_at: number }>();
 			return results;
 		});
 		return new Map(rows.map((row) => [row.id, row.expires_at]));
@@ -129,7 +149,7 @@ export class WorkspaceHub {
 
 		let credential: SocketAttachment["credential"] = null;
 		if (identity.tokenId) {
-			const live = await this.liveTokens([identity.tokenId]);
+			const live = await this.liveTokens([identity.tokenId], identity.workspaceId);
 			const expiresAt = live.get(identity.tokenId);
 			if (expiresAt === undefined) return new Response("Forbidden", { status: 403 });
 			credential = { tokenId: identity.tokenId, expiresAt };
@@ -179,7 +199,8 @@ export class WorkspaceHub {
 			held.map(({ attachment }) => attachment.userId)
 		);
 		const tokens = await this.liveTokens(
-			held.flatMap(({ attachment }) => attachment.credential?.tokenId ?? [])
+			held.flatMap(({ attachment }) => attachment.credential?.tokenId ?? []),
+			held[0].attachment.workspaceId
 		);
 		const snapshotAt = Math.floor(Date.now() / 1000);
 

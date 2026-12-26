@@ -249,8 +249,6 @@ export const settings = {
 	"settings.tokens.emptyTitle": "Henüz API token'ı yok.",
 	"settings.tokens.expiryField": "Süre bitişi (gün, isteğe bağlı)",
 	"settings.tokens.expiryNumber": "Süre bitişini 90 gibi bir tam gün sayısı olarak girin",
-	"settings.tokens.expiryPlaceholder": "örn. 90 (süresiz için boş bırakın)",
-	"settings.tokens.expiryRange": "Süre bitişi 1 ile 365 gün arasında olmalıdır",
 	"settings.tokens.loadFailed": "Token'lar yüklenemedi: {error}",
 	"settings.tokens.loading": "Token'lar yükleniyor…",
 	"settings.tokens.namePlaceholder": "örn. Claude Code ajanı",

@@ -40,6 +40,9 @@ The script sets what a run needs:
   them per IP (default 300 a minute). A serial run from one machine goes past that, and
   requests start returning 429. Any deployment that runs the suite needs a higher value.
 - **`ENVIRONMENT=development` and `DEV_USER_EMAIL`**, for the dev bypass below.
+- **A workspace the dev user already belongs to**, because only a member can create the
+  run's workspace. `serve.sh` sets `BOOTSTRAP_SECRET` and `globalSetup` seeds one with
+  `GET /bootstrap`. On a deployed instance, add the dev user to a workspace first.
 
 It deletes `apps/web/dist` once it has copied it, because a leftover build makes the
 pre-commit type-check run out of memory.
@@ -118,7 +121,7 @@ pnpm --filter @projektor/web exec playwright show-report <artifact>/playwright-r
 ## What the tests do
 
 `e2e/global-setup.ts` runs once before any test and creates a fresh workspace
-`e2e-<timestamp>` through the API as the dev-bypass admin. Workspace creation seeds the
+`e2e-<timestamp>` through the API as the dev-bypass user. Workspace creation seeds the
 default task statuses; setup reads back `todo` rather than creating it. It then creates:
 
 - project **E2E Project** (key `E2E`) with two Todo issues, "E2E editor test issue" and

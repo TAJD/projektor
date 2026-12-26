@@ -72,6 +72,7 @@ import {
 	tokenActivityStatement,
 	whenNotMember,
 } from "./services/activity";
+import { DAY_SECONDS, lapseEnforced } from "./services/credential-limits";
 import { seedDefaultCustomFields } from "./services/custom-fields";
 import { ServiceError, ValidationError } from "./services/errors";
 import { recordProviderRevocation } from "./services/oauth";
@@ -245,8 +246,9 @@ app.get("/bootstrap", async (c) => {
 	const tokenId = crypto.randomUUID();
 	await c.env.DB.batch([
 		c.env.DB.prepare(
-			`INSERT INTO api_tokens (id, workspace_id, user_id, name, token_hash, scopes, created_at)
-     VALUES (?, ?, ?, 'bootstrap', ?, '["read","write"]', ?)`
+			`INSERT INTO api_tokens (id, workspace_id, user_id, name, token_hash, scopes, expires_at, created_at)
+     VALUES (?1, ?2, ?3, 'bootstrap', ?4, '["read","write"]',
+       ?5 + 86400 * (SELECT max_token_lifetime_days FROM workspaces WHERE id = ?2), ?5)`
 		).bind(tokenId, ws?.id, user?.id, hash, now),
 		tokenActivityStatement(c.env.DB, SYSTEM_ACTOR, "created", ["id = ?", tokenId]),
 	]);
@@ -291,13 +293,20 @@ app.get("/api/projects", authMiddleware, etagMiddleware, optionalWorkspaceMiddle
 				fieldErrors: { orderBy: orderBy.error.flatten().formErrors },
 			});
 		}
+		// A token sees no project in a workspace whose lapse period its owner has exceeded.
+		const signedInAt = c.get("credentialSignedInAt");
+		const idleDays =
+			c.get("authKind") === "agent" && lapseEnforced(c.env) && signedInAt != null
+				? (Date.now() / 1000 - signedInAt) / DAY_SECONDS
+				: undefined;
 		return c.json(
 			await listProjectsAcrossWorkspaces(
 				user.id,
 				c.env.DB,
 				includeArchived,
 				workspaceId,
-				orderBy.data
+				orderBy.data,
+				idleDays
 			)
 		);
 	} catch (e) {

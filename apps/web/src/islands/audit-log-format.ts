@@ -137,6 +137,11 @@ interface Parts {
 	isActor: (userId: unknown) => boolean;
 }
 
+function withTokensHeld(sentence: string, count: unknown): string {
+	if (typeof count !== "number" || count < 1) return sentence;
+	return t("auditLog.member.withTokensHeld", { sentence, count });
+}
+
 function member({ entry, diff, actor, isActor }: Parts): string | null {
 	const role = text(diff.role);
 	const change = object(diff.role);
@@ -145,19 +150,24 @@ function member({ entry, diff, actor, isActor }: Parts): string | null {
 	const why = memberReason(text(diff.reason));
 
 	if (entry.action === "created" && role) {
+		const held = (sentence: string) => withTokensHeld(sentence, diff.allWorkspaceTokens);
 		if (!entry.actorId) {
-			return t("auditLog.member.addedBySystem", {
-				person: personPhrase(entry, entry.entityId, "nom", diff.email),
-				role,
-				why,
-			});
+			return held(
+				t("auditLog.member.addedBySystem", {
+					person: personPhrase(entry, entry.entityId, "nom", diff.email),
+					role,
+					why,
+				})
+			);
 		}
-		if (isActor(entry.entityId)) return t("auditLog.member.joined", { actor, role });
-		return t("auditLog.member.added", {
-			actor,
-			person: personPhrase(entry, entry.entityId, "acc", diff.email),
-			role,
-		});
+		if (isActor(entry.entityId)) return held(t("auditLog.member.joined", { actor, role }));
+		return held(
+			t("auditLog.member.added", {
+				actor,
+				person: personPhrase(entry, entry.entityId, "acc", diff.email),
+				role,
+			})
+		);
 	}
 	if (entry.action === "updated" && from && to) {
 		if (!entry.actorId) {
@@ -204,8 +214,9 @@ function credential({ entry, diff, actor, isActor }: Parts): string | null {
 
 	if (entry.action === "created") {
 		const accessText = access(diff.scopes);
+		let sentence: string;
 		if (oauth) {
-			return name
+			sentence = name
 				? t("auditLog.credential.app.createdNamed", {
 						actor,
 						name,
@@ -217,19 +228,23 @@ function credential({ entry, diff, actor, isActor }: Parts): string | null {
 						owner,
 						access: accessText,
 					});
+		} else {
+			sentence = name
+				? t("auditLog.credential.token.createdNamed", {
+						actor,
+						name,
+						owner,
+						access: accessText,
+					})
+				: t("auditLog.credential.token.createdDeleted", {
+						actor,
+						owner,
+						access: accessText,
+					});
 		}
-		return name
-			? t("auditLog.credential.token.createdNamed", {
-					actor,
-					name,
-					owner,
-					access: accessText,
-				})
-			: t("auditLog.credential.token.createdDeleted", {
-					actor,
-					owner,
-					access: accessText,
-				});
+		return diff.allWorkspaces
+			? t("auditLog.credential.worksInAllWorkspaces", { sentence })
+			: sentence;
 	}
 	if (entry.action !== "deleted") return null;
 	if (diff.reason === "client_revoked") {
@@ -252,14 +267,19 @@ function credential({ entry, diff, actor, isActor }: Parts): string | null {
 			? t("auditLog.credential.token.codeReusedNamed", { name, owner: ownerName })
 			: t("auditLog.credential.token.codeReusedDeleted", { owner: ownerName });
 	}
+	let sentence: string;
 	if (oauth) {
-		return name
+		sentence = name
 			? t("auditLog.credential.app.deletedNamed", { actor, name, owner })
 			: t("auditLog.credential.app.deletedDeleted", { actor, owner });
+	} else {
+		sentence = name
+			? t("auditLog.credential.token.deletedNamed", { actor, name, owner })
+			: t("auditLog.credential.token.deletedDeleted", { actor, owner });
 	}
-	return name
-		? t("auditLog.credential.token.deletedNamed", { actor, name, owner })
-		: t("auditLog.credential.token.deletedDeleted", { actor, owner });
+	return diff.allWorkspaces
+		? t("auditLog.credential.workedInAllWorkspaces", { sentence })
+		: sentence;
 }
 
 function group({ entry, diff, actor }: Parts): string | null {
@@ -355,8 +375,23 @@ function projectGrant({ entry, diff, actor, isActor }: Parts): string | null {
 	return null;
 }
 
+const SETTING_KEYS: Record<string, MessageKey> = {
+	maxTokenLifetimeDays: "auditLog.workspace.tokenLifetimeChanged",
+	credentialLapseDays: "auditLog.workspace.lapsePeriodChanged",
+};
+
+function setting(diff: Diff, actor: string): string | null {
+	for (const [field, key] of Object.entries(SETTING_KEYS)) {
+		const change = object(diff[field]);
+		if (change && typeof change.from === "number" && typeof change.to === "number") {
+			return t(key, { actor, from: change.from, to: change.to });
+		}
+	}
+	return null;
+}
+
 function workspace({ entry, diff, actor, isActor }: Parts): string | null {
-	if (typeof diff.canCreateProjects !== "boolean") return null;
+	if (typeof diff.canCreateProjects !== "boolean") return setting(diff, actor);
 	const self = isActor(diff.userId);
 	if (diff.canCreateProjects) {
 		return self

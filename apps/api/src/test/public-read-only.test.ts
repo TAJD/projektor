@@ -41,6 +41,7 @@ const HAND_WRITTEN_WRITES = [
 	"DELETE /api/workspaces/:slug/brand/logo",
 	"DELETE /api/workspaces/:slug/connectors/:grantId",
 	"DELETE /api/workspaces/:slug/tokens/:tokenId",
+	"PATCH /api/workspaces/:slug/credential-limits",
 	"POST /api/files",
 	"POST /api/issues/:id/share",
 	"POST /api/projects/:id/feedback/bulk-convert-to-issue",
@@ -283,6 +284,9 @@ describe("hand-written routes", () => {
 		["PATCH", "/auth/me"],
 		["POST", "/auth/tokens"],
 		["DELETE", "/auth/tokens/some-id"],
+		["GET", "/auth/tokens"],
+		["GET", "/auth/admin/tokens"],
+		["DELETE", "/auth/admin/tokens/some-id"],
 		["POST", "/oauth/authorize"],
 	])("%s %s, outside /api, is refused", async (method, path) => {
 		expect((await anon(path, { method })).status).toBe(403);

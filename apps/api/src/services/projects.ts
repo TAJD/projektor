@@ -178,7 +178,9 @@ export async function listProjectsAcrossWorkspaces(
 	db: D1Database,
 	includeArchived = false,
 	workspaceId?: string,
-	orderBy: ProjectOrderBy = "name"
+	orderBy: ProjectOrderBy = "name",
+	// Set for a token caller: skip workspaces whose lapse period this exceeds.
+	idleDays?: number
 ): Promise<ProjectSummary[]> {
 	const rows = await db
 		.prepare(
@@ -218,6 +220,7 @@ export async function listProjectsAcrossWorkspaces(
               WHERE pag.user_id = ?1 AND pag.project_id = p.id))
         ${includeArchived ? "" : "AND p.archived_at IS NULL"}
         ${workspaceId ? "AND p.workspace_id = ?2" : ""}
+        ${idleDays === undefined ? "" : `AND w.credential_lapse_days >= ?${workspaceId ? 3 : 2}`}
       GROUP BY p.id, p.name, p.key, p.slug, p.description, p.color, p.archived_at, p.created_at, p.updated_at,
                w.id, w.name, w.slug
       ORDER BY ${
@@ -226,7 +229,11 @@ export async function listProjectsAcrossWorkspaces(
 					: "w.slug, p.name"
 			}`
 		)
-		.bind(...(workspaceId ? [userId, workspaceId] : [userId]))
+		.bind(
+			userId,
+			...(workspaceId ? [workspaceId] : []),
+			...(idleDays === undefined ? [] : [idleDays])
+		)
 		.all<ProjectSummary>();
 	return rows.results;
 }

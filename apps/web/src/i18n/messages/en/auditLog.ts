@@ -33,6 +33,9 @@ export const auditLog = {
 		"A deleted API token disconnected itself for {owner}",
 	"auditLog.credential.token.selfRevokedNamed":
 		'The API token "{name}" disconnected itself for {owner}',
+	"auditLog.credential.workedInAllWorkspaces":
+		"{sentence}, which worked in all of their workspaces",
+	"auditLog.credential.worksInAllWorkspaces": "{sentence}, which works in all of their workspaces",
 	"auditLog.empty.description":
 		"Changes to members, tokens, connected apps, groups and project access appear here.",
 	"auditLog.empty.filteredTitle": "No changes of this kind.",
@@ -95,6 +98,8 @@ export const auditLog = {
 	"auditLog.member.removedBySystem": "{person} was removed{why}",
 	"auditLog.member.removedWithRole": "{actor} removed {person} (was {role})",
 	"auditLog.member.removedWithRoleBySystem": "{person} was removed (was {role}){why}",
+	"auditLog.member.withTokensHeld":
+		"{sentence}; they already hold {count, plural, one {# API token that works} other {# API tokens that work}} in all of their workspaces",
 	"auditLog.nav": "Audit log",
 	"auditLog.noWorkspace": "No workspace configured.",
 	"auditLog.onBehalfOf": "on behalf of {name}",
@@ -118,14 +123,17 @@ export const auditLog = {
 	"auditLog.project.grantRemoved": "{actor} removed {person} direct access to {project}",
 	"auditLog.project.grantRemovedSelf": "{actor} removed their own direct access to {project}",
 	"auditLog.project.loc": 'the project "{name}"',
-	"auditLog.retention":
-		"Entries are kept for {count, plural, one {# day} other {# days}}. Personal tokens not tied to one workspace aren't logged yet.",
+	"auditLog.retention": "Entries are kept for {count, plural, one {# day} other {# days}}.",
 	"auditLog.showAll": "Show all changes",
 	"auditLog.tryAgain": "Try again",
 	"auditLog.workspace.allow": "{actor} allowed {person} to create projects",
 	"auditLog.workspace.allowSelf": "{actor} allowed themselves to create projects",
+	"auditLog.workspace.lapsePeriodChanged":
+		"{actor} changed the sign-in lapse period from {from} to {to} days",
 	"auditLog.workspace.stop": "{actor} stopped {person} from creating projects",
 	"auditLog.workspace.stopSelf": "{actor} stopped themselves from creating projects",
+	"auditLog.workspace.tokenLifetimeChanged":
+		"{actor} changed the longest token lifetime from {from} to {to} days",
 } as const;
 
 export type AuditLogKey = keyof typeof auditLog;

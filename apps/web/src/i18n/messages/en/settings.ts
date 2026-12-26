@@ -5,7 +5,9 @@ export const settings = {
 	"settings.column.connected": "Connected",
 	"settings.column.created": "Created",
 	"settings.column.expires": "Expires",
+	"settings.column.lapses": "Lapses",
 	"settings.column.lastUsed": "Last used",
+	"settings.column.owner": "Owner",
 	"settings.connect.serverUrlFailed":
 		"Couldn't load the server URL. Check your connection and try again.",
 	"settings.connect.serverUrlLoading": "Loading server URL…",
@@ -147,6 +149,20 @@ export const settings = {
 	"settings.groups.tab.members": "Members",
 	"settings.groups.tablist": "Groups",
 	"settings.groups.yourGroups": "Your groups",
+	"settings.limits.daysError": "Enter a whole number of days from 1 to {max}",
+	"settings.limits.heading": "Token limits",
+	"settings.limits.lapse": "Days without a sign-in before credentials lapse",
+	"settings.limits.lapseHelp":
+		"1 to 90. Applies to API tokens and connected apps. Signing in to the web app renews them.",
+	"settings.limits.lifetime": "Longest token lifetime (days)",
+	"settings.limits.lifetimeHelp":
+		"1 to 365. Applies to new tokens only; revoke an older token to end it sooner.",
+	"settings.limits.notEnforced":
+		"Nothing lapses on this deployment, because Cloudflare Access is not set up.",
+	"settings.limits.ownerOnly": "Only an owner can change these.",
+	"settings.limits.save": "Save limits",
+	"settings.limits.saveFailed": "Could not save: {error}",
+	"settings.limits.saved": "Saved.",
 	"settings.members.addPlaceholder": "Add a member…",
 	"settings.members.column": "Member",
 	"settings.members.groupsColumn": "Groups",
@@ -166,6 +182,21 @@ export const settings = {
 	"settings.members.workspaceRoleColumn": "Workspace role",
 	"settings.name": "Name",
 	"settings.noWorkspace": "No workspace configured.",
+	"settings.personalTokens.empty": "No personal tokens.",
+	"settings.personalTokens.everyoneDescription":
+		"Seen by deployment admins only. Each token works in all of its owner's workspaces.",
+	"settings.personalTokens.everyoneHeading": "Everyone's personal tokens",
+	"settings.personalTokens.loadMore": "Load more",
+	"settings.personalTokens.loading": "Loading personal tokens…",
+	"settings.personalTokens.ownDescription":
+		"These work in all of your workspaces, not only this one.",
+	"settings.personalTokens.ownHeading": "Your personal tokens",
+	"settings.personalTokens.revokeConfirm":
+		"Revoke “{name}”? Anything using it stops working, in every workspace.",
+	"settings.personalTokens.revokeConfirmOwner":
+		"Revoke “{name}”, which belongs to {email}? Anything using it stops working, in every workspace.",
+	"settings.personalTokens.revokeNamed": "Revoke {name}",
+	"settings.personalTokens.revokeNamedOwner": "Revoke {name} of {email}",
 	"settings.resources.adminOnly":
 		"Resource usage covers the whole deployment, so only its admins (the emails in ADMIN_EMAILS) can see it.",
 	"settings.resources.countCapped": "(more than 1,000 — count capped at one list call)",
@@ -241,10 +272,16 @@ export const settings = {
 	"settings.tokens.done": "Done",
 	"settings.tokens.emptyDescription": "Create a token to allow agents and scripts to authenticate.",
 	"settings.tokens.emptyTitle": "No API tokens yet.",
+	"settings.tokens.expiresOn": "Expires {date}.",
 	"settings.tokens.expiryField": "Expires in (days, optional)",
+	"settings.tokens.expiryHelp": "The workspace limit is {max} days. Leave blank to use it.",
+	"settings.tokens.expiryHelpDefault": "Leave blank to use the workspace limit.",
 	"settings.tokens.expiryNumber": "Enter the expiry as a whole number of days, like 90",
-	"settings.tokens.expiryPlaceholder": "e.g. 90 (leave blank for no expiry)",
-	"settings.tokens.expiryRange": "Expiry must be between 1 and 365 days",
+	"settings.tokens.expiryPlaceholder": "e.g. {days}",
+	"settings.tokens.expiryRange": "Expiry must be between 1 and {max} days",
+	"settings.tokens.lapseNote":
+		"A token lapses on the date shown unless its owner signs in to the web app first. Each sign-in moves the date.",
+	"settings.tokens.lapsed": "Lapsed",
 	"settings.tokens.loadFailed": "Failed to load tokens: {error}",
 	"settings.tokens.loading": "Loading tokens…",
 	"settings.tokens.namePlaceholder": "e.g. Claude Code agent",
