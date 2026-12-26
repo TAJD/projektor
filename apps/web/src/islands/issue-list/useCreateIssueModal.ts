@@ -1,5 +1,6 @@
 import type { Dispatch, StateUpdater } from "preact/hooks";
 import { useEffect, useRef, useState } from "preact/hooks";
+import { t } from "../../i18n";
 import { foldTagName, useProjectTags } from "../../lib/project-tags";
 import { ApiOfflineError, apiFetch } from "../../utils/api-client";
 import { resolveWorkspaceSlug } from "../../utils/workspace";
@@ -94,7 +95,7 @@ export function useCreateIssueModal({
 		if (!carried || !(projectTags || projectTagsError)) return;
 		carriedTags.current = null;
 		const kept = carried.flatMap((name) => {
-			const tag = projectTags?.find((t) => foldTagName(t.name) === foldTagName(name));
+			const tag = projectTags?.find((entry) => foldTagName(entry.name) === foldTagName(name));
 			return tag ? [tag.name] : [];
 		});
 		if (kept.length === 0) return;
@@ -175,8 +176,8 @@ export function useCreateIssueModal({
 		} catch (err) {
 			setCreateError(
 				err instanceof ApiOfflineError
-					? "You're offline — the issue wasn't created. Try again once your connection returns."
-					: `Failed to create issue: ${String(err)}`
+					? t("issues.create.offline")
+					: t("issues.create.failed", { error: String(err) })
 			);
 		} finally {
 			setSubmittingCreate(false);

@@ -1,5 +1,6 @@
 import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
+import { formatNumber, t } from "../../i18n";
 import { formatIssueRef } from "../../lib/issue-ref";
 import { formatUnixDate } from "../../utils/date-input";
 import { issueUrl, sprintBoardUrl } from "../../utils/issue-url";
@@ -48,7 +49,7 @@ function BacklogTableHead({
 			<TableRow class="bg-surface">
 				{reorder && (
 					<TableHeaderCell class="px-2">
-						<span class="sr-only">Reorder</span>
+						<span class="sr-only">{t("issues.table.reorder")}</span>
 					</TableHeaderCell>
 				)}
 				<SortableHeader
@@ -59,7 +60,7 @@ function BacklogTableHead({
 					onSort={onSort}
 				/>
 				<SortableHeader
-					label="Title"
+					label={t("issues.field.title")}
 					sortKey="title"
 					sortBy={sortBy}
 					sortDir={sortDir}
@@ -67,21 +68,21 @@ function BacklogTableHead({
 					extraClass="w-full"
 				/>
 				<SortableHeader
-					label="Priority"
+					label={t("issues.field.priority")}
 					sortKey="priority"
 					sortBy={sortBy}
 					sortDir={sortDir}
 					onSort={onSort}
 				/>
 				<SortableHeader
-					label="Assignee"
+					label={t("issues.field.assignee")}
 					sortKey="assignee"
 					sortBy={sortBy}
 					sortDir={sortDir}
 					onSort={onSort}
 				/>
 				<SortableHeader
-					label="Status"
+					label={t("issues.field.status")}
 					sortKey="status"
 					sortBy={sortBy}
 					sortDir={sortDir}
@@ -358,10 +359,12 @@ function BacklogSection({
 				</h2>
 				{badge && <Badge class="badge-pill border border-border text-text-muted">{badge}</Badge>}
 				{dates && <span class="text-sm text-text-muted">{dates}</span>}
-				<span class="text-sm text-text-muted">
-					{issues.length} {issues.length === 1 ? "issue" : "issues"}
-				</span>
-				{points > 0 && <span class="text-sm text-text-muted">{points} pts</span>}
+				<span class="text-sm text-text-muted">{t("issues.count", { count: issues.length })}</span>
+				{points > 0 && (
+					<span class="text-sm text-text-muted">
+						{t("issues.backlog.points", { points: formatNumber(points) })}
+					</span>
+				)}
 				{actions}
 			</div>
 			{expanded && <div id={bodyId}>{children}</div>}
@@ -398,7 +401,7 @@ export default function BacklogView({
 
 	const { sprintGroups, backlog } = groupIssuesBySprint(issues, sprints);
 	if (issues.length === 0 && sprintGroups.length === 0) {
-		return <EmptyState compact title="No backlog issues match the current filters." />;
+		return <EmptyState compact title={t("issues.empty.backlog")} />;
 	}
 	const isExpanded = (key: string) => toggled[key] ?? key === "backlog";
 	const toggle = (key: string) => setToggled({ ...toggled, [key]: !isExpanded(key) });
@@ -407,8 +410,7 @@ export default function BacklogView({
 		<>
 			{sprints === null && (
 				<p class="m-0 mb-3 text-sm text-text-muted" data-testid="backlog-pick-project">
-					Sprints are planned per project. Choose a project to see its sprints; issues already in a
-					sprint aren't listed here.
+					{t("issues.backlog.pickProject")}
 				</p>
 			)}
 			{sprintGroups.map(({ sprint, issues: sprintIssues }) => (
@@ -416,7 +418,11 @@ export default function BacklogView({
 					key={sprint.id}
 					sectionId={sprint.id}
 					title={sprint.name}
-					badge={sprint.status === "active" ? "Active" : "Planned"}
+					badge={
+						sprint.status === "active"
+							? t("issues.sprint.statusOption.active")
+							: t("issues.sprint.statusOption.planned")
+					}
 					dates={sprintDates(sprint)}
 					issues={sprintIssues}
 					expanded={isExpanded(sprint.id)}
@@ -427,12 +433,12 @@ export default function BacklogView({
 								href={sprintBoardUrl(projectKey, sprint)}
 								class="inline-flex items-center text-sm text-accent underline min-h-[2rem] max-sm:min-h-[44px]"
 							>
-								Open board
+								{t("issues.sprint.openBoard")}
 							</a>
 							<CopyButton
 								text={window.location.origin + sprintBoardUrl(projectKey, sprint)}
-								label={`Copy link to sprint ${sprint.name}`}
-								idleText="Copy link"
+								label={t("issues.sprint.copyLinkLabel", { sprint: sprint.name })}
+								idleText={t("common.copyLink")}
 							/>
 						</>
 					}
@@ -442,7 +448,7 @@ export default function BacklogView({
 						sortBy={sortBy}
 						sortDir={sortDir}
 						onSort={onSort}
-						emptyText="No issues in this sprint"
+						emptyText={t("issues.backlog.emptySprint")}
 						reorder={reorder}
 						{...edit}
 					/>
@@ -451,7 +457,7 @@ export default function BacklogView({
 
 			<BacklogSection
 				sectionId="backlog"
-				title="Backlog"
+				title={t("issues.backlog.title")}
 				issues={backlog}
 				expanded={isExpanded("backlog")}
 				onToggle={() => toggle("backlog")}
@@ -461,7 +467,7 @@ export default function BacklogView({
 					sortBy={sortBy}
 					sortDir={sortDir}
 					onSort={onSort}
-					emptyText="No issues in the backlog"
+					emptyText={t("issues.backlog.empty")}
 					reorder={reorder}
 					{...edit}
 				/>

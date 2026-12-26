@@ -5,58 +5,51 @@ import { PageHeader } from '../islands/ui/PageHeader';
 // the work; see the industry research cited in the PR). Purely static content, so no
 // workspaceSlug/API calls needed.
 import Base from '../layouts/Base.astro';
+import { type MessageKey, t } from '../i18n';
 
-const sections = [
-  {
-    term: 'Project',
-    body: "A named body of work (e.g. “Website Redesign”). Every issue lives inside a project.",
-  },
-  {
-    term: 'Issue',
-    body: 'A single piece of work — a bug to fix, a feature to build, a task to do. The basic unit everything else is organised around.',
-  },
-  {
-    term: 'Status',
-    body: 'Where an issue is in its life: Backlog (not started) → Todo (ready to start) → In Progress (being worked on) → In Review (done, being checked) → Done.',
-  },
-  {
-    term: 'Sprint',
-    body: 'A fixed time window (often 1–2 weeks) used to plan and track a batch of issues together.',
-  },
-  {
-    term: 'Epic',
-    body: 'A large body of work broken down into several smaller, related issues.',
-  },
-  {
-    term: 'Priority',
-    body: 'How urgent an issue is: Urgent, High, Medium, Low, or None.',
-  },
-  {
-    term: 'Groups',
-    body: 'Teams of members that share the same project access permissions.',
-  },
-  {
-    term: 'Tokens',
-    body: 'API keys that let external tools or AI agents act on your behalf.',
-  },
-  {
-    term: 'Comments',
-    body: 'Discussion and updates attached to an issue — including the completion report an agent or teammate leaves when their work is ready to check.',
-  },
+const sections: Array<{ labelKey: MessageKey; bodyKey: MessageKey }> = [
+  { labelKey: 'help.term.project.label', bodyKey: 'help.term.project.definition' },
+  { labelKey: 'help.term.issue.label', bodyKey: 'help.term.issue.definition' },
+  { labelKey: 'help.term.status.label', bodyKey: 'help.term.status.definition' },
+  { labelKey: 'help.term.sprint.label', bodyKey: 'help.term.sprint.definition' },
+  { labelKey: 'help.term.epic.label', bodyKey: 'help.term.epic.definition' },
+  { labelKey: 'help.term.priority.label', bodyKey: 'help.term.priority.definition' },
+  { labelKey: 'help.term.groups.label', bodyKey: 'help.term.groups.definition' },
+  { labelKey: 'help.term.tokens.label', bodyKey: 'help.term.tokens.definition' },
+  { labelKey: 'help.term.comments.label', bodyKey: 'help.term.comments.definition' },
+];
+
+const workflowSteps: MessageKey[] = [
+  'help.workflow.step1',
+  'help.workflow.step2',
+  'help.workflow.step3',
+  'help.workflow.step4',
+  'help.workflow.step5',
 ];
 ---
-<Base title="Help — Projektor">
+<Base titleKey="pages.help.title">
   <div class="page-container" style="max-width: 42rem;">
-    <PageHeader title="Help" description="A quick reference for the terms used around Projektor — useful if you're new to this kind of team-planning tool." />
+    <PageHeader titleKey="help.heading" descriptionKey="help.description" />
 
     <section style="margin-bottom: 2rem;">
-      <h2 class="section-title" style="margin: 0 0 0.75rem;">Key concepts</h2>
+      <h2 class="section-title" style="margin: 0 0 0.75rem;" data-i18n="help.keyConcepts">
+        {t('help.keyConcepts')}
+      </h2>
       <dl style="margin: 0; display: grid; gap: 1rem;">
-        {sections.map((s) => (
+        {sections.map((section) => (
           <div>
-            <dt style="font-weight: 600; color: var(--text-strong);">{s.term}</dt>
-            <dd class="text-sm" style="margin: 0.25rem 0 0; color: var(--text); line-height: 1.5;">
-              {s.body}
+            <dt
+              style="font-weight: 600; color: var(--text-strong);"
+              data-i18n={section.labelKey}
+            >
+              {t(section.labelKey)}
+            </dt>
+            <dd
+              class="text-sm"
+              style="margin: 0.25rem 0 0; color: var(--text); line-height: 1.5;"
+              data-i18n={section.bodyKey}
+            >
+              {t(section.bodyKey)}
             </dd>
           </div>
         ))}
@@ -64,23 +57,31 @@ const sections = [
     </section>
 
     <section style="margin-bottom: 2rem;">
-      <h2 class="section-title" style="margin: 0 0 0.75rem;">Quick capture</h2>
+      <h2 class="section-title" style="margin: 0 0 0.75rem;" data-i18n="quickCapture.label">
+        {t('quickCapture.label')}
+      </h2>
       <p class="text-sm" style="margin: 0; color: var(--text); line-height: 1.5;">
-        To save a thought without leaving the page, use the <strong>Quick capture</strong> button in
-        the top bar, or press <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd> (<kbd>Option</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd>
-        on a Mac). Type a title and press <kbd>Enter</kbd>. The shortcut does nothing while you are
-        typing in a field or editor.
+        <span data-i18n="help.quickCapture.beforeButton">{t('help.quickCapture.beforeButton')}</span>{' '}
+        <strong data-i18n="quickCapture.label">{t('quickCapture.label')}</strong>{' '}
+        <span data-i18n="help.quickCapture.afterButton">{t('help.quickCapture.afterButton')}</span>{' '}
+        <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd>{' '}
+        (<kbd>Option</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd>{' '}
+        <span data-i18n="help.quickCapture.afterMacShortcut">{t('help.quickCapture.afterMacShortcut')}</span>{' '}
+        <kbd>Enter</kbd><span data-i18n="help.quickCapture.afterEnter">{t('help.quickCapture.afterEnter')}</span>
       </p>
     </section>
 
     <section>
-      <h2 class="section-title" style="margin: 0 0 0.75rem;">Typical workflow</h2>
-      <ol class="text-sm" style="margin: 0; padding-left: 1.25rem; color: var(--text); line-height: 1.7;">
-        <li>Someone creates an issue describing work to do.</li>
-        <li>Issues are triaged and moved out of the Backlog once they're ready to start.</li>
-        <li>Someone — or an AI agent — picks it up and works on it (In Progress).</li>
-        <li>When the work's done, it moves to In Review for a check.</li>
-        <li>Once accepted, it's marked Done.</li>
+      <h2 class="section-title" style="margin: 0 0 0.75rem;" data-i18n="help.workflow">
+        {t('help.workflow')}
+      </h2>
+      <ol
+        class="text-sm"
+        style="margin: 0; padding-left: 1.25rem; color: var(--text); line-height: 1.7;"
+      >
+        {workflowSteps.map((key) => (
+          <li data-i18n={key}>{t(key)}</li>
+        ))}
       </ol>
     </section>
   </div>

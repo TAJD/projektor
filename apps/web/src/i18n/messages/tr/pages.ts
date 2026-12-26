@@ -1,0 +1,56 @@
+import type { PagesKey } from "../en/pages";
+
+export const pages = {
+	"pages.auditLog.description":
+		"Bu çalışma alanında erişimi kimin değiştirdiği, en yeniden eskiye.",
+	"pages.auditLog.heading": "Denetim günlüğü",
+	"pages.auditLog.title": "Denetim günlüğü — {brand}",
+	"pages.connectAgent.apiTokens.description":
+		"Yukarıdaki bağlayıcı oturum açma akışını kullanamayan ajanlar ve betikler için paylaşılan çalışma alanı token'ları.",
+	"pages.connectAgent.apiTokens.heading": "API token'ları — yalnızca yöneticiler",
+	"pages.connectAgent.connectedApplications.description":
+		"Bu çalışma alanına sizin adınıza erişmesi için yetkilendirdiğiniz uygulamalar. Yalnızca sizinkiler — diğer üyeler kendilerinkini yönetir. Çalışma alanının izin verdiği süreden daha uzun süre web uygulamasında oturum açmazsanız çalışmayı durdururlar.",
+	"pages.connectAgent.connectedApplications.heading": "Bağlı uygulamalar",
+	"pages.connectAgent.description":
+		"Her çalışma alanı üyesi kendi ajanını bağlayabilir — erişim otomatik olarak rolünüz ve grup izinlerinizle sınırlandırılır.",
+	"pages.connectAgent.heading": "Ajan Bağla",
+	"pages.connectAgent.title": "Ajan Bağla — {brand}",
+	"pages.epics.heading": "Epikler",
+	"pages.epics.title": "Epikler — {brand}",
+	"pages.feedback.title": "Geri bildirim — {brand}",
+	"pages.feedbackSource.title": "Geri bildirim kaynağı — {brand}",
+	"pages.groups.description":
+		"Gruplar, üyelere projelere erişim verir. Hiçbir grupta olmayan bir üye, bir yönetici onu bir projeye erişim veren bir gruba ekleyene kadar hiçbir şey görmez.",
+	"pages.groups.heading": "Gruplar",
+	"pages.groups.title": "Gruplar — {brand}",
+	"pages.help.title": "Yardım — {brand}",
+	"pages.home.heading": "Projeler",
+	"pages.home.title": "{brand}",
+	"pages.issue.title": "İş — {brand}",
+	"pages.issueTitle": "{ref} - {title}",
+	"pages.issues.heading": "İşler",
+	"pages.issues.title": "İşler — {brand}",
+	"pages.meta.description": "{brand} — insanlar ve ajanlar için proje yönetimi.",
+	"pages.metrics.title": "Metrikler — {brand}",
+	"pages.myIssues.heading": "İşlerim",
+	"pages.myIssues.title": "İşlerim — {brand}",
+	"pages.projectTitle": "{page} — {project}",
+	"pages.projects.title": "Proje — {brand}",
+	"pages.resources.description":
+		"Bu dağıtımın kullandığı Cloudflare kaynakları; her biri Ücretsiz plan limiti ve uygulamanın ölçebildiği güncel kullanım ile birlikte. Worker'ın göremediği kullanım tahmin edilmek yerine öyle etiketlenir.",
+	"pages.resources.heading": "Kaynak limitleri",
+	"pages.resources.title": "Kaynak limitleri — {brand}",
+	"pages.sprints.title": "Sprint'ler — {brand}",
+	"pages.tabs.epics": "Epikler",
+	"pages.tabs.feedback": "Geri bildirim",
+	"pages.tabs.issues": "İşler",
+	"pages.tabs.metrics": "Metrikler",
+	"pages.tabs.more": "Daha fazla",
+	"pages.tabs.moreAriaLabel": "Diğer proje bölümleri",
+	"pages.tabs.overview": "Genel bakış",
+	"pages.tabs.sectionsAriaLabel": "Proje bölümleri",
+	"pages.tabs.sprints": "Sprint'ler",
+	"pages.tabs.wiki": "Wiki",
+	"pages.wiki.title": "Wiki — {brand}",
+	"pages.wikiTitle": "{title} — {brand} Wiki",
+} satisfies Partial<Record<PagesKey, string>>;

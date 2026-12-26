@@ -4,6 +4,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/preact";
 import { render as preactRender } from "preact";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { renderUiError } from "../i18n";
 import { __resetProjectStoreForTests, URL_CANONICALISED } from "../lib/project-context";
 import ProjectNav from "./ProjectNav";
 
@@ -94,7 +95,7 @@ describe("ProjectNav", () => {
 		const { ensureProjectResolved, projectError } = await import("../lib/project-context");
 		mockFetchProject(PROJECT);
 		await ensureProjectResolved(undefined, "gone", undefined, false);
-		expect(projectError.value).toBe("Project not found");
+		expect(renderUiError(projectError.value)).toBe("Project not found");
 		window.history.pushState({}, "", "/sprints?projectId=p1");
 		render(<ProjectNav />);
 		expect(screen.queryByRole("alert")).toBeNull();

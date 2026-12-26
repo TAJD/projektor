@@ -1,4 +1,5 @@
 import { useState } from "preact/hooks";
+import { messageRef, renderUiError, t, type UiError } from "../../i18n";
 import { apiFetch } from "../../utils/api-client";
 import type { Page } from "../../utils/paginate";
 import { Button } from "../ui/Button";
@@ -15,12 +16,6 @@ interface Props {
 	onChanged: (patch: SprintPatch & { status?: SprintRecord["status"] }) => void | Promise<void>;
 	onCompleted: (summary: CompletionSummary) => void;
 	onDeleted: () => void | Promise<void>;
-}
-
-function deleteWarning(count: number): string {
-	if (count === 0) return "No issues are in this sprint.";
-	const what = count === 1 ? "1 issue will leave" : `${count} issues will leave`;
-	return `${what} this sprint. The ${count === 1 ? "issue itself is" : "issues themselves are"} kept.`;
 }
 
 function useStatusChange({ sprint, workspaceSlug, onChanged, onCompleted }: Props) {
@@ -61,7 +56,7 @@ function useSprintDelete({ sprint, workspaceSlug, onDeleted }: Props) {
 	const [open, setOpen] = useState(false);
 	const [count, setCount] = useState<number | null>(null);
 	const [busy, setBusy] = useState(false);
-	const [error, setError] = useState<string | null>(null);
+	const [error, setError] = useState<UiError | null>(null);
 
 	async function ask() {
 		setOpen(true);
@@ -74,7 +69,7 @@ function useSprintDelete({ sprint, workspaceSlug, onDeleted }: Props) {
 			);
 			setCount(page.total);
 		} catch {
-			setError("Couldn't count the issues in this sprint. Close this and try again.");
+			setError(messageRef("planning.sprints.delete.countError"));
 		}
 	}
 
@@ -106,28 +101,32 @@ export function SprintActions(props: Readonly<Props>) {
 		<>
 			{sprint.status === "planned" && (
 				<Button variant="outline" disabled={status.busy} onClick={() => status.setStatus("active")}>
-					Start sprint
+					{t("planning.sprints.start")}
 				</Button>
 			)}
 			{sprint.status === "active" && (
 				<Button variant="outline" onClick={() => status.ask(true)}>
-					Complete sprint
+					{t("planning.sprints.complete")}
 				</Button>
 			)}
 			{sprint.status === "completed" && (
 				<Button variant="outline" disabled={status.busy} onClick={() => status.setStatus("active")}>
-					Reopen sprint
+					{t("planning.sprints.reopen")}
 				</Button>
 			)}
 			<Button
 				variant="outline"
-				aria-label={`Edit sprint ${sprint.name}`}
+				aria-label={t("planning.sprints.editLabel", { name: sprint.name })}
 				onClick={() => setEditing(true)}
 			>
-				Edit
+				{t("common.edit")}
 			</Button>
-			<Button variant="danger" aria-label={`Delete sprint ${sprint.name}`} onClick={del.ask}>
-				Delete
+			<Button
+				variant="danger"
+				aria-label={t("planning.sprints.deleteLabel", { name: sprint.name })}
+				onClick={del.ask}
+			>
+				{t("common.delete")}
 			</Button>
 			{status.error && !status.confirming && (
 				<FormError class="w-full m-0">{status.error}</FormError>
@@ -143,32 +142,42 @@ export function SprintActions(props: Readonly<Props>) {
 			)}
 			<ConfirmDialog
 				open={status.confirming}
-				title="Mark complete?"
-				confirmLabel={status.busy ? "…" : "Yes, complete"}
+				title={t("planning.sprints.completeTitle")}
+				confirmLabel={status.busy ? "…" : t("planning.sprints.completeConfirm")}
 				busy={status.busy}
 				tone="primary"
 				onConfirm={() => status.setStatus("completed")}
 				onCancel={() => status.ask(false)}
 			>
-				<span class="[overflow-wrap:anywhere]">Complete “{sprint.name}”?</span>
+				<span class="[overflow-wrap:anywhere]">
+					{t("planning.sprints.completePrompt", { name: sprint.name })}
+				</span>
 				{status.error && <FormError class="mt-2">{status.error}</FormError>}
 			</ConfirmDialog>
 			<ConfirmDialog
 				open={del.open}
-				title="Delete sprint?"
-				confirmLabel={del.busy ? "Deleting…" : "Delete sprint"}
+				title={t("planning.sprints.delete.title")}
+				confirmLabel={
+					del.busy ? t("planning.sprints.delete.deleting") : t("planning.sprints.delete.confirm")
+				}
 				busy={del.busy}
 				confirmDisabled={del.count === null}
 				onConfirm={del.confirm}
 				onCancel={del.cancel}
 			>
-				<p class="m-0 mb-2 [overflow-wrap:anywhere]">Delete “{sprint.name}”?</p>
+				<p class="m-0 mb-2 [overflow-wrap:anywhere]">
+					{t("planning.sprints.delete.prompt", { name: sprint.name })}
+				</p>
 				{del.count === null ? (
-					!del.error && <p class="m-0">Counting issues…</p>
+					!del.error && <p class="m-0">{t("planning.sprints.delete.counting")}</p>
 				) : (
-					<p class="m-0">{deleteWarning(del.count)} This can't be undone.</p>
+					<p class="m-0">
+						{del.count === 0
+							? t("planning.sprints.delete.none")
+							: t("planning.sprints.delete.issues", { count: del.count })}
+					</p>
 				)}
-				{del.error && <FormError class="mt-2">{del.error}</FormError>}
+				{del.error && <FormError class="mt-2">{renderUiError(del.error)}</FormError>}
 			</ConfirmDialog>
 		</>
 	);

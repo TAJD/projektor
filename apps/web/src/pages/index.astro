@@ -5,9 +5,9 @@ import ProjectList from '../islands/ProjectList';
 
 const workspaceSlug = import.meta.env.PUBLIC_WORKSPACE_SLUG as string | undefined;
 ---
-<Base title="Projektor">
+<Base titleKey="pages.home.title">
   <div class="page-container">
-    <PageHeader title="Projects" />
+    <PageHeader titleKey="pages.home.heading" />
     <ProjectList client:load workspaceSlug={workspaceSlug} />
   </div>
 </Base>

@@ -1,5 +1,8 @@
 import { fireEvent, render, screen } from "@testing-library/preact";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { setLocale } from "../i18n/client";
+import { resetLocalesForTests } from "../i18n/locales";
+import { resetI18nForTests } from "../i18n/runtime";
 import ConnectAgentGuide from "./ConnectAgentGuide";
 
 const MCP_URL = "https://projektor.example.workers.dev/mcp/w1";
@@ -345,5 +348,48 @@ describe("ConnectAgentGuide", () => {
 		vi.useRealTimers();
 		expect(await screen.findByText(MCP_URL_2)).toBeTruthy();
 		expect(screen.getByRole("button", { name: "Copy server URL" }).textContent).toBe("Copy");
+	});
+});
+
+describe("ConnectAgentGuide — language changes", () => {
+	afterEach(() => {
+		localStorage.clear();
+		resetLocalesForTests();
+		resetI18nForTests();
+		document.documentElement.removeAttribute("lang");
+	});
+
+	it("localizes the picker and guide, then updates in place", async () => {
+		await setLocale("tr");
+		stubFetch();
+		render(<ConnectAgentGuide workspaceSlug="my-ws" />);
+
+		expect(screen.getByText("Hangi istemciyi kullanıyorsunuz?")).toBeTruthy();
+		expect(screen.getByText("ChatGPT ve Codex")).toBeTruthy();
+		fireEvent.click(screen.getByRole("radio", { name: "Claude uygulaması" }));
+		expect(await screen.findByRole("heading", { name: "Claude uygulaması" })).toBeTruthy();
+		await screen.findByText(MCP_URL);
+		expect(screen.getByText("Doğrulandı")).toBeTruthy();
+		expect(screen.getByText("Sunucu URL'si")).toBeTruthy();
+		expect(screen.getByRole("button", { name: "Sunucu URL'sini kopyala" })).toBeTruthy();
+		expect(screen.getByText(/Settings → Connectors yolunu açın/)).toBeTruthy();
+
+		await setLocale("en");
+		expect(await screen.findByRole("heading", { name: "Claude app" })).toBeTruthy();
+		expect(screen.getByRole("button", { name: "Copy server URL" })).toBeTruthy();
+		expect(screen.getByText(/Open Settings → Connectors/)).toBeTruthy();
+	});
+
+	it("localizes the DCR note and sign-in labels for other clients", async () => {
+		await setLocale("tr");
+		stubFetch();
+		render(<ConnectAgentGuide workspaceSlug="my-ws" />);
+
+		fireEvent.click(screen.getByRole("radio", { name: "Diğer / özel" }));
+		await screen.findByText(MCP_URL);
+		expect(screen.getByText(/Projektor, bir istemcinin sunucuya kendini kaydedip/)).toBeTruthy();
+		expect(screen.getByText("Oturum açma yöntemi")).toBeTruthy();
+		expect(screen.getByRole("radio", { name: "API token'ı" })).toBeTruthy();
+		expect(screen.getByRole("button", { name: "Sunucu URL'sini kopyala" })).toBeTruthy();
 	});
 });

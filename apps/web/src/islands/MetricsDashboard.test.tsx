@@ -4,6 +4,7 @@
 // /api/projects/:id/flow-metrics via raw fetch + buildHeaders. loading starts as true.
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/preact";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { renderUiError } from "../i18n";
 import {
 	__resetProjectStoreForTests,
 	currentProject,
@@ -276,7 +277,7 @@ describe("MetricsDashboard", () => {
 		mockFetchMetrics(FULL_METRICS);
 		render(<MetricsDashboard />);
 		expect((await screen.findByRole("alert")).textContent).toBe("Project not found");
-		expect(projectError.value).toBe("Project not found");
+		expect(renderUiError(projectError.value)).toBe("Project not found");
 	});
 
 	it("shows the Code hotspots section when scoped to one project", async () => {

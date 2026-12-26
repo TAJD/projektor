@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
+import { formatNumber, messageRef, renderUiError, t, type UiError } from "../i18n";
 import {
 	ensureProjectResolved,
 	resolvedProjectError,
@@ -50,7 +51,11 @@ function statusBadge(status: Sprint["status"]) {
 			class="border border-current font-semibold capitalize"
 			style={{ background: s.bg, color: s.color }}
 		>
-			{status}
+			{status === "planned"
+				? t("planning.sprints.status.planned")
+				: status === "active"
+					? t("planning.sprints.status.active")
+					: t("planning.sprints.status.completed")}
 		</Badge>
 	);
 }
@@ -72,7 +77,7 @@ function completedSprintsOf(sprints: readonly Sprint[]): Sprint[] {
 }
 
 function sprintCountLabel(n: number): string {
-	return `${n} sprint${n !== 1 ? "s" : ""}`;
+	return t("planning.sprints.count", { count: n });
 }
 
 function shouldShowVelocity(completedCount: number, velocityLoading: boolean): boolean {
@@ -86,11 +91,11 @@ function VelocityChart({ data, loading }: { data: SprintVelocity[]; loading: boo
 
 	return (
 		<div class="mt-8 p-5 bg-surface border border-border rounded-lg">
-			<h2 class="section-title m-0 mb-4">Velocity</h2>
+			<h2 class="section-title m-0 mb-4">{t("planning.velocity.title")}</h2>
 			{loading ? (
-				<Loading text="Loading velocity…" class="text-sm text-text-muted m-0" />
+				<Loading text={t("planning.velocity.loading")} class="text-sm text-text-muted m-0" />
 			) : data.length === 0 ? (
-				<EmptyState compact title="No completed sprints yet" />
+				<EmptyState compact title={t("planning.velocity.empty")} />
 			) : (
 				<div>
 					<div class="flex items-end gap-2 h-[148px]">
@@ -103,9 +108,9 @@ function VelocityChart({ data, loading }: { data: SprintVelocity[]; loading: boo
 									class="flex-1 flex flex-col items-center justify-end min-w-0 h-[148px]"
 								>
 									<div class="text-xs font-semibold text-text-base mb-1">
-										{pointsCompleted}
+										{formatNumber(pointsCompleted)}
 										{pointsTotal > 0 && pointsCompleted !== pointsTotal && (
-											<span class="font-normal text-text-muted">/{pointsTotal}</span>
+											<span class="font-normal text-text-muted">/{formatNumber(pointsTotal)}</span>
 										)}
 									</div>
 									<div
@@ -129,11 +134,11 @@ function VelocityChart({ data, loading }: { data: SprintVelocity[]; loading: boo
 					<div class="mt-3 flex gap-4 text-xs text-text-muted">
 						<span class="inline-flex items-center gap-1">
 							<span class="inline-block w-3 h-2 rounded-xs bg-status-done opacity-80" />
-							Completed SP
+							{t("planning.velocity.completedSp")}
 						</span>
 						<span class="inline-flex items-center gap-1">
 							<span class="inline-block w-3 h-2 rounded-xs bg-velocity-bar-bg" />
-							Total SP
+							{t("planning.velocity.totalSp")}
 						</span>
 					</div>
 				</div>
@@ -142,13 +147,11 @@ function VelocityChart({ data, loading }: { data: SprintVelocity[]; loading: boo
 	);
 }
 
-const SPRINTS_LOAD_ERROR = "Couldn't load sprints. Try again.";
-
 function useSprintData(workspaceSlug: string | undefined) {
 	const [project, setProject] = useState<Project | null>(null);
 	const [sprints, setSprints] = useState<Sprint[]>([]);
 	const [loading, setLoading] = useState(true);
-	const [fetchError, setFetchError] = useState<string | null>(null);
+	const [fetchError, setFetchError] = useState<UiError | null>(null);
 
 	useEffect(() => {
 		ensureProjectResolved(workspaceSlug);
@@ -177,7 +180,9 @@ function useSprintData(workspaceSlug: string | undefined) {
 				setProject(proj);
 				setSprints(Array.isArray(sprintData?.items) ? sprintData.items : []);
 			} catch {
-				if (ticket === requestRef.current) setFetchError(SPRINTS_LOAD_ERROR);
+				if (ticket === requestRef.current) {
+					setFetchError(messageRef("planning.sprints.loadError"));
+				}
 			} finally {
 				if (ticket === requestRef.current) setLoading(false);
 			}
@@ -272,11 +277,11 @@ function SprintManagerContent({
 	return (
 		<div>
 			<PageHeader
-				title="Sprints"
+				title={t("pages.tabs.sprints")}
 				breadcrumb={[
-					{ label: "Projects", href: "/" },
+					{ label: t("pages.home.heading"), href: "/" },
 					{ label: project.name, href: "/projects/view" },
-					{ label: "Sprints" },
+					{ label: t("pages.tabs.sprints") },
 				]}
 				keyBadge={
 					<Badge class="font-mono bg-surface border border-border text-text-muted">
@@ -294,7 +299,7 @@ function SprintManagerContent({
 				<p class="m-0 text-sm text-text-muted">{sprintCountLabel(sprints.length)}</p>
 				{canWrite && (
 					<Button variant="primary" onClick={() => setCreating(true)}>
-						<PlusIcon className="h-4 w-4" aria-hidden="true" /> New sprint
+						<PlusIcon className="h-4 w-4" aria-hidden="true" /> {t("planning.sprints.new")}
 					</Button>
 				)}
 			</div>
@@ -332,8 +337,8 @@ export default function SprintManager({ workspaceSlug }: Props) {
 	const canWrite = useCanWriteProject(projectId, workspaceSlug);
 
 	if (redirecting) return null;
-	if (error) return <FormError>{error}</FormError>;
-	if (loading || !project) return <Loading text="Loading sprints…" />;
+	if (error) return <FormError>{renderUiError(error)}</FormError>;
+	if (loading || !project) return <Loading text={t("planning.sprints.loading")} />;
 
 	return (
 		<SprintManagerContent
@@ -365,10 +370,14 @@ function ActiveSprintNotice({ sprints, projectKey }: { sprints: Sprint[]; projec
 	return (
 		<div role="status" class={ACTIVE_SPRINT_NOTICE_CLASS}>
 			{active.length === 1 ? (
-				<>Sprint {link(active[0])} is currently active.</>
+				<>
+					{t("planning.sprints.activeNoticeBefore")}
+					{link(active[0])}
+					{t("planning.sprints.activeNoticeAfter")}
+				</>
 			) : (
 				<>
-					{active.length} sprints are currently active:
+					{t("planning.sprints.activeNoticeMany", { count: active.length })}
 					<ul>
 						{active.map((s) => (
 							<li key={s.id}>{link(s)}</li>
@@ -389,10 +398,10 @@ function SprintDates({
 	if (!startDate && !endDate) return null;
 	return (
 		<p class="text-ui text-text-muted mb-2" data-testid="sprint-dates">
-			{startDate ? formatDate(startDate) : "No start date"}
+			{startDate ? formatDate(startDate) : t("planning.sprints.noStartDate")}
 			<span aria-hidden="true"> → </span>
-			<span class="sr-only"> to </span>
-			{endDate ? formatDate(endDate) : "no end date"}
+			<span class="sr-only"> {t("planning.sprints.dateRangeTo")} </span>
+			{endDate ? formatDate(endDate) : t("planning.sprints.noEndDate")}
 		</p>
 	);
 }
@@ -434,12 +443,13 @@ function SprintRow({
 			<SprintDates startDate={sprint.startDate} endDate={sprint.endDate} />
 			<div class="flex gap-2 items-center flex-wrap">
 				<Button as="a" href={sprintBoardUrl(projectKey, sprint)} variant="outline">
-					View issues <ArrowRightIcon className="h-4 w-4" aria-hidden="true" />
+					{t("planning.sprints.viewIssues")}{" "}
+					<ArrowRightIcon className="h-4 w-4" aria-hidden="true" />
 				</Button>
 				<CopyButton
 					text={`${window.location.origin}${sprintBoardUrl(projectKey, sprint)}`}
-					label={`Copy link to sprint ${sprint.name}`}
-					idleText="Copy link"
+					label={t("planning.sprints.copyLinkLabel", { sprint: sprint.name })}
+					idleText={t("common.copyLink")}
 				/>
 				{canWrite && (
 					<SprintActions
@@ -459,8 +469,8 @@ function SprintList({ sprints, ...row }: SprintListProps) {
 	if (sprints.length === 0) {
 		return (
 			<EmptyState
-				title="No sprints yet."
-				description="Create a sprint to organise issues into time-boxed iterations."
+				title={t("planning.sprints.empty")}
+				description={t("planning.sprints.emptyDescription")}
 			/>
 		);
 	}

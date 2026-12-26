@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import { LockClosedIcon } from "./ui/icons";
 // PROJ-315: shared empty-state shown when a non-admin caller has no project
 // access yet. Rendered by ProjectList, IssueList, and WikiPage in place of their
@@ -17,11 +18,8 @@ export default function AccessPending() {
 			>
 				<LockClosedIcon className="h-6 w-6" aria-hidden="true" />
 			</div>
-			<h2 class="section-title m-0">Access pending</h2>
-			<p class="m-0 text-sm text-text-muted">
-				You’re not a member of any project group yet. Once a workspace admin adds you to a group,
-				the projects, issues, and wiki pages you can access will appear here.
-			</p>
+			<h2 class="section-title m-0">{t("ui.accessPending")}</h2>
+			<p class="m-0 text-sm text-text-muted">{t("ui.accessPendingBody")}</p>
 		</div>
 	);
 }

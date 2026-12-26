@@ -4,7 +4,10 @@
 // "owner". Clicking the group name in the table opens the editor; the name input
 // is seeded from the fetched detail.
 import { fireEvent, render, screen } from "@testing-library/preact";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { setLocale } from "../i18n/client";
+import { resetLocalesForTests } from "../i18n/locales";
+import { resetI18nForTests } from "../i18n/runtime";
 import GroupManager from "./GroupManager";
 
 const GROUP = {
@@ -237,5 +240,96 @@ describe("GroupManager — delegated project creation", () => {
 			(await screen.findAllByRole("button", { name: "Grant project creation for Mo Member" }))
 				.length
 		).toBeGreaterThan(0);
+	});
+});
+
+describe("GroupManager — localized action errors", () => {
+	beforeEach(() => {
+		localStorage.clear();
+		resetLocalesForTests();
+		resetI18nForTests();
+	});
+
+	afterEach(() => {
+		localStorage.clear();
+		resetLocalesForTests();
+		resetI18nForTests();
+		document.documentElement.removeAttribute("lang");
+		vi.unstubAllGlobals();
+	});
+
+	it("re-translates a group creation error kept in the open form", async () => {
+		vi.stubGlobal(
+			"fetch",
+			vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+				const u = String(url);
+				const json = (body: unknown, status = 200) =>
+					Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(body) });
+				if (u.endsWith("/groups") && init?.method === "POST") {
+					return json({ error: "Forbidden" }, 403);
+				}
+				if (u.includes("/member-groups")) return json([]);
+				if (u.includes("/groups")) return json([GROUP]);
+				if (u.includes("/api/projects")) return json([]);
+				return json({ currentUserRole: "admin", members: [REGULAR_MEMBER] });
+			})
+		);
+
+		render(<GroupManager workspaceSlug="my-ws" />);
+		await screen.findAllByText("Engineering");
+		fireEvent.input(screen.getByLabelText("New group name"), {
+			target: { value: "Platform" },
+		});
+		fireEvent.click(screen.getByRole("button", { name: "Create group" }));
+		expect(await screen.findByText("Only admins can create groups.")).toBeTruthy();
+
+		await setLocale("tr");
+		expect(await screen.findByText("Yalnızca yöneticiler grup oluşturabilir.")).toBeTruthy();
+		expect(screen.queryByText("Only admins can create groups.")).toBeNull();
+		expect(screen.getByDisplayValue("Platform")).toBeTruthy();
+	});
+
+	it("re-translates a refused project-creation change", async () => {
+		vi.stubGlobal(
+			"fetch",
+			vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+				const u = String(url);
+				const json = (body: unknown, status = 200) =>
+					Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(body) });
+				if (u.includes("/permissions") && init?.method === "PATCH") {
+					return json({ error: "Forbidden" }, 403);
+				}
+				if (u.includes("/member-groups")) return json([{ userId: "u2", groups: [] }]);
+				if (u.includes("/groups")) return json([GROUP]);
+				if (u.includes("/api/projects")) return json([]);
+				return json({
+					currentUserRole: "admin",
+					members: [{ ...REGULAR_MEMBER, canCreateProjects: false }],
+				});
+			})
+		);
+
+		render(<GroupManager workspaceSlug="my-ws" />);
+		await screen.findAllByText("Engineering");
+		fireEvent.click(screen.getByRole("tab", { name: "Members" }));
+		const [grantButton] = await screen.findAllByRole("button", {
+			name: "Grant project creation for Mo Member",
+		});
+		fireEvent.click(grantButton);
+		expect(
+			await screen.findByText(
+				"Error: Only workspace owners and admins can change project creation."
+			)
+		).toBeTruthy();
+
+		await setLocale("tr");
+		expect(
+			await screen.findByText(
+				"Hata: Proje oluşturma iznini yalnızca çalışma alanı sahipleri ve yöneticileri değiştirebilir."
+			)
+		).toBeTruthy();
+		expect(
+			screen.queryByText("Error: Only workspace owners and admins can change project creation.")
+		).toBeNull();
 	});
 });

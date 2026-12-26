@@ -1,4 +1,5 @@
 import { useState } from "preact/hooks";
+import { renderUiError, t, type UiError } from "../../i18n";
 import { ApiError, apiFetch } from "../../utils/api-client";
 import { dateInputToUnix, unixToDateInput } from "../../utils/date-input";
 import { Button } from "../ui/Button";
@@ -9,7 +10,7 @@ import { FormError } from "../ui/FormError";
 import { Input } from "../ui/Input";
 import type { SprintRecord } from "./types";
 
-// Must match the message the API sends (apps/api/src/schemas/sprints.ts).
+// Matches what the API sends (apps/api/src/schemas/sprints.ts). Shown translated.
 const DATE_ORDER_MESSAGE = "End date can't be before the start date";
 
 export interface SprintFormValues {
@@ -71,14 +72,16 @@ export function SprintFormDialog(props: Props) {
 	const [initial] = useState(() => valuesOf(sprint));
 	const [values, setValues] = useState(initial);
 	const [saving, setSaving] = useState(false);
-	const [error, setError] = useState<string | null>(null);
+	const [error, setError] = useState<UiError | null>(null);
 	const [serverDateError, setServerDateError] = useState(false);
 
 	const datesChanged = values.start !== initial.start || values.end !== initial.end;
 	const badOrder =
 		datesChanged && values.start !== "" && values.end !== "" && values.end < values.start;
-	const dateError = badOrder || serverDateError ? DATE_ORDER_MESSAGE : undefined;
-	const title = sprint ? `Edit ${sprint.name}` : "New sprint";
+	const dateError = badOrder || serverDateError ? t("planning.sprints.dateOrderError") : undefined;
+	const title = sprint
+		? t("planning.sprints.editTitle", { name: sprint.name })
+		: t("planning.sprints.new");
 
 	function set(key: keyof SprintFormValues) {
 		return (e: Event) => {
@@ -129,33 +132,37 @@ export function SprintFormDialog(props: Props) {
 		<Dialog open onClose={close} ariaLabel={title}>
 			<h2 class="section-title m-0 mb-4 [overflow-wrap:anywhere]">{title}</h2>
 			<form onSubmit={submit}>
-				<Field label="Name" htmlFor="sprint-name" required>
+				<Field label={t("planning.sprints.field.name")} htmlFor="sprint-name" required>
 					<Input
 						id="sprint-name"
 						type="text"
-						placeholder="e.g. Sprint 1"
+						placeholder={t("planning.sprints.namePlaceholder")}
 						value={values.name}
 						onInput={set("name")}
 						required
 						maxLength={255}
 					/>
 				</Field>
-				<Field label="Goal (optional)" htmlFor="sprint-goal">
+				<Field label={t("planning.sprints.field.goal")} htmlFor="sprint-goal">
 					<Input
 						id="sprint-goal"
 						type="text"
-						placeholder="What do you want to achieve this sprint?"
+						placeholder={t("planning.sprints.goalPlaceholder")}
 						value={values.goal}
 						onInput={set("goal")}
 						maxLength={2000}
 					/>
 				</Field>
 				<div class="flex flex-col sm:flex-row sm:gap-4">
-					<Field label="Start date (optional)" htmlFor="sprint-start" class="sm:flex-1 min-w-0">
+					<Field
+						label={t("planning.sprints.field.startDate")}
+						htmlFor="sprint-start"
+						class="sm:flex-1 min-w-0"
+					>
 						<Input id="sprint-start" type="date" value={values.start} onInput={set("start")} />
 					</Field>
 					<Field
-						label="End date (optional)"
+						label={t("planning.sprints.field.endDate")}
 						htmlFor="sprint-end"
 						class="sm:flex-1 min-w-0"
 						error={dateError}
@@ -169,13 +176,19 @@ export function SprintFormDialog(props: Props) {
 						/>
 					</Field>
 				</div>
-				{error && <FormError class="m-0 mb-3">{error}</FormError>}
+				{error && <FormError class="m-0 mb-3">{renderUiError(error)}</FormError>}
 				<ButtonRow class="flex justify-end gap-2 mt-1">
 					<Button variant="outline" onClick={close} disabled={saving}>
-						Cancel
+						{t("common.cancel")}
 					</Button>
 					<Button type="submit" variant="primary" disabled={saving || !values.name.trim()}>
-						{sprint ? (saving ? "Saving…" : "Save") : saving ? "Creating…" : "Create sprint"}
+						{sprint
+							? saving
+								? t("common.saving")
+								: t("common.save")
+							: saving
+								? t("planning.sprints.create.creating")
+								: t("planning.sprints.create.submit")}
 					</Button>
 				</ButtonRow>
 			</form>

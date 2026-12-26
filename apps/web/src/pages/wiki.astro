@@ -5,7 +5,7 @@ import WikiPage from '../islands/WikiPage';
 
 const workspaceSlug = import.meta.env.PUBLIC_WORKSPACE_SLUG as string | undefined;
 ---
-<Base title="Wiki — Projektor">
-  <ProjectNav client:load workspaceSlug={workspaceSlug} pageLabel="Wiki" />
+<Base titleKey="pages.wiki.title">
+  <ProjectNav client:load workspaceSlug={workspaceSlug} pageLabelKey="pages.tabs.wiki" />
   <WikiPage client:load workspaceSlug={workspaceSlug} />
 </Base>

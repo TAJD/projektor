@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import { useIsWorkspaceAdmin } from "../utils/workspace-role";
 
 // The sidebar is static HTML shared by everyone, so the owner/admin-only link is an island.
@@ -12,7 +13,7 @@ export function AuditLogNavLink({
 				href="/settings/audit-log"
 				class={active ? "sidebar-link active" : "sidebar-link"}
 				aria-current={active ? "page" : undefined}
-				aria-label="Audit log"
+				aria-label={t("auditLog.nav")}
 			>
 				<svg
 					width="16"
@@ -27,7 +28,7 @@ export function AuditLogNavLink({
 				>
 					<path d="M12 6v6h4.5m4.5 0a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" />
 				</svg>
-				<span class="link-label">Audit log</span>
+				<span class="link-label">{t("auditLog.nav")}</span>
 			</a>
 		</span>
 	);

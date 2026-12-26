@@ -6,6 +6,7 @@
 		"dev": "astro dev",
 		"build": "astro build && node scripts/assert-sw.mjs && node scripts/assert-eager-chunks.mjs && node scripts/assert-css-prefixes.mjs && node scripts/gen-csp-headers.mjs",
 		"type-check": "astro check",
+		"check:i18n": "node scripts/check-i18n.mjs",
 		"test": "vitest run",
 		"test:coverage": "vitest run --coverage",
 		"test:e2e": "playwright test",

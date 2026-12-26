@@ -1,4 +1,5 @@
 import type { JSX } from "preact";
+import { t } from "../i18n";
 
 /**
  * Preset palette for project colours — distinct hues readable on light and dark
@@ -6,14 +7,54 @@ import type { JSX } from "preact";
  * are tinted; anything else renders untinted.
  */
 export const PROJECT_COLORS: Array<{ name: string; value: string }> = [
-	{ name: "Red", value: "#e5484d" },
-	{ name: "Orange", value: "#f76b15" },
-	{ name: "Amber", value: "#ffb224" },
-	{ name: "Green", value: "#46a758" },
-	{ name: "Teal", value: "#12a594" },
-	{ name: "Blue", value: "#0090ff" },
-	{ name: "Purple", value: "#8e4ec6" },
-	{ name: "Pink", value: "#d6409f" },
+	{
+		get name() {
+			return t("shared.color.red");
+		},
+		value: "#e5484d",
+	},
+	{
+		get name() {
+			return t("shared.color.orange");
+		},
+		value: "#f76b15",
+	},
+	{
+		get name() {
+			return t("shared.color.amber");
+		},
+		value: "#ffb224",
+	},
+	{
+		get name() {
+			return t("shared.color.green");
+		},
+		value: "#46a758",
+	},
+	{
+		get name() {
+			return t("shared.color.teal");
+		},
+		value: "#12a594",
+	},
+	{
+		get name() {
+			return t("shared.color.blue");
+		},
+		value: "#0090ff",
+	},
+	{
+		get name() {
+			return t("shared.color.purple");
+		},
+		value: "#8e4ec6",
+	},
+	{
+		get name() {
+			return t("shared.color.pink");
+		},
+		value: "#d6409f",
+	},
 ];
 
 const HEX_RE = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;

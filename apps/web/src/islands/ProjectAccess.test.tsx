@@ -1,6 +1,9 @@
 // ProjectAccess island — direct project grants managed by a project admin.
 import { fireEvent, render, screen, within } from "@testing-library/preact";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { setLocale } from "../i18n/client";
+import { resetLocalesForTests } from "../i18n/locales";
+import { resetI18nForTests } from "../i18n/runtime";
 import ProjectAccess from "./ProjectAccess";
 
 type GrantRole = "viewer" | "member" | "admin";
@@ -214,5 +217,27 @@ describe("ProjectAccess", () => {
 				calls.some((c) => c.method === "DELETE" && c.url.includes("/api/projects/p1/access/u1"))
 			).toBe(true)
 		);
+	});
+});
+
+describe("ProjectAccess — language changes", () => {
+	afterEach(() => {
+		localStorage.clear();
+		resetLocalesForTests();
+		resetI18nForTests();
+		document.documentElement.removeAttribute("lang");
+	});
+
+	it("updates its copy when the language changes in place", async () => {
+		mockFetch({ status: 403 });
+		render(<ProjectAccess projectId="p1" workspaceSlug="ws" />);
+		expect(await screen.findByText("Only project admins can manage access.")).toBeTruthy();
+
+		expect(await setLocale("tr")).toBe(true);
+		expect(
+			await screen.findByText("Erişimi yalnızca proje yöneticileri yönetebilir.")
+		).toBeTruthy();
+		expect(screen.getByText("Erişim")).toBeTruthy();
+		expect(screen.queryByText("Only project admins can manage access.")).toBeNull();
 	});
 });

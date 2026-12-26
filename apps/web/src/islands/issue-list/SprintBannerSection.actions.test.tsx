@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/preact";
 import { useState } from "preact/hooks";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { formatDate } from "../../lib/date";
 import { fakeSprintApi, makeSprint } from "../../test/sprint-api";
 import { stubLocation } from "../../test/stub-location";
 import type { BacklogSprint } from "../board-utils";
@@ -47,7 +48,7 @@ describe("SprintBannerSection actions", () => {
 		fireEvent.click(await button("Save"));
 		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
-		const day = (d: number) => new Date(2026, 11, d).toLocaleDateString();
+		const day = (d: number) => formatDate(new Date(2026, 11, d).getTime() / 1000);
 		expect(screen.getByText(`${day(30)} – ${day(31)}`)).toBeTruthy();
 	});
 

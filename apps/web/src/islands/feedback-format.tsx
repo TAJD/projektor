@@ -1,10 +1,17 @@
+import { t } from "../i18n";
 import { formatDateTime } from "../lib/date";
 import { Badge } from "./ui/Badge";
 
 export const STATUS_LABELS: Record<string, string> = {
-	new: "New",
-	reviewed: "Reviewed",
-	actioned: "Actioned",
+	get new() {
+		return t("feedback.itemStatus.new");
+	},
+	get reviewed() {
+		return t("feedback.itemStatus.reviewed");
+	},
+	get actioned() {
+		return t("feedback.itemStatus.actioned");
+	},
 };
 
 export function ratingDisplay(rating: number | null, scale: string | null): string {
@@ -15,9 +22,11 @@ export function ratingDisplay(rating: number | null, scale: string | null): stri
 }
 
 export function ratingLabel(rating: number | null, scale: string | null): string {
-	if (rating === null) return "No rating";
-	if (scale === "thumbs") return rating > 0 ? "Thumbs up" : "Thumbs down";
-	return `${rating} out of 5 stars`;
+	if (rating === null) return t("feedback.rating.none");
+	if (scale === "thumbs") {
+		return rating > 0 ? t("feedback.rating.thumbsUp") : t("feedback.rating.thumbsDown");
+	}
+	return t("feedback.rating.outOfFive", { rating });
 }
 
 export function formatDate(ts: number): string {

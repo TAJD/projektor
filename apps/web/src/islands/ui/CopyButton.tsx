@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "preact/hooks";
+import { t } from "../../i18n";
 import { Button } from "./Button";
 
 const COPIED_FEEDBACK_MS = 2000;
@@ -13,7 +14,7 @@ function clearResetTimer(timer: { current: ReturnType<typeof setTimeout> | null 
 export function CopyButton({
 	text,
 	label,
-	idleText = "Copy",
+	idleText = t("common.copy"),
 }: Readonly<{ text: string; label: string; idleText?: string }>) {
 	const [copied, setCopied] = useState(false);
 	const resetTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -57,7 +58,7 @@ export function CopyButton({
 
 	return (
 		<Button type="button" variant="outline" onClick={copy} aria-label={label}>
-			{copied ? "Copied" : idleText}
+			{copied ? t("common.copied") : idleText}
 		</Button>
 	);
 }

@@ -73,7 +73,8 @@ export function fakeSprintApi(
 				state.sprints = state.sprints.filter((s) => s.id !== id);
 				return reply({ ok: true });
 			}
-			return reply({ items: state.sprints });
+			// A copy, as over HTTP: the component must not share the fake's array.
+			return reply({ items: [...state.sprints] });
 		})
 	);
 

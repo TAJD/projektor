@@ -6,6 +6,7 @@
 // The pattern: set the URL, override the stub, await findBy*.
 import { fireEvent, render, screen, waitFor } from "@testing-library/preact";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { renderUiError } from "../i18n";
 import {
 	__resetProjectStoreForTests,
 	currentProject,
@@ -173,7 +174,7 @@ describe("SprintManager", () => {
 	it("never shows the previous page's Project not found for a project that exists (PROJ-1155)", async () => {
 		mockFetchSprints([SPRINT]);
 		await ensureProjectResolved(undefined, "gone", undefined, false);
-		expect(projectError.value).toBe("Project not found");
+		expect(renderUiError(projectError.value)).toBe("Project not found");
 		history.replaceState(null, "", "/sprints?projectId=p1");
 		render(<SprintManager />);
 		expect(screen.queryByRole("alert")).toBeNull();

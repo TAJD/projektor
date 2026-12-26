@@ -75,6 +75,7 @@ need to pass before merge:
 ```bash
 pnpm gen:docs                                # must leave no diff
 pnpm lint
+pnpm check:i18n
 pnpm turbo type-check
 pnpm --filter @projektor/db test
 pnpm --filter @projektor/api test:coverage

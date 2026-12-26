@@ -1,5 +1,6 @@
 import type { JSX } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { t } from "../../i18n";
 import { issueUrl } from "../../utils/issue-url";
 import { projectColorForIssue, projectRefStyle } from "../../utils/project-color";
 import {
@@ -146,17 +147,16 @@ function BoardCard({
  */
 function BacklogNote({ count, onShowBacklog }: { count: number; onShowBacklog?: () => void }) {
 	if (count === 0) return null;
-	const noun = `${count} issue${count === 1 ? "" : "s"}`;
 	return (
 		<p class="m-0 mb-3 text-sm text-text-muted" data-testid="board-backlog-note">
-			{noun} in Backlog {count === 1 ? "isn't" : "aren't"} shown on the board.{" "}
+			{t("issues.board.backlogNote", { count })}{" "}
 			{onShowBacklog && (
 				<button
 					type="button"
 					onClick={onShowBacklog}
 					class="bg-transparent border-none p-0 text-accent underline cursor-pointer font-[inherit]"
 				>
-					View backlog
+					{t("issues.board.viewBacklog")}
 				</button>
 			)}
 		</p>
@@ -262,7 +262,7 @@ export default function BoardView({
 					return (
 						<section
 							key={col.category}
-							aria-label={`${col.label} column`}
+							aria-label={t("issues.board.columnLabel", { column: col.label })}
 							class="flex-1 min-w-[240px] min-h-0 flex flex-col max-sm:flex-none max-sm:w-full max-sm:min-w-0"
 							data-drop-column={col.category}
 						>
@@ -276,7 +276,7 @@ export default function BoardView({
 									</span>
 									{col.category === "done" && (
 										<span class="text-xs text-text-muted" data-testid="board-done-note">
-											Last 14 days
+											{t("issues.board.doneNote")}
 											{onShowDone && (
 												<>
 													{" · "}
@@ -285,7 +285,7 @@ export default function BoardView({
 														onClick={onShowDone}
 														class="bg-transparent border-none p-0 text-accent underline cursor-pointer font-[inherit]"
 													>
-														View all done
+														{t("issues.board.viewAllDone")}
 													</button>
 												</>
 											)}
@@ -314,7 +314,9 @@ export default function BoardView({
 								}}
 							>
 								{colIssues.length === 0 ? (
-									<p class="text-ui text-text-muted text-center py-4 m-0">No issues</p>
+									<p class="text-ui text-text-muted text-center py-4 m-0">
+										{t("issues.board.noIssues")}
+									</p>
 								) : (
 									colIssues.map((issue) => (
 										<BoardCard

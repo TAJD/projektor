@@ -1,5 +1,6 @@
 import type { Dispatch, StateUpdater } from "preact/hooks";
 import { useState } from "preact/hooks";
+import { type MessageKey, t } from "../../i18n";
 import { formatDate } from "../../lib/date";
 import { sprintBoardUrl } from "../../utils/issue-url";
 import { useCanWriteProject } from "../../utils/project-write";
@@ -13,6 +14,12 @@ import { CopyButton } from "../ui/CopyButton";
 import { XMarkIcon } from "../ui/icons";
 
 export type SprintDetail = SprintRecord;
+
+const SPRINT_STATUS_KEYS: Record<SprintDetail["status"], MessageKey> = {
+	planned: "issues.sprint.status.planned",
+	active: "issues.sprint.status.active",
+	completed: "issues.sprint.status.completed",
+};
 
 function sprintStatusStyle(status: SprintDetail["status"]): {
 	background: string;
@@ -44,10 +51,8 @@ function SprintProgress({ issues }: { issues: Issue[] }) {
 	return (
 		<div class="mt-2">
 			<div class="flex justify-between text-xs text-text-muted mb-1">
-				<span>
-					{doneCount}/{totalCount} done
-				</span>
-				<span>{pct}%</span>
+				<span>{t("issues.sprint.progress", { done: doneCount, total: totalCount })}</span>
+				<span>{t("issues.sprint.progressPercent", { percent: pct / 100 })}</span>
 			</div>
 			<div class="h-1.5 bg-bg rounded-full overflow-hidden border border-border">
 				<div
@@ -109,13 +114,13 @@ export default function SprintBannerSection({
 						class="font-semibold badge-pill capitalize border"
 						style={sprintStatusStyle(sprintDetail.status)}
 					>
-						{sprintDetail.status}
+						{t(SPRINT_STATUS_KEYS[sprintDetail.status])}
 					</Badge>
 					{sprintDetail.startDate && (
 						<span class="text-sm text-text-muted">
 							{formatDate(sprintDetail.startDate)}
 							{" – "}
-							{sprintDetail.endDate ? formatDate(sprintDetail.endDate) : "ongoing"}
+							{sprintDetail.endDate ? formatDate(sprintDetail.endDate) : t("issues.sprint.ongoing")}
 						</span>
 					)}
 					{canWrite && (
@@ -134,11 +139,11 @@ export default function SprintBannerSection({
 					)}
 					<CopyButton
 						text={`${window.location.origin}${sprintBoardUrl(projectKey, sprintDetail)}`}
-						label={`Copy link to sprint ${sprintDetail.name}`}
-						idleText="Copy link"
+						label={t("issues.sprint.copyLinkLabel", { sprint: sprintDetail.name })}
+						idleText={t("common.copyLink")}
 					/>
 					<Button variant="outline" class="ml-auto" onClick={() => setFilterSprintId("")}>
-						<XMarkIcon className="h-4 w-4" aria-hidden="true" /> Clear sprint
+						<XMarkIcon className="h-4 w-4" aria-hidden="true" /> {t("issues.sprint.clear")}
 					</Button>
 				</div>
 				{sprintDetail.goal && (

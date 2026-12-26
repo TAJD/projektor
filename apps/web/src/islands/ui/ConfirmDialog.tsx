@@ -1,5 +1,6 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef } from "preact/hooks";
+import { t } from "../../i18n";
 import { Button } from "./Button";
 import { ButtonRow } from "./ButtonRow";
 import { Dialog } from "./Dialog";
@@ -8,7 +9,7 @@ export function ConfirmDialog({
 	open,
 	title,
 	confirmLabel,
-	cancelLabel = "Cancel",
+	cancelLabel = t("common.cancel"),
 	busy,
 	confirmDisabled,
 	tone = "danger",
