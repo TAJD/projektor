@@ -6,7 +6,9 @@ export const settings = {
 	"settings.column.connected": "Bağlandı",
 	"settings.column.created": "Oluşturuldu",
 	"settings.column.expires": "Bitiş",
+	"settings.column.lapses": "Geçersizleşme",
 	"settings.column.lastUsed": "Son kullanım",
+	"settings.column.owner": "Sahip",
 	"settings.connect.serverUrlFailed":
 		"Sunucu URL'si yüklenemedi. Bağlantınızı kontrol edip yeniden deneyin.",
 	"settings.connect.serverUrlLoading": "Sunucu URL'si yükleniyor…",
@@ -152,6 +154,21 @@ export const settings = {
 	"settings.groups.tab.members": "Üyeler",
 	"settings.groups.tablist": "Gruplar",
 	"settings.groups.yourGroups": "Gruplarınız",
+	"settings.limits.daysError": "1 ile {max} arasında bir tam gün sayısı girin",
+	"settings.limits.heading": "Token limitleri",
+	"settings.limits.lapse":
+		"Kimlik bilgileri geçersizleşmeden önce oturum açılmadan geçen gün sayısı",
+	"settings.limits.lapseHelp":
+		"1 ile 90 arası. API token'ları ve bağlı uygulamalar için geçerlidir. Web uygulamasında oturum açmak bunları yeniler.",
+	"settings.limits.lifetime": "En uzun token ömrü (gün)",
+	"settings.limits.lifetimeHelp":
+		"1 ile 365 arası. Yalnızca yeni token'lar için geçerlidir; daha eski bir token'ı daha erken sona erdirmek için iptal edin.",
+	"settings.limits.notEnforced":
+		"Bu dağıtımda Cloudflare Access yapılandırılmadığı için hiçbir kimlik bilgisi geçersizleşmez.",
+	"settings.limits.ownerOnly": "Bunları yalnızca bir sahip değiştirebilir.",
+	"settings.limits.save": "Limitleri kaydet",
+	"settings.limits.saveFailed": "Kaydedilemedi: {error}",
+	"settings.limits.saved": "Kaydedildi.",
 	"settings.members.addPlaceholder": "Üye ekle…",
 	"settings.members.column": "Üye",
 	"settings.members.groupsColumn": "Gruplar",
@@ -171,6 +188,21 @@ export const settings = {
 	"settings.members.workspaceRoleColumn": "Çalışma alanı rolü",
 	"settings.name": "Ad",
 	"settings.noWorkspace": "Yapılandırılmış çalışma alanı yok.",
+	"settings.personalTokens.empty": "Kişisel token yok.",
+	"settings.personalTokens.everyoneDescription":
+		"Yalnızca dağıtım yöneticileri tarafından görülür. Her token, sahibinin tüm çalışma alanlarında çalışır.",
+	"settings.personalTokens.everyoneHeading": "Herkesin kişisel token'ları",
+	"settings.personalTokens.loadMore": "Daha fazla yükle",
+	"settings.personalTokens.loading": "Kişisel token'lar yükleniyor…",
+	"settings.personalTokens.ownDescription":
+		"Bunlar yalnızca bu çalışma alanında değil, tüm çalışma alanlarınızda çalışır.",
+	"settings.personalTokens.ownHeading": "Kişisel token'larınız",
+	"settings.personalTokens.revokeConfirm":
+		"{name} token'ı iptal edilsin mi? Onu kullanan her şey tüm çalışma alanlarında çalışmayı durdurur.",
+	"settings.personalTokens.revokeConfirmOwner":
+		"{email} adlı kullanıcıya ait {name} token'ı iptal edilsin mi? Onu kullanan her şey tüm çalışma alanlarında çalışmayı durdurur.",
+	"settings.personalTokens.revokeNamed": "{name} token'ını iptal et",
+	"settings.personalTokens.revokeNamedOwner": "{email} adlı kullanıcının {name} token'ını iptal et",
 	"settings.resources.adminOnly":
 		"Kaynak kullanımı tüm dağıtımı kapsar; bu yüzden yalnızca yöneticileri (ADMIN_EMAILS içindeki e-postalar) bunu görebilir.",
 	"settings.resources.countCapped": "(1.000'den fazla — sayım tek liste çağrısıyla sınırlandı)",
@@ -247,8 +279,17 @@ export const settings = {
 	"settings.tokens.emptyDescription":
 		"Ajanların ve betiklerin kimlik doğrulaması için bir token oluşturun.",
 	"settings.tokens.emptyTitle": "Henüz API token'ı yok.",
+	"settings.tokens.expiresOn": "Süresi {date} tarihinde sona erer.",
 	"settings.tokens.expiryField": "Süre bitişi (gün, isteğe bağlı)",
+	"settings.tokens.expiryHelp":
+		"Çalışma alanı limiti {max} gündür. Bu limiti kullanmak için boş bırakın.",
+	"settings.tokens.expiryHelpDefault": "Çalışma alanı limitini kullanmak için boş bırakın.",
 	"settings.tokens.expiryNumber": "Süre bitişini 90 gibi bir tam gün sayısı olarak girin",
+	"settings.tokens.expiryPlaceholder": "örn. {days}",
+	"settings.tokens.expiryRange": "Süre bitişi 1 ile {max} gün arasında olmalıdır.",
+	"settings.tokens.lapseNote":
+		"Sahibi önce web uygulamasında oturum açmazsa token, gösterilen tarihte geçersizleşir. Her oturum açma bu tarihi erteler.",
+	"settings.tokens.lapsed": "Geçersizleşti",
 	"settings.tokens.loadFailed": "Token'lar yüklenemedi: {error}",
 	"settings.tokens.loading": "Token'lar yükleniyor…",
 	"settings.tokens.namePlaceholder": "örn. Claude Code ajanı",

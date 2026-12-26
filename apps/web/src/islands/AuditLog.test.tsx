@@ -666,8 +666,7 @@ describe("AuditLog — language changes", () => {
 		expect(screen.getByText("Yapan: sam@one.example")).toBeTruthy();
 		expect(screen.getByText("Etkilenen: alex@example.com")).toBeTruthy();
 		expect(screen.getByRole("combobox", { name: "Değişiklik türü" })).toBeTruthy();
-		// No Turkish retention sentence since its English changed.
-		expect(screen.getByText("Entries are kept for 90 days.")).toBeTruthy();
+		expect(screen.getByText("Kayıtlar 90 gün saklanır.")).toBeTruthy();
 
 		await setLocale("en");
 		await screen.findByText("Sam added Alex as member");
@@ -686,13 +685,40 @@ describe("AuditLog — language changes", () => {
 
 	it("renders every generated entry sentence in Turkish", async () => {
 		await setLocale("tr");
-		const untranslated = new Set(["token lifetime limit", "sign-in lapse period"]);
 		for (const [name, over, english] of SHAPES) {
 			const localized = describeEntry(entry(over)).text;
-			if (untranslated.has(name)) expect(localized, name).toBe(english);
-			else expect(localized, name).not.toBe(english);
+			expect(localized, name).not.toBe(english);
 			expect(localized, name).not.toMatch(/\{[a-zA-Z][a-zA-Z0-9]*\}/);
 			expect(localized, name).not.toContain("undefined");
+		}
+	});
+
+	it("localizes the all-workspace token notes", async () => {
+		await setLocale("tr");
+		const cases: Array<[string, Partial<AuditEntry>, string]> = [
+			[
+				"a token for all workspaces",
+				onCredential("created", token({ allWorkspaces: true })),
+				"Sam, “ci” adlı API token'ını oluşturdu (salt okunur); bu token sahibinin tüm çalışma alanlarında çalışır",
+			],
+			[
+				"revoking one",
+				onCredential("deleted", token({ allWorkspaces: true })),
+				"Sam, “ci” adlı API token'ını iptal etti; bu token sahibinin tüm çalışma alanlarında çalışıyordu",
+			],
+			[
+				"a join with one such token",
+				{ diff: { role: "member", allWorkspaceTokens: 1 } },
+				"Sam, Alex adlı kişiyi member rolüyle ekledi; zaten tüm çalışma alanlarında çalışan 1 API token'ı var",
+			],
+			[
+				"a join with two",
+				{ diff: { role: "member", allWorkspaceTokens: 2 } },
+				"Sam, Alex adlı kişiyi member rolüyle ekledi; zaten tüm çalışma alanlarında çalışan 2 API token'ı var",
+			],
+		];
+		for (const [name, over, expected] of cases) {
+			expect(describeEntry(entry(over)).text, name).toBe(expected);
 		}
 	});
 });

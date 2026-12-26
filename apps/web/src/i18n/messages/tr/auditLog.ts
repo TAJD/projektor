@@ -41,6 +41,10 @@ export const auditLog = {
 		"Silinmiş bir API token'ı, {owner} için bağlantıyı kesti",
 	"auditLog.credential.token.selfRevokedNamed":
 		"“{name}” adlı API token'ı, {owner} için bağlantıyı kesti",
+	"auditLog.credential.workedInAllWorkspaces":
+		"{sentence}; bu token sahibinin tüm çalışma alanlarında çalışıyordu",
+	"auditLog.credential.worksInAllWorkspaces":
+		"{sentence}; bu token sahibinin tüm çalışma alanlarında çalışır",
 	"auditLog.empty.description":
 		"Üyeler, token'lar, bağlı uygulamalar, gruplar ve proje erişimindeki değişiklikler burada görünür.",
 	"auditLog.empty.filteredTitle": "Bu türde değişiklik yok.",
@@ -103,6 +107,8 @@ export const auditLog = {
 	"auditLog.member.removedBySystem": "{person} kaldırıldı{why}",
 	"auditLog.member.removedWithRole": "{actor}, {person} kaldırdı (rolü: {role})",
 	"auditLog.member.removedWithRoleBySystem": "{person} kaldırıldı (rolü: {role}){why}",
+	"auditLog.member.withTokensHeld":
+		"{sentence}; zaten tüm çalışma alanlarında çalışan {count, plural, one {# API token'ı} other {# API token'ı}} var",
 	"auditLog.nav": "Denetim günlüğü",
 	"auditLog.noWorkspace": "Yapılandırılmış çalışma alanı yok.",
 	"auditLog.onBehalfOf": "{name} adına",
@@ -126,10 +132,15 @@ export const auditLog = {
 	"auditLog.project.grantRemoved": "{actor}, {person} {project} doğrudan erişimini kaldırdı",
 	"auditLog.project.grantRemovedSelf": "{actor}, {project} kendi doğrudan erişimini kaldırdı",
 	"auditLog.project.loc": "“{name}” adlı projede",
+	"auditLog.retention": "Kayıtlar {count, plural, one {# gün} other {# gün}} saklanır.",
 	"auditLog.showAll": "Tüm değişiklikleri göster",
 	"auditLog.tryAgain": "Yeniden dene",
 	"auditLog.workspace.allow": "{actor}, {person} proje oluşturma izni verdi",
 	"auditLog.workspace.allowSelf": "{actor}, kendine proje oluşturma izni verdi",
+	"auditLog.workspace.lapsePeriodChanged":
+		"{actor}, oturum açmama süresini {from} günden {to} güne değiştirdi",
 	"auditLog.workspace.stop": "{actor}, {person} proje oluşturmasını engelledi",
 	"auditLog.workspace.stopSelf": "{actor}, kendisinin proje oluşturmasını engelledi",
+	"auditLog.workspace.tokenLifetimeChanged":
+		"{actor}, en uzun token ömrünü {from} günden {to} güne değiştirdi",
 } satisfies Partial<Record<AuditLogKey, string>>;

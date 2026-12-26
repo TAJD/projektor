@@ -46,7 +46,7 @@ afterEach(() => {
 });
 
 describe("PersonalTokens under Turkish", () => {
-	it("translates what the catalog has and shows English for the rest", async () => {
+	it("renders the personal-token sections, headings and revoke dialog in Turkish", async () => {
 		vi.stubGlobal(
 			"fetch",
 			vi.fn(async (url: string) => {
@@ -62,21 +62,33 @@ describe("PersonalTokens under Turkish", () => {
 		);
 		render(<PersonalTokens workspaceSlug="ws" />);
 
-		await screen.findByRole("heading", { name: "Everyone's personal tokens" });
-		expect(screen.getByRole("heading", { name: "Your personal tokens" })).toBeTruthy();
-		expect(await screen.findByText("No personal tokens.")).toBeTruthy();
-		expect(screen.getByRole("button", { name: "Load more" })).toBeTruthy();
-		expect(screen.getByRole("columnheader", { name: "Owner" })).toBeTruthy();
+		await screen.findByRole("heading", { name: "Herkesin kişisel token'ları" });
+		expect(screen.getByRole("heading", { name: "Kişisel token'larınız" })).toBeTruthy();
+		expect(await screen.findByText("Kişisel token yok.")).toBeTruthy();
+		expect(screen.getByRole("button", { name: "Daha fazla yükle" })).toBeTruthy();
+		expect(screen.getByRole("columnheader", { name: "Sahip" })).toBeTruthy();
 		expect(screen.getByRole("columnheader", { name: "Son kullanım" })).toBeTruthy();
+		expect(
+			screen.getByText(
+				"Yalnızca dağıtım yöneticileri tarafından görülür. Her token, sahibinin tüm çalışma alanlarında çalışır."
+			)
+		).toBeTruthy();
+		expect(
+			screen.getByText(
+				"Bunlar yalnızca bu çalışma alanında değil, tüm çalışma alanlarınızda çalışır."
+			)
+		).toBeTruthy();
 		expect(screen.getAllByText("Salt okunur")).toHaveLength(2);
 		expect(screen.getAllByText("Asla")).toHaveLength(2);
 		expectNoRawMessages();
 
-		const [revoke] = screen.getAllByRole("button", { name: "Revoke laptop of sam@example.com" });
+		const [revoke] = screen.getAllByRole("button", {
+			name: "sam@example.com adlı kullanıcının laptop token'ını iptal et",
+		});
 		expect(revoke.textContent).toBe("İptal et");
 		fireEvent.click(revoke);
 		expect(screen.getByRole("dialog").textContent).toContain(
-			"Revoke “laptop”, which belongs to sam@example.com?"
+			"sam@example.com adlı kullanıcıya ait laptop token'ı iptal edilsin mi?"
 		);
 		expectNoRawMessages();
 	});
@@ -86,25 +98,31 @@ describe("CredentialLimitsPanel under Turkish", () => {
 	const panel = (limits = LIMITS) =>
 		render(<CredentialLimitsPanel workspaceSlug="ws" limits={limits} onSaved={() => {}} />);
 
-	it("shows the form in English where Turkish is missing", () => {
+	it("shows the form in Turkish", () => {
 		panel();
 
-		expect(screen.getByRole("heading", { name: "Token limits" })).toBeTruthy();
-		expect(screen.getByLabelText("Longest token lifetime (days)")).toBeTruthy();
-		expect(screen.getByText(/Nothing lapses on this deployment/)).toBeTruthy();
-		fireEvent.input(screen.getByLabelText("Longest token lifetime (days)"), {
+		expect(screen.getByRole("heading", { name: "Token limitleri" })).toBeTruthy();
+		expect(screen.getByLabelText("En uzun token ömrü (gün)")).toBeTruthy();
+		expect(
+			screen.getByText(
+				/Bu dağıtımda Cloudflare Access yapılandırılmadığı için hiçbir kimlik bilgisi geçersizleşmez/
+			)
+		).toBeTruthy();
+		fireEvent.input(screen.getByLabelText("En uzun token ömrü (gün)"), {
 			target: { value: "0" },
 		});
-		fireEvent.click(screen.getByRole("button", { name: "Save limits" }));
-		expect(screen.getByText("Enter a whole number of days from 1 to 365")).toBeTruthy();
+		fireEvent.click(screen.getByRole("button", { name: "Limitleri kaydet" }));
+		expect(screen.getByText("1 ile 365 arasında bir tam gün sayısı girin")).toBeTruthy();
 		expectNoRawMessages();
 	});
 
 	it("shows the read-only limits the same way", () => {
 		panel({ ...LIMITS, canEdit: false });
 
-		expect(screen.getByText("Only an owner can change these.")).toBeTruthy();
-		expect(screen.getByText("Days without a sign-in before credentials lapse")).toBeTruthy();
+		expect(screen.getByText("Bunları yalnızca bir sahip değiştirebilir.")).toBeTruthy();
+		expect(
+			screen.getByText("Kimlik bilgileri geçersizleşmeden önce oturum açılmadan geçen gün sayısı")
+		).toBeTruthy();
 		expectNoRawMessages();
 	});
 });
