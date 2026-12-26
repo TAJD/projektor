@@ -55,10 +55,12 @@ async function stubTurkishPreference(page: Page) {
 }
 
 /**
- * Holds the ProjectList island chunk until `release()` is called, so a test can
- * inspect exactly what the page shows while one hydrating boundary is delayed.
+ * Holds the WorkspaceHome island chunk until `release()` is called, so a test can
+ * inspect exactly what the page shows while the home page's hydrating boundary is
+ * delayed. PR #601 put the Projects heading, membership check and ProjectList inside
+ * WorkspaceHome, so that is the boundary the home page now has to wait for.
  */
-async function holdProjectListChunk(page: Page) {
+async function holdWorkspaceHomeChunk(page: Page) {
 	let release!: () => void;
 	let markSeen!: () => void;
 	const gate = new Promise<void>((resolve) => {
@@ -67,7 +69,7 @@ async function holdProjectListChunk(page: Page) {
 	const seen = new Promise<void>((resolve) => {
 		markSeen = resolve;
 	});
-	await page.route(/ProjectList/, async (route) => {
+	await page.route(/WorkspaceHome/, async (route) => {
 		markSeen();
 		await gate;
 		await route.continue();
@@ -75,8 +77,8 @@ async function holdProjectListChunk(page: Page) {
 	return { seen, release };
 }
 
-async function abortProjectListChunk(page: Page) {
-	await page.route(/ProjectList/, (route) => route.abort("failed"));
+async function abortWorkspaceHomeChunk(page: Page) {
+	await page.route(/WorkspaceHome/, (route) => route.abort("failed"));
 }
 
 /** Visible body copy plus the accessible names currently exposed to assistive tech. */
@@ -118,14 +120,16 @@ async function expectLocalizedShellWithoutEnglishLoadingLeak(page: Page) {
 	await waitForAllIslandsHydrated(page, "GlossaryHelp");
 	await expect(page.locator(".account-menu-trigger")).toBeVisible();
 	await expect(page.locator(".account-menu-trigger")).toHaveAttribute("aria-label", /^Hesap/);
-	await expect(page.locator('astro-island[component-url*="ProjectList"]').first()).toHaveAttribute(
+	await expect(page.locator('astro-island[component-url*="WorkspaceHome"]').first()).toHaveAttribute(
 		"ssr",
 		""
 	);
 	await expect(page.getByText("Loading projects…")).toBeHidden();
+	await expect(page.getByText("Loading your workspaces…")).toBeHidden();
 
 	const snapshot = await visibleSnapshot(page);
 	expect(snapshot.text).not.toContain("Loading projects");
+	expect(snapshot.text).not.toContain("Loading your workspaces");
 	expect(snapshot.text).not.toContain("Loading account");
 	expect(snapshot.text).not.toContain("My Issues");
 	expect(snapshot.labels).not.toContain("Loading account");
@@ -140,12 +144,13 @@ async function expectLocalizedShellWithoutEnglishLoadingLeak(page: Page) {
 }
 
 async function expectLoadedPageLocalized(page: Page) {
-	await waitForAllIslandsHydrated(page, "ProjectList");
+	await waitForAllIslandsHydrated(page, "WorkspaceHome");
 	await waitForAllIslandsHydrated(page, "AccountMenu");
 	await waitForAllIslandsHydrated(page, "GlossaryHelp");
 	await expect(page.locator("h1")).toHaveText("Projeler");
 	const snapshot = await visibleSnapshot(page);
 	expect(snapshot.text).not.toContain("Loading projects");
+	expect(snapshot.text).not.toContain("Loading your workspaces");
 	expect(snapshot.labels).toContain("Ana gezinme");
 	expect(snapshot.labels).toContain("Gruplar hakkında");
 	expect(snapshot.labels).toContain("Token'lar hakkında");
@@ -378,39 +383,41 @@ test.describe("Web i18n — hydration boundaries", { tag: "@desktop" }, () => {
 		test.skip(!process.env.E2E_BASE_URL, "E2E_BASE_URL not set — skipping live deployment test");
 	});
 
-	test("initial load: a delayed ProjectList never hides the shell or leaks its English render", async ({
+	test("initial load: a delayed WorkspaceHome never hides the shell or leaks its English render", async ({
 		page,
 	}) => {
 		await stubTurkishPreference(page);
-		const projectList = await holdProjectListChunk(page);
+		const workspaceHome = await holdWorkspaceHomeChunk(page);
 		await page.goto("/", { waitUntil: "domcontentloaded" });
-		await projectList.seen;
+		await workspaceHome.seen;
 		await expectLocalizedShellWithoutEnglishLoadingLeak(page);
 
-		projectList.release();
-		await waitForHydration(page, "ProjectList");
+		workspaceHome.release();
+		await waitForHydration(page, "WorkspaceHome");
 		await expect(page.getByText("E2E Project").first()).toBeVisible();
 		await expectLoadedPageLocalized(page);
 		await expect(page.getByText("Loading projects…")).toHaveCount(0);
 	});
 
-	test("initial load: a never-loaded ProjectList cannot hide the shell or leak English", async ({
+	test("initial load: a never-loaded WorkspaceHome leaves the localized shell usable", async ({
 		page,
 	}) => {
 		await stubTurkishPreference(page);
-		await abortProjectListChunk(page);
+		await abortWorkspaceHomeChunk(page);
 		await page.goto("/", { waitUntil: "domcontentloaded" });
 		await expectLocalizedShellWithoutEnglishLoadingLeak(page);
 	});
 
-	test("initial load: a normally loaded ProjectList appears in Turkish", async ({ page }) => {
+	test("initial load: a normally loaded WorkspaceHome renders the project list in Turkish", async ({
+		page,
+	}) => {
 		await stubTurkishPreference(page);
 		await page.goto("/");
 		await expectLoadedPageLocalized(page);
 		await expect(page.getByText("E2E Project").first()).toBeVisible();
 	});
 
-	test("ClientRouter: a delayed ProjectList stays inside its boundary during the transition", async ({
+	test("ClientRouter: a delayed WorkspaceHome stays inside its boundary during the transition", async ({
 		page,
 	}) => {
 		await stubTurkishPreference(page);
@@ -418,19 +425,19 @@ test.describe("Web i18n — hydration boundaries", { tag: "@desktop" }, () => {
 		await waitForHydration(page, "IssueList");
 		await waitForApp(page);
 
-		const projectList = await holdProjectListChunk(page);
+		const workspaceHome = await holdWorkspaceHomeChunk(page);
 		await clickHomeFromSidebar(page);
 		await expectNoFullReload(page);
-		await projectList.seen;
+		await workspaceHome.seen;
 		await expectLocalizedShellWithoutEnglishLoadingLeak(page);
 
-		projectList.release();
-		await waitForHydration(page, "ProjectList");
+		workspaceHome.release();
+		await waitForHydration(page, "WorkspaceHome");
 		await expect(page.getByText("E2E Project").first()).toBeVisible();
 		await expectLoadedPageLocalized(page);
 	});
 
-	test("ClientRouter: a never-loaded ProjectList leaves the localized shell usable", async ({
+	test("ClientRouter: a never-loaded WorkspaceHome leaves the localized shell usable", async ({
 		page,
 	}) => {
 		await stubTurkishPreference(page);
@@ -438,13 +445,13 @@ test.describe("Web i18n — hydration boundaries", { tag: "@desktop" }, () => {
 		await waitForHydration(page, "IssueList");
 		await waitForApp(page);
 
-		await abortProjectListChunk(page);
+		await abortWorkspaceHomeChunk(page);
 		await clickHomeFromSidebar(page);
 		await expectNoFullReload(page);
 		await expectLocalizedShellWithoutEnglishLoadingLeak(page);
 	});
 
-	test("ClientRouter: a normally loaded ProjectList appears in Turkish", async ({ page }) => {
+	test("ClientRouter: a normally loaded WorkspaceHome appears in Turkish", async ({ page }) => {
 		await stubTurkishPreference(page);
 		await page.goto(`/issues?project=${readCtx().grantedProjectKey}`);
 		await waitForHydration(page, "IssueList");
