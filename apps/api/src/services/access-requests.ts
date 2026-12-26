@@ -9,7 +9,7 @@ import {
 	RejectAccessRequestSchema,
 	RequestWorkspaceAccessSchema,
 } from "../schemas/workspaces";
-import { recordActivity } from "./activity";
+import { actorOf, memberActivityStatement, type Sql } from "./activity";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "./errors";
 import { inChunks } from "./sql";
 import type { ServiceCtx } from "./types";
@@ -179,15 +179,16 @@ export async function getMyAccessRequest(ctx: ServiceCtx, input: unknown) {
 }
 
 /**
- * List access requests for the current workspace. Owner-only and strictly scoped to ctx.workspaceId.
+ * List access requests for the current workspace. Owners and admins only; strictly scoped
+ * to ctx.workspaceId.
  * Defaults to pending requests so resolved requests drop out of the review queue.
  * Paged oldest-first; each row carries `previouslyRemovedAt` when the requester was
- * explicitly removed from this workspace before, so owners can see that history.
+ * explicitly removed from this workspace before, so reviewers can see that history.
  */
 export async function listAccessRequests(ctx: ServiceCtx, input: unknown = {}) {
 	refusePublicCaller(ctx);
-	if (ctx.role !== "owner") {
-		throw new ForbiddenError("Only workspace owners can view access requests");
+	if (ctx.role !== "owner" && ctx.role !== "admin") {
+		throw new ForbiddenError("Only workspace owners and admins can view access requests");
 	}
 	const parsed = ListAccessRequestsSchema.safeParse(input ?? {});
 	if (!parsed.success) throw new ValidationError(parsed.error.flatten());
@@ -249,12 +250,12 @@ export async function listAccessRequests(ctx: ServiceCtx, input: unknown = {}) {
 
 /**
  * Count access requests for the current workspace without returning the rows.
- * Owner-only; used by the owner sidebar's lightweight pending indicator.
+ * Owners and admins only; used by the sidebar's lightweight pending indicator.
  */
 export async function getAccessRequestCount(ctx: ServiceCtx, input: unknown = {}) {
 	refusePublicCaller(ctx);
-	if (ctx.role !== "owner") {
-		throw new ForbiddenError("Only workspace owners can view access requests");
+	if (ctx.role !== "owner" && ctx.role !== "admin") {
+		throw new ForbiddenError("Only workspace owners and admins can view access requests");
 	}
 	const parsed = GetAccessRequestCountSchema.safeParse(input ?? {});
 	if (!parsed.success) throw new ValidationError(parsed.error.flatten());
@@ -272,17 +273,21 @@ export async function getAccessRequestCount(ctx: ServiceCtx, input: unknown = {}
 
 /**
  * Approve a pending access request in the current workspace and add the requester as a member.
- * Owner-only; clears stale direct project grants/group rows and the removal tombstone, and can
- * place the new member into selected workspace groups. All writes share one atomic D1 batch.
+ * Owners and admins can approve; admins may only assign member or viewer (mirroring invites).
+ * Clears stale direct project grants/group rows and the removal tombstone, and can place the
+ * new member into selected workspace groups. All writes share one atomic D1 batch.
  */
 export async function approveAccessRequest(ctx: ServiceCtx, input: unknown) {
 	refusePublicCaller(ctx);
-	if (ctx.role !== "owner") {
-		throw new ForbiddenError("Only workspace owners can approve access requests");
+	if (ctx.role !== "owner" && ctx.role !== "admin") {
+		throw new ForbiddenError("Only workspace owners and admins can approve access requests");
 	}
 	const parsed = ApproveAccessRequestSchema.safeParse(input);
 	if (!parsed.success) throw new ValidationError(parsed.error.flatten());
 	const { id, role } = parsed.data;
+	if (ctx.role !== "owner" && role !== "member" && role !== "viewer") {
+		throw new ForbiddenError("Only workspace owners can approve access requests as admin or owner");
+	}
 	const groupIds = [...new Set(parsed.data.groupIds ?? [])];
 
 	const orm = drizzle(ctx.db, { schema });
@@ -337,6 +342,14 @@ export async function approveAccessRequest(ctx: ServiceCtx, input: unknown) {
 	}
 
 	const now = Math.floor(Date.now() / 1000);
+	const actor = await actorOf(ctx);
+	const extraFields = ["'groupIds'", "json(?)", "'via'", "'access_request'", "'requestId'", "?"];
+	const extraParams: unknown[] = [JSON.stringify(groupIds), id];
+	if (req.previouslyRemovedAt != null) {
+		extraFields.push("'previouslyRemovedAt'", "?");
+		extraParams.push(req.previouslyRemovedAt);
+	}
+	const extraDiff: Sql = [`json_object(${extraFields.join(", ")})`, ...extraParams];
 	// Execute decision + membership changes in a single atomic D1 batch.
 	// - Statement 1 records the actual role: if the user already became a member while
 	//   pending, preserve their existing role instead of recording a role change that
@@ -344,9 +357,11 @@ export async function approveAccessRequest(ctx: ServiceCtx, input: unknown) {
 	// - Statement 2 clears stale direct project grants BEFORE the membership insert, so
 	//   deleteDirectGrantsOfNonMember still sees a non-member. It is gated on changes()
 	//   from statement 1 so a lost race cannot delete anything.
-	// - Statement 3 gates on the exact approval marker written by statement 1 and uses
-	//   ON CONFLICT DO NOTHING. Statement 4 reuses changes() from that insert to clear
-	//   stale group rows only for a genuinely new member.
+	// - Statement 3 clears stale group rows only while the requester is still a non-member;
+	//   an existing member's groups are preserved. It is gated on the same approval marker.
+	// - Statement 4 gates on that marker and uses ON CONFLICT DO NOTHING. Statement 5 reuses
+	//   changes() from the insert to write the member-join audit row only for a genuinely
+	//   new member; an existing member already has their join row and gets no duplicate.
 	// - Selected group memberships are inserted after that cleanup, gated on the same
 	//   approval marker, so a previously member's existing groups are preserved.
 	const statements: D1PreparedStatement[] = [
@@ -366,6 +381,21 @@ export async function approveAccessRequest(ctx: ServiceCtx, input: unknown) {
 		deleteDirectGrantsOfNonMember(ctx.db, ctx.workspaceId, req.userId, { gateOnChanges: true }),
 		ctx.db
 			.prepare(
+				`DELETE FROM user_group_members
+				 WHERE user_id = ?1
+				   AND group_id IN (SELECT id FROM user_groups WHERE workspace_id = ?2)
+				   AND NOT EXISTS (
+				     SELECT 1 FROM workspace_members WHERE workspace_id = ?2 AND user_id = ?1
+				   )
+				   AND EXISTS (
+				     SELECT 1 FROM workspace_access_requests
+				     WHERE id = ?3 AND workspace_id = ?2 AND status = 'approved'
+				       AND reviewed_by = ?4 AND reviewed_at = ?5
+				   )`
+			)
+			.bind(req.userId, ctx.workspaceId, id, ctx.userId, now),
+		ctx.db
+			.prepare(
 				`INSERT INTO workspace_members (workspace_id, user_id, role, joined_at)
 				 SELECT ?1, ?2, ?3, ?4
 				 WHERE EXISTS (
@@ -376,14 +406,14 @@ export async function approveAccessRequest(ctx: ServiceCtx, input: unknown) {
 				 ON CONFLICT (workspace_id, user_id) DO NOTHING`
 			)
 			.bind(ctx.workspaceId, req.userId, role, now, id, ctx.userId, now),
-		ctx.db
-			.prepare(
-				`DELETE FROM user_group_members
-				 WHERE user_id = ?1
-				   AND group_id IN (SELECT id FROM user_groups WHERE workspace_id = ?2)
-				   AND changes() > 0`
-			)
-			.bind(req.userId, ctx.workspaceId),
+		memberActivityStatement(ctx.db, actor, {
+			workspaceId: ctx.workspaceId,
+			userId: req.userId,
+			action: "created",
+			role: ["?", role],
+			from: ["WHERE changes() > 0"],
+			extraDiff,
+		}),
 		...groupIds.map((groupId) =>
 			ctx.db
 				.prepare(
@@ -416,27 +446,10 @@ export async function approveAccessRequest(ctx: ServiceCtx, input: unknown) {
 	const updateResult = results[0] as D1Result;
 	if (updateResult.meta.changes === 0) throw new ConflictError(NO_LONGER_PENDING);
 
-	const memberResult = results[5 + groupIds.length] as D1Result;
+	const memberResult = results[results.length - 1] as D1Result;
 	const actualRole =
 		(memberResult.results as Array<{ role: "owner" | "admin" | "member" | "viewer" }>)[0]?.role ??
 		role;
-
-	// Record the approval in the workspace activity log (actorId is the reviewer and
-	// createdAt is when it happened). A prior removal is carried into the diff so
-	// deleting the removal tombstone above never silently erases that history.
-	await recordActivity(ctx, {
-		entityType: "workspace",
-		entityId: ctx.workspaceId,
-		action: "updated",
-		diff: {
-			addedMember: req.userId,
-			role: actualRole,
-			groupIds,
-			via: "access_request",
-			requestId: id,
-			...(req.previouslyRemovedAt != null ? { previouslyRemovedAt: req.previouslyRemovedAt } : {}),
-		},
-	});
 
 	return {
 		id,
@@ -452,12 +465,12 @@ export async function approveAccessRequest(ctx: ServiceCtx, input: unknown) {
 
 /**
  * Reject a pending access request in the current workspace without granting membership.
- * Owner-only; removes the request from the pending queue.
+ * Owners and admins can reject; removes the request from the pending queue.
  */
 export async function rejectAccessRequest(ctx: ServiceCtx, input: unknown) {
 	refusePublicCaller(ctx);
-	if (ctx.role !== "owner") {
-		throw new ForbiddenError("Only workspace owners can reject access requests");
+	if (ctx.role !== "owner" && ctx.role !== "admin") {
+		throw new ForbiddenError("Only workspace owners and admins can reject access requests");
 	}
 	const parsed = RejectAccessRequestSchema.safeParse(input);
 	if (!parsed.success) throw new ValidationError(parsed.error.flatten());

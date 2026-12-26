@@ -94,6 +94,8 @@ export function memberActivityStatement(
 		action: "created" | "updated" | "deleted";
 		role: Sql;
 		reason?: "admin_list" | "auto_join" | "domain_map" | "public_viewer" | "bootstrap";
+		/** Extra JSON object fields patched into a created-member diff (SQL + params). */
+		extraDiff?: Sql;
 		from?: Sql;
 	}>
 ): D1PreparedStatement {
@@ -102,7 +104,9 @@ export function memberActivityStatement(
 	// A join brings the person's tokens for all workspaces with it. json_patch drops a null
 	// key, so a count of zero leaves nothing behind.
 	const joined = row.action === "created";
-	const patched = `json_patch(${diffSql}, json_object('allWorkspaceTokens', NULLIF((
+	const [extraSql, ...extraParams] = row.extraDiff ?? [""];
+	const baseDiff = joined && row.extraDiff ? `json_patch(${diffSql}, ${extraSql})` : diffSql;
+	const patched = `json_patch(${baseDiff}, json_object('allWorkspaceTokens', NULLIF((
 		SELECT COUNT(*) FROM api_tokens t
 		WHERE t.user_id = ? AND t.workspace_id IS NULL AND ${tokenExpirySql("t")} >= unixepoch()), 0)))`;
 	return activityStatement(db, actor, {
@@ -115,6 +119,7 @@ export function memberActivityStatement(
 			row.userId,
 			...roleParams,
 			...(row.reason ? [row.reason] : []),
+			...(joined && row.extraDiff ? extraParams : []),
 			...(joined ? [row.userId] : []),
 		],
 		from: row.from,

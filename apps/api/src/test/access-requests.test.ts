@@ -205,7 +205,7 @@ describe("Workspace access requests", () => {
 		expect(confinedRes.status).toBe(403);
 	});
 
-	it("returns identical pending requests over REST and MCP, restricted to workspace owner and isolated across workspaces", async () => {
+	it("returns identical pending requests over REST and MCP, restricted to owners and admins and isolated across workspaces", async () => {
 		const suffix = crypto.randomUUID().slice(0, 8);
 		const alice = await seedNamedUser(`alice-${suffix}@example.com`, "Alice Requester");
 		const bob = await seedNamedUser(`bob-${suffix}@example.com`, "Bob OtherWs");
@@ -269,8 +269,23 @@ describe("Workspace access requests", () => {
 		expect(mcpPage).not.toHaveProperty("next");
 		expect(mcpList).toEqual(restList);
 
-		// Admin, member, and viewer cannot list, approve, or reject
-		for (const role of ["admin", "member", "viewer"] as const) {
+		// Admins can list the same pending queue on both surfaces.
+		const admin = await seedNamedUser(`admin-${suffix}@example.com`, "Admin A");
+		await seedMember(wsA.id, admin.id, "admin");
+		const adminToken = await seedUserToken(admin.id);
+		const adminRestRes = await SELF.fetch(`${HOST}/api/workspaces/${wsA.slug}/access-requests`, {
+			headers: authHeaders(adminToken, wsA.slug),
+		});
+		expect(adminRestRes.status).toBe(200);
+		expect(((await adminRestRes.json()) as { items: typeof restList }).items).toEqual(restList);
+		expect(
+			mcpData<{ items: typeof restList }>(
+				await mcpCall(wsA.id, "list_access_requests", {}, authHeaders(adminToken, wsA.slug))
+			).items
+		).toEqual(restList);
+
+		// Members and viewers cannot list, approve, or reject
+		for (const role of ["member", "viewer"] as const) {
 			const u = await seedUser(`${role}-${suffix}@example.com`);
 			await seedMember(wsA.id, u.id, role);
 			const restHeaders = authHeaders(await seedUserToken(u.id), wsA.slug);
@@ -341,6 +356,135 @@ describe("Workspace access requests", () => {
 			await mcpCall(wsB.id, "list_access_requests", {}, authHeaders(ownerBToken, wsB.slug))
 		);
 		expect(wsBPending.items.map((r) => r.id)).toEqual([reqB.id]);
+	});
+
+	it("lets admins review requests and approve only member or viewer roles", async () => {
+		const suffix = crypto.randomUUID().slice(0, 8);
+		const admin = await seedNamedUser(`admin-review-${suffix}@example.com`, "Admin Review");
+		await seedMember(wsA.id, admin.id, "admin");
+
+		async function createRequest(label: string) {
+			const requester = await seedNamedUser(`requester-${label}-${suffix}@example.com`, label);
+			const token = await seedUserToken(requester.id);
+			const res = await SELF.fetch(`${HOST}/api/access-requests`, {
+				method: "POST",
+				headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+				body: JSON.stringify({ workspaceSlug: wsA.slug }),
+			});
+			expect(res.status).toBe(201);
+			const body = (await res.json()) as { id: string };
+			return { id: body.id, userId: requester.id };
+		}
+
+		const memberReq = await createRequest("Member");
+		const viewerReq = await createRequest("Viewer");
+		const rejectReq = await createRequest("Reject");
+		const adminRoleReq = await createRequest("AdminRole");
+		const ownerRoleReq = await createRequest("OwnerRole");
+
+		const adminToken = await seedUserToken(admin.id);
+		const listRes = await SELF.fetch(`${HOST}/api/workspaces/${wsA.slug}/access-requests`, {
+			headers: authHeaders(adminToken, wsA.slug),
+		});
+		expect(listRes.status).toBe(200);
+		const listed = (await listRes.json()) as { items: Array<{ id: string }> };
+		expect(listed.items.map((r) => r.id).sort()).toEqual(
+			[memberReq.id, viewerReq.id, rejectReq.id, adminRoleReq.id, ownerRoleReq.id].sort()
+		);
+		const countRes = await SELF.fetch(`${HOST}/api/workspaces/${wsA.slug}/access-requests/count`, {
+			headers: authHeaders(adminToken, wsA.slug),
+		});
+		expect(countRes.status).toBe(200);
+		expect(await countRes.json()).toEqual({ count: 5 });
+
+		// Admin approves a member and a viewer, and rejects a request.
+		const approvedMember = mcpData<{ role: string }>(
+			await mcpCall(
+				wsA.id,
+				"approve_access_request",
+				{ id: memberReq.id, role: "member" },
+				authHeaders(await seedUserToken(admin.id), wsA.slug)
+			)
+		);
+		expect(approvedMember.role).toBe("member");
+		const restApprovedViewer = await SELF.fetch(
+			`${HOST}/api/workspaces/${wsA.slug}/access-requests/${viewerReq.id}/approve`,
+			{
+				method: "POST",
+				headers: authHeaders(await seedUserToken(admin.id), wsA.slug),
+				body: JSON.stringify({ role: "viewer" }),
+			}
+		);
+		expect(restApprovedViewer.status).toBe(200);
+		expect(await restApprovedViewer.json()).toMatchObject({ role: "viewer" });
+		const rejected = mcpData<{ status: string }>(
+			await mcpCall(
+				wsA.id,
+				"reject_access_request",
+				{ id: rejectReq.id },
+				authHeaders(await seedUserToken(admin.id), wsA.slug)
+			)
+		);
+		expect(rejected.status).toBe("rejected");
+
+		// Admin cannot approve admin or owner roles; those requests stay pending.
+		const adminRoleAttempt = await SELF.fetch(
+			`${HOST}/api/workspaces/${wsA.slug}/access-requests/${adminRoleReq.id}/approve`,
+			{
+				method: "POST",
+				headers: authHeaders(await seedUserToken(admin.id), wsA.slug),
+				body: JSON.stringify({ role: "admin" }),
+			}
+		);
+		expect(adminRoleAttempt.status).toBe(403);
+		const ownerRoleAttempt = await mcpCall(
+			wsA.id,
+			"approve_access_request",
+			{ id: ownerRoleReq.id, role: "owner" },
+			authHeaders(await seedUserToken(admin.id), wsA.slug)
+		);
+		expect(toolError(ownerRoleAttempt)).toMatchObject({ code: "forbidden" });
+		for (const requestId of [adminRoleReq.id, ownerRoleReq.id]) {
+			const row = await env.DB.prepare(
+				"SELECT status FROM workspace_access_requests WHERE id = ? AND workspace_id = ?"
+			)
+				.bind(requestId, wsA.id)
+				.first<{ status: string }>();
+			expect(row?.status).toBe("pending");
+		}
+
+		// Owners can approve the higher roles.
+		const ownerAdmin = await SELF.fetch(
+			`${HOST}/api/workspaces/${wsA.slug}/access-requests/${adminRoleReq.id}/approve`,
+			{
+				method: "POST",
+				headers: authHeaders(ownerAToken, wsA.slug),
+				body: JSON.stringify({ role: "admin" }),
+			}
+		);
+		expect(ownerAdmin.status).toBe(200);
+		expect(await ownerAdmin.json()).toMatchObject({ role: "admin" });
+		const ownerOwner = mcpData<{ role: string }>(
+			await mcpCall(
+				wsA.id,
+				"approve_access_request",
+				{ id: ownerRoleReq.id, role: "owner" },
+				authHeaders(ownerAToken, wsA.slug)
+			)
+		);
+		expect(ownerOwner.role).toBe("owner");
+
+		const memberRows = await env.DB.prepare(
+			"SELECT user_id, role FROM workspace_members WHERE workspace_id = ?"
+		)
+			.bind(wsA.id)
+			.all<{ user_id: string; role: string }>();
+		const roleByUser = new Map(memberRows.results.map((r) => [r.user_id, r.role]));
+		expect(roleByUser.get(memberReq.userId)).toBe("member");
+		expect(roleByUser.get(viewerReq.userId)).toBe("viewer");
+		expect(roleByUser.get(adminRoleReq.userId)).toBe("admin");
+		expect(roleByUser.get(ownerRoleReq.userId)).toBe("owner");
+		expect(roleByUser.has(rejectReq.userId)).toBe(false);
 	});
 
 	it("returns only the caller's own pending request over REST and MCP without requiring target membership", async () => {
@@ -632,17 +776,37 @@ describe("Workspace access requests", () => {
 				.first()
 		).toBeNull();
 		const activity = await env.DB.prepare(
-			`SELECT diff FROM activity
-			 WHERE workspace_id = ? AND entity_type = 'workspace' AND entity_id = ?`
+			`SELECT entity_type, entity_id, actor_id, action, diff FROM activity
+			 WHERE workspace_id = ? AND entity_type = 'member' AND entity_id = ?`
 		)
-			.bind(wsA.id, wsA.id)
-			.first<{ diff: string | null }>();
-		expect(activity?.diff).toBeTruthy();
-		expect(JSON.parse(activity?.diff ?? "{}")).toMatchObject({
-			addedMember: alice.id,
+			.bind(wsA.id, alice.id)
+			.all<{
+				entity_type: string;
+				entity_id: string;
+				actor_id: string | null;
+				action: string;
+				diff: string | null;
+			}>();
+		expect(activity.results).toHaveLength(1);
+		expect(activity.results[0]).toMatchObject({
+			entity_type: "member",
+			entity_id: alice.id,
+			actor_id: ownerA.id,
+			action: "created",
+		});
+		expect(JSON.parse(activity.results[0].diff ?? "{}")).toMatchObject({
+			email: alice.email,
 			role: "viewer",
 			groupIds: [groupA],
+			via: "access_request",
+			requestId: aliceReqId,
 		});
+		const workspaceActivity = await env.DB.prepare(
+			"SELECT 1 FROM activity WHERE workspace_id = ? AND entity_type = 'workspace'"
+		)
+			.bind(wsA.id)
+			.first();
+		expect(workspaceActivity).toBeNull();
 
 		// Same selection over MCP for a second requester.
 		const bobReqRes = await SELF.fetch(`${HOST}/api/access-requests`, {
@@ -666,6 +830,18 @@ describe("Workspace access requests", () => {
 				.bind(groupB, bob.id)
 				.first()
 		).not.toBeNull();
+		const bobActivity = await env.DB.prepare(
+			"SELECT diff FROM activity WHERE workspace_id = ? AND entity_type = 'member' AND entity_id = ?"
+		)
+			.bind(wsA.id, bob.id)
+			.first<{ diff: string | null }>();
+		expect(JSON.parse(bobActivity?.diff ?? "{}")).toMatchObject({
+			email: bob.email,
+			role: "member",
+			groupIds: [groupB],
+			via: "access_request",
+			requestId: bobReqId,
+		});
 	});
 
 	it("rejects unknown or cross-workspace group selections without changing the request", async () => {
@@ -1025,6 +1201,12 @@ describe("Workspace access requests", () => {
 				.bind(wsA.id, alice.id)
 				.first();
 			expect(memberRow).toBeNull();
+			const activityCount = await env.DB.prepare(
+				"SELECT COUNT(*) AS n FROM activity WHERE workspace_id = ? AND entity_type = 'member' AND entity_id = ?"
+			)
+				.bind(wsA.id, alice.id)
+				.first<{ n: number }>();
+			expect(activityCount?.n).toBe(0);
 		} finally {
 			await env.DB.prepare("DROP TRIGGER IF EXISTS fail_member_insert_once").run();
 		}
@@ -1038,6 +1220,19 @@ describe("Workspace access requests", () => {
 			.bind(wsA.id, alice.id)
 			.first<{ role: string }>();
 		expect(memberAfter?.role).toBe("member");
+		const activity = await env.DB.prepare(
+			"SELECT action, diff FROM activity WHERE workspace_id = ? AND entity_type = 'member' AND entity_id = ?"
+		)
+			.bind(wsA.id, alice.id)
+			.all<{ action: string; diff: string | null }>();
+		expect(activity.results).toHaveLength(1);
+		expect(activity.results[0].action).toBe("created");
+		expect(JSON.parse(activity.results[0].diff ?? "{}")).toMatchObject({
+			email: alice.email,
+			role: "member",
+			via: "access_request",
+			requestId: created.id,
+		});
 	});
 
 	it("leaves membership, groups, and tombstones untouched when a concurrent reject wins the race", async () => {
@@ -1110,6 +1305,13 @@ describe("Workspace access requests", () => {
 				.bind(wsA.id, alice.id)
 				.first()
 		).toBeNull();
+		expect(
+			await env.DB.prepare(
+				"SELECT COUNT(*) AS n FROM activity WHERE workspace_id = ? AND entity_type = 'member' AND entity_id = ?"
+			)
+				.bind(wsA.id, alice.id)
+				.first<{ n: number }>()
+		).toEqual({ n: 0 });
 		expect(
 			await env.DB.prepare("SELECT 1 FROM user_group_members WHERE group_id = ? AND user_id = ?")
 				.bind(groupId, alice.id)
@@ -1409,7 +1611,7 @@ describe("Workspace access requests", () => {
 		}
 	});
 
-	it("counts access requests for owners without listing them over REST and MCP", async () => {
+	it("counts access requests for owners and admins without listing them over REST and MCP", async () => {
 		const suffix = crypto.randomUUID().slice(0, 8);
 		const alice = await seedNamedUser(`alice-count-${suffix}@example.com`, "Alice Count");
 		const aliceToken = await seedUserToken(alice.id);
@@ -1449,12 +1651,22 @@ describe("Workspace access requests", () => {
 		const adminRest = await SELF.fetch(countUrl, {
 			headers: authHeaders(adminToken, wsA.slug),
 		});
-		expect(adminRest.status).toBe(403);
+		expect(adminRest.status).toBe(200);
+		expect(await adminRest.json()).toEqual({ count: 2 });
 		expect(
-			toolError(
+			mcpData(
 				await mcpCall(wsA.id, "get_access_request_count", {}, authHeaders(adminToken, wsA.slug))
 			)
-		).toMatchObject({ code: "forbidden" });
+		).toEqual({ count: 2 });
+
+		for (const role of ["member", "viewer"] as const) {
+			const user = await seedNamedUser(`${role}-count-${suffix}@example.com`, role);
+			await seedMember(wsA.id, user.id, role);
+			const res = await SELF.fetch(countUrl, {
+				headers: authHeaders(await seedUserToken(user.id), wsA.slug),
+			});
+			expect(res.status).toBe(403);
+		}
 	});
 
 	it("shows a prior removal in the access-request list and preserves it in the approval activity row", async () => {
@@ -1540,9 +1752,9 @@ describe("Workspace access requests", () => {
 		const activityRows = await env.DB.prepare(
 			`SELECT entity_type, entity_id, actor_id, action, diff, created_at
 			 FROM activity
-			 WHERE workspace_id = ? AND entity_type = 'workspace' AND entity_id = ?`
+			 WHERE workspace_id = ? AND entity_type = 'member' AND entity_id = ?`
 		)
-			.bind(wsA.id, wsA.id)
+			.bind(wsA.id, alice.id)
 			.all<{
 				entity_type: string;
 				entity_id: string;
@@ -1553,18 +1765,25 @@ describe("Workspace access requests", () => {
 			}>();
 		expect(activityRows.results).toHaveLength(1);
 		const row = activityRows.results[0];
-		expect(row.entity_type).toBe("workspace");
-		expect(row.entity_id).toBe(wsA.id);
+		expect(row.entity_type).toBe("member");
+		expect(row.entity_id).toBe(alice.id);
 		expect(row.actor_id).toBe(ownerA.id);
-		expect(row.action).toBe("updated");
+		expect(row.action).toBe("created");
 		expect(row.created_at).toBeGreaterThanOrEqual(approved.reviewedAt);
 		expect(JSON.parse(row.diff ?? "{}")).toMatchObject({
-			addedMember: alice.id,
+			email: alice.email,
 			role: "viewer",
+			groupIds: [],
 			via: "access_request",
 			requestId: aliceReq.id,
 			previouslyRemovedAt: removedAt,
 		});
+		const workspaceRows = await env.DB.prepare(
+			"SELECT 1 FROM activity WHERE workspace_id = ? AND entity_type = 'workspace'"
+		)
+			.bind(wsA.id)
+			.all();
+		expect(workspaceRows.results).toEqual([]);
 	});
 
 	it("caps the access-request list at the default page size", async () => {
