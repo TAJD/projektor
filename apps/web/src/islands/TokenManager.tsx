@@ -62,7 +62,10 @@ function formatDate(ts: number | null): string {
 }
 
 function formatScopes(raw: string): string {
-	const scopes = parseScopes(raw);
+	return formatScopeList(parseScopes(raw));
+}
+
+export function formatScopeList(scopes: string[]): string {
 	if (scopes.includes("*")) return "Full access (*)";
 	if (scopes.includes("write")) return "Read + Write";
 	if (scopes.includes("read")) return "Read-only";
@@ -164,7 +167,7 @@ function formatLapse(ts: number | null | undefined): string {
 	return ts < Date.now() / 1000 ? "Lapsed" : formatDate(ts);
 }
 
-function pastClass(ts: number | null | undefined, otherwise: string): string {
+export function pastClass(ts: number | null | undefined, otherwise: string): string {
 	return ts && ts < Date.now() / 1000 ? "text-danger-text" : otherwise;
 }
 

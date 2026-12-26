@@ -158,7 +158,7 @@ What you can't change:
 | Their connected apps for this workspace | Disconnected |
 | Their open live connections | Closed |
 | Public share links they created | Stop working |
-| **Personal tokens for all workspaces** | **Not deleted.** They lose this workspace, but see [the warning below](#tokens-that-survive-a-removal) |
+| **Personal tokens for all workspaces** | **Not deleted.** They lose this workspace, but see [below](#tokens-that-survive-a-removal) |
 | Sign-in through Cloudflare Access | **Not affected.** That is step 3 |
 | What they wrote | Stays |
 
@@ -174,7 +174,7 @@ removed. Run the same command again with the same id.
   [sign-in lapse](/projektor/architecture/access-control/#token-lifetimes-and-sign-in-lapse)
   ends them: 30 days after their last sign-in by default.
 - **Only `remove_member`.** They lose that workspace at once. They can still sign in to the
-  instance, use other workspaces, and create a new workspace of their own.
+  instance. If they belong to another workspace, they can use it and create new ones.
 
 ### Before you rely on a removal
 
@@ -191,59 +191,50 @@ from. But:
 ### Tokens that survive a removal
 
 A personal token made without a workspace is not deleted. After removal it can't read the
-workspace you removed them from. It still works in their other workspaces, **can create a new
-workspace**, and works here again if you invite them back. It ends when it expires or when
-the sign-in lapse passes.
+workspace you removed them from. It still works in their other workspaces, and works here again
+if you invite them back. It ends when it expires or when the sign-in lapse passes.
 
-If they will cooperate, or you have their signed-in session with their permission, they can
-delete it: `DELETE /auth/tokens/<id>` from their browser. No one else can do this through
-Projektor, and there is no screen for it. To end it yourself, see
-[Delete a personal token](#delete-a-personal-token).
+To end it now, [revoke it](#revoke-a-personal-token).
+
+Someone who belongs to no workspace can't create one, so a removal from their last workspace
+leaves them with nothing to use. Addresses in `ADMIN_EMAILS` are the exception.
+
+### Revoke a personal token
+
+Both lists are on the **Connect Agent** page, and need a signed-in browser session. Revoking
+stops the token at once.
+
+- **Your own:** under **Your personal tokens**. Anyone signed in can do this.
+- **Someone else's:** under **Everyone's personal tokens**, which only addresses in
+  `ADMIN_EMAILS` see. It lists each token's owner, including people who belong to no workspace.
+  Being a workspace owner is not enough.
+
+The revocation is in the [audit log](#check-the-result) of every workspace the token's owner
+belongs to, with whoever revoked it. It is **not logged anywhere** if the owner belongs to no
+workspace, so revoke before you remove them if you want the record.
 
 ## Urgent removal
 
 **A leaked workspace API token** (`pk_…`, listed on **Connect Agent**): an owner or admin
 revokes it there. It stops at once. Then check what it did.
 
-**A leaked personal token for all workspaces:** its owner deletes it, or you
-[delete it in the database](#delete-a-personal-token).
+**A leaked personal token for all workspaces:** its owner or a deployment admin
+[revokes it](#revoke-a-personal-token).
 
 **A lost laptop or a taken-over account.** In this order:
 
 1. Disable the account in your identity provider, or remove them from the Access policy.
 2. Revoke their session in **Zero Trust** > **Team & Resources** > **Users**.
-3. Run `remove_member` in every workspace they belong to. This ends their workspace tokens
+3. [Revoke their personal tokens](#revoke-a-personal-token).
+4. Run `remove_member` in every workspace they belong to. This ends their workspace tokens
    and connected apps. If they are in `ADMIN_EMAILS`, take them out and deploy.
-4. [Delete their personal tokens](#delete-a-personal-token).
 5. Rotate shared secrets they could have copied.
 6. [Check the audit log](#check-the-result) for what the account changed.
 
 If the person is staying, invite them again once their account is secure, and give back their
-groups and grants. Do step 4 first, or a surviving token works again.
+groups and grants. Do step 3 first, or a surviving token works again.
 
 If the account belongs to an owner, use a second owner for all of this.
-
-### Delete a personal token
-
-This edits the database directly. It needs access to your Cloudflare account, and it writes
-**no audit log row**. Run it from your deploy repository.
-
-1. List the person's tokens. A `workspace_id` of `null` means all workspaces.
-
-   ```bash
-   wrangler d1 execute projektor --remote --command \
-     "SELECT t.id, t.name, t.workspace_id FROM api_tokens t JOIN users u ON u.id = t.user_id WHERE u.email = 'person@example.com'"
-   ```
-
-2. Delete one, putting its id in both places. It stops at once.
-
-   ```bash
-   wrangler d1 execute projektor --remote --command \
-     "UPDATE agent_sessions SET token_id = NULL WHERE token_id = 'TOKEN_ID'; DELETE FROM api_tokens WHERE id = 'TOKEN_ID'"
-   ```
-
-An open live connection made with the token closes at the next event more than five minutes
-after its access was last checked.
 
 ## Check the result
 
@@ -255,7 +246,8 @@ after its access was last checked.
 
 The log is per workspace. It does **not** show:
 
-- personal tokens for all workspaces that survived the removal
+- personal tokens for all workspaces that survived the removal (a deployment admin sees them
+  on **Connect Agent**)
 - each group membership and direct grant that went with the member
 - changes to your Access policy, or anything done directly in the database
 - what the person read

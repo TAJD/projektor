@@ -11,6 +11,10 @@ import { parseEmailSet } from "./provisioning";
 // PluginContext (so MCPTool handlers receive it without casts) and aliased here.
 export type ServiceCtx = PluginContext;
 
+export function isDeploymentAdmin(env: HonoEnv["Bindings"], email: string | undefined): boolean {
+	return email !== undefined && parseEmailSet(env.ADMIN_EMAILS).has(email.toLowerCase());
+}
+
 export function ctxFromHono(c: Context<HonoEnv>): ServiceCtx {
 	const workspace = c.get("workspace") as { id: string; name: string; slug: string };
 	const user = c.get("user") as { id: string; email?: string };
@@ -45,8 +49,7 @@ export function ctxFromHono(c: Context<HonoEnv>): ServiceCtx {
 			fileClaimTtlSeconds: parseFileClaimTtlSeconds(c.env.FILE_CLAIM_TTL_SECONDS),
 			mcpUsage: mcpUsageQuery(c.env, workspace.id),
 			defaultWorkspaceSlug: c.env.DEFAULT_WORKSPACE_SLUG ?? "projektor",
-			deploymentAdmin:
-				user.email !== undefined && parseEmailSet(c.env.ADMIN_EMAILS).has(user.email.toLowerCase()),
+			deploymentAdmin: isDeploymentAdmin(c.env, user.email),
 		},
 	};
 }

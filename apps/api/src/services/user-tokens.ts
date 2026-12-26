@@ -1,7 +1,7 @@
-import { CreateUserTokenSchema } from "../schemas/user-tokens";
+import { CreateUserTokenSchema, ListAllUserTokensSchema } from "../schemas/user-tokens";
 import { type Actor, tokenActivityStatement } from "./activity";
-import { resolveTokenExpiry, userTokenLifetimeDays } from "./credential-limits";
-import { ForbiddenError, ValidationError } from "./errors";
+import { resolveTokenExpiry, tokenExpirySql, userTokenLifetimeDays } from "./credential-limits";
+import { ForbiddenError, NotFoundError, ValidationError } from "./errors";
 import { revalidateRealtimeAccess } from "./realtime";
 import type { ServiceCtx } from "./types";
 
@@ -11,7 +11,10 @@ export interface UserCtx {
 	db: D1Database;
 	userId: string;
 	authKind?: ServiceCtx["authKind"];
+	deploymentAdmin?: boolean;
 }
+
+type RevokeCtx = UserCtx & Pick<ServiceCtx, "workspaceHub" | "waitUntil">;
 
 function actor(ctx: UserCtx): Actor {
 	return { userId: ctx.userId, authorKind: ctx.authKind ?? null, agentName: null };
@@ -90,37 +93,116 @@ export async function createUserToken(ctx: UserCtx, raw: unknown) {
 	return { token: rawToken, expiresAt: expiry };
 }
 
-export async function deleteUserToken(
-	ctx: UserCtx & Pick<ServiceCtx, "workspaceHub" | "waitUntil">,
-	id: string
-) {
-	const token = await ctx.db
-		.prepare("SELECT workspace_id FROM api_tokens WHERE id = ? AND user_id = ?")
-		.bind(id, ctx.userId)
-		.first<{ workspace_id: string | null }>();
+// Never token_hash: these rows go to the browser as they are.
+const LISTED_TOKEN_SQL = `t.id, t.name, t.scopes, t.created_at AS createdAt,
+	t.last_used_at AS lastUsedAt, ${tokenExpirySql("t")} AS expiresAt`;
+
+interface ListedToken {
+	id: string;
+	name: string;
+	scopes: string;
+	createdAt: number;
+	lastUsedAt: number | null;
+	expiresAt: number;
+}
+
+function withScopes<T extends ListedToken>(row: T) {
+	return { ...row, scopes: JSON.parse(row.scopes) as string[] };
+}
+
+/** The caller's own tokens for all workspaces. */
+export async function listUserTokens(ctx: UserCtx) {
+	const { results } = await ctx.db
+		.prepare(
+			`SELECT ${LISTED_TOKEN_SQL} FROM api_tokens t
+			 WHERE t.user_id = ? AND t.workspace_id IS NULL
+			 ORDER BY t.created_at DESC, t.id DESC`
+		)
+		.bind(ctx.userId)
+		.all<ListedToken>();
+	return results.map(withScopes);
+}
+
+function requireDeploymentAdmin(ctx: UserCtx) {
+	if (!ctx.deploymentAdmin) {
+		throw new ForbiddenError(
+			"Only deployment admins (ADMIN_EMAILS) can see or revoke other people's tokens"
+		);
+	}
+}
+
+export async function listAllUserTokens(ctx: UserCtx, input: unknown) {
+	requireDeploymentAdmin(ctx);
+	const parsed = ListAllUserTokensSchema.safeParse(input);
+	if (!parsed.success) throw new ValidationError(parsed.error.flatten());
+	const { cursor, limit } = parsed.data;
+
+	const sep = cursor?.indexOf(":") ?? -1;
+	const after = cursor ? [Number(cursor.slice(0, sep)), cursor.slice(sep + 1)] : [];
+	const { results } = await ctx.db
+		.prepare(
+			`SELECT ${LISTED_TOKEN_SQL}, u.name AS ownerName, u.email AS ownerEmail
+			 FROM api_tokens t JOIN users u ON u.id = t.user_id
+			 WHERE t.workspace_id IS NULL ${cursor ? "AND (t.created_at, t.id) < (?, ?)" : ""}
+			 ORDER BY t.created_at DESC, t.id DESC LIMIT ?`
+		)
+		.bind(...after, limit + 1)
+		.all<ListedToken & { ownerName: string; ownerEmail: string }>();
+	const items = results.slice(0, limit).map(withScopes);
+	const last = items.at(-1);
+	return {
+		items,
+		nextCursor: results.length > limit && last ? `${last.createdAt}:${last.id}` : null,
+	};
+}
+
+async function revokeTokens(ctx: RevokeCtx, where: [string, ...unknown[]]) {
+	const [whereSql, ...params] = where;
 	// PROJ-923: null agent_sessions.token_id explicitly (ON DELETE SET NULL isn't
 	// guaranteed on D1, PROJ-407), in the same batch as the delete.
 	await ctx.db.batch([
-		tokenActivityStatement(ctx.db, actor(ctx), "deleted", [
-			"id = ? AND user_id = ?",
-			id,
-			ctx.userId,
-		]),
+		tokenActivityStatement(ctx.db, actor(ctx), "deleted", where),
 		ctx.db
 			.prepare(
-				"UPDATE agent_sessions SET token_id = NULL WHERE token_id IN (SELECT id FROM api_tokens WHERE id = ? AND user_id = ?)"
+				`UPDATE agent_sessions SET token_id = NULL WHERE token_id IN (SELECT id FROM api_tokens WHERE ${whereSql})`
 			)
-			.bind(id, ctx.userId),
-		ctx.db.prepare("DELETE FROM api_tokens WHERE id = ? AND user_id = ?").bind(id, ctx.userId),
+			.bind(...params),
+		ctx.db.prepare(`DELETE FROM api_tokens WHERE ${whereSql}`).bind(...params),
 	]);
-	if (token) {
-		// A user-scoped token may hold sockets in any of the user's workspaces.
-		const workspaceIds = token.workspace_id
-			? [token.workspace_id]
-			: (await getUserWorkspaces(ctx)).map((w) => w.id as string);
-		await Promise.all(
-			workspaceIds.map((workspaceId) => revalidateRealtimeAccess({ ...ctx, workspaceId }))
-		);
-	}
+}
+
+async function revalidateTokenOwner(
+	ctx: RevokeCtx,
+	token: Readonly<{ user_id: string; workspace_id: string | null }>
+) {
+	// A token for all workspaces may hold sockets in any of its owner's workspaces.
+	const workspaceIds = token.workspace_id
+		? [token.workspace_id]
+		: (await getUserWorkspaces({ db: ctx.db, userId: token.user_id })).map((w) => w.id as string);
+	await Promise.all(
+		workspaceIds.map((workspaceId) => revalidateRealtimeAccess({ ...ctx, workspaceId }))
+	);
+}
+
+export async function deleteUserToken(ctx: RevokeCtx, id: string) {
+	const token = await ctx.db
+		.prepare("SELECT user_id, workspace_id FROM api_tokens WHERE id = ? AND user_id = ?")
+		.bind(id, ctx.userId)
+		.first<{ user_id: string; workspace_id: string | null }>();
+	await revokeTokens(ctx, ["id = ? AND user_id = ?", id, ctx.userId]);
+	if (token) await revalidateTokenOwner(ctx, token);
+	return { ok: true };
+}
+
+/** A deployment admin revoking anyone's token for all workspaces. */
+export async function revokeAnyUserToken(ctx: RevokeCtx, id: string) {
+	requireDeploymentAdmin(ctx);
+	const token = await ctx.db
+		.prepare("SELECT user_id, workspace_id FROM api_tokens WHERE id = ? AND workspace_id IS NULL")
+		.bind(id)
+		.first<{ user_id: string; workspace_id: null }>();
+	if (!token) throw new NotFoundError("Token not found");
+	await revokeTokens(ctx, ["id = ? AND workspace_id IS NULL", id]);
+	await revalidateTokenOwner(ctx, token);
 	return { ok: true };
 }
