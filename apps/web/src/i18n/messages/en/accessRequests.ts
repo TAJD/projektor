@@ -10,16 +10,17 @@ export const accessRequests = {
 		"This workspace recently rejected your request. You can request access again after {date}.",
 	"accessRequests.errors.reviewFailed": "The action failed.",
 	"accessRequests.errors.reviewFailedStatus": "The action failed ({status}).",
-	"accessRequests.errors.reviewForbidden": "Only workspace owners can review access requests.",
+	"accessRequests.errors.reviewForbidden":
+		"Only workspace owners and admins can review access requests.",
 	"accessRequests.errors.reviewNotFound": "That access request no longer exists.",
 	"accessRequests.errors.sendFailed": "Could not send the request.",
 	"accessRequests.errors.sendFailedStatus": "Could not send the request ({status}).",
 	"accessRequests.form.description":
-		"Enter the workspace slug (the short name in its URL) and an optional note for the owner. Submitting a request does not grant access; an owner has to approve it.",
+		"Enter the workspace slug (the short name in its URL) and an optional note for the owner or admin. Submitting a request does not grant access; an owner or admin has to approve it.",
 	"accessRequests.form.heading": "Ask to join a workspace",
-	"accessRequests.form.messageHelp": "Optional — a short reason helps the owner decide.",
-	"accessRequests.form.messageLabel": "Note for the owner (optional)",
-	"accessRequests.form.messagePlaceholder": "Tell the owner why you need access",
+	"accessRequests.form.messageHelp": "Optional — a short reason helps the owner or admin decide.",
+	"accessRequests.form.messageLabel": "Note for the owner or admin (optional)",
+	"accessRequests.form.messagePlaceholder": "Tell the owner or admin why you need access",
 	"accessRequests.form.slugHelp": "The short name from the workspace URL, for example projektor.",
 	"accessRequests.form.slugInvalid": "Use 2–50 lowercase letters, numbers or dashes.",
 	"accessRequests.form.slugLabel": "Workspace slug",
@@ -30,7 +31,7 @@ export const accessRequests = {
 	"accessRequests.home.loadError": "Failed to load your workspaces: {error}",
 	"accessRequests.home.loading": "Loading your workspaces…",
 	"accessRequests.home.requestDescription":
-		"You’re signed in but not a member of this workspace yet. Ask an owner to add you.",
+		"You’re signed in but not a member of this workspace yet. Ask an owner or admin to add you.",
 	"accessRequests.home.requestTitle": "Request workspace access",
 	"accessRequests.home.tryAgain": "Try again",
 	"accessRequests.nav.label":
@@ -72,11 +73,11 @@ export const accessRequests = {
 	"accessRequests.panel.role": "Role",
 	"accessRequests.panel.roleFor": "Role for {name}",
 	"accessRequests.pending.already":
-		"You already asked to join {workspace}. A workspace owner needs to approve it before you can access it.",
+		"You already asked to join {workspace}. A workspace owner or admin needs to approve it before you can access it.",
 	"accessRequests.pending.alreadyTitle": "Access request already pending",
 	"accessRequests.pending.note": "Your note: {message}",
 	"accessRequests.pending.pending":
-		"Your request to join {workspace} is pending. A workspace owner needs to approve it before you can access it.",
+		"Your request to join {workspace} is pending. A workspace owner or admin needs to approve it before you can access it.",
 	"accessRequests.pending.requestAnother": "Request a different workspace",
 	"accessRequests.pending.sentAt": "Sent {date}.",
 	"accessRequests.pending.sentTitle": "Access request sent",

@@ -202,14 +202,16 @@ function mockOwnerFlow(opts: Readonly<{ role?: string; requests?: TestAccessRequ
 }
 
 describe("GroupManager tabs", () => {
-	it("renders both Members and Groups tabs for an admin, defaulting to Groups", async () => {
+	it("renders Members, Groups and Access requests tabs for an admin, defaulting to Groups", async () => {
 		mockFetchForTabs({ role: "admin" });
 		render(<GroupManager workspaceSlug="my-ws" />);
 
 		const groupsTab = await screen.findByRole("tab", { name: "Groups" });
 		const membersTab = screen.getByRole("tab", { name: "Members" });
+		const requestsTab = screen.getByRole("tab", { name: /Access requests/i });
 		expect(groupsTab.getAttribute("aria-selected")).toBe("true");
 		expect(membersTab.getAttribute("aria-selected")).toBe("false");
+		expect(requestsTab.getAttribute("aria-selected")).toBe("false");
 
 		expect(screen.getAllByText("Engineering").length).toBeGreaterThan(0);
 		expect(screen.queryByText("Mo Member")).toBeNull();
@@ -380,11 +382,33 @@ describe("GroupManager access requests (owner)", () => {
 		expect(await screen.findByText("No pending access requests.")).toBeTruthy();
 	});
 
-	it("hides the access-requests tab and endpoint from non-owners", async () => {
-		for (const role of ["admin", "member", "viewer"]) {
+	it("lets admins review requests with only member and viewer role choices", async () => {
+		const flow = mockOwnerFlow({ role: "admin" });
+		render(<GroupManager workspaceSlug="my-ws" />);
+		fireEvent.click(await screen.findByRole("tab", { name: /Access requests/i }));
+
+		expect(await screen.findByText("Alice Applicant")).toBeTruthy();
+		const role = screen.getByLabelText("Role for Alice Applicant") as HTMLSelectElement;
+		expect(Array.from(role.options).map((o) => o.value)).toEqual(["viewer", "member"]);
+
+		fireEvent.click(screen.getByRole("button", { name: "Approve Alice Applicant" }));
+		expect(await screen.findByText(/Approved Alice Applicant as member/i)).toBeTruthy();
+		const approveCall = flow.fetchMock.mock.calls.find(([url, init]) => {
+			return (
+				String(url).endsWith("/access-requests/req-1/approve") &&
+				(init as RequestInit | undefined)?.method === "POST"
+			);
+		});
+		expect(approveCall).toBeTruthy();
+		const approveInit = approveCall?.[1] as RequestInit | undefined;
+		expect(JSON.parse(String(approveInit?.body))).toEqual({ role: "member", groupIds: [] });
+	});
+
+	it("hides the access-requests tab and endpoint from members and viewers", async () => {
+		for (const role of ["member", "viewer"]) {
 			const flow = mockOwnerFlow({ role });
 			const view = render(<GroupManager workspaceSlug="my-ws" />);
-			await screen.findAllByText(role === "admin" ? "Engineering" : "Your groups");
+			await screen.findAllByText("Your groups");
 			expect(screen.queryByRole("tab", { name: /Access requests/i })).toBeNull();
 			expect(
 				flow.fetchMock.mock.calls.some(([url]) => String(url).includes("/access-requests"))

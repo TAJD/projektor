@@ -9,10 +9,10 @@ import { ApiError, apiFetch } from "../utils/api-client";
 import { resolveWorkspaceSlug } from "../utils/workspace";
 
 /**
- * Owner-only sidebar signal: a cheap pending-access-request count linking to the
+ * Owner/admin sidebar signal: a cheap pending-access-request count linking to the
  * review tab in workspace settings. It refreshes on page load, focus/visibility and
  * the access-requests-changed event, and never fetches the full request list.
- * Non-owners (or workspaces with no pending requests) see nothing.
+ * Members/viewers (or workspaces with no pending requests) see nothing.
  */
 export default function AccessRequestsNavIndicator({ workspaceSlug }: { workspaceSlug?: string }) {
 	const slug = resolveWorkspaceSlug(workspaceSlug);

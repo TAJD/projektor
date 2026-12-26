@@ -11,6 +11,8 @@ export const ACCESS_REQUEST_ROLES: readonly AccessRequestRole[] = [
 	"owner",
 ];
 
+export const ACCESS_REQUEST_ADMIN_ROLES: readonly AccessRequestRole[] = ["viewer", "member"];
+
 export interface AccessRequestRow {
 	id: string;
 	workspaceId?: string;

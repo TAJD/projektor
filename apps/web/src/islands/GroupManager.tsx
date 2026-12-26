@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { messageRef, renderUiError, t, type UiError } from "../i18n";
 import {
+	ACCESS_REQUEST_ADMIN_ROLES,
+	ACCESS_REQUEST_ROLES,
 	type AccessRequestPage,
 	type AccessRequestRole,
 	type AccessRequestRow,
@@ -117,13 +119,13 @@ interface Loaded {
 	accessRequestsError: UiError | null;
 }
 
-interface OwnerAccessRequests {
+interface ReviewAccessRequests {
 	items: AccessRequestRow[];
 	nextCursor: string | null;
 	error: UiError | null;
 }
 
-async function loadOwnerAccessRequests(slug: string): Promise<OwnerAccessRequests> {
+async function loadReviewAccessRequests(slug: string): Promise<ReviewAccessRequests> {
 	try {
 		const page = await apiFetch<AccessRequestPage>(listAccessRequestsPath(slug), {
 			workspaceSlug: slug,
@@ -151,16 +153,16 @@ async function loadAll(slug: string): Promise<Loaded> {
 	const isOwner = role === "owner";
 	// member-groups is admin-only; skip it for non-admins so they get a read-only
 	// view of their own groups instead of a 403.
-	// Access requests are owner-only; load them only for owners instead of
-	// issuing a request that 403s for admins, members and viewers.
+	// Access requests are reviewer-only (owners and admins); skip the request for
+	// members and viewers instead of issuing one that 403s.
 	const [memberGroups, access] = await Promise.all([
 		isAdmin
 			? apiFetch<MemberGroupsRow[]>(`/api/workspaces/${slug}/member-groups`, {
 					workspaceSlug: slug,
 				})
 			: Promise.resolve([]),
-		isOwner
-			? loadOwnerAccessRequests(slug)
+		isAdmin
+			? loadReviewAccessRequests(slug)
 			: Promise.resolve({ items: [], nextCursor: null, error: null }),
 	]);
 	return {
@@ -212,11 +214,11 @@ function useGroupManagerData(slug: string) {
 		void refetch();
 	}, [refetch]);
 
-	// Refresh only the owner-review data (pending requests + members) so an
+	// Refresh only the review data (pending requests + members) so an
 	// approve/reject updates both lists in place without flashing the page or
 	// reloading groups/projects.
 	const refreshOwnerData = useCallback(async () => {
-		if (!slug || !dataRef.current?.isOwner) return;
+		if (!slug || !dataRef.current?.isAdmin) return;
 		try {
 			const [ws, page] = await Promise.all([
 				apiFetch<{ members: WsMember[]; currentUserRole: string }>(`/api/workspaces/${slug}`, {
@@ -225,7 +227,7 @@ function useGroupManagerData(slug: string) {
 				apiFetch<AccessRequestPage>(listAccessRequestsPath(slug), { workspaceSlug: slug }),
 			]);
 			setData((prev) => {
-				if (!prev?.isOwner) return prev;
+				if (!prev?.isAdmin) return prev;
 				return {
 					...prev,
 					members: ws.members ?? prev.members,
@@ -236,7 +238,7 @@ function useGroupManagerData(slug: string) {
 			});
 		} catch (e) {
 			setData((prev) => {
-				if (!prev?.isOwner) return prev;
+				if (!prev?.isAdmin) return prev;
 				return { ...prev, accessRequestsError: describeOwnerError(e) };
 			});
 		}
@@ -244,14 +246,14 @@ function useGroupManagerData(slug: string) {
 
 	const loadMoreAccessRequests = useCallback(async () => {
 		const cursor = dataRef.current?.accessRequestsNextCursor;
-		if (!slug || !dataRef.current?.isOwner || !cursor) return;
+		if (!slug || !dataRef.current?.isAdmin || !cursor) return;
 		setLoadingMore(true);
 		try {
 			const page = await apiFetch<AccessRequestPage>(listAccessRequestsPath(slug, cursor), {
 				workspaceSlug: slug,
 			});
 			setData((prev) => {
-				if (!prev?.isOwner) return prev;
+				if (!prev?.isAdmin) return prev;
 				return {
 					...prev,
 					accessRequests: [
@@ -264,7 +266,7 @@ function useGroupManagerData(slug: string) {
 			});
 		} catch (e) {
 			setData((prev) => {
-				if (!prev?.isOwner) return prev;
+				if (!prev?.isAdmin) return prev;
 				return { ...prev, accessRequestsError: describeOwnerError(e) };
 			});
 		} finally {
@@ -272,11 +274,11 @@ function useGroupManagerData(slug: string) {
 		}
 	}, [slug]);
 
-	// While an owner is on this screen, pick up new requests and requests resolved
+	// While a reviewer is on this screen, pick up new requests and requests resolved
 	// elsewhere (e.g. an invite) when the page regains focus/visibility, without
 	// polling the full list continuously.
 	useEffect(() => {
-		if (!data?.isOwner) return;
+		if (!data?.isAdmin) return;
 		const refresh = () => {
 			if (document.visibilityState !== "hidden") void refreshOwnerData();
 		};
@@ -286,7 +288,7 @@ function useGroupManagerData(slug: string) {
 			window.removeEventListener("focus", refresh);
 			document.removeEventListener("visibilitychange", refresh);
 		};
-	}, [data?.isOwner, refreshOwnerData]);
+	}, [data?.isAdmin, refreshOwnerData]);
 
 	return {
 		data,
@@ -1386,11 +1388,7 @@ interface BodyProps {
 function GroupManagerBody(props: BodyProps) {
 	const { data, setTab, focusTab } = props;
 	const { isAdmin, isOwner } = data;
-	const tabs: TabId[] = isOwner
-		? ["members", "groups", "requests"]
-		: isAdmin
-			? ["members", "groups"]
-			: ["groups"];
+	const tabs: TabId[] = isAdmin ? ["members", "groups", "requests"] : ["groups"];
 	const activeTab: TabId = tabs.includes(props.tab) ? props.tab : "groups";
 
 	function onTabKeyDown(e: KeyboardEvent) {
@@ -1422,13 +1420,13 @@ function GroupManagerBody(props: BodyProps) {
 		<div>
 			<RoleBanner role={data.role} isAdmin={isAdmin} />
 
-			{isOwner && <div id="access-requests" />}
+			{isAdmin && <div id="access-requests" />}
 			{tabs.length > 1 && (
 				<GroupTabs
 					tabs={tabs}
 					activeTab={activeTab}
 					tabRefs={props.tabRefs}
-					requestsCount={isOwner ? data.accessRequests.length : undefined}
+					requestsCount={isAdmin ? data.accessRequests.length : undefined}
 					onTabKeyDown={onTabKeyDown}
 					onSelect={setTab}
 				/>
@@ -1454,7 +1452,7 @@ function GroupManagerBody(props: BodyProps) {
 					groupsSection
 				))}
 
-			{isOwner && activeTab === "requests" && (
+			{isAdmin && activeTab === "requests" && (
 				<div role="tabpanel" id="group-tabpanel-requests" aria-labelledby="group-tab-requests">
 					<AccessRequestsPanel
 						requests={data.accessRequests}
@@ -1462,6 +1460,7 @@ function GroupManagerBody(props: BodyProps) {
 						selectedGroupsFor={props.accessActions.selectedGroupsFor}
 						onGroupToggle={props.accessActions.toggleGroup}
 						busy={props.accessActions.busy}
+						allowedRoles={isOwner ? ACCESS_REQUEST_ROLES : ACCESS_REQUEST_ADMIN_ROLES}
 						roleFor={props.accessActions.roleFor}
 						onRoleChange={props.accessActions.setRole}
 						onApprove={(request) => void props.accessActions.approve(request)}
@@ -1507,14 +1506,14 @@ export default function GroupManager({ workspaceSlug }: Props) {
 	const accessActions = useAccessRequestActions(slug, refreshOwnerData);
 
 	useEffect(() => {
-		if (!data?.isOwner) return;
+		if (!data?.isAdmin) return;
 		const sync = () => {
 			if (window.location.hash === "#access-requests") setTab("requests");
 		};
 		sync();
 		window.addEventListener("hashchange", sync);
 		return () => window.removeEventListener("hashchange", sync);
-	}, [data?.isOwner]);
+	}, [data?.isAdmin]);
 
 	function selectTab(id: TabId) {
 		setTab(id);

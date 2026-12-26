@@ -17,7 +17,7 @@ export const pages = {
 	"pages.feedback.title": "Feedback — {brand}",
 	"pages.feedbackSource.title": "Feedback source — {brand}",
 	"pages.groups.description":
-		"Groups grant members access to projects. A member with no groups sees nothing until an admin adds them to a group that grants a project.",
+		"Groups grant members access to projects. A member with no groups sees nothing until an admin adds them to a group that grants a project. Owners and admins can review pending access requests here.",
 	"pages.groups.heading": "Groups",
 	"pages.groups.title": "Groups — {brand}",
 	"pages.help.title": "Help — {brand}",

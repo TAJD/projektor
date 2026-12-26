@@ -1,7 +1,6 @@
 import { renderUiError, t, type UiError } from "../i18n";
 import { formatDateTime } from "../lib/date";
 import {
-	ACCESS_REQUEST_ROLES,
 	type AccessRequestRole,
 	type AccessRequestRow,
 	requestDisplayName,
@@ -28,6 +27,7 @@ interface AccessRequestsPanelProps {
 	selectedGroupsFor: (requestId: string) => readonly string[];
 	onGroupToggle: (requestId: string, groupId: string, selected: boolean) => void;
 	busy: AccessRequestBusy | null;
+	allowedRoles: readonly AccessRequestRole[];
 	roleFor: (requestId: string) => AccessRequestRole;
 	onRoleChange: (requestId: string, role: AccessRequestRole) => void;
 	onApprove: (request: AccessRequestRow) => void;
@@ -44,6 +44,7 @@ function RequestItem({
 	groups,
 	selectedGroupIds,
 	role,
+	allowedRoles,
 	busy,
 	onGroupToggle,
 	onRoleChange,
@@ -54,6 +55,7 @@ function RequestItem({
 	groups: ReadonlyArray<{ id: string; name: string }>;
 	selectedGroupIds: readonly string[];
 	role: AccessRequestRole;
+	allowedRoles: readonly AccessRequestRole[];
 	busy: AccessRequestBusy | null;
 	onGroupToggle: (requestId: string, groupId: string, selected: boolean) => void;
 	onRoleChange: (requestId: string, role: AccessRequestRole) => void;
@@ -112,7 +114,7 @@ function RequestItem({
 								onRoleChange(request.id, (e.target as HTMLSelectElement).value as AccessRequestRole)
 							}
 						>
-							{ACCESS_REQUEST_ROLES.map((value) => (
+							{allowedRoles.map((value) => (
 								<option key={value} value={value}>
 									{value}
 								</option>
@@ -233,6 +235,7 @@ export default function AccessRequestsPanel(props: AccessRequestsPanelProps) {
 							groups={props.groups}
 							selectedGroupIds={props.selectedGroupsFor(request.id)}
 							role={props.roleFor(request.id)}
+							allowedRoles={props.allowedRoles}
 							busy={props.busy}
 							onGroupToggle={props.onGroupToggle}
 							onRoleChange={props.onRoleChange}

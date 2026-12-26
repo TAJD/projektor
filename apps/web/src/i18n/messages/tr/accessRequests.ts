@@ -13,17 +13,18 @@ export const accessRequests = {
 	"accessRequests.errors.reviewFailed": "İşlem başarısız oldu.",
 	"accessRequests.errors.reviewFailedStatus": "İşlem başarısız oldu ({status}).",
 	"accessRequests.errors.reviewForbidden":
-		"Erişim isteklerini yalnızca çalışma alanı sahipleri inceleyebilir.",
+		"Erişim isteklerini yalnızca çalışma alanı sahipleri ve yöneticileri inceleyebilir.",
 	"accessRequests.errors.reviewNotFound": "Bu erişim isteği artık yok.",
 	"accessRequests.errors.sendFailed": "İstek gönderilemedi.",
 	"accessRequests.errors.sendFailedStatus": "İstek gönderilemedi ({status}).",
 	"accessRequests.form.description":
-		"Çalışma alanı slug’ını (URL’sindeki kısa ad) ve sahibi için isteğe bağlı bir not girin. İstek göndermek erişim vermez; bir sahibin onaylaması gerekir.",
+		"Çalışma alanı slug’ını (URL’sindeki kısa ad) ve sahip veya yönetici için isteğe bağlı bir not girin. İstek göndermek erişim vermez; bir sahip veya yöneticinin onaylaması gerekir.",
 	"accessRequests.form.heading": "Bir çalışma alanına katılma isteği gönderin",
 	"accessRequests.form.messageHelp":
-		"İsteğe bağlı — kısa bir gerekçe sahibin karar vermesine yardımcı olur.",
-	"accessRequests.form.messageLabel": "Sahip için not (isteğe bağlı)",
-	"accessRequests.form.messagePlaceholder": "Neden erişime ihtiyacınız olduğunu sahibe anlatın",
+		"İsteğe bağlı — kısa bir gerekçe sahip veya yöneticinin karar vermesine yardımcı olur.",
+	"accessRequests.form.messageLabel": "Sahip veya yönetici için not (isteğe bağlı)",
+	"accessRequests.form.messagePlaceholder":
+		"Neden erişime ihtiyacınız olduğunu sahip veya yöneticiye anlatın",
 	"accessRequests.form.slugHelp": "Çalışma alanı URL’sindeki kısa ad, örneğin projektor.",
 	"accessRequests.form.slugInvalid": "2–50 küçük harf, sayı veya tire kullanın.",
 	"accessRequests.form.slugLabel": "Çalışma alanı slug’ı",
@@ -34,7 +35,7 @@ export const accessRequests = {
 	"accessRequests.home.loadError": "Çalışma alanlarınız yüklenemedi: {error}",
 	"accessRequests.home.loading": "Çalışma alanlarınız yükleniyor…",
 	"accessRequests.home.requestDescription":
-		"Oturum açtınız ancak henüz bu çalışma alanının üyesi değilsiniz. Sizi eklemesi için bir sahipten isteyin.",
+		"Oturum açtınız ancak henüz bu çalışma alanının üyesi değilsiniz. Sizi eklemesi için bir sahip veya yöneticiden isteyin.",
 	"accessRequests.home.requestTitle": "Çalışma alanı erişimi isteyin",
 	"accessRequests.home.tryAgain": "Yeniden deneyin",
 	"accessRequests.nav.label":
@@ -75,11 +76,11 @@ export const accessRequests = {
 	"accessRequests.panel.role": "Rol",
 	"accessRequests.panel.roleFor": "{name} için rol",
 	"accessRequests.pending.already":
-		"{workspace} çalışma alanına katılmak için zaten istekte bulundunuz. Erişebilmeniz için bir çalışma alanı sahibinin onaylaması gerekiyor.",
+		"{workspace} çalışma alanına katılmak için zaten istekte bulundunuz. Erişebilmeniz için bir çalışma alanı sahibi veya yöneticisinin onaylaması gerekiyor.",
 	"accessRequests.pending.alreadyTitle": "Erişim isteği zaten bekliyor",
 	"accessRequests.pending.note": "Notunuz: {message}",
 	"accessRequests.pending.pending":
-		"{workspace} çalışma alanına katılma isteğiniz bekliyor. Erişebilmeniz için bir çalışma alanı sahibinin onaylaması gerekiyor.",
+		"{workspace} çalışma alanına katılma isteğiniz bekliyor. Erişebilmeniz için bir çalışma alanı sahibi veya yöneticisinin onaylaması gerekiyor.",
 	"accessRequests.pending.requestAnother": "Farklı bir çalışma alanı isteyin",
 	"accessRequests.pending.sentAt": "{date} tarihinde gönderildi.",
 	"accessRequests.pending.sentTitle": "Erişim isteği gönderildi",
