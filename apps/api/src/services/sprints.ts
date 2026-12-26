@@ -6,6 +6,7 @@ import {
 	CreateSprintSchema,
 	ListSprintsSchema,
 	MoveIssuesToSprintSchema,
+	SPRINT_DATE_ORDER_MESSAGE,
 	SPRINT_REF_PATTERN,
 	UpdateSprintSchema,
 } from "../schemas/sprints";
@@ -34,6 +35,14 @@ async function requireSprintProjectWrite(ctx: ServiceCtx, projectId: string): Pr
 	const role = await effectiveProjectRole(ctx, projectId);
 	if (role === null) throw new NotFoundError("Sprint not found");
 	if (!canWriteProject(role)) throw new ForbiddenError("Insufficient permissions");
+}
+
+function assertDateOrder(startDate?: number | null, endDate?: number | null): void {
+	if (startDate == null || endDate == null || endDate >= startDate) return;
+	throw new ValidationError({
+		formErrors: [SPRINT_DATE_ORDER_MESSAGE],
+		fieldErrors: { endDate: [SPRINT_DATE_ORDER_MESSAGE] },
+	});
 }
 
 export async function listSprints(ctx: ServiceCtx, raw: unknown) {
@@ -115,6 +124,7 @@ export async function createSprint(ctx: ServiceCtx, raw: unknown) {
 		.get();
 	if (!project) throw new NotFoundError("Project not found");
 	await requireSprintProjectWrite(ctx, projectId);
+	assertDateOrder(startDate, endDate);
 
 	const id = crypto.randomUUID();
 	const now = Math.floor(Date.now() / 1000);
@@ -184,12 +194,24 @@ export async function updateSprint(ctx: ServiceCtx, id: string, raw: unknown) {
 
 	const orm = drizzle(ctx.db, { schema });
 	const existing = await orm
-		.select({ id: schema.sprints.id, projectId: schema.sprints.projectId })
+		.select({
+			projectId: schema.sprints.projectId,
+			startDate: schema.sprints.startDate,
+			endDate: schema.sprints.endDate,
+		})
 		.from(schema.sprints)
 		.where(and(eq(schema.sprints.id, id), eq(schema.sprints.workspaceId, ctx.workspaceId)))
 		.get();
 	if (!existing) throw new NotFoundError("Sprint not found");
 	await requireSprintProjectWrite(ctx, existing.projectId);
+
+	// Only when a date is sent, so a sprint already holding a bad pair can still be renamed.
+	if ("startDate" in data || "endDate" in data) {
+		assertDateOrder(
+			"startDate" in data ? data.startDate : existing.startDate,
+			"endDate" in data ? data.endDate : existing.endDate
+		);
+	}
 
 	const now = Math.floor(Date.now() / 1000);
 	const setData = buildSprintSetData(data, now);

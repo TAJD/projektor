@@ -191,6 +191,24 @@ export const planning = {
 	"planning.metrics.tile.p90": "p90",
 	"planning.metrics.to": "To",
 	"planning.metrics.toDate": "To date",
+	"planning.sprints.activeNoticeMany":
+		"{count, plural, one {# sprint is currently active:} other {# sprints are currently active:}}",
+	"planning.sprints.dateOrderError": "End date can't be before the start date",
+	"planning.sprints.delete.confirm": "Delete sprint",
+	"planning.sprints.delete.countError":
+		"Couldn't count the issues in this sprint. Close this and try again.",
+	"planning.sprints.delete.counting": "Counting issues…",
+	"planning.sprints.delete.deleting": "Deleting…",
+	"planning.sprints.delete.issues":
+		"{count, plural, one {# issue will leave this sprint. The issue itself is kept.} other {# issues will leave this sprint. The issues themselves are kept.}} This can't be undone.",
+	"planning.sprints.delete.none": "No issues are in this sprint. This can't be undone.",
+	"planning.sprints.delete.prompt": "Delete “{name}”?",
+	"planning.sprints.delete.title": "Delete sprint?",
+	"planning.sprints.deleteLabel": "Delete sprint {name}",
+	"planning.sprints.editLabel": "Edit sprint {name}",
+	"planning.sprints.editTitle": "Edit {name}",
+	"planning.sprints.reopen": "Reopen sprint",
+	"planning.sprints.start": "Start sprint",
 	"planning.sprints.activeNoticeAfter": " is currently active.",
 	"planning.sprints.activeNoticeBefore": "Sprint ",
 	"planning.sprints.complete": "Complete sprint",
@@ -201,8 +219,6 @@ export const planning = {
 	"planning.sprints.completedIssues": "Completed issues",
 	"planning.sprints.copyLinkLabel": "Copy link to sprint {sprint}",
 	"planning.sprints.count": "{count, plural, one {# sprint} other {# sprints}}",
-	"planning.sprints.create.activeWarning":
-		"A sprint is already active. Only one sprint can be active at a time — the backend will reject activating a second one.",
 	"planning.sprints.create.creating": "Creating…",
 	"planning.sprints.create.submit": "Create sprint",
 	"planning.sprints.dateRangeTo": "to",

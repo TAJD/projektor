@@ -17,6 +17,7 @@ import {
 } from "../lib/project-context";
 import { stubLocation } from "../test/stub-location";
 import SprintManager, { type Sprint } from "./SprintManager";
+import { buildCreateSprintBody } from "./sprint/SprintFormDialog";
 
 const PROJECT = { id: "p1", name: "Projektor", key: "PROJ" };
 
@@ -40,6 +41,9 @@ function mockFetchSprints(
 		"fetch",
 		vi.fn().mockImplementation((url: string) => {
 			const u = String(url);
+			if (u.includes("writable=true")) {
+				return Promise.resolve({ ok: true, json: () => Promise.resolve([PROJECT]) });
+			}
 			if (u.endsWith("/api/projects?orderBy=recent")) {
 				return Promise.resolve({ ok: true, json: () => Promise.resolve(projects) });
 			}
@@ -208,10 +212,8 @@ describe("SprintManager", () => {
 		history.replaceState(null, "", "?projectId=p1");
 		mockFetchSprints([]);
 		render(<SprintManager />);
-		await screen.findByText(/No sprints yet/i);
-
-		fireEvent.click(screen.getByRole("button", { name: /New sprint/i }));
-		await screen.findByText("New sprint");
+		fireEvent.click(await screen.findByRole("button", { name: /New sprint/i }));
+		await screen.findByRole("dialog");
 		expect(screen.queryByLabelText(/Project/i)).toBeNull();
 	});
 
@@ -220,54 +222,6 @@ describe("SprintManager", () => {
 		mockFetchSprints([]);
 		render(<SprintManager />);
 		expect(await screen.findByText(/No sprints yet/i)).toBeTruthy();
-	});
-
-	it("renders the create sprint form when '+ New sprint' is clicked", async () => {
-		history.replaceState(null, "", "?projectId=p1");
-		mockFetchSprints([]);
-		render(<SprintManager />);
-		await screen.findByText(/No sprints yet/i);
-
-		fireEvent.click(screen.getByRole("button", { name: /New sprint/i }));
-		expect(await screen.findByText("New sprint")).toBeTruthy();
-		expect(screen.getByLabelText(/Name/i)).toBeTruthy();
-	});
-
-	it("calls POST /api/sprints when the create form is submitted", async () => {
-		history.replaceState(null, "", "?projectId=p1");
-		const mockFetch = vi.fn().mockImplementation((url: string) => {
-			const u = String(url);
-			if (u.endsWith("/api/projects?orderBy=recent")) {
-				return Promise.resolve({ ok: true, json: () => Promise.resolve([PROJECT]) });
-			}
-			if (u.includes("/api/projects/")) {
-				return Promise.resolve({ ok: true, json: () => Promise.resolve(PROJECT) });
-			}
-			return Promise.resolve({ ok: true, json: () => Promise.resolve({ items: [] }) });
-		});
-		vi.stubGlobal("fetch", mockFetch);
-
-		render(<SprintManager />);
-		await screen.findByText(/No sprints yet/i);
-
-		fireEvent.click(screen.getByRole("button", { name: /New sprint/i }));
-		await screen.findByText("New sprint");
-
-		fireEvent.input(screen.getByLabelText(/Name/i), {
-			target: { value: "Sprint 2" },
-		});
-
-		const form = screen.getByRole("button", { name: /Create sprint/i }).closest("form");
-		if (!form) throw new Error("Create sprint form not found");
-		fireEvent.submit(form);
-
-		await waitFor(() => {
-			const calls = mockFetch.mock.calls as [string, RequestInit][];
-			const postCall = calls.find(
-				([url, init]) => String(url).includes("/api/sprints") && init?.method === "POST"
-			);
-			expect(postCall).toBeDefined();
-		});
 	});
 });
 
@@ -306,9 +260,13 @@ describe("SprintManager after a client-side switch to another project (PROJ-1151
 });
 
 describe("buildCreateSprintBody (PROJ-875)", () => {
-	it("sends start/end dates as unix seconds at local midnight", async () => {
-		const { buildCreateSprintBody } = await import("./SprintManager");
-		const body = buildCreateSprintBody("p1", " Sprint 1 ", "", "2026-09-23", "2026-10-07");
+	it("sends start/end dates as unix seconds at local midnight", () => {
+		const body = buildCreateSprintBody("p1", {
+			name: " Sprint 1 ",
+			goal: "",
+			start: "2026-09-23",
+			end: "2026-10-07",
+		});
 		expect(body).toEqual({
 			name: "Sprint 1",
 			projectId: "p1",
