@@ -242,26 +242,28 @@ an access request for the workspace slug (`POST /api/access-requests`; the MCP t
 home page shows the request form whenever `/auth/me` reports a null role for the
 effective workspace (resolved from `X-Workspace-Slug` or the subdomain), or when the
 caller has no workspace memberships at all. The request form is pre-filled with the
-site workspace slug. Requesting access never grants it: owners list the pending queue
-(`list_access_requests`) and approve (`approve_access_request`) or reject
-(`reject_access_request`) each request. Approval adds the member with the chosen role
-and any selected workspace groups, clears stale direct project grants before the
-membership insert (plus stale group rows and any prior removal marker), and writes a
-workspace activity row with the reviewer, time, assigned role, selected groups and
-any prior removal.
+site workspace slug. Requesting access never grants it: owners and admins list the
+pending queue (`list_access_requests`) and approve (`approve_access_request`) or reject
+(`reject_access_request`) each request. Admins may approve only `member` or `viewer`;
+approving as `admin` or `owner` stays owner-only, mirroring the invite policy. Approval
+adds the member with the chosen role and any selected workspace groups, clears stale
+direct project grants before the membership insert (plus stale group rows and any prior
+removal marker), and records the approval in the audit log as a member joining (the
+same member-join form as other joins), with the assigned role, selected groups, request
+provenance and any prior removal preserved in the audit diff.
 
 - The list is oldest-first and paged (`limit`/`cursor`, default 50, max 100).
 - Approving may include `groupIds` from the current workspace. Choosing no group is
   allowed: the person joins the workspace but sees no projects until a group or direct
   grant gives them access.
 - A listed request carries `previouslyRemovedAt` when an owner had removed the
-  requester before. The approval's activity diff keeps that timestamp too, so
+  requester before. The approval's audit diff keeps that timestamp too, so
   clearing the removal marker does not lose the history.
 - After a rejection, the requester cannot ask again for 24 hours; a later rejection
-  restarts the wait. The refusal reports `retryAt` and `retryAfterSeconds`. An owner
-  can still invite the person directly.
+  restarts the wait. The refusal reports `retryAt` and `retryAfterSeconds`. An owner or
+  admin can still invite the person directly within the invite role policy.
 - A count-only endpoint (`get_access_request_count`, `GET
-  /api/workspaces/:slug/access-requests/count`) drives the owner sidebar pending badge,
+  /api/workspaces/:slug/access-requests/count`) drives the sidebar pending badge,
   refreshed on page load, focus/visibility and approval/rejection events.
 - A requester can read back their own pending request with
   `get_my_access_request` (`GET /api/access-requests/mine?workspaceSlug=...`). It
