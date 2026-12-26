@@ -2193,7 +2193,9 @@ function PageArticle(props: PageArticleProps) {
 				<PageArticleMeta {...props} />
 
 				{props.editing ? (
-					<div class="mb-3">
+					// The key keeps Preact from reusing this div for the rendered article, which
+					// would drop the editor without unmounting it (PROJ-1280).
+					<div key="editor" class="mb-3">
 						<MarkdownEditor
 							value={props.editContent}
 							onChange={props.onEditContentChange}
