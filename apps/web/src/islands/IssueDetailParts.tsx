@@ -1522,7 +1522,9 @@ function CommentItem({
 				</div>
 			</div>
 			{isEditing ? (
-				<div>
+				// The key keeps Preact from reusing this div for the rendered comment, which
+				// would drop the editor without unmounting it (PROJ-1280).
+				<div key="editor">
 					{editError && <FormError class="mb-2">{renderUiError(editError)}</FormError>}
 					{/* PROJ-1037: the markdown editor, so a pasted link becomes a card here too. */}
 					<div class="mb-2">
