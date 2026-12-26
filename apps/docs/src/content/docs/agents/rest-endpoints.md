@@ -49,7 +49,10 @@ Logging in and minting long-lived tokens are browser flows, not agent tool calls
 |--------|------|-------|
 | `GET` | `/auth/login` | Login redirect (browser only) |
 | `POST` | `/auth/tokens` | Mint a personal access token for the current user (signed-in browser session only — API tokens and OAuth grants get 403) |
+| `GET` | `/auth/tokens` | List your personal tokens for all workspaces (signed-in browser session only) |
 | `DELETE` | `/auth/tokens/:id` | Revoke one of your personal tokens (signed-in browser session only) |
+| `GET` | `/auth/admin/tokens` | List everyone's personal tokens with their owners, a page at a time: `?limit=` (1–100, default 50) and `?cursor=` (deployment admins in `ADMIN_EMAILS`, signed-in browser session only) |
+| `DELETE` | `/auth/admin/tokens/:id` | Revoke anyone's personal token (deployment admins, signed-in browser session only) |
 
 ## Workspace-scoped API tokens
 

@@ -669,6 +669,36 @@ describe("an OAuth grant cannot mint a personal access token (PROJ-903)", () => 
 	});
 });
 
+describe("an OAuth grant cannot list or revoke personal access tokens (PROJ-1271)", () => {
+	it("is refused on all three routes, even for a deployment admin", async () => {
+		const workspace = await seedWorkspace();
+		const email = `patl-${crypto.randomUUID().slice(0, 8)}@example.com`;
+		const user = await seedUser(email);
+		await seedMember(workspace.id, user.id, "owner");
+		const { tokens } = await connect({ email, workspaceId: workspace.id });
+
+		env.ADMIN_EMAILS = email;
+		try {
+			for (const [method, path] of [
+				["GET", "/auth/tokens"],
+				["GET", "/auth/admin/tokens"],
+				["DELETE", "/auth/admin/tokens/some-id"],
+			]) {
+				const res = await SELF.fetch(`${HOST}${path}`, {
+					method,
+					headers: {
+						Authorization: `Bearer ${tokens.access_token}`,
+						"CF-Connecting-IP": clientIp,
+					},
+				});
+				expect([401, 403], `${method} ${path}`).toContain(res.status);
+			}
+		} finally {
+			env.ADMIN_EMAILS = undefined;
+		}
+	});
+});
+
 describe("an OAuth grant cannot mint or revoke a workspace token (PROJ-917)", () => {
 	it("POST /api/workspaces/:slug/tokens with an OAuth access token is refused", async () => {
 		const workspace = await seedWorkspace();

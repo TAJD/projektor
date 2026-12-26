@@ -25,6 +25,9 @@ keep the full shape.
   personal token tied to no workspace now adds a `credential` row, with `diff.allWorkspaces`,
   to the log of each of the owner's workspaces. A join's `member` row has
   `diff.allWorkspaceTokens` when the person already holds unexpired tokens of this kind.
+- **`create_workspace` needs a membership** (PROJ-1270). A caller who belongs to no workspace
+  and is not in `ADMIN_EMAILS` gets `forbidden`. MCP calls already go through a workspace you
+  belong to, so this changes REST callers.
 
 ## v0.16.8
 

@@ -79,6 +79,20 @@ export async function listWorkspaces(db: D1Database, userId: string, onlyWorkspa
 	}));
 }
 
+// Not inside createWorkspace: provisioning calls that for the first login, before any membership.
+export async function requireMayCreateWorkspace(ctx: ServiceCtx) {
+	if (ctx.config?.deploymentAdmin) return;
+	const membership = await ctx.db
+		.prepare("SELECT 1 FROM workspace_members WHERE user_id = ? LIMIT 1")
+		.bind(ctx.userId)
+		.first();
+	if (!membership) {
+		throw new ForbiddenError(
+			"You don't belong to a workspace, so you can't create one. Ask an administrator to invite you."
+		);
+	}
+}
+
 export async function createWorkspace(
 	db: D1Database,
 	userId: string,

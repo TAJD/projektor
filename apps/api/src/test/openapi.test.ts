@@ -27,6 +27,10 @@ const HAND_WRITTEN: Record<string, string> = {
 	"GET /api/openapi.json": "infrastructure: this spec",
 	"POST /auth/tokens": "tokens: personal access tokens are minted in the UI",
 	"DELETE /auth/tokens/:id": "tokens: revoking a personal access token is a UI action",
+	"GET /auth/tokens": "tokens: personal access tokens are managed in the UI",
+	"GET /auth/admin/tokens": "tokens: deployment admins manage personal access tokens in the UI",
+	"DELETE /auth/admin/tokens/:id":
+		"tokens: deployment admins manage personal access tokens in the UI",
 	"GET /api/workspaces/:slug/tokens": "tokens: token inventory is a human audit view",
 	"POST /api/workspaces/:slug/tokens": "tokens: workspace tokens are minted in the UI",
 	"DELETE /api/workspaces/:slug/tokens/:tokenId": "tokens: revoking one is a human action",

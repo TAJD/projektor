@@ -50,6 +50,10 @@ const REST_ONLY: Record<string, string> = {
 	"user-profile.ts:updateUserDisplayName": "updating own display name is a human browser action",
 	"user-tokens.ts:createUserToken": "personal access tokens are minted by a human in the UI",
 	"user-tokens.ts:deleteUserToken": "revoking a human's own PAT is a UI action",
+	"user-tokens.ts:listUserTokens": "personal token inventory is a human audit view",
+	"user-tokens.ts:listAllUserTokens": "browser only: a leaked admin token must not list others'",
+	"user-tokens.ts:revokeAnyUserToken": "browser only: a leaked admin token must not revoke others'",
+	"types.ts:isDeploymentAdmin": "reads ADMIN_EMAILS for the request context, not an operation",
 	"credential-limits.ts:getCredentialLimits": "settings screen read; agents have no use for it",
 	"credential-limits.ts:updateCredentialLimits":
 		"browser only: a leaked owner token must not extend its own life",
@@ -123,6 +127,8 @@ const REST_ONLY: Record<string, string> = {
  * is the public contract and reads better; the service name is internal.
  */
 const TOOL_NAME_ALIASES: Record<string, string> = {
+	// PROJ-1270: a guard the create_workspace operation runs before the service call.
+	"workspaces.ts:requireMayCreateWorkspace": "create_workspace",
 	// PROJ-931: "get_issues" reads better as the public tool name than the derived
 	// "get_issues_batch" — the service name spells out the implementation (batched), the
 	// tool name is the public contract.

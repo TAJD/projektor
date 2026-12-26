@@ -8,3 +8,11 @@ export const CreateUserTokenSchema = z.object({
 	scopes: z.array(ScopeSchema).min(1),
 	expiresAt: z.number().int().positive().optional(),
 });
+
+export const ListAllUserTokensSchema = z.object({
+	cursor: z
+		.string()
+		.regex(/^\d+:[\w-]+$/, "Not a cursor from a previous page")
+		.optional(),
+	limit: z.coerce.number().int().min(1).max(100).default(50),
+});

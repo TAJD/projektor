@@ -284,6 +284,9 @@ describe("hand-written routes", () => {
 		["PATCH", "/auth/me"],
 		["POST", "/auth/tokens"],
 		["DELETE", "/auth/tokens/some-id"],
+		["GET", "/auth/tokens"],
+		["GET", "/auth/admin/tokens"],
+		["DELETE", "/auth/admin/tokens/some-id"],
 		["POST", "/oauth/authorize"],
 	])("%s %s, outside /api, is refused", async (method, path) => {
 		expect((await anon(path, { method })).status).toBe(403);

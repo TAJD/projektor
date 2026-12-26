@@ -239,6 +239,14 @@ access operations (`list_project_access`, `set_project_access`,
 `remove_project_access`). A workspace owner/admin or a project admin can change
 them for their project; workspace groups remain owner/admin-only.
 
+## Creating a workspace
+
+A signed-in person can create a workspace, and becomes its owner, if they already belong to one
+in any role, or their address is in `ADMIN_EMAILS`. The same rule covers browser sessions and
+API tokens. A token or connected app confined to one workspace can't create one at all. So
+someone removed from their last workspace can't make themselves a new one. The first
+`ADMIN_EMAILS` sign-in on an empty deployment still creates the default workspace.
+
 ## Delegated project creation
 
 A workspace owner/admin can let a member create projects without making them a
@@ -284,6 +292,11 @@ strictest limit among the workspaces its owner belongs to when it is made, or 90
 belong to none. Lowering the limit, or joining a stricter workspace later, does not shorten
 existing tokens. An owner can revoke a workspace's own tokens, but not another person's token
 for all workspaces.
+
+**Personal tokens.** Anyone can list and revoke their own tokens for all workspaces, on the
+**Connect Agent** page. Deployment admins (`ADMIN_EMAILS`) can also list and revoke everyone's.
+Both need a signed-in browser session, and neither shows a token or its hash. A workspace role,
+including owner, gives no access to other people's personal tokens.
 
 **Sign-in lapse.** A person's API tokens and connected apps stop working when they have not
 signed in to the web app for longer than the workspace allows. It belongs to the person, so a
@@ -354,7 +367,8 @@ since display names are not unique.
 
 A personal access token made without a workspace works in every workspace its owner belongs
 to, so creating or revoking it writes a `credential` row, with `diff.allWorkspaces`, to the log
-of each workspace the owner belongs to at that moment. The owners and admins of each therefore
+of each workspace the owner belongs to at that moment. When a deployment admin revokes it, the
+admin is the actor. The owners and admins of each therefore
 see that the token exists, and its name. The row says nothing about the owner's other
 workspaces. When someone joins a workspace already holding such tokens, the join's `member` row
 gives the number of unexpired ones in `diff.allWorkspaceTokens`, left out when there are none.
