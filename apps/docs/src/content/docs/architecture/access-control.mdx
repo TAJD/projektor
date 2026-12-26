@@ -27,7 +27,7 @@ flowchart LR
     end
     subgraph pk["Projektor — authorization"]
         provision["Provisioning:<br/>upsert user record"]
-        member{"Auto-join configured?<br/>(default: no — invite-only)"}
+        member{"Auto-join configured?<br/>(code default: no — invite-only)"}
         authz{"Group grants for<br/>the target project?"}
     end
     denied(["401 — never reaches Projektor"])
@@ -39,7 +39,7 @@ flowchart LR
     gate -->|no| denied
     gate -->|yes| provision --> member
     member -->|no| noaccess
-    member -->|yes, joins as viewer| authz
+    member -->|yes, joins as viewer or member| authz
     authz -->|none| pending
     authz -->|one or more| scoped
 
@@ -51,7 +51,8 @@ flowchart LR
 
 Access admits a first-time login and Projektor upserts a user record for them —
 but by default that's it. Auto-join is invite-only unless an operator opts in
-(`AUTO_JOIN_ROLE`, unset by default); a newly-admitted user with no workspace
+(`AUTO_JOIN_ROLE`, unset by default, though the shipped `wrangler.example.toml` sets
+`viewer`); a newly-admitted user with no workspace
 membership gets **403 Forbidden** until an admin calls `invite_member`. Operators
 who want an open instance can set `AUTO_JOIN_ROLE=viewer`, which auto-joins every
 admitted user to the workspace as a `viewer` **with no groups**. Either way, groups
@@ -281,7 +282,8 @@ There is no "never" for either.
 limit is refused, not shortened. A personal access token made without a workspace takes the
 strictest limit among the workspaces its owner belongs to when it is made, or 90 days if they
 belong to none. Lowering the limit, or joining a stricter workspace later, does not shorten
-existing tokens. An owner can revoke them.
+existing tokens. An owner can revoke a workspace's own tokens, but not another person's token
+for all workspaces.
 
 **Sign-in lapse.** A person's API tokens and connected apps stop working when they have not
 signed in to the web app for longer than the workspace allows. It belongs to the person, so a
@@ -306,7 +308,9 @@ to do. On `/mcp` it is also in the `error_description` of the `WWW-Authenticate`
 
 Remove them from the Cloudflare Access policy and remove them from the workspace
 (`remove_member`), which revokes their credentials for it at once. If you only do the first,
-their tokens and connected apps work until the lapse period runs out.
+their tokens and connected apps work until the lapse period runs out. Personal tokens for all
+workspaces survive `remove_member`; see
+[Adding and removing people](/projektor/guides/adding-and-removing-people/).
 
 ### Headless agents
 
