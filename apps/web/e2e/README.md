@@ -40,6 +40,9 @@ The script sets what a run needs:
   them per IP (default 300 a minute). A serial run from one machine goes past that, and
   requests start returning 429. Any deployment that runs the suite needs a higher value.
 - **`ENVIRONMENT=development` and `DEV_USER_EMAIL`**, for the dev bypass below.
+- **A workspace the dev user already belongs to**, because only a member can create the
+  run's workspace. `serve.sh` sets `BOOTSTRAP_SECRET` and `globalSetup` seeds one with
+  `GET /bootstrap`. On a deployed instance, add the dev user to a workspace first.
 
 It deletes `apps/web/dist` once it has copied it, because a leftover build makes the
 pre-commit type-check run out of memory.
@@ -128,7 +131,7 @@ pnpm --filter @projektor/web exec playwright show-report <artifact>/playwright-r
 ## What the tests do
 
 `e2e/global-setup.ts` runs once before any test and creates a fresh workspace
-`e2e-<timestamp>` through the API as the dev-bypass admin. Workspace creation seeds the
+`e2e-<timestamp>` through the API as the dev-bypass user. Workspace creation seeds the
 default task statuses; setup reads back `todo` rather than creating it. It then creates:
 
 - project **E2E Project** (key `E2E`) with two Todo issues, "E2E editor test issue" and
@@ -192,6 +195,7 @@ Wait for hydration, not visibility, before interacting with an island:
 | `editor-freeze` | desktop only | Fast typing in the wiki page editor and the issue description editor loses no keystrokes, the Bold button wraps the text, and Save renders it. | PROJ-305/310. See below. |
 | `epics` | main test: any. Two mobile tests: mobile only | Create an epic, see it in the table, filter it out with priority "urgent", clear the filter. Mobile: list shows cards not the table; epic detail has no horizontal scroll. | PROJ-422 for the mobile tests. |
 | `groups-flow` | any | `/settings/groups` renders. | PROJ-313. The groups API and access rules are covered in `apps/api/src/test`. |
+| `i18n` | any | Switching to Turkish in place keeps unsaved search text, survives a reload, keeps the Astro shell and Preact islands in the same language, creates an issue and a comment in Turkish, and switches back to English without changing user content. A second browser context keeps its English preference in the same workspace. | Uses the language row in the Account menu. |
 | `issue-attachments` | any; layout test mobile only | On an issue: upload a file, see it after reload, delete it; a `.exe` is rejected with an alert; files do not appear on other issues; a wiki page can be linked, followed and unlinked (the page survives); URLs can be added with or without a label and malformed ones are rejected. Mobile: attach controls are full width with 44px touch targets. | PROJ-405 to 408. Creates issues and wiki pages through the API. |
 | `link-cards` | any | A bare issue URL renders as a card with ref and title; a wiki URL with `#fragment` names the section; pasting an issue URL into the comment editor offers Card / Link, and Link inserts `[title](url)` and posts an inline link. | PROJ-1036/1037. Internal links only. Sets `X-Workspace-Slug` on the page. |
 | `mermaid` | any | On the public share page a valid mermaid block renders as SVG and re-renders when `data-theme` becomes dark; a broken block keeps its source and shows "Diagram failed to render". | PROJ-883. Real mermaid, not mocked. Uses an unauthenticated browser context. |

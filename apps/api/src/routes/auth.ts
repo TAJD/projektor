@@ -1,5 +1,5 @@
 import type { HonoEnv } from "@projektor/types";
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
 import { jsonBody } from "../http/body";
 import { serviceErrToResponse } from "../http/error-adapter";
 import {
@@ -10,8 +10,16 @@ import {
 	requireInteractiveHuman,
 } from "../middleware/auth";
 import { requestWorkspaceSlug, tokenConfinedToOtherWorkspace } from "../middleware/workspace";
+import { isDeploymentAdmin } from "../services/types";
 import { readUserDisplayName, updateUserDisplayName } from "../services/user-profile";
-import { createUserToken, deleteUserToken, getUserWorkspaces } from "../services/user-tokens";
+import {
+	createUserToken,
+	deleteUserToken,
+	getUserWorkspaces,
+	listAllUserTokens,
+	listUserTokens,
+	revokeAnyUserToken,
+} from "../services/user-tokens";
 import { getWorkspaceMembership } from "../services/workspaces";
 
 const router = new Hono<HonoEnv>();
@@ -52,6 +60,7 @@ router.get("/me", authMiddleware, async (c) => {
 		workspaces,
 		currentWorkspace,
 		needsDisplayName,
+		deploymentAdmin: isDeploymentAdmin(c.env, user.email),
 	});
 });
 
@@ -74,7 +83,7 @@ router.patch("/me", authMiddleware, async (c) => {
 	}
 });
 
-// PROJ-903: personal access tokens are minted and revoked only from an interactive
+// PROJ-903: personal access tokens are minted, listed and revoked only from an interactive
 // human session (Cloudflare Access JWT or the dev bypass). A bearer token or OAuth grant
 // must not be able to mint a PAT: a PAT minted without workspaceId is valid in every
 // workspace the user belongs to, so a token confined to workspace A could otherwise
@@ -83,7 +92,7 @@ router.patch("/me", authMiddleware, async (c) => {
 // is refused too. Chosen over "confine the minted token to the caller": there is no
 // machine use case for minting PATs, and the narrower rule has less to get wrong.
 const HUMAN_SESSION_REQUIRED =
-	"Personal access tokens can only be created or revoked from a signed-in browser session, not with an API token or connected app.";
+	"Personal access tokens can only be created, listed or revoked from a signed-in browser session, not with an API token or connected app.";
 
 router.post("/tokens", authMiddleware, async (c) => {
 	const denied = requireInteractiveHuman(c, HUMAN_SESSION_REQUIRED);
@@ -100,22 +109,40 @@ router.post("/tokens", authMiddleware, async (c) => {
 	}
 });
 
-router.delete("/tokens/:id", authMiddleware, async (c) => {
+function tokenCtx(c: Context<HonoEnv>) {
+	const user = c.get("user") as AuthUser;
+	return {
+		db: c.env.DB,
+		userId: user.id,
+		authKind: c.get("authKind"),
+		deploymentAdmin: isDeploymentAdmin(c.env, user.email),
+		workspaceHub: c.env.WORKSPACE_HUB,
+		waitUntil: (p: Promise<unknown>) => c.executionCtx.waitUntil(p),
+	};
+}
+
+async function humanOnly(c: Context<HonoEnv>, run: () => Promise<unknown>) {
 	const denied = requireInteractiveHuman(c, HUMAN_SESSION_REQUIRED);
 	if (denied) return denied;
-	const user = c.get("user") as { id: string };
-	const id = c.req.param("id") ?? "";
-	const result = await deleteUserToken(
-		{
-			db: c.env.DB,
-			userId: user.id,
-			authKind: c.get("authKind"),
-			workspaceHub: c.env.WORKSPACE_HUB,
-			waitUntil: (p) => c.executionCtx.waitUntil(p),
-		},
-		id
-	);
-	return c.json(result);
-});
+	try {
+		return c.json(await run());
+	} catch (e) {
+		return serviceErrToResponse(c, e);
+	}
+}
+
+router.get("/tokens", authMiddleware, (c) => humanOnly(c, () => listUserTokens(tokenCtx(c))));
+
+router.delete("/tokens/:id", authMiddleware, (c) =>
+	humanOnly(c, () => deleteUserToken(tokenCtx(c), c.req.param("id") ?? ""))
+);
+
+router.get("/admin/tokens", authMiddleware, (c) =>
+	humanOnly(c, () => listAllUserTokens(tokenCtx(c), c.req.query()))
+);
+
+router.delete("/admin/tokens/:id", authMiddleware, (c) =>
+	humanOnly(c, () => revokeAnyUserToken(tokenCtx(c), c.req.param("id") ?? ""))
+);
 
 export { router as authRouter };

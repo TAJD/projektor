@@ -5,7 +5,10 @@
 // case with vi.stubGlobal, then await findBy* for the async state transition.
 // A never-resolving fetch lets us assert the synchronous loading state.
 import { fireEvent, render, screen } from "@testing-library/preact";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { setLocale } from "../i18n/client";
+import { resetLocalesForTests } from "../i18n/locales";
+import { resetI18nForTests } from "../i18n/runtime";
 import ProjectList from "./ProjectList";
 
 function mockFetchOk(payload: unknown) {
@@ -189,6 +192,42 @@ describe("ProjectList — public read-only demo viewer (PROJ-568)", () => {
 		await screen.findByText(/No projects yet/i);
 		expect(await screen.findByText("New project")).toBeTruthy();
 		expect(screen.queryByText(/Read-only demo/i)).toBeNull();
+	});
+});
+
+describe("ProjectList — validation errors follow language changes", () => {
+	afterEach(() => {
+		localStorage.clear();
+		resetLocalesForTests();
+		resetI18nForTests();
+		document.documentElement.removeAttribute("lang");
+	});
+
+	it("re-translates an open create form's validation error", async () => {
+		mockFetchByUrl({
+			projects: [],
+			meEmail: "sam@example.com",
+			workspace: { currentUserRole: "member", currentUserCanCreateProjects: true },
+		});
+		render(<ProjectList workspaceSlug="ws" />);
+		await screen.findByText(/No projects yet/i);
+
+		fireEvent.click(await screen.findByRole("button", { name: "New project" }));
+		fireEvent.input(screen.getByPlaceholderText("My Project"), {
+			target: { value: "Test" },
+		});
+		fireEvent.input(screen.getByPlaceholderText("MYPROJ"), {
+			target: { value: "BAD-KEY" },
+		});
+		fireEvent.click(screen.getByRole("button", { name: "Create project" }));
+		expect(await screen.findByText("Key must be 1–10 alphanumeric characters.")).toBeTruthy();
+
+		expect(await setLocale("tr")).toBe(true);
+		expect(
+			await screen.findByText("Proje kodu 1–10 alfanümerik karakterden oluşmalı.")
+		).toBeTruthy();
+		expect(screen.getByRole("button", { name: "Proje oluştur" })).toBeTruthy();
+		expect(screen.queryByText("Key must be 1–10 alphanumeric characters.")).toBeNull();
 	});
 });
 

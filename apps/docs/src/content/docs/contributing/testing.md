@@ -18,6 +18,7 @@ in this order, and a PR can't merge until all of them pass:
 |---|---|---|
 | Generated docs are fresh | `pnpm gen:docs`, then `git diff` | A tool, spec or config change without the regenerated tool catalog, workflow spec, playbook pages, OpenAPI file, search index, conventions page, feedback widget guide or README stats. |
 | Lint | `pnpm lint` | Biome lint and formatting across the repo. |
+| Untranslated interface text | `pnpm --filter @projektor/web check:i18n` | A literal user-facing string in a page, layout or island that bypasses the message catalog. Reports the file, line and a suggested key. |
 | Type-check | `pnpm turbo type-check` | `tsc` for the API, packages and plugins; `astro check` for the web app and docs. |
 | DB package tests | `pnpm --filter @projektor/db test` | Migrations apply cleanly in order and schema constraints hold, run against Node's built-in SQLite. |
 | API tests | `pnpm --filter @projektor/api test:coverage` | Two runtimes, described below. Fails if coverage drops under the thresholds in `apps/api/vitest.config.mts`. |
@@ -79,6 +80,8 @@ before each file:
   pasting, markdown, URL and issue-reference helpers, and the pretty-URL fallback mapping.
 - **`src/layouts/`:** the inline scripts in `Base.astro`, such as the skip link, the mobile
   viewport handling and PWA registration.
+- **`src/i18n/`:** catalog key/placeholder parity, message formatting, locale fallback and
+  switching, locale-aware dates/numbers/casing, and the `check:i18n` source scanner itself.
 - **`src/styles/`:** design tokens: colour contrast, spacing, tap-target sizes, and no
   hard-coded brand literals.
 - **`src/test/`:** build tooling: the bundle-budget ratchet, the eager-chunk graph check,

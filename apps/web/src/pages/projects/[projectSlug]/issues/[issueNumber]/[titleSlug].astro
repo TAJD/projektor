@@ -17,7 +17,7 @@ const { projectSlug, issueNumber } = Astro.params as {
 const parsedNumber = parseInt(issueNumber, 10);
 const workspaceSlug = import.meta.env.PUBLIC_WORKSPACE_SLUG as string | undefined;
 ---
-<Base title="Issue — Projektor">
+<Base titleKey="pages.issue.title">
   <!-- Same header as issues/view.astro (which serves this route in
        production via the Worker's pretty-URL fallback): resolves the
        project from the /projects/<KEY>/… path. No pageLabel — IssueDetail

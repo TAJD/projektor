@@ -1,4 +1,5 @@
 import { useEffect, useState } from "preact/hooks";
+import { t } from "../i18n";
 import {
 	ACCESS_REQUESTS_CHANGED_EVENT,
 	type AccessRequestCountResponse,
@@ -57,12 +58,11 @@ export default function AccessRequestsNavIndicator({ workspaceSlug }: { workspac
 
 	if (!slug || count === null || count === 0) return null;
 	const amount = count > 99 ? "99+" : String(count);
-	const noun = count === 1 ? "request" : "requests";
 	return (
 		<a
 			href="/settings/groups#access-requests"
 			class="sidebar-link-badge"
-			aria-label={`${count} pending access ${noun} — review`}
+			aria-label={t("accessRequests.nav.label", { count })}
 		>
 			{amount}
 		</a>

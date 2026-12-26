@@ -509,6 +509,11 @@ td .select--compact .select-button {
 	background: var(--accent);
 	color: var(--on-accent);
 }
+.preferences-error {
+	margin: 0.25rem 0 0;
+	color: var(--danger-text);
+	font-size: 0.75rem;
+}
 
 /* ── Mermaid diagrams (rendered by renderMermaidDiagrams in utils/markdown.ts) ── */
 .prose pre.mermaid {

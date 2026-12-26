@@ -1,5 +1,6 @@
 import type { ComponentType } from "preact";
 import { useEffect, useState } from "preact/hooks";
+import { t } from "../i18n";
 import type { Props } from "./MarkdownEditor";
 
 // PROJ-431: MarkdownEditor pulls in CodeMirror — 486 KiB raw / 168 KiB gzip, 76% of
@@ -21,7 +22,7 @@ function EditorFallback({
 	value,
 	onChange,
 	minHeight,
-	ariaLabel = "Markdown editor",
+	ariaLabel = t("ui.markdownEditor"),
 	autoFocus,
 }: Props) {
 	return (
@@ -33,7 +34,7 @@ function EditorFallback({
 					"shrink-0 uppercase tracking-[0.06em]"
 				}
 			>
-				Loading editor…
+				{t("ui.loadingEditor")}
 			</div>
 			<textarea
 				value={value}

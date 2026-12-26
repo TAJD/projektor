@@ -1,3 +1,4 @@
+import { formatNumber } from "../../i18n";
 import { projectBadgeStyle } from "../../utils/project-color";
 
 export interface TagChipData {
@@ -36,7 +37,7 @@ export function TagChips({
 			))}
 			{hidden.length > 0 && (
 				<span class={CHIP_CLASS} title={hidden.map((t) => t.name).join(", ")}>
-					+{hidden.length}
+					+{formatNumber(hidden.length)}
 				</span>
 			)}
 		</span>

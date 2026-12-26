@@ -1,4 +1,5 @@
 import { useEffect, useState } from "preact/hooks";
+import { t } from "../i18n";
 import { formatIssueRef } from "../lib/issue-ref";
 import { issueUrl } from "../utils/issue-url";
 import { fetchAllIssues } from "../utils/paginate";
@@ -39,7 +40,7 @@ function groupIssuesByProject(visible: readonly Issue[]): {
 	const byProject = new Map<string, ProjectGroup>();
 	for (const issue of visible) {
 		const key = issue.project_key ?? "__none__";
-		const name = issue.project_name ?? issue.project_key ?? "No project";
+		const name = issue.project_name ?? issue.project_key ?? t("projects.noProject");
 		let group = byProject.get(key);
 		if (!group) {
 			group = { name, issues: [] };
@@ -62,9 +63,9 @@ function ProjectIssuesSection({ name, issues }: { name: string; issues: Issue[] 
 					<TableHead>
 						<TableRow class="bg-surface">
 							<TableHeaderCell>#</TableHeaderCell>
-							<TableHeaderCell class="w-full">Title</TableHeaderCell>
-							<TableHeaderCell>Priority</TableHeaderCell>
-							<TableHeaderCell>Status</TableHeaderCell>
+							<TableHeaderCell class="w-full">{t("projects.field.title")}</TableHeaderCell>
+							<TableHeaderCell>{t("projects.field.priority")}</TableHeaderCell>
+							<TableHeaderCell>{t("projects.field.status")}</TableHeaderCell>
 						</TableRow>
 					</TableHead>
 					<TableBody>
@@ -167,8 +168,8 @@ export default function MyIssues({ workspaceSlug }: Props) {
 
 	// Only the first load replaces the page; toggling "Include done" refetches in place so
 	// the checkbox stays put.
-	if (loading && !hasLoaded) return <Loading />;
-	if (error) return <FormError>Failed to load issues: {error}</FormError>;
+	if (loading && !hasLoaded) return <Loading text={t("common.loading")} />;
+	if (error) return <FormError>{t("projects.loadIssuesFailed", { error })}</FormError>;
 
 	const visible = issues.filter((i) => isVisible(i, includeDone));
 	const { order: projectOrder, byProject } = groupIssuesByProject(visible);
@@ -177,19 +178,17 @@ export default function MyIssues({ workspaceSlug }: Props) {
 	return (
 		<div>
 			<div class="flex items-center gap-3 mb-5">
-				<Switch checked={includeDone} onChange={setIncludeDone} label="Include done" />
+				<Switch checked={includeDone} onChange={setIncludeDone} label={t("projects.includeDone")} />
 				<span class="text-sm text-text-muted">
-					{visible.length} issue{visible.length !== 1 ? "s" : ""}
+					{t("shared.issueCount", { count: visible.length })}
 				</span>
 			</div>
 
 			{!hasAny ? (
 				<EmptyState
-					title="No issues assigned to you"
+					title={t("projects.emptyTitle")}
 					description={
-						includeDone
-							? "You have no issues across any project."
-							: 'You have no open issues. Toggle "Include done" to see completed ones.'
+						includeDone ? t("projects.emptyAssignedAll") : t("projects.emptyAssignedOpen")
 					}
 				/>
 			) : (

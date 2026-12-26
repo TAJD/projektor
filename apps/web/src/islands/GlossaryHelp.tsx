@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from "preact/hooks";
+import { t } from "../i18n";
 import { GLOSSARY_TERMS, type GlossaryTermId } from "./glossary-definitions";
 import { InformationCircleIcon } from "./ui/icons";
 import { Popover } from "./ui/Popover";
@@ -95,7 +96,7 @@ export function GlossaryHelp({ id }: { id: GlossaryTermId }) {
 				ref={triggerRef}
 				type="button"
 				class="metric-help-trigger"
-				aria-label={`About ${term.label}`}
+				aria-label={t("help.glossary.about", { term: term.label })}
 				aria-expanded={open}
 				aria-describedby={open ? popoverId : undefined}
 				onClick={(e) => {
@@ -113,7 +114,7 @@ export function GlossaryHelp({ id }: { id: GlossaryTermId }) {
 					class="popover-metric-help"
 					role="dialog"
 					ariaModal={false}
-					ariaLabel={`${term.label} definition`}
+					ariaLabel={t("help.glossary.definitionLabel", { term: term.label })}
 					elementRef={popoverRef}
 					position={popoverPos}
 				>

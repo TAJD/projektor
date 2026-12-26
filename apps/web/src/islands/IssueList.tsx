@@ -1,4 +1,5 @@
 import { useEffect, useState } from "preact/hooks";
+import { setDocumentTitleText, t } from "../i18n";
 import { redirectToProjectPicker } from "../lib/project-context";
 import { useAccessGate } from "../utils/access-gate";
 import { apiFetch } from "../utils/api-client";
@@ -84,7 +85,7 @@ function useIssueListScope(workspaceSlug: string | undefined): IssueListScope {
 					setScope({ kind: "sprint-not-found" });
 					return;
 				}
-				document.title = `${routeSprint.name} — ${routeSprint.projectKey}`;
+				setDocumentTitleText(`${routeSprint.name} — ${routeSprint.projectKey}`);
 				setScope({ kind: "ready", routeSprint });
 			});
 			return () => {
@@ -127,11 +128,11 @@ export default function IssueList({ workspaceSlug }: Props) {
 	if (scope.kind === "sprint-not-found") {
 		return (
 			<FormError>
-				Couldn't open this sprint's board. <a href="/">Choose a project</a>
+				{t("issues.sprint.notFound")} <a href="/">{t("issues.chooseProject")}</a>
 			</FormError>
 		);
 	}
-	return <Loading text="Loading issues…" />;
+	return <Loading text={t("issues.loading")} />;
 }
 
 function ProjectIssueList({
@@ -184,7 +185,7 @@ function ProjectIssueList({
 
 	if (gate.pending) return <AccessPending />;
 	if (data.loading && !data.hasLoadedOnce.current && !data.error) {
-		return <Loading text="Loading issues…" />;
+		return <Loading text={t("issues.loading")} />;
 	}
 
 	return (

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "preact/hooks";
+import { messageRef, renderUiError, t, type UiError } from "../i18n";
 import { useAccessGate } from "../utils/access-gate";
 import { apiFetch, PROJECTS_PATH } from "../utils/api-client";
 import { projectBadgeStyle } from "../utils/project-color";
@@ -51,7 +52,7 @@ interface ProjectCreateFormProps {
 	onKeyInput: (v: string) => void;
 	formDesc: string;
 	onDescInput: (v: string) => void;
-	formError: string | null;
+	formError: UiError | null;
 	submitting: boolean;
 	onSubmit: (e: Event) => void;
 	onCancel: () => void;
@@ -76,50 +77,64 @@ function ProjectCreateForm({
 			class="bg-surface border border-border rounded-lg p-4 mb-5 flex flex-col gap-3"
 		>
 			<div class="flex gap-3 flex-wrap">
-				<Field label="Name" htmlFor="new-project-name" required class="flex-[2_1_160px] min-w-0">
+				<Field
+					label={t("projects.field.name")}
+					htmlFor="new-project-name"
+					required
+					class="flex-[2_1_160px] min-w-0"
+				>
 					<Input
 						inputRef={nameRef}
 						id="new-project-name"
 						type="text"
 						required
 						maxLength={100}
-						placeholder="My Project"
+						placeholder={t("projects.create.namePlaceholder")}
 						value={formName}
 						onInput={(e) => onNameInput((e.target as HTMLInputElement).value)}
 					/>
 				</Field>
-				<Field label="Key" htmlFor="new-project-key" required class="flex-[1_1_100px] min-w-0">
+				<Field
+					label={t("projects.field.key")}
+					htmlFor="new-project-key"
+					required
+					class="flex-[1_1_100px] min-w-0"
+				>
 					<Input
 						id="new-project-key"
 						type="text"
 						required
 						maxLength={10}
-						placeholder="MYPROJ"
+						placeholder={t("projects.create.keyPlaceholder")}
 						value={formKey}
 						onInput={(e) => onKeyInput((e.target as HTMLInputElement).value.toUpperCase())}
 						class="font-mono uppercase"
 					/>
 				</Field>
-				<Field label="Description" htmlFor="new-project-desc" class="flex-[3_1_220px] min-w-0">
+				<Field
+					label={t("projects.field.description")}
+					htmlFor="new-project-desc"
+					class="flex-[3_1_220px] min-w-0"
+				>
 					<Input
 						id="new-project-desc"
 						type="text"
 						maxLength={500}
-						placeholder="Optional description"
+						placeholder={t("projects.create.descriptionPlaceholder")}
 						value={formDesc}
 						onInput={(e) => onDescInput((e.target as HTMLInputElement).value)}
 					/>
 				</Field>
 			</div>
 
-			{formError && <FormError class="m-0">{formError}</FormError>}
+			{formError && <FormError class="m-0">{renderUiError(formError)}</FormError>}
 
 			<div class="flex gap-2 justify-end">
 				<Button type="button" variant="outline" onClick={onCancel} disabled={submitting}>
-					Cancel
+					{t("common.cancel")}
 				</Button>
 				<Button type="submit" variant="primary" disabled={submitting}>
-					{submitting ? "Creating…" : "Create project"}
+					{submitting ? t("projects.create.creating") : t("projects.create.submit")}
 				</Button>
 			</div>
 		</form>
@@ -133,7 +148,7 @@ function useProjectCreateForm(workspaceSlug: string | undefined, onCreated: (p: 
 	const [formKeyTouched, setFormKeyTouched] = useState(false);
 	const [formDesc, setFormDesc] = useState("");
 	const [submitting, setSubmitting] = useState(false);
-	const [formError, setFormError] = useState<string | null>(null);
+	const [formError, setFormError] = useState<UiError | null>(null);
 	const nameRef = useRef<HTMLInputElement>(null);
 
 	// Auto-derive key from name unless the user has manually edited it
@@ -173,11 +188,11 @@ function useProjectCreateForm(workspaceSlug: string | undefined, onCreated: (p: 
 		const description = formDesc.trim() || undefined;
 
 		if (!name) {
-			setFormError("Name is required.");
+			setFormError(messageRef("projects.create.errorName"));
 			return;
 		}
 		if (!key || !/^[A-Z0-9]+$/.test(key) || key.length > 10) {
-			setFormError("Key must be 1–10 alphanumeric characters.");
+			setFormError(messageRef("projects.create.errorKey"));
 			return;
 		}
 
@@ -245,10 +260,10 @@ function ProjectCard({ project }: { project: Project }) {
 	const active = open - backlog;
 	const countLabel =
 		open === 0
-			? "No open issues"
+			? t("projects.count.none")
 			: backlog === 0
-				? `${active} open`
-				: `${active} open · ${backlog} backlog`;
+				? t("projects.count.open", { count: active })
+				: t("projects.count.backlog", { active, backlog });
 	const archived = project.archived_at != null;
 
 	return (
@@ -267,7 +282,7 @@ function ProjectCard({ project }: { project: Project }) {
 				<Badge class={KEY_BADGE_CLASS} style={projectBadgeStyle(project.color)}>
 					{project.key}
 				</Badge>
-				{archived && <Badge class={KEY_BADGE_CLASS}>Archived</Badge>}
+				{archived && <Badge class={KEY_BADGE_CLASS}>{t("projects.archived")}</Badge>}
 			</div>
 			<span class="text-xs text-text-muted">{countLabel}</span>
 			{project.description && (
@@ -281,7 +296,7 @@ function ProjectCard({ project }: { project: Project }) {
 
 function ProjectGrid({ projects }: { projects: Project[] }) {
 	if (projects.length === 0) {
-		return <EmptyState title="No projects yet." />;
+		return <EmptyState title={t("projects.empty")} />;
 	}
 	return (
 		<div class="grid gap-4 grid-cols-[repeat(auto-fill,minmax(280px,1fr))]">
@@ -320,21 +335,23 @@ export default function ProjectList({ workspaceSlug }: { workspaceSlug?: string 
 	// A delegated creator with no projects yet should get the empty state and the
 	// create action instead of the "access pending" panel.
 	if (gate.pending && !canCreate) return <AccessPending />;
-	if (loading) return <Loading text="Loading projects…" />;
-	if (error) return <FormError>Failed to load projects: {error}</FormError>;
+	if (loading) return <Loading text={t("projects.loading")} />;
+	if (error) return <FormError>{t("projects.loadFailed", { error })}</FormError>;
 
 	return (
 		<>
 			<div class="flex justify-between items-center mb-4">
-				<Switch checked={showArchived} onChange={setShowArchived} label="Show archived" />
+				<Switch
+					checked={showArchived}
+					onChange={setShowArchived}
+					label={t("projects.showArchived")}
+				/>
 				{isPublicViewer ? (
-					<p class="text-xs text-text-muted m-0">
-						Read-only demo — projects can't be created here.
-					</p>
+					<p class="text-xs text-text-muted m-0">{t("projects.publicViewer.readOnly")}</p>
 				) : canCreate ? (
 					!createForm.formOpen && (
 						<Button type="button" variant="primary" onClick={createForm.open}>
-							<PlusIcon className="h-4 w-4" aria-hidden="true" /> New project
+							<PlusIcon className="h-4 w-4" aria-hidden="true" /> {t("projects.new")}
 						</Button>
 					)
 				) : null}

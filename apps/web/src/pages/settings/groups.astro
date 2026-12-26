@@ -5,9 +5,9 @@ import GroupManager from '../../islands/GroupManager';
 
 const workspaceSlug = import.meta.env.PUBLIC_WORKSPACE_SLUG as string | undefined;
 ---
-<Base title="Groups — Projektor">
+<Base titleKey="pages.groups.title">
   <div class="page-container">
-    <PageHeader title="Groups" description="Groups grant members access to projects. A member with no groups sees nothing until an admin adds them to a group that grants a project. Workspace owners can also review pending access requests here." />
+    <PageHeader titleKey="pages.groups.heading" descriptionKey="pages.groups.description" />
     <GroupManager client:load workspaceSlug={workspaceSlug} />
   </div>
 </Base>

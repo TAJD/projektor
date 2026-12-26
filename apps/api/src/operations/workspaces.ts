@@ -37,6 +37,7 @@ import {
 	inviteMember,
 	listWorkspaces,
 	removeMember,
+	requireMayCreateWorkspace,
 	updateMemberPermissions,
 	updateMemberRole,
 	updateWorkspace,
@@ -81,13 +82,15 @@ export const workspaceOperations = [
 		status: 201,
 		summary:
 			"Create a new workspace and add the caller as owner. Seeds default task types, statuses, and custom fields. " +
-			"Refused for a token or connected app confined to one workspace.",
+			"Refused for a token or connected app confined to one workspace, and for a caller who " +
+			"belongs to no workspace and is not a deployment admin (ADMIN_EMAILS).",
 		input: CreateWorkspaceSchema,
 		run: async (ctx, input) => {
 			refusePublicCaller(ctx);
 			if (ctx.tokenWorkspaceId) {
 				throw new ForbiddenError("This credential is confined to one workspace");
 			}
+			await requireMayCreateWorkspace(ctx);
 			const authorKind = ctx.authKind ?? ctx.auth?.kind ?? null;
 			return createWorkspace(ctx.db, ctx.userId, input, {
 				actor: { userId: ctx.userId, authorKind, agentName: null },

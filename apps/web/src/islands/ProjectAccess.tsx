@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "preact/hooks";
+import { t } from "../i18n";
 import { ApiError, apiFetch } from "../utils/api-client";
 import { PUBLIC_VIEWER_EMAIL } from "../utils/public-viewer";
 import { resolveWorkspaceSlug } from "../utils/workspace";
@@ -38,6 +39,21 @@ function errorText(e: unknown): string {
 type PendingAction =
 	| { kind: "remove"; userId: string; label: string; self: boolean }
 	| { kind: "role"; userId: string; label: string; role: GrantRole; self: boolean };
+
+function pendingTitle(action: PendingAction): string {
+	if (action.kind === "remove") {
+		return action.self ? t("projects.access.removeSelfTitle") : t("projects.access.removeTitle");
+	}
+	return action.self
+		? t("projects.access.changeSelfRoleTitle")
+		: t("projects.access.changeRoleTitle");
+}
+
+function pendingConfirmLabel(action: PendingAction): string {
+	return action.kind === "remove"
+		? t("projects.access.confirmRemove")
+		: t("projects.access.confirmChangeRole", { role: action.role });
+}
 
 /**
  * Direct project access grants, managed by a project admin (or a workspace
@@ -191,31 +207,31 @@ export default function ProjectAccess({
 	return (
 		<section class="mt-6" aria-labelledby="project-access-heading">
 			<h3 id="project-access-heading" class={HEADING_CLASS}>
-				Access
+				{t("projects.access.heading")}
 			</h3>
 			{status === "loading" && (
-				<Loading text="Loading access…" class="m-0 text-sm text-text-muted" />
+				<Loading text={t("projects.access.loading")} class="m-0 text-sm text-text-muted" />
 			)}
 			{status === "forbidden" && (
-				<p class="m-0 text-xs text-text-muted">Only project admins can manage access.</p>
+				<p class="m-0 text-xs text-text-muted">{t("projects.access.forbidden")}</p>
 			)}
 			{status === "error" && (
 				<div class="flex items-center gap-2 mb-2 flex-wrap">
 					<FormError class="m-0">
-						Couldn't load project access{error ? `: ${error}` : ""}.
+						{error
+							? t("projects.access.loadFailedDetail", { error })
+							: t("projects.access.loadFailed")}
 					</FormError>
 					<Button type="button" variant="outline" onClick={() => setAttempt((a) => a + 1)}>
-						Retry
+						{t("common.retry")}
 					</Button>
 				</div>
 			)}
 			{status === "admin" && (
 				<>
-					<p class="m-0 mb-2 text-xs text-text-muted">
-						Direct grants on this project. Group grants are managed by workspace admins.
-					</p>
+					<p class="m-0 mb-2 text-xs text-text-muted">{t("projects.access.description")}</p>
 					{grants.length === 0 ? (
-						<EmptyState compact title="No direct access grants yet." />
+						<EmptyState compact title={t("projects.access.empty")} />
 					) : (
 						<ul class="list-none m-0 p-0">
 							{grants.map((grant) => {
@@ -229,7 +245,7 @@ export default function ProjectAccess({
 										<span class="flex items-center gap-2 shrink-0">
 											<select
 												class="select-native"
-												aria-label={`Role for ${label}`}
+												aria-label={t("projects.access.roleFor", { name: label })}
 												value={grant.role}
 												disabled={busy}
 												onChange={(e) =>
@@ -250,10 +266,10 @@ export default function ProjectAccess({
 												variant="danger"
 												size="sm"
 												disabled={busy}
-												aria-label={`Remove access for ${label}`}
+												aria-label={t("projects.access.removeFor", { name: label })}
 												onClick={() => requestRemoveAccess(grant)}
 											>
-												Remove
+												{t("common.remove")}
 											</Button>
 										</span>
 									</li>
@@ -262,16 +278,18 @@ export default function ProjectAccess({
 						</ul>
 					)}
 					<div class="mt-4 flex flex-col gap-2">
-						<span class="text-xs font-semibold text-text-muted">Add project access</span>
+						<span class="text-xs font-semibold text-text-muted">
+							{t("projects.access.addHeading")}
+						</span>
 						<div class="flex items-center gap-2 flex-wrap">
 							<select
 								class="select-native flex-1 min-w-[12rem]"
-								aria-label="Member to add"
+								aria-label={t("projects.access.memberToAdd")}
 								value={selectedValue}
 								disabled={busy}
 								onChange={(e) => setSelectedUserId((e.target as HTMLSelectElement).value)}
 							>
-								<option value="">Choose a workspace member…</option>
+								<option value="">{t("projects.access.chooseMember")}</option>
 								{addable.map((member) => (
 									<option key={member.id} value={member.id}>
 										{member.name || member.email} ({member.email})
@@ -280,7 +298,7 @@ export default function ProjectAccess({
 							</select>
 							<select
 								class="select-native"
-								aria-label="Role for new member"
+								aria-label={t("projects.access.roleForNewMember")}
 								value={selectedRole}
 								disabled={busy}
 								onChange={(e) =>
@@ -299,13 +317,11 @@ export default function ProjectAccess({
 								disabled={busy || !selectedValue}
 								onClick={addAccess}
 							>
-								Add access
+								{t("projects.access.add")}
 							</Button>
 						</div>
 						{addable.length === 0 && (
-							<p class="m-0 text-xs text-text-muted">
-								Every workspace member already has a direct grant.
-							</p>
+							<p class="m-0 text-xs text-text-muted">{t("projects.access.allGranted")}</p>
 						)}
 					</div>
 					{actionError && <FormError class="m-0 mt-2">{actionError}</FormError>}
@@ -314,40 +330,30 @@ export default function ProjectAccess({
 			{pending && (
 				<ConfirmDialog
 					open
-					title={
-						pending.kind === "remove"
-							? pending.self
-								? "Remove your project access"
-								: "Remove project access"
-							: pending.self
-								? "Change your project role"
-								: "Change project role"
-					}
-					confirmLabel={pending.kind === "remove" ? "Remove access" : `Change to ${pending.role}`}
+					title={pendingTitle(pending)}
+					confirmLabel={pendingConfirmLabel(pending)}
 					busy={busy}
 					onConfirm={confirmPending}
 					onCancel={() => setPending(null)}
 				>
 					{pending.kind === "remove" ? (
 						pending.self ? (
-							<p class="m-0 text-sm text-text-base">
-								Removing your own access may leave you unable to see or manage this project. If this
-								is your only admin access, only a workspace admin can restore it.
-							</p>
+							<p class="m-0 text-sm text-text-base">{t("projects.access.removeSelfWarning")}</p>
 						) : (
 							<p class="m-0 text-sm text-text-base">
-								Remove {pending.label}'s direct access to this project?
+								{t("projects.access.removePrompt", { name: pending.label })}
 							</p>
 						)
 					) : pending.self ? (
 						<p class="m-0 text-sm text-text-base">
-							Changing your own role to {pending.role} may leave you unable to manage this project's
-							settings and access. If this is your only admin access, only a workspace admin can
-							restore it.
+							{t("projects.access.roleSelfWarning", { role: pending.role })}
 						</p>
 					) : (
 						<p class="m-0 text-sm text-text-base">
-							Change {pending.label}'s role to {pending.role}?
+							{t("projects.access.rolePrompt", {
+								name: pending.label,
+								role: pending.role,
+							})}
 						</p>
 					)}
 				</ConfirmDialog>

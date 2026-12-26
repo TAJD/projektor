@@ -1,5 +1,8 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/preact";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { setLocale } from "../../i18n/client";
+import { resetLocalesForTests } from "../../i18n/locales";
+import { resetI18nForTests } from "../../i18n/runtime";
 import { __resetProjectStoreForTests, currentProject } from "../../lib/project-context";
 import { __resetQuickCaptureButtonForTests, QuickCapture } from "./QuickCapture";
 import { __resetQuickCaptureForTests } from "./QuickCaptureLayer";
@@ -293,5 +296,49 @@ describe("closing by accident", () => {
 		__resetQuickCaptureForTests();
 		page();
 		expect((await openBox()).value).toBe("Survives");
+	});
+});
+
+describe("localization", () => {
+	afterEach(() => {
+		localStorage.clear();
+		resetLocalesForTests();
+		resetI18nForTests();
+		document.documentElement.removeAttribute("lang");
+	});
+
+	it("uses the active language for its labels and updates a kept-title error in place", async () => {
+		await setLocale("tr");
+		stubApi({ post: async () => json({ error: "Insufficient permissions" }, 403) });
+		page();
+
+		const button = await screen.findByRole("button", { name: "Hızlı yakalama" });
+		expect(button.title).toContain("Hızlı yakalama (");
+		fireEvent.click(button);
+
+		await screen.findByRole("dialog", { name: "Hızlı yakalama" });
+		const input = (await screen.findByRole("textbox", { name: "Başlık" })) as HTMLInputElement;
+		expect(input.placeholder).toBe("Aklınızda ne var?");
+		expect(screen.getByRole("combobox", { name: "Proje" })).toBeTruthy();
+		expect(screen.getByRole("button", { name: "Kaydet" })).toBeTruthy();
+
+		type(input, "Kaydet");
+		await waitFor(() =>
+			expect((screen.getByRole("button", { name: "Kaydet" }) as HTMLButtonElement).disabled).toBe(
+				false
+			)
+		);
+		fireEvent.submit(input.closest("form") as HTMLFormElement);
+
+		const alert = await screen.findByRole("alert");
+		expect(alert.textContent).toContain("Kaydedilmedi (Insufficient permissions).");
+		expect(alert.textContent).toContain("Başlığınız korunuyor.");
+
+		await setLocale("en");
+		await waitFor(() =>
+			expect(screen.getByRole("alert").textContent).toBe(
+				"Not saved (Insufficient permissions). Your title is kept."
+			)
+		);
 	});
 });

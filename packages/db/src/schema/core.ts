@@ -18,6 +18,8 @@ export const workspaces = sqliteTable("workspaces", {
 		.$type<WorkspaceBrand>()
 		.notNull()
 		.$defaultFn(() => ({})),
+	maxTokenLifetimeDays: integer("max_token_lifetime_days").notNull().default(90),
+	credentialLapseDays: integer("credential_lapse_days").notNull().default(30),
 });
 
 export const users = sqliteTable("users", {
@@ -27,6 +29,8 @@ export const users = sqliteTable("users", {
 	nameSource: text("name_source", { enum: ["fallback", "provider", "user", "skipped"] }),
 	avatarUrl: text("avatar_url"),
 	createdAt: integer("created_at").notNull(),
+	// Last Cloudflare Access (or dev bypass) sign-in; never set by a token or OAuth grant.
+	lastSignInAt: integer("last_sign_in_at"),
 });
 
 export const workspaceMembers = sqliteTable(

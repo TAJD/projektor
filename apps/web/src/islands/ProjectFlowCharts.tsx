@@ -1,4 +1,5 @@
 import { useEffect, useState } from "preact/hooks";
+import { t } from "../i18n";
 import { apiFetch } from "../utils/api-client";
 import {
 	CfdChart,
@@ -93,15 +94,19 @@ export default function ProjectFlowCharts({
 	return (
 		<section class="mb-8" aria-labelledby="flow-charts-heading">
 			<h2 id="flow-charts-heading" class={SECTION_HEADING_CLASS}>
-				Flow (last 6 weeks)
+				{t("planning.flowCharts.title")}
 			</h2>
 			<div class="grid grid-cols-1 md:grid-cols-2 gap-4">
 				<div class="p-4 bg-surface border border-border rounded-lg overflow-x-auto">
-					<p class="m-0 mb-2 text-xs font-medium text-text-muted">Throughput</p>
+					<p class="m-0 mb-2 text-xs font-medium text-text-muted">
+						{t("planning.metric.throughput.label")}
+					</p>
 					<ThroughputChart data={metrics.throughputOverTime ?? []} />
 				</div>
 				<div class="p-4 bg-surface border border-border rounded-lg overflow-x-auto">
-					<p class="m-0 mb-2 text-xs font-medium text-text-muted">Cumulative flow</p>
+					<p class="m-0 mb-2 text-xs font-medium text-text-muted">
+						{t("planning.metric.cumulative-flow.label")}
+					</p>
 					<CfdChart data={metrics.cfdOverTime ?? []} />
 				</div>
 			</div>

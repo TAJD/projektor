@@ -21,6 +21,9 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fireEvent, render, screen, waitFor } from "@testing-library/preact";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { setLocale } from "../i18n/client";
+import { resetLocalesForTests } from "../i18n/locales";
+import { resetI18nForTests } from "../i18n/runtime";
 import { clearLinkPreviewCache } from "../utils/link-cards";
 
 vi.mock("./LazyMarkdownEditor", async () => {
@@ -423,8 +426,8 @@ describe("Issue detail — distinct button names", () => {
 	it("pencil icons are decorative (no <title> to override the button's name)", () => {
 		const source = readFileSync(join(__dirname, "IssueDetailParts.tsx"), "utf-8");
 		expect(source).not.toMatch(/<title>Edit<\/title>/);
-		for (const label of ["Edit title", "Edit description"]) {
-			expect(source).toContain(`aria-label="${label}"`);
+		for (const key of ["issueDetail.editTitle", "issueDetail.editDescription"]) {
+			expect(source).toContain(`t("${key}")`);
 		}
 	});
 });
@@ -698,5 +701,49 @@ describe("CommentsSection — action attribution", () => {
 		// Three delegated comments show "on behalf of Alex Rivera"; human & legacy do not.
 		expect(screen.getAllByText(/on behalf of Alex Rivera/)).toHaveLength(3);
 		expect(screen.getAllByText("Alex Rivera")).toHaveLength(2);
+	});
+});
+
+describe("CommentsSection — attribution localization", () => {
+	afterEach(() => {
+		localStorage.clear();
+		resetLocalesForTests();
+		resetI18nForTests();
+		document.documentElement.removeAttribute("lang");
+	});
+
+	it("renders an unnamed agent and the person behind it in the active language", async () => {
+		localStorage.clear();
+		resetLocalesForTests();
+		resetI18nForTests();
+		const comments: Comment[] = [
+			{
+				id: "c-unnamed-agent",
+				body: "Anonymous agent reply",
+				author_id: "u1",
+				author_name: "Alex Rivera",
+				author_email: "alex@example.com",
+				author_kind: "agent",
+				created_at: 1000,
+			},
+		];
+
+		render(
+			<CommentsSection
+				issueId="i1"
+				workspaceSlug="ws"
+				comments={comments}
+				currentUserId={null}
+				fetchComments={async () => {}}
+			/>
+		);
+		expect(screen.getByText("Agent")).toBeTruthy();
+		expect(screen.getByText("· on behalf of Alex Rivera")).toBeTruthy();
+
+		await setLocale("tr");
+		expect(await screen.findByText("Ajan")).toBeTruthy();
+		expect(await screen.findByText("· Alex Rivera adına")).toBeTruthy();
+		expect(screen.queryByText("Agent")).toBeNull();
+		expect(screen.queryByText("· on behalf of Alex Rivera")).toBeNull();
 	});
 });

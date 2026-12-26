@@ -8,8 +8,8 @@ import FeedbackSourceDetail from '../../islands/FeedbackSourceDetail';
 // which reads ?id= as a project id.
 const workspaceSlug = import.meta.env.PUBLIC_WORKSPACE_SLUG as string | undefined;
 ---
-<Base title="Feedback source — Projektor">
-  <ProjectNav client:load workspaceSlug={workspaceSlug} pageLabel="Feedback" />
+<Base titleKey="pages.feedbackSource.title">
+  <ProjectNav client:load workspaceSlug={workspaceSlug} pageLabelKey="pages.tabs.feedback" />
   <div class="page-container">
     <FeedbackSourceDetail client:load workspaceSlug={workspaceSlug} />
   </div>

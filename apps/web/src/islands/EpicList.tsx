@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "preact/hooks";
+import { messageRef, renderUiError, t, type UiError } from "../i18n";
 import {
 	ensureProjectResolved,
 	projectsList,
@@ -46,11 +47,21 @@ type EpicRollup = { done: number; remaining: number; total: number };
 type EpicItem = Issue & { rollup?: EpicRollup };
 
 const PRIORITY_LABEL: Record<string, string> = {
-	urgent: "Urgent",
-	high: "High",
-	medium: "Medium",
-	low: "Low",
-	none: "None",
+	get urgent() {
+		return t("shared.priority.urgent");
+	},
+	get high() {
+		return t("shared.priority.high");
+	},
+	get medium() {
+		return t("shared.priority.medium");
+	},
+	get low() {
+		return t("shared.priority.low");
+	},
+	get none() {
+		return t("shared.priority.none");
+	},
 };
 
 function parseDateField(v: string | null): DateField {
@@ -162,7 +173,7 @@ function EpicListHeader(props: EpicListHeaderProps) {
 			/>
 			{props.epicTypeId && (
 				<Button variant="primary" onClick={props.onOpenCreate}>
-					<PlusIcon className="h-4 w-4" aria-hidden="true" /> New epic
+					<PlusIcon className="h-4 w-4" aria-hidden="true" /> {t("planning.epics.new")}
 				</Button>
 			)}
 		</div>
@@ -330,7 +341,7 @@ function useCreateEpicForm(
 	const [createProjectId, setCreateProjectId] = useState("");
 	const [createPriority, setCreatePriority] = useState("medium");
 	const [submitting, setSubmitting] = useState(false);
-	const [createError, setCreateError] = useState<string | null>(null);
+	const [createError, setCreateError] = useState<UiError | null>(null);
 
 	function openCreate() {
 		setCreateProjectId(defaultCreateProjectId(projectId, projects));
@@ -359,7 +370,7 @@ function useCreateEpicForm(
 			setShowCreate(false);
 			await fetchEpics();
 		} catch (e) {
-			setCreateError(`Failed to create epic: ${String(e)}`);
+			setCreateError(messageRef("planning.epics.createFailed", { error: String(e) }));
 		} finally {
 			setSubmitting(false);
 		}
@@ -439,9 +450,9 @@ export default function EpicList({ workspaceSlug }: Props) {
 	const derivedStatuses = computeDerivedStatuses(epics);
 
 	if (redirecting) return null;
-	if (projectError) return <FormError>{projectError}</FormError>;
+	if (projectError) return <FormError>{renderUiError(projectError)}</FormError>;
 	if (!projectIdReady || loading) return <Loading />;
-	if (error) return <FormError>{error}</FormError>;
+	if (error) return <FormError>{renderUiError(error)}</FormError>;
 
 	return (
 		<div>
@@ -499,13 +510,13 @@ function EpicsTable({ epics, filteredEpics, sortBy, sortDir, toggleSort }: Epics
 	if (epics.length === 0) {
 		return (
 			<EmptyState
-				title="No epics yet"
-				description="Epics group related issues into a larger goal so you can track progress at a glance. Create one with “New epic”."
+				title={t("planning.epics.empty")}
+				description={t("planning.epics.emptyDescription")}
 			/>
 		);
 	}
 	if (filteredEpics.length === 0) {
-		return <EmptyState title="No epics match the active filters." />;
+		return <EmptyState title={t("planning.epics.emptyFiltered")} />;
 	}
 	// sortIssues' signature is Issue[] => Issue[]; the sort is a pure reorder, so the
 	// rollup field carried by EpicItem survives — safe to cast back.
@@ -513,18 +524,19 @@ function EpicsTable({ epics, filteredEpics, sortBy, sortDir, toggleSort }: Epics
 	return (
 		<>
 			<div class="overflow-x-auto max-sm:hidden">
-				<Table aria-label="Epics">
+				<Table aria-label={t("pages.epics.heading")}>
 					<TableHead>
 						<TableRow>
-							<TableHeaderCell>Title</TableHeaderCell>
-							<TableHeaderCell>Status</TableHeaderCell>
+							<TableHeaderCell>{t("planning.epics.field.title")}</TableHeaderCell>
+							<TableHeaderCell>{t("planning.epics.field.status")}</TableHeaderCell>
 							<TableHeaderCell
 								class="cursor-pointer select-none hover:text-text-base"
 								onClick={() => toggleSort("priority")}
 							>
-								Priority{sortIndicator("priority", sortBy, sortDir)}
+								{t("planning.epics.field.priority")}
+								{sortIndicator("priority", sortBy, sortDir)}
 							</TableHeaderCell>
-							<TableHeaderCell>Children</TableHeaderCell>
+							<TableHeaderCell>{t("planning.epics.field.children")}</TableHeaderCell>
 						</TableRow>
 					</TableHead>
 					<TableBody>
@@ -562,7 +574,10 @@ function EpicMobileCard({ ep, rollup }: EpicRowProps) {
 			<div class="text-xs text-text-muted">
 				{!rollup || rollup.total === 0
 					? "—"
-					: `${rollup.done} done · ${rollup.remaining} remaining`}
+					: t("planning.epics.rollup", {
+							done: rollup.done,
+							remaining: rollup.remaining,
+						})}
 			</div>
 		</Card>
 	);
@@ -598,7 +613,10 @@ function EpicRow({ ep, rollup }: EpicRowProps) {
 					<span class="font-mono text-xs text-text-muted">—</span>
 				) : (
 					<span class="text-xs text-text-muted">
-						{rollup.done} done · {rollup.remaining} remaining
+						{t("planning.epics.rollup", {
+							done: rollup.done,
+							remaining: rollup.remaining,
+						})}
 					</span>
 				)}
 			</TableCell>
@@ -616,7 +634,7 @@ interface CreateEpicModalProps {
 	createPriority: string;
 	setCreatePriority: (v: string) => void;
 	submitting: boolean;
-	createError: string | null;
+	createError: UiError | null;
 	projects: ProjectMeta[];
 	submitCreate: (e: Event) => void;
 }
@@ -637,19 +655,24 @@ function CreateEpicModal({
 }: CreateEpicModalProps) {
 	const close = useCallback(() => setShowCreate(false), [setShowCreate]);
 	return (
-		<Dialog open={showCreate} onClose={close} ariaLabel="Create new epic">
-			<h2 class="section-title mb-5">New epic</h2>
+		<Dialog open={showCreate} onClose={close} ariaLabel={t("planning.epics.createDialogLabel")}>
+			<h2 class="section-title mb-5">{t("planning.epics.new")}</h2>
 
-			{createError && <FormError class="mb-3">{createError}</FormError>}
+			{createError && <FormError class="mb-3">{renderUiError(createError)}</FormError>}
 
 			<form onSubmit={submitCreate}>
-				<Field label="Title" htmlFor="create-epic-title" required class="mb-[0.875rem]">
+				<Field
+					label={t("planning.epics.field.title")}
+					htmlFor="create-epic-title"
+					required
+					class="mb-[0.875rem]"
+				>
 					<Input
 						id="create-epic-title"
 						type="text"
 						value={createTitle}
 						onInput={(e) => setCreateTitle((e.target as HTMLInputElement).value)}
-						placeholder="Epic title"
+						placeholder={t("planning.epics.titlePlaceholder")}
 						required
 						autoFocus
 					/>
@@ -657,9 +680,9 @@ function CreateEpicModal({
 
 				<div class="flex gap-3 mb-5 flex-wrap items-end">
 					{projects.length > 1 && (
-						<Field label="Project">
+						<Field label={t("planning.epics.field.project")}>
 							<Select
-								ariaLabel="Select project"
+								ariaLabel={t("planning.epics.selectProject")}
 								value={createProjectId}
 								onChange={setCreateProjectId}
 								options={projects.map((p) => ({ value: p.id, label: p.name }))}
@@ -667,9 +690,9 @@ function CreateEpicModal({
 						</Field>
 					)}
 
-					<Field label="Priority">
+					<Field label={t("planning.epics.field.priority")}>
 						<Select
-							ariaLabel="Select priority"
+							ariaLabel={t("planning.epics.selectPriority")}
 							value={createPriority}
 							onChange={setCreatePriority}
 							capitalize
@@ -690,10 +713,10 @@ function CreateEpicModal({
 						variant="primary"
 						disabled={submitting || !createTitle.trim() || !createProjectId}
 					>
-						{submitting ? "Creating…" : "Create Epic"}
+						{submitting ? t("planning.epics.creating") : t("planning.epics.createSubmit")}
 					</Button>
 					<Button variant="outline" onClick={() => setShowCreate(false)}>
-						Cancel
+						{t("common.cancel")}
 					</Button>
 				</div>
 			</form>

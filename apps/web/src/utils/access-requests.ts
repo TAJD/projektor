@@ -1,3 +1,4 @@
+import { messageRef, type UiError } from "../i18n";
 import { formatDateTime } from "../lib/date";
 import { ApiError } from "./api-client";
 
@@ -9,13 +10,6 @@ export const ACCESS_REQUEST_ROLES: readonly AccessRequestRole[] = [
 	"admin",
 	"owner",
 ];
-
-export const ACCESS_REQUEST_ROLE_LABELS: Record<AccessRequestRole, string> = {
-	viewer: "Viewer",
-	member: "Member",
-	admin: "Admin",
-	owner: "Owner",
-};
 
 export interface AccessRequestRow {
 	id: string;
@@ -86,10 +80,6 @@ export function requestDisplayName(request: Pick<AccessRequestRow, "name" | "ema
 	return request.name?.trim() || request.email;
 }
 
-export function accessRequestRoleLabel(role: string): string {
-	return ACCESS_REQUEST_ROLE_LABELS[role as AccessRequestRole] ?? role;
-}
-
 export function isAlreadyPendingError(error: unknown): boolean {
 	return error instanceof ApiError && error.status === 409 && /already pending/i.test(error.detail);
 }
@@ -99,37 +89,45 @@ function retryAtFrom(error: ApiError): number | null {
 	return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
-export function describeRequesterError(error: unknown, workspaceSlug: string): string {
+export function describeRequesterError(error: unknown, workspaceSlug: string): UiError {
 	if (!(error instanceof ApiError)) {
-		return error instanceof Error ? error.message : "Could not send the request.";
+		return error instanceof Error ? error.message : messageRef("accessRequests.errors.sendFailed");
 	}
 	if (error.status === 404) {
-		return `No workspace found for "${workspaceSlug}". Check the slug and try again.`;
+		return messageRef("accessRequests.errors.notFound", { workspaceSlug });
 	}
 	if (error.status === 403) {
-		return "You can't request access to this workspace from this session.";
+		return messageRef("accessRequests.errors.forbiddenRequester");
 	}
 	if (error.status === 409) {
 		const retryAt = retryAtFrom(error);
 		if (retryAt) {
-			return `This workspace recently rejected your request. You can request access again after ${formatDateTime(retryAt)}.`;
+			return messageRef("accessRequests.errors.rejectedCooldown", {
+				date: formatDateTime(retryAt),
+			});
 		}
 		if (/already pending/i.test(error.detail)) {
-			return "You already have a pending request for this workspace.";
+			return messageRef("accessRequests.errors.alreadyPending");
 		}
 		if (/already a member/i.test(error.detail)) {
-			return "You're already a member of this workspace.";
+			return messageRef("accessRequests.errors.alreadyMember");
 		}
-		return error.detail || "That request conflicts with the workspace's current state.";
+		return error.detail || messageRef("accessRequests.errors.conflict");
 	}
-	return error.detail || `Could not send the request (${error.status}).`;
+	return (
+		error.detail || messageRef("accessRequests.errors.sendFailedStatus", { status: error.status })
+	);
 }
 
-export function describeOwnerError(error: unknown): string {
+export function describeOwnerError(error: unknown): UiError {
 	if (!(error instanceof ApiError)) {
-		return error instanceof Error ? error.message : "The action failed.";
+		return error instanceof Error
+			? error.message
+			: messageRef("accessRequests.errors.reviewFailed");
 	}
-	if (error.status === 403) return "Only workspace owners can review access requests.";
-	if (error.status === 404) return "That access request no longer exists.";
-	return error.detail || `The action failed (${error.status}).`;
+	if (error.status === 403) return messageRef("accessRequests.errors.reviewForbidden");
+	if (error.status === 404) return messageRef("accessRequests.errors.reviewNotFound");
+	return (
+		error.detail || messageRef("accessRequests.errors.reviewFailedStatus", { status: error.status })
+	);
 }

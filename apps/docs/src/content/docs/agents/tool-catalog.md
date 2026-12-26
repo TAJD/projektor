@@ -71,7 +71,7 @@ running server.
 | Tool | Description | Kind |
 |------|-------------|------|
 | `list_workspaces` | List all workspaces the authenticated user belongs to, with their role in each. A token or connected app confined to one workspace sees only that one | read-only |
-| `create_workspace` | Create a new workspace and add the caller as owner. Seeds default task types, statuses, and custom fields. Refused for a token or connected app confined to one workspace. | write |
+| `create_workspace` | Create a new workspace and add the caller as owner. Seeds default task types, statuses, and custom fields. Refused for a token or connected app confined to one workspace, and for a caller who belongs to no workspace and is not a deployment admin (ADMIN_EMAILS). | write |
 | `delete_workspace` | Permanently delete a workspace. Owner-only. The default workspace cannot be deleted. All projects must be removed first. | destructive |
 | `update_workspace` | Rename the current workspace. Admin+ only. | write |
 | `list_members` | List all members of the current workspace with their roles | read-only |

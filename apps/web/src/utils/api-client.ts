@@ -1,3 +1,5 @@
+import { t } from "../i18n";
+
 function buildHeaders(
 	workspaceSlug: string | undefined,
 	extra: Record<string, string> = {}
@@ -21,7 +23,7 @@ export class ApiOfflineError extends Error {
 /** Thrown when the Cloudflare Access session is gone and reloading has already failed to restore it. */
 export class SessionExpiredError extends Error {
 	constructor() {
-		super("Your session has expired. Use Log in to start a new one.");
+		super(t("shared.sessionExpired"));
 		this.name = "SessionExpiredError";
 	}
 }

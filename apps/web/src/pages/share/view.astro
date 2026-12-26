@@ -1,30 +1,81 @@
 ---
 import ShareView from '../../islands/ShareView';
+import { t } from '../../i18n';
+import { localeBootstrapData } from '../../i18n/locales';
+import { getBrandName } from '../../utils/brand';
 // This page deliberately bypasses Base.astro (no sidebar, no auth chrome), so it has to
 // pull the Tailwind entry point in itself — ShareView renders its body into `.prose`.
 import '../../styles/tokens.css';
 import '../../styles/global.css';
+
+const localeData = localeBootstrapData();
+const localeCodes = localeData.locales.map((locale) => locale.code);
+const localeDirs = Object.fromEntries(
+  localeData.locales.map((locale) => [locale.code, locale.dir])
+);
+const localeStorageKey = localeData.key;
+const defaultLocale = localeData.defaultLocale;
+const brandName = getBrandName();
 ---
 <!DOCTYPE html>
-<html lang="en">
+<html
+  lang="en"
+  dir="ltr"
+  data-page-title-key="share.pageTitle"
+  data-page-description-key="share.meta.description"
+>
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="robots" content="noindex" />
-    <meta name="description" content="Shared from Projektor." />
-    <meta property="og:title" content="Shared — Projektor" />
-    <meta property="og:description" content="Shared from Projektor." />
+    <meta
+      name="description"
+      content={t('share.meta.description', { brand: brandName })}
+    />
+    <meta
+      property="og:title"
+      content={t('share.pageTitle', { brand: brandName })}
+    />
+    <meta
+      property="og:description"
+      content={t('share.meta.description', { brand: brandName })}
+    />
     <meta name="theme-color" content="#007a87" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#1fbdcb" media="(prefers-color-scheme: dark)" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="apple-touch-icon" href="/icon-192.png" />
-    <title>Shared — Projektor</title>
+    <title>{t('share.pageTitle', { brand: brandName })}</title>
     <script is:inline>
       (function () {
         try {
           var t = localStorage.getItem('theme');
           if (t === 'dark' || t === 'light') document.documentElement.setAttribute('data-theme', t);
         } catch (e) {}
+      })();
+    </script>
+    <script
+      is:inline
+      define:vars={{ localeStorageKey, defaultLocale, localeCodes, localeDirs }}
+    >
+      (function () {
+        var code = defaultLocale;
+        try {
+          var stored = localStorage.getItem(localeStorageKey);
+          if (stored) {
+            var wanted = String(stored).trim().toLowerCase();
+            for (var i = 0; i < localeCodes.length; i++) {
+              if (String(localeCodes[i]).toLowerCase() === wanted) {
+                code = localeCodes[i];
+                break;
+              }
+            }
+          }
+        } catch (e) {}
+        var root = document.documentElement;
+        root.lang = code;
+        root.dir = (localeDirs && localeDirs[code]) || 'ltr';
+        root.setAttribute('data-locale', code);
+        if (code !== defaultLocale) root.setAttribute('data-i18n-pending', '');
       })();
     </script>
     <style is:global>
@@ -103,5 +154,9 @@ import '../../styles/global.css';
     <div class="page-wrap">
       <ShareView client:load />
     </div>
+    <script>
+      import { initI18n } from '../../i18n/client';
+      initI18n();
+    </script>
   </body>
 </html>

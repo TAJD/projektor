@@ -1,4 +1,5 @@
 import { useEffect, useState } from "preact/hooks";
+import { t } from "../../i18n";
 import { apiFetch } from "../../utils/api-client";
 import { SectionHeading } from "../MetricHelp";
 import { EmptyState } from "../ui/EmptyState";
@@ -73,7 +74,7 @@ function useCodeHeatmap(
 }
 
 function formatIssueCount(n: number): string {
-	return `${n} ${n === 1 ? "issue" : "issues"}`;
+	return t("shared.issueCount", { count: n });
 }
 
 // PROJ-332: sequential heat — one hue (the app accent), lighter-to-darker by each
@@ -103,7 +104,7 @@ function Breadcrumb({
 					segments.length === 0 ? "font-semibold text-text-base" : "text-accent"
 				}`}
 			>
-				All files
+				{t("planning.codeHeatmap.allFiles")}
 			</button>
 			{segments.map((seg, i) => {
 				const path = segments.slice(0, i + 1).join("/");
@@ -143,7 +144,7 @@ function ModeToggle({
 					mode === "claims" ? "font-semibold text-text-base" : "text-accent"
 				}`}
 			>
-				Claim volume
+				{t("planning.codeHeatmap.mode.claims")}
 			</button>
 			<button
 				type="button"
@@ -152,7 +153,7 @@ function ModeToggle({
 					mode === "contention" ? "font-semibold text-text-base" : "text-accent"
 				}`}
 			>
-				Contention
+				{t("planning.codeHeatmap.mode.contention")}
 			</button>
 		</div>
 	);
@@ -206,7 +207,7 @@ function HeatmapRow({
 			type="button"
 			onClick={() => onDrillDown(entry.path)}
 			class={`${rowClass} w-full text-left hover:bg-border cursor-pointer`}
-			title={`View files under ${entry.path}`}
+			title={t("planning.codeHeatmap.drillDown", { path: entry.path })}
 		>
 			{content}
 		</button>
@@ -216,10 +217,11 @@ function HeatmapRow({
 function CodeHeatmapEmptyState() {
 	return (
 		<div class="py-8 text-center">
-			<EmptyState compact title="No file claims in this window yet" />
+			<EmptyState compact title={t("planning.codeHeatmap.emptyClaimsTitle")} />
 			<p class="m-0 mt-1 text-ui text-text-muted">
-				This view is fed by <code class="text-ui">claim_files</code> — it fills in once agents claim
-				files while working issues on this project.
+				{t("planning.codeHeatmap.emptyClaimsBefore")}
+				<code class="text-ui">claim_files</code>
+				{t("planning.codeHeatmap.emptyClaimsAfter")}
 			</p>
 		</div>
 	);
@@ -228,9 +230,9 @@ function CodeHeatmapEmptyState() {
 function ContentionEmptyState() {
 	return (
 		<div class="py-8 text-center">
-			<p class="m-0 text-sm text-text-base">No claim conflicts in this window</p>
+			<p class="m-0 text-sm text-text-base">{t("planning.codeHeatmap.emptyContention")}</p>
 			<p class="m-0 mt-1 text-ui text-text-muted">
-				Agents aren't queuing up over the same files — that's a healthy sign for fleet parallelism.
+				{t("planning.codeHeatmap.emptyContentionNote")}
 			</p>
 		</div>
 	);
@@ -257,7 +259,7 @@ function CodeHeatmapPanel({
 }) {
 	return (
 		<>
-			{loading && <Loading />}
+			{loading && <Loading text={t("common.loading")} />}
 			{!loading && error && <FormError>{error}</FormError>}
 			{!loading && !error && data && (
 				<>
@@ -308,8 +310,8 @@ export default function CodeHeatmap({ workspaceSlug, projectId, since, until }: 
 				metricId={mode === "contention" ? "code-heatmap-contention" : "code-heatmap"}
 				caption={
 					mode === "contention"
-						? "Directories sized by distinct issues whose claim was rejected or overridden there — click a row to drill in"
-						: "Directories sized by distinct issues claiming files there — click a row to drill in"
+						? t("planning.codeHeatmap.caption.contention")
+						: t("planning.codeHeatmap.caption.claims")
 				}
 			/>
 			<div class="p-4 bg-surface border border-border rounded-lg">

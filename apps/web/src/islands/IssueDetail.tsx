@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
+import { setDocumentTitle, t } from "../i18n";
 import { formatIssueRef } from "../lib/issue-ref";
 import { currentProject, URL_CANONICALISED } from "../lib/project-context";
 import { foldTagName, type ProjectTag, useProjectTags } from "../lib/project-tags";
@@ -252,7 +253,10 @@ function useEpicRelations(issue: IssueData | null, workspaceSlug: string | undef
 			const canonical = issueUrl(issue.project_key, issue.number, issue.title, issue.id);
 			history.replaceState(history.state, "", canonical);
 			window.dispatchEvent(new Event(URL_CANONICALISED));
-			document.title = `${formatIssueRef(issue.project_key, issue.number)} - ${issue.title}`;
+			setDocumentTitle("pages.issueTitle", {
+				ref: formatIssueRef(issue.project_key, issue.number),
+				title: issue.title,
+			});
 		}
 
 		// Publish the issue's own project to the shared store so the page
@@ -733,14 +737,14 @@ function IssueBreadcrumb({ issue, backHref }: { issue: IssueData; backHref: stri
 					}
 					class="text-text-muted no-underline inline-flex items-center gap-1 min-h-6 max-sm:min-h-11"
 				>
-					<ArrowLeftIcon className="h-4 w-4" aria-hidden="true" /> Epics
+					<ArrowLeftIcon className="h-4 w-4" aria-hidden="true" /> {t("pages.tabs.epics")}
 				</a>
 			) : (
 				<a
 					href={backHref ?? `/issues${issue.project_key ? `?project=${issue.project_key}` : ""}`}
 					class="text-text-muted no-underline inline-flex items-center gap-1 min-h-6 max-sm:min-h-11"
 				>
-					<ArrowLeftIcon className="h-4 w-4" aria-hidden="true" /> Issues
+					<ArrowLeftIcon className="h-4 w-4" aria-hidden="true" /> {t("pages.tabs.issues")}
 				</a>
 			)}
 		</nav>
@@ -802,10 +806,7 @@ function IssueDetailView(
 					<span className="inline-flex">
 						<ExclamationTriangleIcon className="h-4 w-4" aria-hidden="true" />
 					</span>
-					<span>
-						Blocked by {props.blockedByLinks.length} issue
-						{props.blockedByLinks.length > 1 ? "s" : ""}
-					</span>
+					<span>{t("issueDetail.blockedBy", { count: props.blockedByLinks.length })}</span>
 				</div>
 			)}
 
@@ -994,11 +995,13 @@ export default function IssueDetail({
 	// Error first: a failed resolve leaves issueId empty, so this has to be checked
 	// before the branches below or it would show as a permanent "Loading…".
 	const loadError = error ?? resolveError;
-	if (loadError) return <FormError>Failed to load issue: {loadError}</FormError>;
+	if (loadError) return <FormError>{t("issueDetail.loadError", { error: loadError })}</FormError>;
 	if (!issueId && !resolving)
 		return (
 			<p class="text-text-muted">
-				No issue ID provided. Add <code>?id=…</code> to the URL.
+				{t("issueDetail.noIssueId.prefix")}
+				<code>?id=…</code>
+				{t("issueDetail.noIssueId.suffix")}
 			</p>
 		);
 	// PROJ-431: paint as soon as the core issue is known rather than waiting on the

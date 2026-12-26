@@ -11,6 +11,24 @@ against an older release may rely on fields or errors that have since changed. T
 lists those changes, newest first. The REST API (`/api/*`) is not covered here: its rows
 keep the full shape.
 
+## v0.18.0
+
+- **Tokens expire** (PROJ-1204). Every API token now has an expiry, up to the workspace limit
+  (90 days by default, 365 at most). Tokens that had none expire 90 days after the upgrade,
+  and expiries more than a year away are cut to a year. An expired token gets `401` with
+  `Token expired. …`.
+- **Credentials lapse** (PROJ-1205). API tokens and connected apps stop with `401`
+  `Credential lapsed: …` when their owner has not signed in to the web app for the workspace's
+  period (30 days by default). Headless agents run on their token owner's sign-in. The owner
+  signs in to renew; there is nothing to reconnect or replace. No tool changed.
+- **`list_audit_log` includes tokens for all workspaces** (PROJ-1263). Creating or revoking a
+  personal token tied to no workspace now adds a `credential` row, with `diff.allWorkspaces`,
+  to the log of each of the owner's workspaces. A join's `member` row has
+  `diff.allWorkspaceTokens` when the person already holds unexpired tokens of this kind.
+- **`create_workspace` needs a membership** (PROJ-1270). A caller who belongs to no workspace
+  and is not in `ADMIN_EMAILS` gets `forbidden`. MCP calls already go through a workspace you
+  belong to, so this changes REST callers.
+
 ## v0.16.8
 
 - **New tool `list_audit_log`** (PROJ-1203). Owners and admins can read who changed access to

@@ -7,6 +7,7 @@
 import { buildMcpAddCommandMultiline } from "@projektor/types";
 import { fireEvent, render, screen } from "@testing-library/preact";
 import { describe, expect, it, vi } from "vitest";
+import { renderUiError } from "../i18n";
 import TokenManager, { validateExpiryDays } from "./TokenManager";
 
 const TOKEN = {
@@ -106,9 +107,14 @@ describe("TokenManager", () => {
 });
 
 // GOV.UK number-input pattern: the expiry field is free text (inputmode="numeric"), so
-// validation is ours — an unparseable value must never silently mean "no expiry".
+// validation is ours — an unparseable value must never silently mean the default.
 describe("validateExpiryDays", () => {
-	it("accepts blank (no expiry) and whole days in range", () => {
+	it("holds a value to the workspace limit", () => {
+		expect(validateExpiryDays("30", 30)).toBeNull();
+		expect(renderUiError(validateExpiryDays("31", 30))).toMatch(/between 1 and 30/);
+	});
+
+	it("accepts blank (the workspace limit) and whole days in range", () => {
 		expect(validateExpiryDays("")).toBeNull();
 		expect(validateExpiryDays(" 90 ")).toBeNull();
 		expect(validateExpiryDays("1")).toBeNull();
@@ -116,11 +122,11 @@ describe("validateExpiryDays", () => {
 	});
 
 	it("rejects non-numbers, decimals and out-of-range values with a message", () => {
-		expect(validateExpiryDays("abc")).toMatch(/whole number of days/);
-		expect(validateExpiryDays("1e3")).toMatch(/whole number of days/);
-		expect(validateExpiryDays("2.5")).toMatch(/whole number of days/);
-		expect(validateExpiryDays("0")).toMatch(/between 1 and 365/);
-		expect(validateExpiryDays("400")).toMatch(/between 1 and 365/);
+		expect(renderUiError(validateExpiryDays("abc"))).toMatch(/whole number of days/);
+		expect(renderUiError(validateExpiryDays("1e3"))).toMatch(/whole number of days/);
+		expect(renderUiError(validateExpiryDays("2.5"))).toMatch(/whole number of days/);
+		expect(renderUiError(validateExpiryDays("0"))).toMatch(/between 1 and 365/);
+		expect(renderUiError(validateExpiryDays("400"))).toMatch(/between 1 and 365/);
 	});
 });
 
@@ -134,7 +140,7 @@ describe("expiry field", () => {
 		expect(field.getAttribute("inputmode")).toBe("numeric");
 	});
 
-	it("shows an error instead of creating a never-expiring token from bad input", async () => {
+	it("shows an error instead of creating a default-length token from bad input", async () => {
 		mockFetchTokens();
 		render(<TokenManager workspaceSlug="ws" />);
 		fireEvent.click(await screen.findByRole("button", { name: /New token/i }));
@@ -184,5 +190,94 @@ describe("expiry field", () => {
 		expect(await screen.findByText(/Connect with this token/i)).toBeTruthy();
 		expect(screen.getByText(/add the same MCP server URL/i)).toBeTruthy();
 		expect(screen.queryByText(/Connect to Claude/i)).toBeNull();
+	});
+});
+
+describe("token limits", () => {
+	const LIMITS = {
+		maxTokenLifetimeDays: 45,
+		credentialLapseDays: 14,
+		lapseEnforced: true,
+		canEdit: true,
+	};
+	const day = 86400;
+	const listed = {
+		...TOKEN,
+		expiresAt: Math.floor(Date.now() / 1000) + 40 * day,
+		lapsesAt: Math.floor(Date.now() / 1000) - day,
+	};
+
+	function mockLimits(limits: typeof LIMITS | null) {
+		const fetchMock = vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+			const u = String(url);
+			const reply = (body: unknown) =>
+				Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(body) });
+			if (u.includes("/credential-limits")) {
+				return reply(init?.method === "PATCH" ? {} : limits);
+			}
+			if (u.includes("/tokens")) return reply([listed]);
+			return reply({ id: "w1", mcpAddCommandTemplate: null });
+		});
+		vi.stubGlobal("fetch", fetchMock);
+		return fetchMock;
+	}
+
+	const patches = (fetchMock: ReturnType<typeof mockLimits>) =>
+		fetchMock.mock.calls.filter((c) => c[1]?.method === "PATCH");
+
+	it("shows the lapse apart from the expiry, on the table and the card", async () => {
+		mockLimits(LIMITS);
+		render(<TokenManager workspaceSlug="ws" />);
+		expect(await screen.findAllByText("Lapsed")).toHaveLength(2);
+		expect(screen.getByText(/lapses on the date shown/i)).toBeTruthy();
+	});
+
+	it("shows the workspace limit beside the expiry field and enforces it", async () => {
+		mockLimits(LIMITS);
+		render(<TokenManager workspaceSlug="ws" />);
+		await screen.findByText("Token limits");
+		fireEvent.click(screen.getByRole("button", { name: /New token/i }));
+		expect(screen.getByText(/The workspace limit is 45 days/)).toBeTruthy();
+		fireEvent.input(screen.getByLabelText(/^Name/), { target: { value: "ci" } });
+		fireEvent.input(screen.getByLabelText(/Expires in/i), { target: { value: "46" } });
+		fireEvent.submit(screen.getByLabelText(/Expires in/i).closest("form") as HTMLFormElement);
+		expect((await screen.findByRole("alert")).textContent).toMatch(/between 1 and 45/);
+	});
+
+	it("lets an owner save both settings", async () => {
+		const fetchMock = mockLimits(LIMITS);
+		render(<TokenManager workspaceSlug="ws" />);
+		const lifetime = await screen.findByLabelText(/Longest token lifetime/);
+		fireEvent.input(lifetime, { target: { value: "20" } });
+		fireEvent.submit(lifetime.closest("form") as HTMLFormElement);
+		expect(await screen.findByText("Saved.")).toBeTruthy();
+		expect(JSON.parse(patches(fetchMock)[0][1]?.body as string)).toEqual({
+			maxTokenLifetimeDays: 20,
+			credentialLapseDays: 14,
+		});
+	});
+
+	it("sends nothing for a value out of range", async () => {
+		const fetchMock = mockLimits(LIMITS);
+		render(<TokenManager workspaceSlug="ws" />);
+		const lapse = await screen.findByLabelText(/without a sign-in/);
+		fireEvent.input(lapse, { target: { value: "91" } });
+		fireEvent.submit(lapse.closest("form") as HTMLFormElement);
+		expect((await screen.findByRole("alert")).textContent).toMatch(/from 1 to 90/);
+		expect(patches(fetchMock)).toHaveLength(0);
+	});
+
+	it("shows an admin the values with nothing to edit", async () => {
+		mockLimits({ ...LIMITS, canEdit: false });
+		render(<TokenManager workspaceSlug="ws" />);
+		expect(await screen.findByText("Only an owner can change these.")).toBeTruthy();
+		expect(screen.getByText("45")).toBeTruthy();
+		expect(screen.queryByRole("button", { name: /Save limits/ })).toBeNull();
+	});
+
+	it("says nothing lapses where Access is not set up", async () => {
+		mockLimits({ ...LIMITS, lapseEnforced: false });
+		render(<TokenManager workspaceSlug="ws" />);
+		expect(await screen.findByText(/Nothing lapses on this deployment/)).toBeTruthy();
 	});
 });

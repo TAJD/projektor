@@ -1,5 +1,6 @@
 import type { Dispatch, StateUpdater } from "preact/hooks";
 import { useCallback } from "preact/hooks";
+import { t } from "../../i18n";
 import type { ProjectTag } from "../../lib/project-tags";
 import { PRIORITY_OPTIONS } from "../../utils/issue-utils";
 import type { TaskStatus } from "../board-utils";
@@ -49,7 +50,7 @@ interface CreateIssueModalProps {
 /** "Default (Backlog)" — says which status "default" actually means. */
 export function defaultStatusLabel(statuses: readonly TaskStatus[]): string {
 	const def = statuses.find((s) => s.is_default === 1);
-	return def ? `Default (${def.name})` : "Default";
+	return def ? t("issues.statusDefaultWithName", { name: def.name }) : t("issues.statusDefault");
 }
 
 function CreateIssueModalFields({
@@ -87,9 +88,9 @@ function CreateIssueModalFields({
 	return (
 		<div class="flex gap-3 mb-5 flex-wrap items-end">
 			{projects.length > 1 && (
-				<Field label="Project">
+				<Field label={t("issues.field.project")}>
 					<Select
-						ariaLabel="Select project"
+						ariaLabel={t("issues.create.selectProject")}
 						value={createProjectId}
 						onChange={setCreateProjectId}
 						options={projects.map((p) => ({ value: p.id, label: p.name }))}
@@ -97,9 +98,9 @@ function CreateIssueModalFields({
 				</Field>
 			)}
 
-			<Field label="Priority">
+			<Field label={t("issues.field.priority")}>
 				<Select
-					ariaLabel="Select priority"
+					ariaLabel={t("issues.create.selectPriority")}
 					value={createPriority}
 					onChange={setCreatePriority}
 					capitalize
@@ -114,23 +115,23 @@ function CreateIssueModalFields({
 			</Field>
 
 			{taskTypes.length > 0 && (
-				<Field label="Type">
+				<Field label={t("issues.field.type")}>
 					<Select
-						ariaLabel="Select type"
+						ariaLabel={t("issues.create.selectType")}
 						value={createTypeId}
 						onChange={setCreateTypeId}
 						options={[
-							{ value: "", label: "No type" },
-							...taskTypes.map((t) => ({ value: t.id, label: t.name })),
+							{ value: "", label: t("issues.create.noType") },
+							...taskTypes.map((type) => ({ value: type.id, label: type.name })),
 						]}
 					/>
 				</Field>
 			)}
 
 			{statuses.length > 0 && (
-				<Field label="Status">
+				<Field label={t("issues.field.status")}>
 					<Select
-						ariaLabel="Select status"
+						ariaLabel={t("issues.create.selectStatus")}
 						value={createStatusId}
 						onChange={setCreateStatusId}
 						options={[
@@ -142,9 +143,9 @@ function CreateIssueModalFields({
 			)}
 
 			{members.length > 0 && (
-				<Field label="Assignees">
+				<Field label={t("issues.field.assignees")}>
 					<MultiSelect
-						ariaLabel="Select assignees"
+						ariaLabel={t("issues.create.selectAssignees")}
 						values={createAssigneeIds}
 						onChange={setCreateAssigneeIds}
 						options={members.map((m) => ({ value: m.id, label: m.name ?? m.email }))}
@@ -153,13 +154,13 @@ function CreateIssueModalFields({
 			)}
 
 			{sprints.length > 0 && (
-				<Field label="Sprint">
+				<Field label={t("issues.field.sprint")}>
 					<Select
-						ariaLabel="Select sprint"
+						ariaLabel={t("issues.create.selectSprint")}
 						value={createSprintId}
 						onChange={setCreateSprintId}
 						options={[
-							{ value: "", label: "No sprint" },
+							{ value: "", label: t("issues.create.noSprint") },
 							...sprints.map((s) => ({ value: s.id, label: s.name })),
 						]}
 					/>
@@ -167,9 +168,9 @@ function CreateIssueModalFields({
 			)}
 
 			{createProjectId && (
-				<Field label="Tags" class="basis-full min-w-0">
+				<Field label={t("issues.field.tags")} class="basis-full min-w-0">
 					<TagPicker
-						ariaLabel="Tags"
+						ariaLabel={t("issues.field.tags")}
 						values={createTags}
 						knownTags={projectTags ?? []}
 						onChange={setCreateTags}
@@ -197,7 +198,7 @@ export default function CreateIssueModal(props: CreateIssueModalProps) {
 		<Dialog
 			open
 			onClose={close}
-			ariaLabel="Create new issue"
+			ariaLabel={t("issues.create.dialogLabel")}
 			// CD-294: dvh, not vh — iOS never shrinks vh for the keyboard, which pushed the
 			// action row below the fold. On phones this is a full-height sheet.
 			panelClass={[
@@ -206,20 +207,20 @@ export default function CreateIssueModal(props: CreateIssueModalProps) {
 				"max-sm:h-[100dvh] max-sm:max-h-[100dvh] max-sm:rounded-none max-sm:mx-0",
 			].join(" ")}
 		>
-			<h2 class="section-title shrink-0 px-6 pt-6 pb-4">New issue</h2>
+			<h2 class="section-title shrink-0 px-6 pt-6 pb-4">{t("issues.create")}</h2>
 
 			<form onSubmit={submitCreate} class="flex flex-col flex-1 min-h-0">
 				<div class="flex-1 min-h-0 overflow-y-auto overscroll-contain px-6">
 					{createError && <FormError class="mb-3">{createError}</FormError>}
 
 					<div class="mb-[0.875rem]">
-						<Field label="Title" htmlFor="create-issue-title" required flush>
+						<Field label={t("issues.field.title")} htmlFor="create-issue-title" required flush>
 							<Input
 								id="create-issue-title"
 								type="text"
 								value={createTitle}
 								onInput={(e) => setCreateTitle((e.target as HTMLInputElement).value)}
-								placeholder="Issue title"
+								placeholder={t("issues.create.titlePlaceholder")}
 								required
 								// CD-294 follow-up (deliberately NOT changed here): on iOS this opens
 								// the keyboard the instant the modal mounts, shrinking the visual
@@ -233,12 +234,12 @@ export default function CreateIssueModal(props: CreateIssueModalProps) {
 
 					{/* A Field without htmlFor captions with a span: a <label> here would forward every
 						    click in the editor to its Bold button (PROJ-566). */}
-					<Field label="Description">
+					<Field label={t("issues.field.description")}>
 						<MarkdownEditor
 							value={createBody}
 							onChange={setCreateBody}
 							minHeight="160px"
-							ariaLabel="Description"
+							ariaLabel={t("issues.field.description")}
 						/>
 					</Field>
 
@@ -257,10 +258,10 @@ export default function CreateIssueModal(props: CreateIssueModalProps) {
 						variant="primary"
 						disabled={submittingCreate || !createTitle.trim() || !createProjectId}
 					>
-						{submittingCreate ? "Creating…" : "Create issue"}
+						{submittingCreate ? t("issues.create.creating") : t("issues.create.submit")}
 					</Button>
 					<Button type="button" variant="outline" onClick={() => setShowCreateModal(false)}>
-						Cancel
+						{t("common.cancel")}
 					</Button>
 				</div>
 			</form>

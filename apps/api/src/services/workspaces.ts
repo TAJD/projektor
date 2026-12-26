@@ -22,6 +22,12 @@ import {
 	type Sql,
 	tokenActivityStatement,
 } from "./activity";
+import {
+	DAY_SECONDS,
+	DEFAULT_TOKEN_LIFETIME_DAYS,
+	readCredentialLimits,
+	resolveTokenExpiry,
+} from "./credential-limits";
 import { seedDefaultCustomFields } from "./custom-fields";
 import {
 	ConflictError,
@@ -98,6 +104,20 @@ export async function getWorkspaceMembership(db: D1Database, userId: string, slu
 		.where(eq(schema.workspaces.slug, slug))
 		.get();
 	return row ?? null;
+}
+
+// Not inside createWorkspace: provisioning calls that for the first login, before any membership.
+export async function requireMayCreateWorkspace(ctx: ServiceCtx) {
+	if (ctx.config?.deploymentAdmin) return;
+	const membership = await ctx.db
+		.prepare("SELECT 1 FROM workspace_members WHERE user_id = ? LIMIT 1")
+		.bind(ctx.userId)
+		.first();
+	if (!membership) {
+		throw new ForbiddenError(
+			"You don't belong to a workspace, so you can't create one. Ask an administrator to invite you."
+		);
+	}
 }
 
 export async function createWorkspace(
@@ -513,7 +533,12 @@ export async function createToken(ctx: ServiceCtx, input: unknown) {
 
 	const id = crypto.randomUUID();
 	const now = Math.floor(Date.now() / 1000);
-	const expiresAt = expiresInDays ? now + expiresInDays * 86400 : null;
+	const { maxTokenLifetimeDays } = await readCredentialLimits(ctx.db, ctx.workspaceId);
+	const expiresAt = resolveTokenExpiry(
+		expiresInDays === undefined ? undefined : now + expiresInDays * DAY_SECONDS,
+		maxTokenLifetimeDays,
+		"expiresInDays"
+	);
 
 	const orm = drizzle(ctx.db, { schema });
 	const insert = orm
@@ -537,10 +562,11 @@ export async function createToken(ctx: ServiceCtx, input: unknown) {
 	return { id, token, name, scopes, expiresAt };
 }
 
-export async function listTokens(ctx: ServiceCtx) {
+export async function listTokens(ctx: ServiceCtx, enforceLapse = false) {
 	if (ctx.role === "member" || ctx.role === "viewer") throw new ForbiddenError();
+	const { credentialLapseDays } = await readCredentialLimits(ctx.db, ctx.workspaceId);
 	const orm = drizzle(ctx.db, { schema });
-	return orm
+	const rows = await orm
 		.select({
 			id: schema.apiTokens.id,
 			name: schema.apiTokens.name,
@@ -548,10 +574,23 @@ export async function listTokens(ctx: ServiceCtx) {
 			lastUsedAt: schema.apiTokens.lastUsedAt,
 			expiresAt: schema.apiTokens.expiresAt,
 			createdAt: schema.apiTokens.createdAt,
+			lastSignInAt: schema.users.lastSignInAt,
+			ownerCreatedAt: schema.users.createdAt,
 		})
 		.from(schema.apiTokens)
+		.leftJoin(schema.users, eq(schema.users.id, schema.apiTokens.userId))
 		.where(eq(schema.apiTokens.workspaceId, ctx.workspaceId))
 		.orderBy(desc(schema.apiTokens.createdAt));
+	return rows.map(({ lastSignInAt, ownerCreatedAt, expiresAt, ...token }) => {
+		const signedInAt = lastSignInAt ?? ownerCreatedAt;
+		return {
+			...token,
+			expiresAt: expiresAt ?? token.createdAt + DEFAULT_TOKEN_LIFETIME_DAYS * DAY_SECONDS,
+			// When the token stops working unless its owner signs in first.
+			lapsesAt:
+				enforceLapse && signedInAt !== null ? signedInAt + credentialLapseDays * DAY_SECONDS : null,
+		};
+	});
 }
 
 export async function revokeToken(ctx: ServiceCtx, tokenId: string) {

@@ -6,10 +6,10 @@ import EpicList from '../islands/EpicList';
 
 const workspaceSlug = import.meta.env.PUBLIC_WORKSPACE_SLUG as string | undefined;
 ---
-<Base title="Epics — Projektor">
-  <ProjectNav client:load workspaceSlug={workspaceSlug} pageLabel="Epics" />
+<Base titleKey="pages.epics.title">
+  <ProjectNav client:load workspaceSlug={workspaceSlug} pageLabelKey="pages.tabs.epics" />
   <div class="page-container">
-    <PageHeader title="Epics" />
+    <PageHeader titleKey="pages.epics.heading" />
     <EpicList client:load workspaceSlug={workspaceSlug} />
   </div>
 </Base>

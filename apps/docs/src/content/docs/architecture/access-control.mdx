@@ -27,7 +27,7 @@ flowchart LR
     end
     subgraph pk["Projektor — authorization"]
         provision["Provisioning:<br/>upsert user record"]
-        member{"Auto-join configured?<br/>(default: no — invite-only)"}
+        member{"Auto-join configured?<br/>(code default: no — invite-only)"}
         authz{"Group grants for<br/>the target project?"}
     end
     denied(["401 — never reaches Projektor"])
@@ -39,7 +39,7 @@ flowchart LR
     gate -->|no| denied
     gate -->|yes| provision --> member
     member -->|no| noaccess
-    member -->|yes, joins as viewer| authz
+    member -->|yes, joins as viewer or member| authz
     authz -->|none| pending
     authz -->|one or more| scoped
 
@@ -51,7 +51,8 @@ flowchart LR
 
 Access admits a first-time login and Projektor upserts a user record for them —
 but by default that's it. Auto-join is invite-only unless an operator opts in
-(`AUTO_JOIN_ROLE`, unset by default); a newly-admitted user with no workspace
+(`AUTO_JOIN_ROLE`, unset by default, though the shipped `wrangler.example.toml` sets
+`viewer`); a newly-admitted user with no workspace
 membership gets **403 Forbidden** until an admin calls `invite_member`. Operators
 who want an open instance can set `AUTO_JOIN_ROLE=viewer`, which auto-joins every
 admitted user to the workspace as a `viewer` **with no groups**. Either way, groups
@@ -275,6 +276,14 @@ access operations (`list_project_access`, `set_project_access`,
 `remove_project_access`). A workspace owner/admin or a project admin can change
 them for their project; workspace groups remain owner/admin-only.
 
+## Creating a workspace
+
+A signed-in person can create a workspace, and becomes its owner, if they already belong to one
+in any role, or their address is in `ADMIN_EMAILS`. The same rule covers browser sessions and
+API tokens. A token or connected app confined to one workspace can't create one at all. So
+someone removed from their last workspace can't make themselves a new one. The first
+`ADMIN_EMAILS` sign-in on an empty deployment still creates the default workspace.
+
 ## Delegated project creation
 
 A workspace owner/admin can let a member create projects without making them a
@@ -300,6 +309,75 @@ Project settings updates (`update_project`) follow the effective project role:
 workspace owners/admins and effective project admins can update a project, and
 the creator receives that role through their direct grant.
 
+## Token lifetimes and sign-in lapse
+
+API tokens and connected apps skip Cloudflare Access, so two limits end them. Each workspace
+has both settings. Only an owner can change them, from a signed-in browser session; admins can
+read them. They are on the **Connect Agent** page under **Token limits**, and at
+`GET`/`PATCH /api/workspaces/:slug/credential-limits`. Every change is in the audit log.
+
+| Setting | Default | Range |
+|---|---|---|
+| `maxTokenLifetimeDays`: the longest a new token may live | 90 | 1 to 365 |
+| `credentialLapseDays`: how long credentials keep working after their owner last signed in | 30 | 1 to 90 |
+
+There is no "never" for either.
+
+**Token expiry.** A token made without an expiry gets the workspace limit. An expiry above the
+limit is refused, not shortened. A personal access token made without a workspace takes the
+strictest limit among the workspaces its owner belongs to when it is made, or 90 days if they
+belong to none. Lowering the limit, or joining a stricter workspace later, does not shorten
+existing tokens. An owner can revoke a workspace's own tokens, but not another person's token
+for all workspaces.
+
+**Personal tokens.** Anyone can list and revoke their own tokens for all workspaces, on the
+**Connect Agent** page. Deployment admins (`ADMIN_EMAILS`) can also list and revoke everyone's.
+Both need a signed-in browser session, and neither shows a token or its hash. A workspace role,
+including owner, gives no access to other people's personal tokens.
+
+**Sign-in lapse.** A person's API tokens and connected apps stop working when they have not
+signed in to the web app for longer than the workspace allows. It belongs to the person, so a
+new token does not help. Signing in to the web app renews everything, and so does approving a
+connected app, because that happens in the browser.
+
+- Only a request with a valid Cloudflare Access sign-in (or the local development bypass)
+  counts. API tokens and connected apps never do. The time is stored at most once an hour, so
+  it can be up to an hour behind.
+- Someone who has never signed in is counted from when their account was created.
+- Each workspace applies its own period to requests for that workspace. A request that names
+  no workspace uses 90 days, or the token's own workspace period if the token has one.
+  `GET /api/projects` leaves out workspaces whose period has passed.
+- Open live connections end at the hub's next refresh of their access, the first event more
+  than five minutes after the last one, or at once when an owner changes the period.
+- If Cloudflare Access is not configured, nothing lapses, because nobody could renew.
+
+Both refusals are a `401` whose message says whether the credential expired or lapsed and what
+to do. On `/mcp` it is also in the `error_description` of the `WWW-Authenticate` challenge.
+
+### Removing someone
+
+Remove them from the Cloudflare Access policy and remove them from the workspace
+(`remove_member`), which revokes their credentials for it at once. If you only do the first,
+their tokens and connected apps work until the lapse period runs out. Personal tokens for all
+workspaces survive `remove_member`; see
+[Adding and removing people](/projektor/guides/adding-and-removing-people/).
+
+### Headless agents
+
+An agent, CI job or script using a token runs on the sign-in of **the person who owns that
+token**. If that person stops signing in (leave, a change of job), the agent stops with a
+`401` after the lapse period, and it stops for good when the token expires. Have the owner
+sign in, and replace tokens before the date shown on the Connect Agent page.
+
+### What changes on upgrade
+
+- Tokens with no expiry get one 90 days after the upgrade. Expiries more than 365 days away
+  are cut to 365 days. Shorter ones are unchanged. **Headless agents on open-ended tokens stop
+  90 days after you upgrade unless you give them new ones.**
+- Everyone who already has an account counts as signed in at the time of the upgrade, so
+  nothing lapses that day. The first lapses come 30 days later.
+- Both settings start at their defaults in every workspace.
+
 ## The audit log
 
 Owners and admins can read who changed access to the workspace: `list_audit_log` over MCP,
@@ -321,13 +399,20 @@ since display names are not unique.
 | `member` | Invitations, role changes, removals, the first owner, and automatic joins. An automatic join has no actor; `diff.reason` says why |
 | `credential` | API tokens and OAuth grants for this workspace being created and revoked: name, scopes, expiry and whose. Never the token or its hash |
 | `group` | Groups, their members and their project grants |
-| `workspace` | Workspace settings, including who may create projects |
+| `workspace` | Workspace settings, including who may create projects, the token lifetime limit and the sign-in lapse period |
 | `project` | Direct project grants only |
+
+A personal access token made without a workspace works in every workspace its owner belongs
+to, so creating or revoking it writes a `credential` row, with `diff.allWorkspaces`, to the log
+of each workspace the owner belongs to at that moment. When a deployment admin revokes it, the
+admin is the actor. The owners and admins of each therefore
+see that the token exists, and its name. The row says nothing about the owner's other
+workspaces. When someone joins a workspace already holding such tokens, the join's `member` row
+gives the number of unexpired ones in `diff.allWorkspaceTokens`, left out when there are none.
+Removing a member does not revoke these tokens, so it records nothing about them.
 
 Some things are not in it:
 
-- A personal access token made without a workspace works in every workspace its owner
-  belongs to, but belongs to none, so no log records it.
 - An OAuth grant is recorded at consent, before it has an expiry. A consent the client never
   redeems lapses after ten minutes without another row.
 - Expired grants cleared by the nightly purge are not recorded.

@@ -1,5 +1,6 @@
 import type { ComponentType } from "preact";
 import { useEffect, useLayoutEffect, useState } from "preact/hooks";
+import { t } from "../../i18n";
 import { apiFetch } from "../../utils/api-client";
 import { resolveWorkspaceSlug } from "../../utils/workspace";
 import type { LayerProps, WritableProject } from "./QuickCaptureLayer";
@@ -98,18 +99,18 @@ export function QuickCapture({ workspaceSlug }: { workspaceSlug?: string }) {
 			<button
 				type="button"
 				class="btn btn-outline quick-capture-trigger"
-				aria-label="Quick capture"
+				aria-label={t("quickCapture.label")}
 				aria-haspopup="dialog"
 				aria-keyshortcuts="Alt+Shift+N"
-				title={`Quick capture (${shortcutLabel()})`}
+				title={t("quickCapture.shortcutTitle", { shortcut: shortcutLabel() })}
 				onClick={openCapture}
 			>
 				<span aria-hidden="true">+</span>
-				<span class="quick-capture-label">Quick capture</span>
+				<span class="quick-capture-label">{t("quickCapture.label")}</span>
 			</button>
 			{loadFailed && (
 				<span role="alert" class="text-xs">
-					Couldn't open. Reload the page.
+					{t("quickCapture.loadFailed")}
 				</span>
 			)}
 			{Layer && (

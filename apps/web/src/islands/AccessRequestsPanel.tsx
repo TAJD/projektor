@@ -1,6 +1,6 @@
+import { renderUiError, t, type UiError } from "../i18n";
 import { formatDateTime } from "../lib/date";
 import {
-	ACCESS_REQUEST_ROLE_LABELS,
 	ACCESS_REQUEST_ROLES,
 	type AccessRequestRole,
 	type AccessRequestRow,
@@ -32,8 +32,8 @@ interface AccessRequestsPanelProps {
 	onRoleChange: (requestId: string, role: AccessRequestRole) => void;
 	onApprove: (request: AccessRequestRow) => void;
 	onReject: (request: AccessRequestRow) => void;
-	error?: string | null;
-	notice?: string | null;
+	error?: UiError | null;
+	notice?: UiError | null;
 	nextCursor?: string | null;
 	onLoadMore?: () => void;
 	loadingMore?: boolean;
@@ -72,16 +72,16 @@ function RequestItem({
 					<div class="font-medium text-text-base break-words">{name}</div>
 					<div class="text-xs text-text-muted break-all">{request.email}</div>
 					<div class="mt-1 text-xs text-text-muted">
-						Requested{" "}
+						{t("accessRequests.panel.requested")}{" "}
 						<time dateTime={new Date(request.createdAt * 1000).toISOString()}>
 							{formatDateTime(request.createdAt)}
 						</time>
 					</div>
 					{request.previouslyRemovedAt ? (
 						<p class="m-0 mt-1 flex flex-wrap items-center gap-1 text-xs text-text-muted">
-							<Badge class={REMOVED_BADGE}>Previously removed</Badge>
+							<Badge class={REMOVED_BADGE}>{t("accessRequests.panel.previouslyRemoved")}</Badge>
 							<span>
-								Removed from this workspace on{" "}
+								{t("accessRequests.panel.removedOn")}{" "}
 								<time dateTime={new Date(request.previouslyRemovedAt * 1000).toISOString()}>
 									{formatDateTime(request.previouslyRemovedAt)}
 								</time>
@@ -90,7 +90,9 @@ function RequestItem({
 					) : null}
 					{request.message ? (
 						<div class="mt-2">
-							<div class="text-xs font-semibold text-text-muted">Note from requester</div>
+							<div class="text-xs font-semibold text-text-muted">
+								{t("accessRequests.panel.noteHeading")}
+							</div>
 							<p class="m-0 mt-1 text-sm text-text-base whitespace-pre-wrap break-words">
 								{request.message}
 							</p>
@@ -99,11 +101,11 @@ function RequestItem({
 				</div>
 
 				<div class="flex shrink-0 flex-wrap items-end gap-2 sm:justify-end">
-					<Field label="Role" htmlFor={roleId} flush class="w-auto">
+					<Field label={t("accessRequests.panel.role")} htmlFor={roleId} flush class="w-auto">
 						<select
 							id={roleId}
 							class="select-native"
-							aria-label={`Role for ${name}`}
+							aria-label={t("accessRequests.panel.roleFor", { name })}
 							value={role}
 							disabled={rowBusy}
 							onChange={(e) =>
@@ -112,7 +114,7 @@ function RequestItem({
 						>
 							{ACCESS_REQUEST_ROLES.map((value) => (
 								<option key={value} value={value}>
-									{ACCESS_REQUEST_ROLE_LABELS[value]}
+									{value}
 								</option>
 							))}
 						</select>
@@ -121,26 +123,32 @@ function RequestItem({
 						variant="primary"
 						size="sm"
 						disabled={rowBusy}
-						aria-label={`Approve ${name}`}
+						aria-label={t("accessRequests.panel.approveFor", { name })}
 						onClick={() => onApprove(request)}
 					>
-						{busyAction === "approve" ? "Approving…" : "Approve"}
+						{busyAction === "approve"
+							? t("accessRequests.panel.approving")
+							: t("accessRequests.panel.approve")}
 					</Button>
 					<Button
 						variant="outline"
 						size="sm"
 						disabled={rowBusy}
-						aria-label={`Reject ${name}`}
+						aria-label={t("accessRequests.panel.rejectFor", { name })}
 						onClick={() => onReject(request)}
 					>
-						{busyAction === "reject" ? "Rejecting…" : "Reject"}
+						{busyAction === "reject"
+							? t("accessRequests.panel.rejecting")
+							: t("accessRequests.panel.reject")}
 					</Button>
 				</div>
 			</div>
 			<fieldset class="mt-3">
-				<legend class="mb-1 text-xs font-semibold text-text-muted">Groups (optional)</legend>
+				<legend class="mb-1 text-xs font-semibold text-text-muted">
+					{t("accessRequests.panel.groupsOptional")}
+				</legend>
 				{groups.length === 0 ? (
-					<p class="m-0 text-xs text-text-muted">No groups in this workspace yet.</p>
+					<p class="m-0 text-xs text-text-muted">{t("accessRequests.panel.noGroups")}</p>
 				) : (
 					<div class="flex flex-wrap gap-x-3 gap-y-1">
 						{groups.map((group) => {
@@ -156,7 +164,10 @@ function RequestItem({
 										type="checkbox"
 										checked={selectedGroupIds.includes(group.id)}
 										disabled={rowBusy}
-										aria-label={`Add ${name} to group ${group.name}`}
+										aria-label={t("accessRequests.panel.addToGroup", {
+											name,
+											group: group.name,
+										})}
 										onChange={(e) =>
 											onGroupToggle(request.id, group.id, (e.target as HTMLInputElement).checked)
 										}
@@ -167,10 +178,7 @@ function RequestItem({
 						})}
 					</div>
 				)}
-				<p class="m-0 mt-1 text-xs text-text-muted">
-					Selecting no group is allowed: the person will join the workspace but won't see any
-					projects until they're added to a group or given direct access.
-				</p>
+				<p class="m-0 mt-1 text-xs text-text-muted">{t("accessRequests.panel.noGroupHint")}</p>
 			</fieldset>
 		</li>
 	);
@@ -183,15 +191,10 @@ export default function AccessRequestsPanel(props: AccessRequestsPanelProps) {
 	async function confirmReject(request: AccessRequestRow) {
 		const name = requestDisplayName(request);
 		const ok = await ask({
-			title: "Reject this access request?",
-			confirmLabel: "Reject request",
+			title: t("accessRequests.panel.rejectTitle"),
+			confirmLabel: t("accessRequests.panel.rejectConfirm"),
 			tone: "danger",
-			message: (
-				<>
-					<strong>{name}</strong> will not be added to the workspace and will need to wait 24 hours
-					before requesting access again.
-				</>
-			),
+			message: t("accessRequests.panel.rejectMessage", { name }),
 		});
 		if (ok) props.onReject(request);
 	}
@@ -200,26 +203,25 @@ export default function AccessRequestsPanel(props: AccessRequestsPanelProps) {
 		<section class={CARD} aria-labelledby="access-requests-heading">
 			<div class="mb-1 flex flex-wrap items-center gap-2">
 				<h2 id="access-requests-heading" class="section-title m-0">
-					Pending access requests
+					{t("accessRequests.panel.heading")}
 				</h2>
-				{count > 0 && <Badge class={COUNT_BADGE}>{count} pending</Badge>}
+				{count > 0 && (
+					<Badge class={COUNT_BADGE}>{t("accessRequests.panel.pending", { count })}</Badge>
+				)}
 			</div>
-			<p class="m-0 mb-3 text-xs text-text-muted">
-				People who asked to join this workspace. Approving adds them to the workspace; rejecting
-				starts a 24-hour wait before they can ask again.
-			</p>
+			<p class="m-0 mb-3 text-xs text-text-muted">{t("accessRequests.panel.description")}</p>
 
-			{props.error && <FormError class="mb-2">{props.error}</FormError>}
+			{props.error && <FormError class="mb-2">{renderUiError(props.error)}</FormError>}
 			{props.notice && (
 				<p role="status" class="mb-2 text-sm text-text-base">
-					{props.notice}
+					{renderUiError(props.notice)}
 				</p>
 			)}
 
 			{props.requests.length === 0 ? (
 				<EmptyState
-					title="No pending access requests."
-					description="When someone asks to join this workspace, their request will appear here."
+					title={t("accessRequests.panel.emptyTitle")}
+					description={t("accessRequests.panel.emptyDescription")}
 					compact
 				/>
 			) : (
@@ -244,7 +246,9 @@ export default function AccessRequestsPanel(props: AccessRequestsPanelProps) {
 			{props.nextCursor && props.onLoadMore && (
 				<div class="mt-3">
 					<Button variant="outline" disabled={props.loadingMore} onClick={props.onLoadMore}>
-						{props.loadingMore ? "Loading…" : "Load more requests"}
+						{props.loadingMore
+							? t("accessRequests.panel.loadingMore")
+							: t("accessRequests.panel.loadMore")}
 					</Button>
 				</div>
 			)}

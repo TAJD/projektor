@@ -124,7 +124,7 @@ test("a visitor who is not a member of this workspace requests access and an own
 	await expect(page.getByText(/Selecting no group is allowed/i)).toBeVisible();
 	await rowA.getByRole("checkbox", { name: `Add ${nameA} to group ${groupName}` }).check();
 	await rowA.getByRole("button", { name: `Approve ${nameA}` }).click();
-	await expect(page.getByText(`Approved ${nameA} as Member and added to 1 group.`)).toBeVisible({
+	await expect(page.getByText(`Approved ${nameA} as member and added to 1 group.`)).toBeVisible({
 		timeout: 15_000,
 	});
 	await expect(rowA).toHaveCount(0);
@@ -150,7 +150,7 @@ test("a visitor who is not a member of this workspace requests access and an own
 	await expect(rowB).toBeVisible({ timeout: 15_000 });
 	await expect(page.getByText(/Selecting no group is allowed/i)).toBeVisible();
 	await rowB.getByRole("button", { name: `Approve ${nameB}` }).click();
-	await expect(page.getByText(`Approved ${nameB} as Member.`)).toBeVisible({ timeout: 15_000 });
+	await expect(page.getByText(`Approved ${nameB} as member.`)).toBeVisible({ timeout: 15_000 });
 	await expect(rowB).toHaveCount(0);
 
 	const afterSecond = (await (

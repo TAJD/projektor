@@ -1,5 +1,6 @@
 import type { JSX } from "preact";
 import { useState } from "preact/hooks";
+import { type MessageKey, t } from "../../i18n";
 import { formatIssueRef } from "../../lib/issue-ref";
 import { statusDisplayName } from "../../lib/status";
 import { PRIORITY_OPTIONS } from "../../utils/issue-utils";
@@ -23,6 +24,13 @@ import Select from "../ui/Select";
 import { TableHeaderCell } from "../ui/Table";
 import { type DragSourceProps, usePointerDrag } from "./usePointerDrag";
 
+const PRIORITY_KEYS: Record<string, MessageKey> = {
+	urgent: "shared.priorityOption.urgent",
+	high: "shared.priorityOption.high",
+	medium: "shared.priorityOption.medium",
+	low: "shared.priorityOption.low",
+};
+
 export function getStoryPoints(issue: Issue): string | null {
 	const field = (issue.customFields ?? []).find((f) => f.key === "story_points");
 	return field?.value ?? null;
@@ -36,12 +44,13 @@ export function spBadge(pts: string) {
 				"font-semibold whitespace-nowrap leading-[1.6]",
 			].join(" ")}
 		>
-			{pts} SP
+			{t("issues.storyPoints.badge", { points: pts })}
 		</Badge>
 	);
 }
 
 export function priorityBadge(issue: Issue) {
+	const key = PRIORITY_KEYS[issue.priority];
 	return (
 		<Badge
 			class="font-semibold capitalize"
@@ -50,7 +59,7 @@ export function priorityBadge(issue: Issue) {
 				color: `var(--priority-${issue.priority}-text, var(--text-muted))`,
 			}}
 		>
-			{issue.priority === "none" ? "–" : issue.priority}
+			{issue.priority === "none" ? "–" : key ? t(key) : issue.priority}
 		</Badge>
 	);
 }
@@ -75,7 +84,7 @@ export function PrioritySelect({
 	const ref = issue.project_key ? `${issue.project_key}-${issue.number}` : issue.number;
 	return (
 		<Select
-			ariaLabel={`Change priority for issue ${ref}`}
+			ariaLabel={t("issues.aria.changePriority", { ref: String(ref) })}
 			value={issue.priority}
 			disabled={busy}
 			compact
@@ -106,7 +115,9 @@ export function StatusSelect({
 	if (statuses.length === 0) return statusBadge(issue);
 	return (
 		<Select
-			ariaLabel={`Change status for issue ${formatIssueRef(issue.project_key, issue.number)}`}
+			ariaLabel={t("issues.aria.changeStatus", {
+				ref: formatIssueRef(issue.project_key, issue.number),
+			})}
 			value={issue.status_id ?? ""}
 			disabled={busy}
 			compact
@@ -147,7 +158,9 @@ export function AssigneeSelect({
 	];
 	return (
 		<MultiSelect
-			ariaLabel={`Change assignees for issue ${formatIssueRef(issue.project_key, issue.number)}`}
+			ariaLabel={t("issues.aria.changeAssignees", {
+				ref: formatIssueRef(issue.project_key, issue.number),
+			})}
 			values={current.map((a) => a.id)}
 			compact
 			onChange={(ids) =>
@@ -250,11 +263,19 @@ export function reorderByKey(
 	const up = e.key === "ArrowUp";
 	const neighbour = list[up ? at - 1 : at + 1];
 	if (!neighbour) {
-		announce(`${ref} is already ${up ? "first" : "last"}`);
+		announce(
+			up ? t("issues.reorder.alreadyFirst", { ref }) : t("issues.reorder.alreadyLast", { ref })
+		);
 		return;
 	}
 	moveNextTo(list, reorder, issueId, neighbour.id);
-	announce(`${ref} moved to position ${up ? at : at + 2} of ${list.length}`);
+	announce(
+		t("issues.reorder.moved", {
+			ref,
+			position: up ? at : at + 2,
+			total: list.length,
+		})
+	);
 	// The re-render moves the row: keep focus on the control that moved it.
 	const control = e.currentTarget as HTMLElement;
 	requestAnimationFrame(() => {
@@ -329,7 +350,9 @@ export function useReorderDrag(list: readonly Issue[], reorder: Reorder | null) 
 			reorder
 				? {
 						...drag.sourceProps(issue.id),
-						"aria-label": `Reorder ${formatIssueRef(issue.project_key, issue.number)}`,
+						"aria-label": t("issues.aria.reorder", {
+							ref: formatIssueRef(issue.project_key, issue.number),
+						}),
 						"aria-keyshortcuts": KEY_SHORTCUTS,
 						onKeyDown: (e: KeyboardEvent) => reorderByKey(e, list, reorder, issue.id),
 					}

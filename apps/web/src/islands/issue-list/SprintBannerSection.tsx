@@ -1,5 +1,6 @@
 import type { Dispatch, StateUpdater } from "preact/hooks";
 import { useState } from "preact/hooks";
+import { type MessageKey, t } from "../../i18n";
 import { formatDate } from "../../lib/date";
 import { apiFetch } from "../../utils/api-client";
 import { dateInputToUnix, unixToDateInput } from "../../utils/date-input";
@@ -25,6 +26,12 @@ export interface SprintDetail {
 }
 
 const tsToDateInput = unixToDateInput;
+
+const SPRINT_STATUS_KEYS: Record<SprintDetail["status"], MessageKey> = {
+	planned: "issues.sprint.status.planned",
+	active: "issues.sprint.status.active",
+	completed: "issues.sprint.status.completed",
+};
 
 function sprintStatusStyle(status: SprintDetail["status"]): {
 	background: string;
@@ -56,10 +63,8 @@ function SprintProgress({ issues }: { issues: Issue[] }) {
 	return (
 		<div class="mt-2">
 			<div class="flex justify-between text-xs text-text-muted mb-1">
-				<span>
-					{doneCount}/{totalCount} done
-				</span>
-				<span>{pct}%</span>
+				<span>{t("issues.sprint.progress", { done: doneCount, total: totalCount })}</span>
+				<span>{t("issues.sprint.progressPercent", { percent: pct / 100 })}</span>
 			</div>
 			<div class="h-1.5 bg-bg rounded-full overflow-hidden border border-border">
 				<div
@@ -119,7 +124,7 @@ function SprintEditFields({
 	return (
 		<div class="flex gap-3 flex-wrap items-end">
 			<div class="flex-1 min-w-[160px]">
-				<Field label="Name" htmlFor="sprint-edit-name" required flush>
+				<Field label={t("issues.field.name")} htmlFor="sprint-edit-name" required flush>
 					<Input
 						id="sprint-edit-name"
 						type="text"
@@ -132,7 +137,7 @@ function SprintEditFields({
 				</Field>
 			</div>
 			<div>
-				<Field label="Status" htmlFor="sprint-edit-status" flush>
+				<Field label={t("issues.field.status")} htmlFor="sprint-edit-status" flush>
 					<select
 						id="sprint-edit-status"
 						value={sprintEditStatus}
@@ -143,14 +148,14 @@ function SprintEditFields({
 						}
 						class={`select-native cursor-pointer ${SPRINT_EDIT_INPUT_CLASS}`}
 					>
-						<option value="planned">Planned</option>
-						<option value="active">Active</option>
-						<option value="completed">Completed</option>
+						<option value="planned">{t("issues.sprint.statusOption.planned")}</option>
+						<option value="active">{t("issues.sprint.statusOption.active")}</option>
+						<option value="completed">{t("issues.sprint.statusOption.completed")}</option>
 					</select>
 				</Field>
 			</div>
 			<div>
-				<Field label="Start date" htmlFor="sprint-edit-start-date" flush>
+				<Field label={t("issues.field.startDate")} htmlFor="sprint-edit-start-date" flush>
 					<Input
 						id="sprint-edit-start-date"
 						type="date"
@@ -161,7 +166,7 @@ function SprintEditFields({
 				</Field>
 			</div>
 			<div>
-				<Field label="End date" htmlFor="sprint-edit-end-date" flush>
+				<Field label={t("issues.field.endDate")} htmlFor="sprint-edit-end-date" flush>
 					<Input
 						id="sprint-edit-end-date"
 						type="date"
@@ -209,14 +214,14 @@ function SprintEditForm({
 					setSprintEditEnd={setSprintEditEnd}
 				/>
 				<div>
-					<Field label="Goal" htmlFor="sprint-edit-goal" flush>
+					<Field label={t("issues.field.goal")} htmlFor="sprint-edit-goal" flush>
 						<Input
 							id="sprint-edit-goal"
 							type="text"
 							value={sprintEditGoal}
 							onInput={(e) => setSprintEditGoal((e.target as HTMLInputElement).value)}
 							maxLength={2000}
-							placeholder="What do you want to achieve this sprint?"
+							placeholder={t("issues.sprint.goalPlaceholder")}
 							class={`w-full ${SPRINT_EDIT_INPUT_CLASS}`}
 						/>
 					</Field>
@@ -227,10 +232,10 @@ function SprintEditForm({
 						variant="primary"
 						disabled={sprintEditSaving || !sprintEditName.trim()}
 					>
-						{sprintEditSaving ? "Saving…" : "Save"}
+						{sprintEditSaving ? t("common.saving") : t("common.save")}
 					</Button>
 					<Button type="button" variant="outline" onClick={() => setSprintEditing(false)}>
-						Cancel
+						{t("common.cancel")}
 					</Button>
 				</div>
 			</div>
@@ -256,25 +261,25 @@ function SprintBannerView({
 					class="font-semibold badge-pill capitalize border"
 					style={sprintStatusStyle(sprintDetail.status)}
 				>
-					{sprintDetail.status}
+					{t(SPRINT_STATUS_KEYS[sprintDetail.status])}
 				</Badge>
 				{sprintDetail.startDate && (
 					<span class="text-sm text-text-muted">
 						{formatDate(sprintDetail.startDate)}
 						{" – "}
-						{sprintDetail.endDate ? formatDate(sprintDetail.endDate) : "ongoing"}
+						{sprintDetail.endDate ? formatDate(sprintDetail.endDate) : t("issues.sprint.ongoing")}
 					</span>
 				)}
 				<Button variant="outline" onClick={openSprintEdit}>
-					Edit
+					{t("common.edit")}
 				</Button>
 				<CopyButton
 					text={`${window.location.origin}${sprintBoardUrl(projectKey, sprintDetail)}`}
-					label={`Copy link to sprint ${sprintDetail.name}`}
-					idleText="Copy link"
+					label={t("issues.sprint.copyLinkLabel", { sprint: sprintDetail.name })}
+					idleText={t("common.copyLink")}
 				/>
 				<Button variant="outline" class="ml-auto" onClick={() => setFilterSprintId("")}>
-					<XMarkIcon className="h-4 w-4" aria-hidden="true" /> Clear sprint
+					<XMarkIcon className="h-4 w-4" aria-hidden="true" /> {t("issues.sprint.clear")}
 				</Button>
 			</div>
 			{sprintDetail.goal && <p class="mt-1 text-sm text-text-muted m-0">{sprintDetail.goal}</p>}

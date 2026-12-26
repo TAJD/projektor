@@ -1120,3 +1120,32 @@ describe("PROJ-1232: removing a member revokes their credentials for the workspa
 		expect(revoked).toEqual([s.member.id]);
 	});
 });
+
+describe("Shared workspace content across accounts", () => {
+	it("keeps user-written issue text unchanged for another account in the same workspace", async () => {
+		const owner = await seedFixture({ role: "owner" });
+		const project = await seedProject(owner.workspace.id);
+		const other = await seedUser(`i18n-other-${crypto.randomUUID().slice(0, 8)}@example.com`);
+		await seedMember(owner.workspace.id, other.id, "member");
+		await seedGroupGrant(owner.workspace.id, other.id, project.id, "member");
+		const otherToken = await seedToken(owner.workspace.id, other.id);
+
+		const title = "Türkçe başlık — ğüşiöç";
+		const body = "Türkçe gövde — ıİ";
+		const createRes = await SELF.fetch("http://localhost/api/issues", {
+			method: "POST",
+			headers: authHeaders(owner.token, owner.workspace.slug),
+			body: JSON.stringify({ projectId: project.id, title, body }),
+		});
+		expect(createRes.status).toBe(201);
+		const { id } = (await createRes.json()) as { id: string };
+
+		const readRes = await SELF.fetch(`http://localhost/api/issues/${id}`, {
+			headers: authHeaders(otherToken, owner.workspace.slug),
+		});
+		expect(readRes.status).toBe(200);
+		const issue = (await readRes.json()) as { title: string; body: string };
+		expect(issue.title).toBe(title);
+		expect(issue.body).toBe(body);
+	});
+});

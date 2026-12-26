@@ -5,6 +5,7 @@
 // toolbar buttons and preview pane content. cleanup runs via setup.ts afterEach.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { undo } from "@codemirror/commands";
 import { EditorView } from "@codemirror/view";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/preact";
 import { useState } from "preact/hooks";
@@ -477,5 +478,40 @@ describe("MarkdownEditor — controlled value sync (PROJ-1136)", () => {
 		fireEvent.click(screen.getByRole("button", { name: "reset" }));
 
 		await waitFor(() => expect(view.state.doc.toString()).toBe("reset"));
+	});
+});
+
+describe("MarkdownEditor — accessible name updates", () => {
+	function viewOf(container: Element): EditorView {
+		const view = EditorView.findFromDOM(findCmContent(container));
+		if (!view) throw new Error("no EditorView");
+		return view;
+	}
+
+	async function flushRender() {
+		for (let i = 0; i < 3; i++) await Promise.resolve();
+	}
+
+	it("reconfigures aria-label while preserving the draft, selection and undo history", async () => {
+		const { container, rerender } = render(
+			<MarkdownEditor value="İş taslağı" onChange={() => {}} ariaLabel="Add a comment" />
+		);
+		const view = viewOf(container);
+		view.dispatch({ changes: { from: view.state.doc.length, insert: "!" } });
+		view.dispatch({ selection: { anchor: 2 } });
+		await flushRender();
+
+		expect(view.state.doc.toString()).toBe("İş taslağı!");
+		expect(view.state.selection.main.anchor).toBe(2);
+
+		rerender(<MarkdownEditor value="İş taslağı" onChange={() => {}} ariaLabel="Yorum ekle" />);
+		await flushRender();
+
+		expect(findCmContent(container).getAttribute("aria-label")).toBe("Yorum ekle");
+		expect(view.state.doc.toString()).toBe("İş taslağı!");
+		expect(view.state.selection.main.anchor).toBe(2);
+
+		undo({ state: view.state, dispatch: (tr) => view.dispatch(tr) });
+		expect(view.state.doc.toString()).toBe("İş taslağı");
 	});
 });

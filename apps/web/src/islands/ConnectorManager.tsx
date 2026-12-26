@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "preact/hooks";
+import { t } from "../i18n";
 import { formatDate } from "../lib/date";
 import { apiFetch } from "../utils/api-client";
 import { resolveWorkspaceSlug } from "../utils/workspace";
@@ -34,8 +35,8 @@ function formatGrantDate(ts: number): string {
 // Grant scopes are the OAuth names (`projektor:read`), not the `pk_` token's bare
 // `read`/`write`, so match on the suffix rather than reusing TokenManager's helper.
 function formatScopes(scopes: string[]): string {
-	if (scopes.some((scope) => scope.endsWith(":write"))) return "Read + Write";
-	if (scopes.some((scope) => scope.endsWith(":read"))) return "Read-only";
+	if (scopes.some((scope) => scope.endsWith(":write"))) return t("settings.scope.readWrite");
+	if (scopes.some((scope) => scope.endsWith(":read"))) return t("settings.scope.readOnly");
 	return scopes.join(", ") || "—";
 }
 
@@ -46,7 +47,7 @@ interface RevokeState {
 function RevokeControl({ id, state }: { id: string; state: RevokeState }) {
 	return (
 		<Button variant="danger" size="sm" onClick={() => state.onSelect(id)}>
-			Disconnect
+			{t("settings.connectors.disconnect")}
 		</Button>
 	);
 }
@@ -57,10 +58,10 @@ function ConnectorTable({ grants, state }: { grants: ConnectorGrant[]; state: Re
 			<Table>
 				<TableHead>
 					<TableRow>
-						<TableHeaderCell>Application</TableHeaderCell>
-						<TableHeaderCell>Access</TableHeaderCell>
-						<TableHeaderCell>Connected</TableHeaderCell>
-						<TableHeaderCell>Expires</TableHeaderCell>
+						<TableHeaderCell>{t("settings.column.application")}</TableHeaderCell>
+						<TableHeaderCell>{t("settings.column.access")}</TableHeaderCell>
+						<TableHeaderCell>{t("settings.column.connected")}</TableHeaderCell>
+						<TableHeaderCell>{t("settings.column.expires")}</TableHeaderCell>
 						<TableHeaderCell />
 					</TableRow>
 				</TableHead>
@@ -89,11 +90,11 @@ function ConnectorCards({ grants, state }: { grants: ConnectorGrant[]; state: Re
 				<div key={grant.id} class="py-3 px-4 border border-border rounded-md bg-surface">
 					<div class="text-sm text-text-base font-medium mb-2">{grant.client}</div>
 					<dl class="grid grid-cols-[auto_1fr] gap-x-2 gap-y-1 text-ui text-text-muted mb-3">
-						<dt class="font-semibold">Access</dt>
+						<dt class="font-semibold">{t("settings.column.access")}</dt>
 						<dd class="m-0">{formatScopes(grant.scopes)}</dd>
-						<dt class="font-semibold">Connected</dt>
+						<dt class="font-semibold">{t("settings.column.connected")}</dt>
 						<dd class="m-0">{formatGrantDate(grant.grantedAt)}</dd>
-						<dt class="font-semibold">Expires</dt>
+						<dt class="font-semibold">{t("settings.column.expires")}</dt>
 						<dd class="m-0">{formatGrantDate(grant.expiresAt)}</dd>
 					</dl>
 					<RevokeControl id={grant.id} state={state} />
@@ -165,27 +166,27 @@ export default function ConnectorManager({ workspaceSlug: propWorkspaceSlug }: P
 	};
 
 	if (!workspaceSlug) return null;
-	if (loading) return <Loading text="Loading connected applications…" />;
+	if (loading) return <Loading text={t("settings.connectors.loading")} />;
 
 	if (forbidden) {
 		return (
 			<div class="p-4 bg-surface border border-border rounded-md text-text-muted">
-				<strong>Signed-in members only.</strong> Connectors are personal credentials, so the shared
-				read-only demo viewer has none to show.
+				<strong>{t("settings.connectors.membersOnlyStrong")}</strong>{" "}
+				{t("settings.connectors.membersOnly")}
 			</div>
 		);
 	}
 
 	if (error) {
-		return <FormError>Failed to load connected applications: {error}</FormError>;
+		return <FormError>{t("settings.connectors.loadFailed", { error })}</FormError>;
 	}
 
 	if (grants.length === 0) {
 		return (
 			<EmptyState
 				class="bg-surface rounded-lg border border-border"
-				title="No connected applications."
-				description="Authorize this workspace from an MCP client to connect it to your account — it will appear here, and you can withdraw it at any time."
+				title={t("settings.connectors.emptyTitle")}
+				description={t("settings.connectors.emptyDescription")}
 			/>
 		);
 	}
@@ -193,19 +194,20 @@ export default function ConnectorManager({ workspaceSlug: propWorkspaceSlug }: P
 	return (
 		<div>
 			<p class="m-0 mb-5 text-sm text-text-muted">
-				{grants.length} connected application{grants.length !== 1 ? "s" : ""}
+				{t("settings.connectors.count", { count: grants.length })}
 			</p>
 			<ConfirmDialog
 				open={revokeId !== null}
-				title="Disconnect application?"
-				confirmLabel={revoking ? "…" : "Yes"}
-				cancelLabel="No"
+				title={t("settings.connectors.disconnectTitle")}
+				confirmLabel={revoking ? "…" : t("common.yes")}
+				cancelLabel={t("common.no")}
 				busy={revoking}
 				onConfirm={() => revokeId && handleRevoke(revokeId)}
 				onCancel={() => setRevokeId(null)}
 			>
-				Disconnect {grants.find((g) => g.id === revokeId)?.client}? It will have to be authorised
-				again.
+				{t("settings.connectors.disconnectConfirm", {
+					client: grants.find((g) => g.id === revokeId)?.client,
+				})}
 				{revokeError && <FormError class="mt-2">{revokeError}</FormError>}
 			</ConfirmDialog>
 			<ConnectorTable grants={grants} state={state} />

@@ -1,5 +1,6 @@
 import { act, renderHook } from "@testing-library/preact";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { renderUiError } from "../../i18n";
 import { apiFetch } from "../../utils/api-client";
 import type { Issue, TaskStatus } from "../board-utils";
 import { useIssueMutations } from "./useIssueMutations";
@@ -120,7 +121,11 @@ describe("useIssueMutations", () => {
 		});
 		await act(async () => calls[0].fail());
 
-		expect(result.current.updateError).toContain("Assignee update failed");
+		expect(result.current.updateError).toMatchObject({
+			key: "issues.error.assigneeUpdate",
+			params: { error: "Error: 403" },
+		});
+		expect(renderUiError(result.current.updateError)).toContain("Assignee update failed");
 		expect(fetchIssues).toHaveBeenCalledTimes(1);
 	});
 });

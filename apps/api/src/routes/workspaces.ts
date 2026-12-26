@@ -4,6 +4,11 @@ import { isPublicViewer, requireInteractiveHuman } from "../middleware/auth";
 import { oauthApi } from "../oauth/provider";
 import { operationsRouter } from "../operations/define";
 import { workspaceOperations } from "../operations/workspaces";
+import {
+	getCredentialLimits,
+	lapseEnforced,
+	updateCredentialLimits,
+} from "../services/credential-limits";
 import { listConnectorGrants, revokeConnectorGrant } from "../services/oauth";
 import { ctxFromHono } from "../services/types";
 import {
@@ -59,7 +64,7 @@ router.post("/:slug/tokens", async (c) => {
 router.get("/:slug/tokens", async (c) => {
 	const ctx = ctxFromHono(c);
 	try {
-		return c.json(await listTokens(ctx));
+		return c.json(await listTokens(ctx, lapseEnforced(c.env)));
 	} catch (e) {
 		return serviceErrToResponse(c, e);
 	}
@@ -71,6 +76,30 @@ router.delete("/:slug/tokens/:tokenId", async (c) => {
 	const ctx = ctxFromHono(c);
 	try {
 		return c.json(await revokeToken(ctx, c.req.param("tokenId")));
+	} catch (e) {
+		return serviceErrToResponse(c, e);
+	}
+});
+
+router.get("/:slug/credential-limits", async (c) => {
+	const ctx = ctxFromHono(c);
+	try {
+		return c.json(await getCredentialLimits(ctx, lapseEnforced(c.env)));
+	} catch (e) {
+		return serviceErrToResponse(c, e);
+	}
+});
+
+// Browser only, like token minting: a leaked owner token must not extend its own life.
+router.patch("/:slug/credential-limits", async (c) => {
+	const denied = requireInteractiveHuman(
+		c,
+		"These settings can only be changed from a signed-in browser session."
+	);
+	if (denied) return denied;
+	const ctx = ctxFromHono(c);
+	try {
+		return c.json(await updateCredentialLimits(ctx, await jsonBody(c)));
 	} catch (e) {
 		return serviceErrToResponse(c, e);
 	}

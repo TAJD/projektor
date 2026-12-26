@@ -256,9 +256,14 @@ holds the workspace slug, or a UUID that doesn't exist. Copy the server URL from
 **Connect Agent**; the path takes the UUID.
 
 **`401 {"error":"Unauthorized"}`** (Claude Code: `Server rejected the configured
-Authorization header (HTTP 401)`). The token is wrong, revoked or expired, or the `Bearer `
+Authorization header (HTTP 401)`). The token is wrong or revoked, or the `Bearer `
 prefix is missing. Get a new token from an admin, and send it as
 `Authorization: Bearer pk_…`.
+
+**`401` saying `Token expired`**. A signed-in person creates a new token on **Connect Agent**.
+
+**`401` saying `Credential lapsed`**. The person who owns the token or connected app signs in
+to the web app. A new token does not help.
 
 **`403 {"error":"Forbidden"}`**. The token belongs to a different workspace: a workspace
 token works only in the workspace it was created in. You also get a 403 if you are not a
@@ -273,11 +278,15 @@ answering the OAuth discovery request with a login redirect. The operator adds t
 
 **Workspace API tokens** (the `pk_` kind, for agents) are made on the **Connect Agent** page
 under **API tokens — admins only** → **+ New token**. Pick a name, **Read + Write** or
-**Read-only**, and an optional expiry in days. The token is shown once. The REST route
+**Read-only**, and an expiry in days up to the workspace limit (blank uses the limit). The token is shown once. The REST route
 behind that dialog is `POST /api/workspaces/<slug>/tokens`, with a body like
 `{"name": "ci-agent", "scopes": ["read", "write"], "expiresInDays": 90}`. It returns
 `{"id", "token": "pk_<64 hex chars>", "name", "scopes", "expiresAt"}`. `scopes` takes
-`"read"`, `"write"` or `"*"`; `expiresInDays` is 1 to 365, or leave it out for no expiry.
+`"read"`, `"write"` or `"*"`; `expiresInDays` is 1 up to the workspace's limit, or leave it out to get the limit.
+
+A token also stops working when its owner has not signed in to the web app recently enough,
+and so does a connected app. Headless agents run on their token owner's sign-in. See
+[token lifetimes and sign-in lapse](/projektor/architecture/access-control/#token-lifetimes-and-sign-in-lapse).
 
 Creating or revoking a token requires a **signed-in browser session** as a workspace admin
 or owner. A request made with an API token or an OAuth grant gets `403` ("Workspace

@@ -1,4 +1,6 @@
 import { compareRanks, rankBetween } from "@projektor/types";
+import { t } from "../i18n";
+import { compareLocale, localeUpper } from "../utils/locale-text";
 
 export interface TaskStatus {
 	id: string;
@@ -95,10 +97,30 @@ export const CATEGORY_COLORS: Record<string, string> = {
 };
 
 export const BOARD_COLUMNS: { category: string; label: string }[] = [
-	{ category: "todo", label: "Todo" },
-	{ category: "in_progress", label: "In Progress" },
-	{ category: "in_review", label: "In Review" },
-	{ category: "done", label: "Done" },
+	{
+		category: "todo",
+		get label() {
+			return t("shared.statusCategory.todo");
+		},
+	},
+	{
+		category: "in_progress",
+		get label() {
+			return t("shared.statusCategory.inProgress");
+		},
+	},
+	{
+		category: "in_review",
+		get label() {
+			return t("shared.statusCategory.inReview");
+		},
+	},
+	{
+		category: "done",
+		get label() {
+			return t("shared.statusCategory.done");
+		},
+	},
 ];
 
 export function categoryColor(category: string | null): string {
@@ -107,8 +129,8 @@ export function categoryColor(category: string | null): string {
 
 export function assigneeInitials(name: string): string {
 	const parts = name.trim().split(/\s+/);
-	if (parts.length >= 2) return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
-	return name.slice(0, 2).toUpperCase();
+	if (parts.length >= 2) return localeUpper(parts[0][0] + parts[parts.length - 1][0]);
+	return localeUpper(name.slice(0, 2));
 }
 
 // Multiple assignees (Dec 2026): one assignee is { id, name } as the API
@@ -137,7 +159,7 @@ export function assigneeNames(assignees: readonly AssigneeRef[]): string {
 // Display label for a set of assignees: first name, plus a "+N" overflow when
 // there are more. Empty set reads as "Unassigned" at the call site.
 export function assigneeLabel(assignees: readonly AssigneeRef[]): string {
-	if (assignees.length === 0) return "Unassigned";
+	if (assignees.length === 0) return t("common.unassigned");
 	const first = assignees[0].name ?? assignees[0].id;
 	if (assignees.length === 1) return first;
 	return `${first} +${assignees.length - 1}`;
@@ -261,8 +283,8 @@ const SORT_COMPARATORS: Record<Exclude<SortKey, "project">, (a: Issue, b: Issue)
 	priority: (a, b) => (PRIORITY_ORDER[a.priority] ?? 99) - (PRIORITY_ORDER[b.priority] ?? 99),
 	updated: (a, b) => a.updated_at - b.updated_at,
 	created_at: (a, b) => a.created_at - b.created_at,
-	title: (a, b) => a.title.localeCompare(b.title),
-	assignee: (a, b) => (a.assignee_name ?? "").localeCompare(b.assignee_name ?? ""),
+	title: (a, b) => compareLocale(a.title, b.title),
+	assignee: (a, b) => compareLocale(a.assignee_name ?? "", b.assignee_name ?? ""),
 	status: (a, b) => statusSortOrder(a) - statusSortOrder(b),
 };
 
@@ -284,7 +306,7 @@ export function sortIssues(
 	// the project order with the toggle would scatter the groups Z–A.
 	if (sortBy === "project") {
 		return [...issues].sort((a, b) => {
-			const byProject = projectSortName(a).localeCompare(projectSortName(b));
+			const byProject = compareLocale(projectSortName(a), projectSortName(b));
 			if (byProject !== 0) return byProject;
 			const byCreated = a.created_at - b.created_at;
 			return sortDir === "asc" ? byCreated : -byCreated;

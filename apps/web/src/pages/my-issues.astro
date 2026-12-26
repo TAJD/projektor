@@ -5,9 +5,9 @@ import MyIssues from '../islands/MyIssues';
 
 const workspaceSlug = import.meta.env.PUBLIC_WORKSPACE_SLUG as string | undefined;
 ---
-<Base title="My Issues — Projektor">
+<Base titleKey="pages.myIssues.title">
   <div class="page-container">
-    <PageHeader title="My Issues" />
+    <PageHeader titleKey="pages.myIssues.heading" />
     <MyIssues client:load workspaceSlug={workspaceSlug} />
   </div>
 </Base>

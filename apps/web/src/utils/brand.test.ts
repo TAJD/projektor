@@ -1,5 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { applyBrand, applyBrandToDocument, type BrandConfig, getBrandName } from "./brand";
+import {
+	applyBrand,
+	applyBrandToDocument,
+	BRAND_APPLIED_EVENT,
+	type BrandConfig,
+	getBrandName,
+	resetBrandForTests,
+} from "./brand";
 
 const DEFAULT_BRAND: BrandConfig = {
 	name: "Projektor",
@@ -27,6 +34,7 @@ function setupHead() {
 }
 
 beforeEach(() => {
+	resetBrandForTests();
 	setupHead();
 	document.documentElement.removeAttribute("style");
 });
@@ -43,23 +51,24 @@ describe("applyBrandToDocument", () => {
 		expect(document.querySelector('link[rel="icon"]')?.getAttribute("href")).toBe("/favicon.svg");
 	});
 
-	it("swaps the brand name in a suffixed page title, not just a bare one", () => {
+	it("announces brand changes without rewriting free-form title or meta text", () => {
+		const listener = vi.fn();
+		document.addEventListener(BRAND_APPLIED_EVENT, listener, { once: true });
 		applyBrandToDocument({ ...DEFAULT_BRAND, name: "Acme" });
-		expect(document.title).toBe("Issues — Acme");
+		expect(listener).toHaveBeenCalledTimes(1);
+		expect(document.title).toBe("Issues — Projektor");
+		expect(document.querySelector('meta[name="description"]')?.getAttribute("content")).toBe(
+			"Projektor — project management for humans and agents."
+		);
 	});
 
-	it("swaps the brand name across title, meta tags and the topbar", () => {
+	it("updates the topbar name and the apple web-app title", () => {
 		applyBrandToDocument({ ...DEFAULT_BRAND, name: "Acme" });
-		expect(document.querySelector('meta[name="description"]')?.getAttribute("content")).toBe(
-			"Acme — project management for humans and agents."
-		);
-		expect(document.querySelector('meta[property="og:title"]')?.getAttribute("content")).toBe(
-			"Acme"
-		);
 		expect(
 			document.querySelector('meta[name="apple-mobile-web-app-title"]')?.getAttribute("content")
 		).toBe("Acme");
 		expect(document.querySelector(".brand-name")?.textContent).toBe("Acme");
+		expect(getBrandName()).toBe("Acme");
 	});
 
 	it("swaps the topbar mark when overridden", () => {
@@ -121,17 +130,17 @@ describe("applyBrand and getBrandName caching", () => {
 
 		await freshApplyBrand(fetchImpl);
 		expect(fetchImpl).toHaveBeenCalledTimes(1);
-		expect(document.title).toBe("Issues — Acme");
+		expect(document.querySelector(".brand-name")?.textContent).toBe("Acme");
 		expect(freshGetBrandName()).toBe("Acme");
 
 		setupHead();
 		await freshApplyBrand(fetchImpl);
 		expect(fetchImpl).toHaveBeenCalledTimes(1);
-		expect(document.title).toBe("Issues — Acme");
+		expect(document.querySelector(".brand-name")?.textContent).toBe("Acme");
 
 		setupHead();
 		applyCachedBrand();
-		expect(document.title).toBe("Issues — Acme");
+		expect(document.querySelector(".brand-name")?.textContent).toBe("Acme");
 	});
 
 	it("leaves the document untouched when the fetch fails", async () => {
@@ -191,7 +200,8 @@ describe("applyBrand layers a per-workspace override on top of the deploy-level 
 
 		await freshApplyBrand(fetchImpl);
 
-		expect(document.title).toBe("Issues — Acme Tracker");
+		expect(document.querySelector(".brand-name")?.textContent).toBe("Acme Tracker");
+		expect(document.title).toBe("Issues — Projektor");
 		expect(document.querySelector(".brand-mark")?.textContent).toBe("A");
 		expect(document.documentElement.style.getPropertyValue("--light-accent")).toBe("#ff8800");
 		expect(document.querySelector('link[rel="icon"]')?.getAttribute("href")).toBe(
@@ -209,6 +219,6 @@ describe("applyBrand layers a per-workspace override on top of the deploy-level 
 
 		await freshApplyBrand(fetchImpl);
 
-		expect(document.title).toBe("Issues — Acme");
+		expect(document.querySelector(".brand-name")?.textContent).toBe("Acme");
 	});
 });

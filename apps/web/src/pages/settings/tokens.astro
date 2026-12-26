@@ -3,31 +3,51 @@ import { PageHeader } from '../../islands/ui/PageHeader';
 import Base from '../../layouts/Base.astro';
 import TokenManager from '../../islands/TokenManager';
 import ConnectorManager from '../../islands/ConnectorManager';
+import PersonalTokens from '../../islands/PersonalTokens';
 import ConnectAgentGuide from '../../islands/ConnectAgentGuide';
+import { t } from '../../i18n';
 
 const workspaceSlug = import.meta.env.PUBLIC_WORKSPACE_SLUG as string | undefined;
 ---
-<Base title="Connect Agent — Projektor">
+<Base titleKey="pages.connectAgent.title">
   <div class="page-container">
-    <PageHeader title="Connect Agent" description="Any workspace member can connect their own agent — access is automatically scoped to your role and group grants." />
+    <PageHeader titleKey="pages.connectAgent.heading" descriptionKey="pages.connectAgent.description" />
     <ConnectAgentGuide client:load workspaceSlug={workspaceSlug} />
 
     <header style="margin: 2.5rem 0 1.5rem;">
-      <h2 class="section-title" style="margin: 0 0 .25rem;">
-        Connected applications
+      <h2
+        class="section-title"
+        style="margin: 0 0 .25rem;"
+        data-i18n="pages.connectAgent.connectedApplications.heading"
+      >
+        {t('pages.connectAgent.connectedApplications.heading')}
       </h2>
-      <p class="text-sm" style="margin: 0; color: var(--text-muted);">
-        Applications you have authorized to reach this workspace on your behalf. Yours only &mdash; other members manage their own.
+      <p
+        class="text-sm"
+        style="margin: 0; color: var(--text-muted);"
+        data-i18n="pages.connectAgent.connectedApplications.description"
+      >
+        {t('pages.connectAgent.connectedApplications.description')}
       </p>
     </header>
     <ConnectorManager client:load workspaceSlug={workspaceSlug} />
 
+    <PersonalTokens client:load workspaceSlug={workspaceSlug} />
+
     <header style="margin: 2.5rem 0 1.5rem;">
-      <h2 class="section-title" style="margin: 0 0 .25rem;">
-        API tokens &mdash; admins only
+      <h2
+        class="section-title"
+        style="margin: 0 0 .25rem;"
+        data-i18n="pages.connectAgent.apiTokens.heading"
+      >
+        {t('pages.connectAgent.apiTokens.heading')}
       </h2>
-      <p class="text-sm" style="margin: 0; color: var(--text-muted);">
-        Shared workspace tokens for agents and scripts that can't use the connector sign-in flow above.
+      <p
+        class="text-sm"
+        style="margin: 0; color: var(--text-muted);"
+        data-i18n="pages.connectAgent.apiTokens.description"
+      >
+        {t('pages.connectAgent.apiTokens.description')}
       </p>
     </header>
     <TokenManager client:load workspaceSlug={workspaceSlug} />

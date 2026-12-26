@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "preact/hooks";
+import { type MessageKey, messageRef, renderUiError, t, type UiError } from "../i18n";
 import { formatIssueRef, isValidIssueRef, normalizeIssueRef } from "../lib/issue-ref";
 import { parseStoryPoints } from "../lib/story-points";
 import { ApiError, apiFetch } from "../utils/api-client";
@@ -26,6 +27,7 @@ import {
 	LINK_TYPE_LABELS,
 	LINK_TYPE_OPTIONS,
 	PRIORITY_COLORS,
+	priorityLabel,
 	relativeTime,
 } from "./issue-detail-helpers";
 import MarkdownEditor from "./LazyMarkdownEditor";
@@ -71,6 +73,20 @@ const MERMAID_PROSE_STYLES = `
 	}
 `;
 
+const STATUS_CATEGORY_KEYS: Record<string, MessageKey> = {
+	todo: "issueDetail.statusCategory.todo",
+	in_progress: "issueDetail.statusCategory.inProgress",
+	in_review: "issueDetail.statusCategory.inReview",
+	done: "issueDetail.statusCategory.done",
+	cancelled: "issueDetail.statusCategory.cancelled",
+};
+
+/** User-facing label for a status category fallback; unknown values pass through. */
+function statusCategoryLabel(category: string): string {
+	const key = STATUS_CATEGORY_KEYS[category];
+	return key ? t(key) : category.replace("_", " ");
+}
+
 export function SectionDivider({ title }: { title: string }) {
 	return (
 		<div class="flex items-center gap-3 mb-4">
@@ -85,7 +101,10 @@ export function SectionDivider({ title }: { title: string }) {
 function SidebarField({ label, children }: { label: string; children: preact.ComponentChildren }) {
 	return (
 		<div class="flex items-start gap-2 py-2">
-			<span class="text-xs font-medium uppercase tracking-wider text-text-muted w-[4.5rem] shrink-0 pt-[0.2rem]">
+			<span
+				data-sidebar-label
+				class="text-xs font-medium uppercase tracking-wider text-text-muted w-[6rem] shrink-0 pt-[0.2rem] break-words"
+			>
 				{label}
 			</span>
 			<div class="flex-1 min-w-0">{children}</div>
@@ -106,8 +125,12 @@ export function RefChip({ issueRef, copyUrl }: { issueRef: string; copyUrl: stri
 		<button
 			type="button"
 			onClick={copyLink}
-			title={copiedRef ? "Copied!" : "Copy link"}
-			aria-label={copiedRef ? `Link to ${issueRef} copied` : `Copy link to ${issueRef}`}
+			title={copiedRef ? t("issueDetail.copied") : t("common.copyLink")}
+			aria-label={
+				copiedRef
+					? t("issueDetail.linkCopied", { ref: issueRef })
+					: t("issueDetail.copyLinkTo", { ref: issueRef })
+			}
 			class="font-mono text-xs font-semibold px-2 py-[0.2rem] rounded-sm bg-surface border
 				border-border text-text-muted inline-flex items-center gap-1.5 cursor-pointer
 				hover:text-text-base transition-colors"
@@ -149,7 +172,7 @@ export function DeleteIssueButton({
 	const [confirming, setConfirming] = useState(false);
 	const menuRef = useRef<HTMLDivElement>(null);
 	const [menuOpen, setMenuOpen] = useState(false);
-	const [deleteError, setDeleteError] = useState<string | null>(null);
+	const [deleteError, setDeleteError] = useState<UiError | null>(null);
 
 	function goBack() {
 		window.location.href =
@@ -175,7 +198,7 @@ export function DeleteIssueButton({
 				goBack();
 				return;
 			}
-			setDeleteError(`Delete failed: ${String(e)}`);
+			setDeleteError(messageRef("issueDetail.deleteFailed", { error: String(e) }));
 		} finally {
 			setDeleting(false);
 		}
@@ -204,7 +227,7 @@ export function DeleteIssueButton({
 		>
 			<Button
 				variant="outline"
-				aria-label="More issue actions"
+				aria-label={t("issueDetail.moreActions")}
 				aria-haspopup="true"
 				aria-expanded={menuOpen}
 				disabled={deleting}
@@ -221,20 +244,21 @@ export function DeleteIssueButton({
 							setConfirming(true);
 						}}
 					>
-						Delete
+						{t("common.delete")}
 					</Button>
 				</div>
 			)}
 			<ConfirmDialog
 				open={confirming}
-				title="Delete issue?"
-				confirmLabel={deleting ? "Deleting…" : "Delete"}
+				title={t("issueDetail.deleteIssueTitle")}
+				confirmLabel={deleting ? t("issueDetail.deleting") : t("common.delete")}
+				cancelLabel={t("common.cancel")}
 				busy={deleting}
 				onConfirm={doDeleteIssue}
 				onCancel={() => setConfirming(false)}
 			>
-				This cannot be undone.
-				{deleteError && <FormError class="mt-2">{deleteError}</FormError>}
+				{t("issueDetail.deleteIrreversible")}
+				{deleteError && <FormError class="mt-2">{renderUiError(deleteError)}</FormError>}
 			</ConfirmDialog>
 		</div>
 	);
@@ -263,7 +287,7 @@ export function ParentBadge({ parentEpic }: { parentEpic: IssueData | null }) {
 				)}
 			</span>
 			<span>
-				{parentEpic.type_name ?? "Parent"}: {ref} {parentEpic.title}
+				{parentEpic.type_name ?? t("issueDetail.parentFallback")}: {ref} {parentEpic.title}
 			</span>
 		</a>
 	);
@@ -283,7 +307,7 @@ export function TitleSection({
 	const [editingTitle, setEditingTitle] = useState(false);
 	const [editTitle, setEditTitle] = useState("");
 	const [savingTitle, setSavingTitle] = useState(false);
-	const [saveTitleError, setSaveTitleError] = useState<string | null>(null);
+	const [saveTitleError, setSaveTitleError] = useState<UiError | null>(null);
 
 	function startEditTitle() {
 		setEditTitle(issue.title);
@@ -309,7 +333,7 @@ export function TitleSection({
 			await fetchIssue();
 			setEditingTitle(false);
 		} catch (e) {
-			setSaveTitleError(`Save failed: ${String(e)}`);
+			setSaveTitleError(messageRef("issueDetail.saveFailed", { error: String(e) }));
 		} finally {
 			setSavingTitle(false);
 		}
@@ -318,7 +342,7 @@ export function TitleSection({
 	if (editingTitle) {
 		return (
 			<div>
-				{saveTitleError && <FormError class="mb-2">{saveTitleError}</FormError>}
+				{saveTitleError && <FormError class="mb-2">{renderUiError(saveTitleError)}</FormError>}
 				<Input
 					type="text"
 					value={editTitle}
@@ -333,10 +357,10 @@ export function TitleSection({
 				/>
 				<div class="flex gap-2">
 					<Button onClick={saveTitle} disabled={savingTitle} variant="primary">
-						{savingTitle ? "Saving…" : "Save"}
+						{savingTitle ? t("common.saving") : t("common.save")}
 					</Button>
 					<Button onClick={cancelEditTitle} disabled={savingTitle} variant="outline">
-						Cancel
+						{t("common.cancel")}
 					</Button>
 				</div>
 			</div>
@@ -351,7 +375,7 @@ export function TitleSection({
 				onKeyDown={(e) => {
 					if (e.key === "Enter") startEditTitle();
 				}}
-				title="Click to edit title"
+				title={t("issueDetail.editTitleHint")}
 			>
 				{issue.title}
 			</h1>
@@ -359,8 +383,8 @@ export function TitleSection({
 				variant="ghost"
 				size="icon"
 				onClick={startEditTitle}
-				title="Edit title"
-				aria-label="Edit title"
+				title={t("issueDetail.editTitle")}
+				aria-label={t("issueDetail.editTitle")}
 				class="shrink-0 mt-[0.35rem] opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
 			>
 				<PencilIcon className="h-3.5 w-3.5" aria-hidden="true" />
@@ -378,7 +402,7 @@ function useBodyEditor(
 	const [editingBody, setEditingBody] = useState(false);
 	const [editBody, setEditBody] = useState("");
 	const [savingBody, setSavingBody] = useState(false);
-	const [saveBodyError, setSaveBodyError] = useState<string | null>(null);
+	const [saveBodyError, setSaveBodyError] = useState<UiError | null>(null);
 	const key = draftKey(workspaceSlug, issueId, "body");
 	const [hasDraft, setHasDraft] = useState(false);
 	const bodyRef = useRef<HTMLDivElement>(null);
@@ -434,7 +458,7 @@ function useBodyEditor(
 			await fetchIssue();
 			setEditingBody(false);
 		} catch (e) {
-			setSaveBodyError(`Save failed: ${String(e)}`);
+			setSaveBodyError(messageRef("issueDetail.saveFailed", { error: String(e) }));
 		} finally {
 			setSavingBody(false);
 		}
@@ -481,10 +505,10 @@ function BodyEditForm({
 			</div>
 			<div class="flex gap-2">
 				<Button onClick={saveBody} disabled={savingBody} variant="primary">
-					{savingBody ? "Saving…" : "Save"}
+					{savingBody ? t("common.saving") : t("common.save")}
 				</Button>
 				<Button onClick={cancelEditBody} disabled={savingBody} variant="outline">
-					Cancel
+					{t("common.cancel")}
 				</Button>
 			</div>
 		</div>
@@ -519,7 +543,7 @@ export function BodySection({
 		<section class="mb-8">
 			<div class="flex items-center gap-3 mb-4">
 				<span class="text-xs font-semibold uppercase tracking-wider text-text-muted whitespace-nowrap">
-					Description
+					{t("issueDetail.description")}
 				</span>
 				<div class="flex-1 h-px bg-border" />
 				{!editingBody && (
@@ -527,25 +551,25 @@ export function BodySection({
 						variant="ghost"
 						size="icon"
 						onClick={() => startEditBody()}
-						title="Edit description"
-						aria-label="Edit description"
+						title={t("issueDetail.editDescription")}
+						aria-label={t("issueDetail.editDescription")}
 					>
 						<PencilIcon className="h-3.5 w-3.5" aria-hidden="true" />
 					</Button>
 				)}
 			</div>
 
-			{saveBodyError && <FormError class="mb-2">{saveBodyError}</FormError>}
+			{saveBodyError && <FormError class="mb-2">{renderUiError(saveBodyError)}</FormError>}
 
 			{!editingBody && hasDraft && (
 				<p class="mb-3 text-sm text-text-muted">
-					You have an unsaved description edit.{" "}
+					{t("issueDetail.unsavedDescription")}{" "}
 					<button
 						type="button"
 						onClick={() => startEditBody(true)}
 						class="underline bg-transparent border-0 p-0 text-inherit cursor-pointer font-[inherit]"
 					>
-						Resume editing
+						{t("issueDetail.resumeEditing")}
 					</button>
 				</p>
 			)}
@@ -566,7 +590,7 @@ export function BodySection({
 					dangerouslySetInnerHTML={{ __html: renderMd(issue.body) }}
 				/>
 			) : (
-				<p class="text-text-muted italic">No description.</p>
+				<p class="text-text-muted italic">{t("issueDetail.noDescription")}</p>
 			)}
 			<style>{MERMAID_PROSE_STYLES}</style>
 		</section>
@@ -586,17 +610,20 @@ export function ChildIssuesSection({
 		<section class="mb-8">
 			<div class="flex items-center gap-3 mb-4">
 				<span class="text-xs font-semibold uppercase tracking-wider text-text-muted whitespace-nowrap">
-					Child issues{childIssues.length > 0 && ` (${childIssues.length})`}
+					{t("issueDetail.childIssues", { count: childIssues.length })}
 				</span>
 				{issue.rollup && issue.rollup.total > 0 && (
 					<span class="text-xs text-text-muted whitespace-nowrap">
-						{issue.rollup.done} done · {issue.rollup.remaining} remaining
+						{t("issueDetail.rollup", {
+							done: issue.rollup.done,
+							remaining: issue.rollup.remaining,
+						})}
 					</span>
 				)}
 				<div class="flex-1 h-px bg-border" />
 			</div>
 			{childIssues.length === 0 ? (
-				<EmptyState compact title="No child issues yet." />
+				<EmptyState compact title={t("issueDetail.noChildIssues")} />
 			) : (
 				<div class="flex flex-col gap-2">
 					{childIssues.map((child) => {
@@ -620,7 +647,7 @@ export function ChildIssuesSection({
 										class="font-medium border border-border shrink-0"
 										style={{ color: categoryColor(child.status_category) }}
 									>
-										{child.status_name ?? child.status_category.replace("_", " ")}
+										{child.status_name ?? statusCategoryLabel(child.status_category)}
 									</Badge>
 								)}
 								{child.priority && child.priority !== "none" && (
@@ -631,7 +658,7 @@ export function ChildIssuesSection({
 											color: `var(--priority-${child.priority}-text)`,
 										}}
 									>
-										{child.priority}
+										{priorityLabel(child.priority)}
 									</Badge>
 								)}
 							</div>
@@ -666,13 +693,13 @@ function LinkItem({ link, onRemove }: { link: IssueLink; onRemove: () => void })
 						class="bg-priority-low-bg font-medium"
 						style={{ color: categoryColor(link.linkedIssueStatusCategory) }}
 					>
-						{link.linkedIssueStatusCategory.replace("_", " ")}
+						{statusCategoryLabel(link.linkedIssueStatusCategory)}
 					</Badge>
 				)}
 			</a>
 			<Button
 				onClick={onRemove}
-				aria-label={`Remove ${ref} link`}
+				aria-label={t("issueDetail.removeLink", { ref })}
 				size="sm"
 				class="bg-transparent border-none text-text-muted px-[0.125rem] leading-none"
 			>
@@ -697,8 +724,8 @@ function LinkForm({
 	setLinkFormType: (v: string) => void;
 	linkFormRef: string;
 	setLinkFormRef: (v: string) => void;
-	linkFormError: string | null;
-	setLinkFormError: (v: string | null) => void;
+	linkFormError: UiError | null;
+	setLinkFormError: (v: UiError | null) => void;
 	addingLink: boolean;
 	onAdd: () => void;
 	onCancel: () => void;
@@ -706,7 +733,7 @@ function LinkForm({
 	return (
 		<div class="flex flex-wrap gap-2 items-start max-sm:flex-col">
 			<Select
-				ariaLabel="Link type"
+				ariaLabel={t("issueDetail.linkType")}
 				value={linkFormType}
 				onChange={setLinkFormType}
 				options={LINK_TYPE_OPTIONS}
@@ -722,19 +749,19 @@ function LinkForm({
 					if (e.key === "Enter") onAdd();
 					if (e.key === "Escape") onCancel();
 				}}
-				placeholder="PROJ-12"
+				placeholder={t("issueDetail.linkRefPlaceholder")}
 				autoFocus
 				class="w-28 max-sm:w-full"
 			/>
 			<Button onClick={onAdd} disabled={addingLink} variant="primary">
-				{addingLink ? "Adding…" : "Add"}
+				{addingLink ? t("issueDetail.adding") : t("common.add")}
 			</Button>
 			<Button onClick={onCancel} variant="outline">
-				Cancel
+				{t("common.cancel")}
 			</Button>
 			{linkFormError && (
 				<FormError as="span" class="self-center">
-					{linkFormError}
+					{renderUiError(linkFormError)}
 				</FormError>
 			)}
 		</div>
@@ -761,7 +788,7 @@ export function RelationsSection({
 	const [linkFormType, setLinkFormType] = useState<string>("relates_to");
 	const [linkFormRef, setLinkFormRef] = useState("");
 	const [addingLink, setAddingLink] = useState(false);
-	const [linkFormError, setLinkFormError] = useState<string | null>(null);
+	const [linkFormError, setLinkFormError] = useState<UiError | null>(null);
 
 	const linksByType = (
 		["blocked_by", "blocks", "relates_to", "duplicates", "follows_from", "followed_by"] as const
@@ -770,7 +797,7 @@ export function RelationsSection({
 			type,
 			label:
 				type === "followed_by" && issueStatusCategory === "done"
-					? "Partially done →"
+					? t("issueDetail.partiallyDone")
 					: LINK_TYPE_LABELS[type],
 			items: links.filter((l) => l.type === type),
 		}))
@@ -779,11 +806,11 @@ export function RelationsSection({
 	async function addLink() {
 		const ref = normalizeIssueRef(linkFormRef);
 		if (!ref) {
-			setLinkFormError("Enter an issue reference (e.g. PROJ-12)");
+			setLinkFormError(messageRef("issueDetail.linkError.empty"));
 			return;
 		}
 		if (!isValidIssueRef(ref)) {
-			setLinkFormError("Format must be KEY-NUMBER (e.g. PROJ-12)");
+			setLinkFormError(messageRef("issueDetail.linkError.format"));
 			return;
 		}
 
@@ -794,7 +821,7 @@ export function RelationsSection({
 			try {
 				resolved = await apiFetch<{ id: string }>(`/api/issues/${ref}`, { workspaceSlug });
 			} catch {
-				setLinkFormError(`Issue ${ref} not found`);
+				setLinkFormError(messageRef("issueDetail.linkError.notFound", { ref }));
 				return;
 			}
 
@@ -824,7 +851,7 @@ export function RelationsSection({
 
 	return (
 		<section class="mb-8">
-			<SectionDivider title={`Relations${links.length > 0 ? ` (${links.length})` : ""}`} />
+			<SectionDivider title={t("issueDetail.relations", { count: links.length })} />
 
 			{fetchingLinks && links.length === 0 && <Loading class="text-text-muted text-sm" />}
 
@@ -860,7 +887,7 @@ export function RelationsSection({
 			) : (
 				<Button variant="ghost" onClick={() => setLinkFormOpen(true)}>
 					<PlusIcon className="h-4 w-4" aria-hidden="true" />
-					<span>Add relation</span>
+					<span>{t("issueDetail.addRelation")}</span>
 				</Button>
 			)}
 		</section>
@@ -909,7 +936,7 @@ function resolveAttachmentDisplay(
 	return {
 		icon: <BookOpenIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />,
 		href: null,
-		label: "Wiki page unavailable",
+		label: t("issueDetail.wikiPageUnavailable"),
 		meta: null,
 		external: false,
 	};
@@ -942,7 +969,12 @@ function AttachmentRow({
 				<span class="text-text-muted text-sm italic flex-1 min-w-0 truncate">{label}</span>
 			)}
 			{meta && <span class="text-xs text-text-muted shrink-0">{meta}</span>}
-			<Button onClick={onDelete} aria-label={`Remove ${label}`} variant="ghost" size="icon">
+			<Button
+				onClick={onDelete}
+				aria-label={t("issueDetail.removeAttachment", { label })}
+				variant="ghost"
+				size="icon"
+			>
 				<XMarkIcon className="h-4 w-4" aria-hidden="true" />
 			</Button>
 		</div>
@@ -979,7 +1011,7 @@ function AttachmentUploadForm({
 					}}
 				/>
 				<Button as="span" variant="outline" class="max-sm:w-full truncate block text-center">
-					{uploadFile ? uploadFile.name : "Choose file"}
+					{uploadFile ? uploadFile.name : t("issueDetail.chooseFile")}
 				</Button>
 			</label>
 			<div class="flex gap-2 max-sm:w-full">
@@ -989,10 +1021,10 @@ function AttachmentUploadForm({
 					variant="primary"
 					class="max-sm:flex-1"
 				>
-					{uploading ? "Uploading…" : "Upload"}
+					{uploading ? t("issueDetail.uploading") : t("issueDetail.upload")}
 				</Button>
 				<Button onClick={onCancel} variant="outline" class="max-sm:flex-1">
-					Cancel
+					{t("common.cancel")}
 				</Button>
 			</div>
 			{uploadError && (
@@ -1068,12 +1100,12 @@ function WikiPageLinkForm({
 				onKeyDown={(e) => {
 					if (e.key === "Escape") onCancel();
 				}}
-				placeholder="Search wiki pages…"
+				placeholder={t("issueDetail.searchWikiPages")}
 				autoFocus
 				disabled={linking}
 				class="min-h-[44px]"
 			/>
-			{searching && <p class="text-xs text-text-muted m-0">Searching…</p>}
+			{searching && <p class="text-xs text-text-muted m-0">{t("issueDetail.searching")}</p>}
 			{results.length > 0 && (
 				<ul class="list-none m-0 p-0 flex flex-col gap-1 max-h-56 overflow-y-auto">
 					{results.map((r) => (
@@ -1093,7 +1125,7 @@ function WikiPageLinkForm({
 			)}
 			<div class="flex gap-2">
 				<Button onClick={onCancel} disabled={linking} variant="outline" class="max-sm:flex-1">
-					Cancel
+					{t("common.cancel")}
 				</Button>
 			</div>
 			{linkError && <FormError as="span">{linkError}</FormError>}
@@ -1135,7 +1167,7 @@ function UrlLinkForm({
 					if (e.key === "Enter") onAdd();
 					if (e.key === "Escape") onCancel();
 				}}
-				placeholder="https://example.com/…"
+				placeholder={t("issueDetail.urlPlaceholder")}
 				autoFocus
 				disabled={linking}
 				class="flex-1 min-w-[10rem] max-sm:w-full"
@@ -1148,7 +1180,7 @@ function UrlLinkForm({
 					if (e.key === "Enter") onAdd();
 					if (e.key === "Escape") onCancel();
 				}}
-				placeholder="Label (optional)"
+				placeholder={t("issueDetail.urlLabelPlaceholder")}
 				disabled={linking}
 				class="w-40 max-sm:w-full"
 			/>
@@ -1159,10 +1191,10 @@ function UrlLinkForm({
 					variant="primary"
 					class="max-sm:flex-1"
 				>
-					{linking ? "Adding…" : "Add"}
+					{linking ? t("issueDetail.adding") : t("common.add")}
 				</Button>
 				<Button onClick={onCancel} disabled={linking} variant="outline" class="max-sm:flex-1">
-					Cancel
+					{t("common.cancel")}
 				</Button>
 			</div>
 			{linkError && (
@@ -1312,13 +1344,13 @@ function useAttachmentForms(
 	const links = useAttachmentLinks(issueId, workspaceSlug, resetForms, fetchAttachments);
 
 	// PROJ-876: a failed delete is shown, not swallowed.
-	const [deleteError, setDeleteError] = useState<string | null>(null);
+	const [deleteError, setDeleteError] = useState<UiError | null>(null);
 	async function deleteAttachment(attachmentId: string) {
 		setDeleteError(null);
 		try {
 			await apiFetch(`/api/files/${attachmentId}`, { workspaceSlug, method: "DELETE" });
 		} catch (e) {
-			setDeleteError(`Couldn't delete attachment: ${String(e)}`);
+			setDeleteError(messageRef("issueDetail.deleteAttachmentFailed", { error: String(e) }));
 			return;
 		}
 		await fetchAttachments();
@@ -1343,11 +1375,9 @@ export function AttachmentsSection({
 
 	return (
 		<section class="mb-8">
-			<SectionDivider
-				title={`Attachments${attachments.length > 0 ? ` (${attachments.length})` : ""}`}
-			/>
+			<SectionDivider title={t("issueDetail.attachments", { count: attachments.length })} />
 
-			{deleteError && <FormError class="mb-2">{deleteError}</FormError>}
+			{deleteError && <FormError class="mb-2">{renderUiError(deleteError)}</FormError>}
 			{attachments.length > 0 && (
 				<div class="mb-4 flex flex-col gap-2">
 					{attachments.map((a) => (
@@ -1402,15 +1432,15 @@ export function AttachmentsSection({
 				<div class="flex flex-wrap gap-x-4 gap-y-0" data-testid="attachment-actions">
 					<Button variant="ghost" onClick={() => setMode("file")}>
 						<PlusIcon className="h-4 w-4" aria-hidden="true" />
-						<span>Attach file</span>
+						<span>{t("issueDetail.attachFile")}</span>
 					</Button>
 					<Button variant="ghost" onClick={() => setMode("wiki")}>
 						<PlusIcon className="h-4 w-4" aria-hidden="true" />
-						<span>Link wiki page</span>
+						<span>{t("issueDetail.linkWikiPage")}</span>
 					</Button>
 					<Button variant="ghost" onClick={() => setMode("url")}>
 						<PlusIcon className="h-4 w-4" aria-hidden="true" />
-						<span>Add URL</span>
+						<span>{t("issueDetail.addUrl")}</span>
 					</Button>
 				</div>
 			)}
@@ -1436,7 +1466,7 @@ function CommentItem({
 	workspaceSlug?: string;
 	isEditing: boolean;
 	editBody: string;
-	editError: string | null;
+	editError: UiError | null;
 	saving: boolean;
 	canModify: boolean;
 	onStartEdit: () => void;
@@ -1458,7 +1488,7 @@ function CommentItem({
 		void hydrateLinkCards(container, workspaceSlug);
 	}, [comment.body, isEditing, workspaceSlug]);
 
-	const attribution = formatCommentAttribution(comment);
+	const attribution = formatCommentAttribution(comment, t("issueDetail.attribution.agent"));
 
 	return (
 		<div class="px-4 py-3 border border-border rounded-lg mb-3 bg-surface shadow-elevation-sm">
@@ -1466,7 +1496,9 @@ function CommentItem({
 				<div class="flex items-baseline flex-wrap gap-x-1.5 min-w-0">
 					<span class="font-semibold text-sm text-text-base">{attribution.primary}</span>
 					{attribution.onBehalfOf && (
-						<span class="text-xs text-text-muted">· on behalf of {attribution.onBehalfOf}</span>
+						<span class="text-xs text-text-muted">
+							{t("issueDetail.attribution.onBehalfOf", { name: attribution.onBehalfOf })}
+						</span>
 					)}
 				</div>
 				<div class="flex items-center gap-2 shrink-0">
@@ -1476,38 +1508,40 @@ function CommentItem({
 					{canModify && !isEditing && (
 						<>
 							<Button onClick={onStartEdit} variant="outline" size="sm">
-								Edit
+								{t("common.edit")}
 							</Button>
 							<Button
 								onClick={onDelete}
 								size="sm"
 								class="bg-transparent border border-danger-text text-danger-text"
 							>
-								Delete
+								{t("common.delete")}
 							</Button>
 						</>
 					)}
 				</div>
 			</div>
 			{isEditing ? (
-				<div>
-					{editError && <FormError class="mb-2">{editError}</FormError>}
+				// The key keeps Preact from reusing this div for the rendered comment, which
+				// would drop the editor without unmounting it (PROJ-1280).
+				<div key="editor">
+					{editError && <FormError class="mb-2">{renderUiError(editError)}</FormError>}
 					{/* PROJ-1037: the markdown editor, so a pasted link becomes a card here too. */}
 					<div class="mb-2">
 						<MarkdownEditor
 							value={editBody}
 							onChange={onChangeBody}
 							minHeight="120px"
-							ariaLabel="Edit comment"
+							ariaLabel={t("issueDetail.editComment")}
 							workspaceSlug={workspaceSlug}
 						/>
 					</div>
 					<div class="flex gap-2">
 						<Button onClick={onSave} disabled={saving} variant="primary">
-							{saving ? "Saving…" : "Save"}
+							{saving ? t("common.saving") : t("common.save")}
 						</Button>
 						<Button onClick={onCancelEdit} disabled={saving} variant="outline">
-							Cancel
+							{t("common.cancel")}
 						</Button>
 					</div>
 				</div>
@@ -1531,7 +1565,7 @@ function useCommentEditing(
 	const [editingCommentId, setEditingCommentId] = useState<string | null>(null);
 	const [editCommentBody, setEditCommentBody] = useState("");
 	const [savingComment, setSavingComment] = useState(false);
-	const [editCommentError, setEditCommentError] = useState<string | null>(null);
+	const [editCommentError, setEditCommentError] = useState<UiError | null>(null);
 
 	function startEditComment(comment: Comment) {
 		setEditingCommentId(comment.id);
@@ -1556,7 +1590,7 @@ function useCommentEditing(
 			setEditingCommentId(null);
 			await fetchComments();
 		} catch (e) {
-			setEditCommentError(`Save failed: ${String(e)}`);
+			setEditCommentError(messageRef("issueDetail.saveFailed", { error: String(e) }));
 		} finally {
 			setSavingComment(false);
 		}
@@ -1564,9 +1598,9 @@ function useCommentEditing(
 
 	async function doDeleteComment(commentId: string) {
 		const ok = await ask({
-			title: "Delete comment?",
-			confirmLabel: "Delete",
-			message: "Delete this comment?",
+			title: t("issueDetail.deleteCommentTitle"),
+			confirmLabel: t("common.delete"),
+			message: t("issueDetail.deleteCommentMessage"),
 		});
 		if (!ok) return;
 		try {
@@ -1601,7 +1635,7 @@ function useNewCommentForm(
 ) {
 	const [newComment, setNewComment] = useState("");
 	const [postingComment, setPostingComment] = useState(false);
-	const [commentError, setCommentError] = useState<string | null>(null);
+	const [commentError, setCommentError] = useState<UiError | null>(null);
 	const key = draftKey(workspaceSlug, issueId, "comment");
 
 	// Restore any unsent comment. Keyed on issueId so switching issues picks up that
@@ -1631,7 +1665,7 @@ function useNewCommentForm(
 			setNewComment("");
 			await fetchComments();
 		} catch (e) {
-			setCommentError(`Failed to post comment: ${String(e)}`);
+			setCommentError(messageRef("issueDetail.postCommentFailed", { error: String(e) }));
 		} finally {
 			setPostingComment(false);
 		}
@@ -1676,10 +1710,10 @@ export function CommentsSection({
 
 	return (
 		<section>
-			<SectionDivider title={`Comments${comments.length > 0 ? ` (${comments.length})` : ""}`} />
+			<SectionDivider title={t("issueDetail.comments", { count: comments.length })} />
 
 			{comments.length === 0 ? (
-				<EmptyState compact title="No comments yet." />
+				<EmptyState compact title={t("issueDetail.noComments")} />
 			) : (
 				<div class="mb-6">
 					{comments.map((c) => (
@@ -1703,7 +1737,7 @@ export function CommentsSection({
 			)}
 
 			<form onSubmit={submitComment}>
-				{commentError && <FormError class="mb-2">{commentError}</FormError>}
+				{commentError && <FormError class="mb-2">{renderUiError(commentError)}</FormError>}
 				{composing ? (
 					<>
 						{/* PROJ-1037: the markdown editor (16px text on phones, like the textarea it
@@ -1713,7 +1747,7 @@ export function CommentsSection({
 								value={newComment}
 								onChange={setNewComment}
 								minHeight="120px"
-								ariaLabel="Add a comment"
+								ariaLabel={t("issueDetail.addComment")}
 								workspaceSlug={workspaceSlug}
 								autoFocus={!newComment}
 							/>
@@ -1725,7 +1759,7 @@ export function CommentsSection({
 								variant="primary"
 								class="max-sm:w-full"
 							>
-								{postingComment ? "Posting…" : "Comment"}
+								{postingComment ? t("issueDetail.posting") : t("issueDetail.comment")}
 							</Button>
 							{!newComment.trim() && (
 								<Button
@@ -1734,7 +1768,7 @@ export function CommentsSection({
 									class="max-sm:w-full"
 									onClick={() => setComposing(false)}
 								>
-									Cancel
+									{t("common.cancel")}
 								</Button>
 							)}
 						</div>
@@ -1748,7 +1782,7 @@ export function CommentsSection({
 						class="w-full min-h-[44px] px-3 py-2 text-left text-sm text-text-muted bg-bg
 							border border-border-control rounded-sm cursor-text hover:border-text-muted"
 					>
-						Add a comment…
+						{t("issueDetail.addCommentPrompt")}
 					</button>
 				)}
 			</form>
@@ -1771,7 +1805,7 @@ function StatusField({
 	if (statuses.length > 0) {
 		return (
 			<Select
-				ariaLabel="Change status"
+				ariaLabel={t("issueDetail.changeStatus")}
 				value={issue.status_id ?? ""}
 				disabled={updatingStatus}
 				compact
@@ -1808,13 +1842,13 @@ function TypeField({
 		return (
 			<>
 				<Select
-					ariaLabel="Change type"
+					ariaLabel={t("issueDetail.changeType")}
 					value={issue.type_id ?? ""}
 					disabled={updatingType}
 					compact
 					onChange={(v) => changeType(v)}
 					options={[
-						{ value: "", label: "No type" },
+						{ value: "", label: t("issueDetail.noType") },
 						...taskTypes.map((t) => ({ value: t.id, label: t.name })),
 					]}
 				/>
@@ -1844,7 +1878,7 @@ function PointsField({
 	const [editingPoints, setEditingPoints] = useState(false);
 	const [pointsValue, setPointsValue] = useState("");
 	const [savingPoints, setSavingPoints] = useState(false);
-	const [pointsError, setPointsError] = useState<string | null>(null);
+	const [pointsError, setPointsError] = useState<UiError | null>(null);
 
 	function startEditPoints() {
 		setPointsValue(storyPointsValue);
@@ -1858,7 +1892,7 @@ function PointsField({
 		if (savingRef.current) return;
 		const parsed = parseStoryPoints(pointsValue);
 		if (pointsValue.trim() !== "" && parsed === null) {
-			setPointsError("Enter a number, like 3 or 0.5");
+			setPointsError(messageRef("issueDetail.pointsErrorInvalid"));
 			return;
 		}
 		setPointsError(null);
@@ -1873,7 +1907,7 @@ function PointsField({
 			setEditingPoints(false);
 			await fetchIssue();
 		} catch {
-			setPointsError("Couldn't save points. Try again.");
+			setPointsError(messageRef("issueDetail.pointsErrorSave"));
 		} finally {
 			savingRef.current = false;
 			setSavingPoints(false);
@@ -1889,7 +1923,7 @@ function PointsField({
 						inputMode="decimal"
 						spellcheck={false}
 						autoComplete="off"
-						aria-label="Story points"
+						aria-label={t("issueDetail.storyPoints")}
 						aria-invalid={pointsError ? true : undefined}
 						aria-describedby={pointsError ? "points-error" : undefined}
 						value={pointsValue}
@@ -1906,11 +1940,11 @@ function PointsField({
 						autoFocus
 						class="w-16 text-center"
 					/>
-					<span class="text-xs text-text-muted">pts</span>
+					<span class="text-xs text-text-muted">{t("issueDetail.pointsUnit")}</span>
 				</span>
 				{pointsError && (
 					<FormError as="span" id="points-error">
-						{pointsError}
+						{renderUiError(pointsError)}
 					</FormError>
 				)}
 			</span>
@@ -1921,11 +1955,17 @@ function PointsField({
 		<Button
 			variant="ghost"
 			onClick={startEditPoints}
-			title="Edit story points"
-			aria-label={storyPointsValue ? `Story points: ${storyPointsValue}. Edit` : "Set story points"}
+			title={t("issueDetail.editStoryPoints")}
+			aria-label={
+				storyPointsValue
+					? t("issueDetail.storyPointsEdit", { value: storyPointsValue })
+					: t("issueDetail.setStoryPoints")
+			}
 			class="text-text-base"
 		>
-			<span>{storyPointsValue ? `${storyPointsValue} pts` : "—"}</span>
+			<span>
+				{storyPointsValue ? t("issueDetail.pointsValue", { value: storyPointsValue }) : "—"}
+			</span>
 			<span class="text-text-muted">
 				<PencilIcon className="h-3.5 w-3.5" aria-hidden="true" />
 			</span>
@@ -1986,9 +2026,9 @@ export function SidebarPanel({
 	const storyPointsField = (issue.customFields ?? []).find((f) => f.key === "story_points");
 
 	return (
-		<div class="w-[240px] shrink-0 max-sm:w-full sticky top-4 self-start">
+		<div class="w-[264px] shrink-0 max-sm:w-full sticky top-4 self-start">
 			<div class="rounded-lg border border-border bg-surface px-4 py-2 divide-y divide-border">
-				<SidebarField label="Status">
+				<SidebarField label={t("issueDetail.field.status")}>
 					<StatusField
 						issue={issue}
 						statuses={statuses}
@@ -1997,7 +2037,7 @@ export function SidebarPanel({
 					/>
 				</SidebarField>
 
-				<SidebarField label="Type">
+				<SidebarField label={t("issueDetail.field.type")}>
 					<TypeField
 						issue={issue}
 						taskTypes={taskTypes}
@@ -2007,9 +2047,9 @@ export function SidebarPanel({
 					/>
 				</SidebarField>
 
-				<SidebarField label="Priority">
+				<SidebarField label={t("issueDetail.field.priority")}>
 					<Select
-						ariaLabel="Change priority"
+						ariaLabel={t("issueDetail.changePriority")}
 						value={issue.priority}
 						disabled={updatingPriority}
 						compact
@@ -2025,10 +2065,10 @@ export function SidebarPanel({
 					/>
 				</SidebarField>
 
-				<SidebarField label="Assignees">
+				<SidebarField label={t("issueDetail.field.assignees")}>
 					{members.length > 0 ? (
 						<MultiSelect
-							ariaLabel="Change assignees"
+							ariaLabel={t("issueDetail.changeAssignees")}
 							values={issueAssignees(issue).map((a) => a.id)}
 							compact
 							onChange={changeAssignees}
@@ -2041,17 +2081,17 @@ export function SidebarPanel({
 						/>
 					) : (
 						<span class="text-sm text-text-base" title={assigneeNames(issueAssignees(issue))}>
-							{assigneeLabel(issueAssignees(issue)) === "Unassigned"
+							{assigneeLabel(issueAssignees(issue)) === t("common.unassigned")
 								? "—"
 								: assigneeLabel(issueAssignees(issue))}
 						</span>
 					)}
 				</SidebarField>
 
-				<SidebarField label="Tags">
+				<SidebarField label={t("issueDetail.field.tags")}>
 					{canEditTags ? (
 						<TagPicker
-							ariaLabel="Tags"
+							ariaLabel={t("issueDetail.field.tags")}
 							values={issueTagNames(issue)}
 							knownTags={[...(projectTags ?? []), ...(issue.tags ?? [])]}
 							onChange={changeTags}
@@ -2065,16 +2105,16 @@ export function SidebarPanel({
 					{tagsError && <FormError class="mt-1">{tagsError}</FormError>}
 				</SidebarField>
 
-				<SidebarField label="Sprint">
+				<SidebarField label={t("issueDetail.field.sprint")}>
 					{sprints.length > 0 ? (
 						<Select
-							ariaLabel="Change sprint"
+							ariaLabel={t("issueDetail.changeSprint")}
 							value={issue.sprint_id ?? ""}
 							disabled={updatingSprint}
 							compact
 							onChange={changeSprint}
 							options={[
-								{ value: "", label: "No sprint" },
+								{ value: "", label: t("issueDetail.noSprint") },
 								...sprints.map((s) => ({ value: s.id, label: s.name })),
 							]}
 						/>
@@ -2083,7 +2123,7 @@ export function SidebarPanel({
 					)}
 				</SidebarField>
 
-				<SidebarField label="Points">
+				<SidebarField label={t("issueDetail.field.points")}>
 					<PointsField
 						issueId={issueId}
 						workspaceSlug={workspaceSlug}
@@ -2093,7 +2133,7 @@ export function SidebarPanel({
 				</SidebarField>
 
 				{issue.project_name && (
-					<SidebarField label="Project">
+					<SidebarField label={t("issueDetail.field.project")}>
 						<span class="text-sm text-text-base">
 							{issue.project_name}
 							{issue.project_key && <span class="text-text-muted"> ({issue.project_key})</span>}
@@ -2101,11 +2141,11 @@ export function SidebarPanel({
 					</SidebarField>
 				)}
 
-				<SidebarField label="Created">
+				<SidebarField label={t("issueDetail.field.created")}>
 					<span class="text-sm text-text-base">{formatDate(issue.created_at)}</span>
 				</SidebarField>
 
-				<SidebarField label="Updated">
+				<SidebarField label={t("issueDetail.field.updated")}>
 					<span class="text-sm text-text-base">{formatDate(issue.updated_at)}</span>
 				</SidebarField>
 			</div>

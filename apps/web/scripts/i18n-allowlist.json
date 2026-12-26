@@ -1,0 +1,17 @@
+[
+	{
+		"file": "src/layouts/Base.astro",
+		"text": "Projektor",
+		"reason": "Product name; never translated."
+	},
+	{
+		"file": "src/layouts/Base.astro",
+		"text": "v",
+		"reason": "Version prefix next to the build version number; not prose."
+	},
+	{
+		"file": "src/islands/NewSourceModal.tsx",
+		"text": "https://app.example.com",
+		"reason": "Example URL placeholder; a technical value, not prose."
+	}
+]

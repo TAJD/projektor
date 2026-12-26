@@ -6,7 +6,7 @@ import { jsonBody } from "../http/body";
 import { serviceErrToResponse } from "../http/error-adapter";
 import { CREATE, DESTRUCTIVE, IDEMPOTENT_WRITE, READ } from "../mcp/annotations";
 import { ForbiddenError, ValidationError } from "../services/errors";
-import { ctxFromHono, type ServiceCtx } from "../services/types";
+import { ctxFromHono, isDeploymentAdmin, type ServiceCtx } from "../services/types";
 import { hashWorkflowContent } from "../services/workflow";
 
 export type Tier = "read" | "write" | "destructive" | "admin";
@@ -227,13 +227,15 @@ export function operationsRouter(base: string, ops: Operation[]) {
 		if (!op.path.startsWith(base)) throw new Error(`${op.id}: ${op.path} is outside ${base}`);
 		router.on(op.method, op.path.slice(base.length) || "/", async (c) => {
 			try {
+				const user = c.get("user") as { id: string; email?: string } | undefined;
 				const ctx =
 					op.workspace === false
 						? ({
 								db: c.env.DB,
-								userId: (c.get("user") as { id: string } | undefined)?.id,
+								userId: user?.id,
 								auth: c.get("auth"),
 								tokenWorkspaceId: c.get("tokenWorkspaceId") ?? undefined,
+								config: { deploymentAdmin: isDeploymentAdmin(c.env, user?.email) },
 							} as ServiceCtx)
 						: ctxFromHono(c);
 				requireRole(op, ctx);
