@@ -6,47 +6,26 @@ import {
 	useProjectPickerRedirect,
 } from "../lib/project-context";
 import { apiFetch } from "../utils/api-client";
-import { dateInputToUnix, formatUnixDate } from "../utils/date-input";
-import { issueUrl, sprintBoardUrl } from "../utils/issue-url";
-import { fetchAllIssues } from "../utils/paginate";
-import type { CustomFieldValue, ProjectLookup as Project } from "./board-utils";
+import { formatUnixDate } from "../utils/date-input";
+import { sprintBoardUrl } from "../utils/issue-url";
+import { useCanWriteProject } from "../utils/project-write";
+import type { ProjectLookup as Project } from "./board-utils";
+import { type CompletionSummary, CompletionSummaryPanel } from "./sprint/CompletionSummaryPanel";
+import { SprintActions } from "./sprint/SprintActions";
+import { SprintFormDialog } from "./sprint/SprintFormDialog";
+import { fetchSprintIssues, getStoryPoints, type SprintIssue } from "./sprint/sprint-issues";
+import type { SprintRecord } from "./sprint/types";
 import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
-import { ConfirmDialog } from "./ui/ConfirmDialog";
 import { CopyButton } from "./ui/CopyButton";
 import { EmptyState } from "./ui/EmptyState";
-import { Field } from "./ui/Field";
 import { FormError } from "./ui/FormError";
-import { Input } from "./ui/Input";
 import { ArrowRightIcon, PlusIcon } from "./ui/icons";
 import { Loading } from "./ui/Loading";
 import { PageHeader } from "./ui/PageHeader";
 
-export interface Sprint {
-	id: string;
-	number: number;
-	name: string;
-	goal: string | null;
-	status: "planned" | "active" | "completed";
-	// Unix seconds (API contract) — PROJ-875.
-	startDate: number | null;
-	endDate: number | null;
-	projectId: string;
+export interface Sprint extends SprintRecord {
 	createdAt: number;
-}
-
-interface Issue {
-	id: string;
-	title: string;
-	number: number;
-	status_category: string | null;
-	project_key: string | null;
-	customFields: CustomFieldValue[];
-}
-
-interface CompletionSummary {
-	sprint: Sprint;
-	issues: Issue[];
 }
 
 interface SprintVelocity {
@@ -57,13 +36,6 @@ interface SprintVelocity {
 
 interface Props {
 	workspaceSlug?: string;
-}
-
-function getStoryPoints(issue: Issue): number {
-	const cf = issue.customFields?.find((f) => f.key === "story_points");
-	if (!cf) return 0;
-	const n = parseFloat(cf.value);
-	return Number.isNaN(n) ? 0 : n;
 }
 
 function statusBadge(status: Sprint["status"]) {
@@ -85,14 +57,7 @@ function statusBadge(status: Sprint["status"]) {
 
 const formatDate = formatUnixDate;
 
-async function fetchSprintIssues(
-	sprintId: string,
-	workspaceSlug: string | undefined
-): Promise<Issue[]> {
-	return fetchAllIssues<Issue>({ sprintId }, workspaceSlug).catch(() => []);
-}
-
-function computeVelocity(sprint: Sprint, issues: readonly Issue[]): SprintVelocity {
+function computeVelocity(sprint: Sprint, issues: readonly SprintIssue[]): SprintVelocity {
 	return {
 		sprint,
 		pointsCompleted: issues
@@ -100,10 +65,6 @@ function computeVelocity(sprint: Sprint, issues: readonly Issue[]): SprintVeloci
 			.reduce((sum, i) => sum + getStoryPoints(i), 0),
 		pointsTotal: issues.reduce((sum, i) => sum + getStoryPoints(i), 0),
 	};
-}
-
-function activeCountOf(sprints: readonly Sprint[]): number {
-	return sprints.filter((s) => s.status === "active").length;
 }
 
 function completedSprintsOf(sprints: readonly Sprint[]): Sprint[] {
@@ -114,97 +75,8 @@ function sprintCountLabel(n: number): string {
 	return `${n} sprint${n !== 1 ? "s" : ""}`;
 }
 
-function shouldShowActiveNotice(activeCount: number, showCreate: boolean): boolean {
-	return activeCount >= 1 && !showCreate;
-}
-
 function shouldShowVelocity(completedCount: number, velocityLoading: boolean): boolean {
 	return completedCount > 0 || velocityLoading;
-}
-
-export function buildCreateSprintBody(
-	projectId: string,
-	name: string,
-	goal: string,
-	start: string,
-	end: string
-): Record<string, unknown> {
-	const body: Record<string, unknown> = { name: name.trim(), projectId };
-	if (goal.trim()) body.goal = goal.trim();
-	// PROJ-875: the API takes unix seconds, not the date input's "YYYY-MM-DD" string.
-	const startDate = dateInputToUnix(start);
-	const endDate = dateInputToUnix(end);
-	if (startDate !== null) body.startDate = startDate;
-	if (endDate !== null) body.endDate = endDate;
-	return body;
-}
-
-function CompletionSummaryPanel({
-	summary,
-	onClose,
-}: {
-	summary: CompletionSummary;
-	onClose: () => void;
-}) {
-	const { sprint, issues } = summary;
-	const doneIssues = issues.filter((i) => i.status_category === "done");
-	const totalSP = issues.reduce((sum, i) => sum + getStoryPoints(i), 0);
-	const doneSP = doneIssues.reduce((sum, i) => sum + getStoryPoints(i), 0);
-
-	return (
-		<div class="mb-6 px-5 py-4 bg-success-bg border border-success-border rounded-lg">
-			<div class="flex justify-between items-start mb-3">
-				<h3 class="subsection-title m-0">Sprint complete: {sprint.name}</h3>
-				<button
-					type="button"
-					class="text-sm text-text-muted hover:text-text-base"
-					onClick={onClose}
-				>
-					Close
-				</button>
-			</div>
-			{(sprint.startDate || sprint.endDate) && (
-				<p class="text-sm text-text-muted m-0 mb-3">
-					{formatDate(sprint.startDate)} – {formatDate(sprint.endDate)}
-				</p>
-			)}
-			<div class="flex gap-6 mb-4 text-sm flex-wrap">
-				<div>
-					<span class="text-text-muted">Issues:</span>{" "}
-					<strong class="text-text-base">
-						{doneIssues.length}/{issues.length}
-					</strong>
-				</div>
-				{totalSP > 0 && (
-					<div>
-						<span class="text-text-muted">Story points:</span>{" "}
-						<strong class="text-text-base">
-							{doneSP}/{totalSP}
-						</strong>
-					</div>
-				)}
-			</div>
-			{doneIssues.length > 0 && (
-				<div>
-					<p class="m-0 mb-2 text-ui font-semibold text-text-muted uppercase tracking-[0.04em]">
-						Completed issues
-					</p>
-					<ul class="m-0 p-0 list-none flex flex-col gap-1">
-						{doneIssues.map((issue) => (
-							<li key={issue.id}>
-								<a
-									href={issueUrl(issue.project_key, issue.number, issue.title, issue.id)}
-									class="text-sm text-accent no-underline hover:underline"
-								>
-									{issue.title}
-								</a>
-							</li>
-						))}
-					</ul>
-				</div>
-			)}
-		</div>
-	);
 }
 
 const BAR_AREA_PX = 100;
@@ -289,9 +161,10 @@ function useSprintData(workspaceSlug: string | undefined) {
 	const requestRef = useRef(0);
 
 	const fetchSprints = useCallback(
-		async (pid: string) => {
+		// quiet keeps the page on screen, so focus can return to the button that opened a dialog.
+		async (pid: string, quiet = false) => {
 			const ticket = ++requestRef.current;
-			setLoading(true);
+			if (!quiet) setLoading(true);
 			setFetchError(null);
 			try {
 				const [proj, sprintData] = await Promise.all([
@@ -322,7 +195,7 @@ function useSprintData(workspaceSlug: string | undefined) {
 	}, [projectId, fetchSprints]);
 
 	const refetch = useCallback(async () => {
-		if (projectId) await fetchSprints(projectId);
+		if (projectId) await fetchSprints(projectId, true);
 	}, [projectId, fetchSprints]);
 
 	return {
@@ -374,145 +247,26 @@ function useSprintVelocity(sprints: readonly Sprint[], workspaceSlug: string | u
 	return { velocityData, velocityLoading };
 }
 
-function useSprintCreateForm(
-	projectId: string | null,
-	workspaceSlug: string | undefined,
-	refetch: () => Promise<void>
-) {
-	const [showCreate, setShowCreate] = useState(false);
-	const [createName, setCreateName] = useState("");
-	const [createGoal, setCreateGoal] = useState("");
-	const [createStart, setCreateStart] = useState("");
-	const [createEnd, setCreateEnd] = useState("");
-	const [creating, setCreating] = useState(false);
-	const [createError, setCreateError] = useState<string | null>(null);
-
-	function open() {
-		setShowCreate(true);
-		setCreateName("");
-		setCreateGoal("");
-		setCreateStart("");
-		setCreateEnd("");
-		setCreateError(null);
-	}
-
-	function close() {
-		setShowCreate(false);
-	}
-
-	async function submit(e: Event) {
-		e.preventDefault();
-		if (!projectId || !createName.trim()) return;
-
-		setCreating(true);
-		setCreateError(null);
-		try {
-			await apiFetch("/api/sprints", {
-				method: "POST",
-				workspaceSlug,
-				body: buildCreateSprintBody(projectId, createName, createGoal, createStart, createEnd),
-			});
-			setShowCreate(false);
-			await refetch();
-		} catch (e) {
-			setCreateError(String(e));
-		} finally {
-			setCreating(false);
-		}
-	}
-
-	return {
-		showCreate,
-		createName,
-		createGoal,
-		createStart,
-		createEnd,
-		creating,
-		createError,
-		setCreateName,
-		setCreateGoal,
-		setCreateStart,
-		setCreateEnd,
-		open,
-		close,
-		submit,
-	};
-}
-
-function useSprintComplete(
-	sprints: readonly Sprint[],
-	workspaceSlug: string | undefined,
-	refetch: () => Promise<void>
-) {
-	const [completeId, setCompleteId] = useState<string | null>(null);
-	const [completing, setCompleting] = useState(false);
-	const [completeError, setCompleteError] = useState<string | null>(null);
-	const [completionSummary, setCompletionSummary] = useState<CompletionSummary | null>(null);
-
-	function start(id: string) {
-		setCompleteId(id);
-		setCompleteError(null);
-	}
-
-	function cancel() {
-		setCompleteId(null);
-	}
-
-	async function confirm(id: string) {
-		setCompleting(true);
-		setCompleteError(null);
-		try {
-			const sprintBeingCompleted = sprints.find((s) => s.id === id);
-			const issues = await fetchSprintIssues(id, workspaceSlug);
-
-			await apiFetch(`/api/sprints/${id}`, {
-				method: "PATCH",
-				workspaceSlug,
-				body: { status: "completed" },
-			});
-
-			setCompleteId(null);
-			if (sprintBeingCompleted) {
-				setCompletionSummary({ sprint: sprintBeingCompleted, issues });
-			}
-			await refetch();
-		} catch (e) {
-			setCompleteError(String(e));
-		} finally {
-			setCompleting(false);
-		}
-	}
-
-	return {
-		completeId,
-		completing,
-		completeError,
-		completionSummary,
-		setCompletionSummary,
-		start,
-		cancel,
-		confirm,
-	};
-}
-
 interface SprintManagerContentProps {
 	project: Project;
 	sprints: Sprint[];
-	createForm: ReturnType<typeof useSprintCreateForm>;
-	complete: ReturnType<typeof useSprintComplete>;
+	canWrite: boolean;
+	workspaceSlug?: string;
+	refetch: () => Promise<void>;
 	velocity: ReturnType<typeof useSprintVelocity>;
 }
 
 function SprintManagerContent({
 	project,
 	sprints,
-	createForm,
-	complete,
+	canWrite,
+	workspaceSlug,
+	refetch,
 	velocity,
 }: SprintManagerContentProps) {
-	const activeCount = activeCountOf(sprints);
+	const [creating, setCreating] = useState(false);
+	const [summary, setSummary] = useState<CompletionSummary | null>(null);
 	const completedSprints = completedSprintsOf(sprints);
-	const showActiveNotice = shouldShowActiveNotice(activeCount, createForm.showCreate);
 	const showVelocity = shouldShowVelocity(completedSprints.length, velocity.velocityLoading);
 
 	return (
@@ -531,60 +285,37 @@ function SprintManagerContent({
 				}
 			/>
 
-			{/* Completion summary */}
-			{complete.completionSummary && (
-				<CompletionSummaryPanel
-					summary={complete.completionSummary}
-					onClose={() => complete.setCompletionSummary(null)}
-				/>
-			)}
+			{summary && <CompletionSummaryPanel summary={summary} onClose={() => setSummary(null)} />}
 
-			{/* Active sprint warning */}
-			{showActiveNotice && <ActiveSprintNotice sprints={sprints} />}
+			<ActiveSprintNotice sprints={sprints} projectKey={project.key} />
 
 			{/* Header row */}
 			<div class="flex justify-between items-center mb-4">
 				<p class="m-0 text-sm text-text-muted">{sprintCountLabel(sprints.length)}</p>
-				{!createForm.showCreate && (
-					<Button variant="primary" onClick={createForm.open}>
+				{canWrite && (
+					<Button variant="primary" onClick={() => setCreating(true)}>
 						<PlusIcon className="h-4 w-4" aria-hidden="true" /> New sprint
 					</Button>
 				)}
 			</div>
 
-			{/* Create form */}
-			{createForm.showCreate && (
-				<CreateSprintForm
-					activeCount={activeCount}
-					createName={createForm.createName}
-					createGoal={createForm.createGoal}
-					createStart={createForm.createStart}
-					createEnd={createForm.createEnd}
-					creating={createForm.creating}
-					createError={createForm.createError}
-					onNameChange={createForm.setCreateName}
-					onGoalChange={createForm.setCreateGoal}
-					onStartChange={createForm.setCreateStart}
-					onEndChange={createForm.setCreateEnd}
-					onSubmit={createForm.submit}
-					onCancel={createForm.close}
+			{creating && (
+				<SprintFormDialog
+					projectId={project.id}
+					workspaceSlug={workspaceSlug}
+					onClose={() => setCreating(false)}
+					onSaved={refetch}
 				/>
 			)}
 
-			<SprintList sprints={sprints} projectKey={project.key} onStartComplete={complete.start} />
-
-			<ConfirmDialog
-				open={complete.completeId !== null}
-				title="Mark complete?"
-				confirmLabel={complete.completing ? "…" : "Yes, complete"}
-				busy={complete.completing}
-				tone="primary"
-				onConfirm={() => complete.completeId && complete.confirm(complete.completeId)}
-				onCancel={complete.cancel}
-			>
-				Complete “{sprints.find((s) => s.id === complete.completeId)?.name}”?
-				{complete.completeError && <FormError class="mt-2">{complete.completeError}</FormError>}
-			</ConfirmDialog>
+			<SprintList
+				sprints={sprints}
+				projectKey={project.key}
+				canWrite={canWrite}
+				workspaceSlug={workspaceSlug}
+				onChanged={refetch}
+				onCompleted={setSummary}
+			/>
 
 			{/* Velocity chart */}
 			{showVelocity && (
@@ -598,8 +329,7 @@ export default function SprintManager({ workspaceSlug }: Props) {
 	const { redirecting, projectId, project, sprints, loading, error, refetch } =
 		useSprintData(workspaceSlug);
 	const velocity = useSprintVelocity(sprints, workspaceSlug);
-	const createForm = useSprintCreateForm(projectId, workspaceSlug, refetch);
-	const complete = useSprintComplete(sprints, workspaceSlug, refetch);
+	const canWrite = useCanWriteProject(projectId, workspaceSlug);
 
 	if (redirecting) return null;
 	if (error) return <FormError>{error}</FormError>;
@@ -609,8 +339,9 @@ export default function SprintManager({ workspaceSlug }: Props) {
 		<SprintManagerContent
 			project={project}
 			sprints={sprints}
-			createForm={createForm}
-			complete={complete}
+			canWrite={canWrite}
+			workspaceSlug={workspaceSlug}
+			refetch={refetch}
 			velocity={velocity}
 		/>
 	);
@@ -620,154 +351,33 @@ const ACTIVE_SPRINT_NOTICE_CLASS =
 	"mb-4 px-[0.875rem] py-[0.625rem] bg-sprint-notice-bg " +
 	"border border-sprint-notice-border rounded-md text-sm text-status-in-progress";
 
-function ActiveSprintNotice({ sprints }: { sprints: Sprint[] }) {
-	const first = sprints.find((s) => s.status === "active");
+function ActiveSprintNotice({ sprints, projectKey }: { sprints: Sprint[]; projectKey: string }) {
+	const active = sprints.filter((s) => s.status === "active");
+	if (active.length === 0) return null;
+	const link = (s: Sprint) => (
+		<a
+			href={sprintBoardUrl(projectKey, s)}
+			class="font-semibold text-inherit underline [overflow-wrap:anywhere] max-sm:inline-flex max-sm:min-h-11 max-sm:items-center"
+		>
+			{s.name}
+		</a>
+	);
 	return (
 		<div role="status" class={ACTIVE_SPRINT_NOTICE_CLASS}>
-			Sprint <strong>{first?.name}</strong> is currently active.
-		</div>
-	);
-}
-
-const CREATE_FORM_ACTIVE_WARNING_CLASS =
-	"mb-[0.875rem] px-3 py-2 bg-danger-bg border border-danger-border " +
-	"rounded-sm text-ui text-danger-text";
-
-interface CreateSprintFormProps {
-	activeCount: number;
-	createName: string;
-	createGoal: string;
-	createStart: string;
-	createEnd: string;
-	creating: boolean;
-	createError: string | null;
-	onNameChange: (v: string) => void;
-	onGoalChange: (v: string) => void;
-	onStartChange: (v: string) => void;
-	onEndChange: (v: string) => void;
-	onSubmit: (e: Event) => void;
-	onCancel: () => void;
-}
-
-interface SprintDateFieldsProps {
-	createStart: string;
-	createEnd: string;
-	onStartChange: (v: string) => void;
-	onEndChange: (v: string) => void;
-}
-
-function SprintDateFields({
-	createStart,
-	createEnd,
-	onStartChange,
-	onEndChange,
-}: SprintDateFieldsProps) {
-	return (
-		<div class="flex flex-col sm:flex-row gap-4 mb-4">
-			<Field label="Start date (optional)" htmlFor="spr-start" class="flex-1">
-				<Input
-					id="spr-start"
-					class="w-full"
-					type="date"
-					value={createStart}
-					onInput={(e) => onStartChange((e.target as HTMLInputElement).value)}
-				/>
-			</Field>
-			<Field label="End date (optional)" htmlFor="spr-end" class="flex-1">
-				<Input
-					id="spr-end"
-					class="w-full"
-					type="date"
-					value={createEnd}
-					onInput={(e) => onEndChange((e.target as HTMLInputElement).value)}
-				/>
-			</Field>
-		</div>
-	);
-}
-
-function CreateSprintForm({
-	activeCount,
-	createName,
-	createGoal,
-	createStart,
-	createEnd,
-	creating,
-	createError,
-	onNameChange,
-	onGoalChange,
-	onStartChange,
-	onEndChange,
-	onSubmit,
-	onCancel,
-}: CreateSprintFormProps) {
-	return (
-		<div class="mb-6 px-5 py-4 bg-surface border border-border rounded-lg">
-			<h3 class="subsection-title m-0 mb-4">New sprint</h3>
-
-			{activeCount >= 1 && (
-				<div role="alert" class={CREATE_FORM_ACTIVE_WARNING_CLASS}>
-					A sprint is already active. Only one sprint can be active at a time — the backend will
-					reject activating a second one.
-				</div>
+			{active.length === 1 ? (
+				<>Sprint {link(active[0])} is currently active.</>
+			) : (
+				<>
+					{active.length} sprints are currently active:
+					<ul>
+						{active.map((s) => (
+							<li key={s.id}>{link(s)}</li>
+						))}
+					</ul>
+				</>
 			)}
-
-			<form onSubmit={onSubmit}>
-				<Field label="Name" htmlFor="spr-name" required class="mb-4">
-					<Input
-						id="spr-name"
-						class="w-full"
-						type="text"
-						placeholder="e.g. Sprint 1"
-						value={createName}
-						onInput={(e) => onNameChange((e.target as HTMLInputElement).value)}
-						required
-						maxLength={100}
-					/>
-				</Field>
-
-				<Field label="Goal (optional)" htmlFor="spr-goal" class="mb-4">
-					<Input
-						id="spr-goal"
-						class="w-full"
-						type="text"
-						placeholder="What do you want to achieve this sprint?"
-						value={createGoal}
-						onInput={(e) => onGoalChange((e.target as HTMLInputElement).value)}
-						maxLength={280}
-					/>
-				</Field>
-
-				<SprintDateFields
-					createStart={createStart}
-					createEnd={createEnd}
-					onStartChange={onStartChange}
-					onEndChange={onEndChange}
-				/>
-
-				{createError && <FormError class="m-0 mb-3">{createError}</FormError>}
-
-				<div class="flex gap-2 max-sm:flex-col">
-					<Button
-						type="submit"
-						variant="primary"
-						class="max-sm:w-full"
-						disabled={creating || !createName.trim()}
-					>
-						{creating ? "Creating…" : "Create sprint"}
-					</Button>
-					<Button variant="outline" class="max-sm:w-full" onClick={onCancel} disabled={creating}>
-						Cancel
-					</Button>
-				</div>
-			</form>
 		</div>
 	);
-}
-
-interface SprintCompleteControlsProps {
-	sprintId: string;
-	onStart: (id: string) => void;
 }
 
 /** "Nov 3 → Nov 17, 2026"-style range; a sprint with no dates shows nothing rather
@@ -787,28 +397,40 @@ function SprintDates({
 	);
 }
 
-function SprintCompleteControls({ sprintId, onStart }: SprintCompleteControlsProps) {
-	return (
-		<Button variant="outline" onClick={() => onStart(sprintId)}>
-			Complete sprint
-		</Button>
-	);
-}
-
-interface SprintRowProps {
-	sprint: Sprint;
+interface SprintListProps {
+	sprints: Sprint[];
 	projectKey: string;
-	onStartComplete: (id: string) => void;
+	canWrite: boolean;
+	workspaceSlug?: string;
+	onChanged: () => Promise<void>;
+	onCompleted: (summary: CompletionSummary) => void;
 }
 
-function SprintRow({ sprint, projectKey, onStartComplete }: SprintRowProps) {
+function SprintRow({
+	sprint,
+	projectKey,
+	canWrite,
+	workspaceSlug,
+	onChanged,
+	onCompleted,
+}: Omit<SprintListProps, "sprints"> & { sprint: Sprint }) {
 	return (
-		<div class="px-5 py-4 bg-surface border border-border rounded-lg mb-3 last:mb-0">
+		<div
+			class="px-5 py-4 bg-surface border border-border rounded-lg mb-3 last:mb-0"
+			data-testid="sprint-row"
+		>
 			<div class="flex items-center gap-3 flex-wrap mb-[0.375rem]">
-				<span class="font-semibold text-base text-text-base">{sprint.name}</span>
+				<a
+					href={sprintBoardUrl(projectKey, sprint)}
+					class="min-w-0 font-semibold text-base text-text-base no-underline hover:underline [overflow-wrap:anywhere] max-sm:inline-flex max-sm:min-h-11 max-sm:items-center"
+				>
+					{sprint.name}
+				</a>
 				{statusBadge(sprint.status)}
 			</div>
-			{sprint.goal && <p class="text-sm text-text-muted italic mb-2">{sprint.goal}</p>}
+			{sprint.goal && (
+				<p class="text-sm text-text-muted italic mb-2 [overflow-wrap:anywhere]">{sprint.goal}</p>
+			)}
 			<SprintDates startDate={sprint.startDate} endDate={sprint.endDate} />
 			<div class="flex gap-2 items-center flex-wrap">
 				<Button as="a" href={sprintBoardUrl(projectKey, sprint)} variant="outline">
@@ -819,22 +441,21 @@ function SprintRow({ sprint, projectKey, onStartComplete }: SprintRowProps) {
 					label={`Copy link to sprint ${sprint.name}`}
 					idleText="Copy link"
 				/>
-
-				{sprint.status === "active" && (
-					<SprintCompleteControls sprintId={sprint.id} onStart={onStartComplete} />
+				{canWrite && (
+					<SprintActions
+						sprint={sprint}
+						workspaceSlug={workspaceSlug}
+						onChanged={onChanged}
+						onCompleted={onCompleted}
+						onDeleted={onChanged}
+					/>
 				)}
 			</div>
 		</div>
 	);
 }
 
-interface SprintListProps {
-	sprints: Sprint[];
-	projectKey: string;
-	onStartComplete: (id: string) => void;
-}
-
-function SprintList({ sprints, projectKey, onStartComplete }: SprintListProps) {
+function SprintList({ sprints, ...row }: SprintListProps) {
 	if (sprints.length === 0) {
 		return (
 			<EmptyState
@@ -846,12 +467,7 @@ function SprintList({ sprints, projectKey, onStartComplete }: SprintListProps) {
 	return (
 		<div>
 			{sprints.map((sprint) => (
-				<SprintRow
-					key={sprint.id}
-					sprint={sprint}
-					projectKey={projectKey}
-					onStartComplete={onStartComplete}
-				/>
+				<SprintRow key={sprint.id} sprint={sprint} {...row} />
 			))}
 		</div>
 	);

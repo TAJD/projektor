@@ -780,6 +780,11 @@ function setupSprintFetch(sprintDetail = SPRINT_DETAIL, issues = SPRINT_ISSUES) 
 		"fetch",
 		vi.fn().mockImplementation((url: string) => {
 			const s = String(url);
+			if (s.includes("writable=true"))
+				return Promise.resolve({
+					ok: true,
+					json: () => Promise.resolve([{ id: sprintDetail.projectId }]),
+				});
 			if (s.includes("task-statuses"))
 				return Promise.resolve({ ok: true, json: () => Promise.resolve(STATUSES) });
 			if (s.match(/\/api\/sprints\/[^?]+$/) && !s.includes("projectId"))
@@ -841,8 +846,7 @@ describe("sprint banner", () => {
 		render(<IssueList />);
 		await waitForLoaded();
 
-		await waitFor(() => screen.getByText("Sprint 1"));
-		fireEvent.click(screen.getByRole("button", { name: /^edit$/i }));
+		fireEvent.click(await screen.findByRole("button", { name: "Edit sprint Sprint 1" }));
 
 		await waitFor(() => {
 			expect(screen.getByRole("button", { name: /^save$/i })).toBeDefined();
@@ -854,8 +858,7 @@ describe("sprint banner", () => {
 		render(<IssueList />);
 		await waitForLoaded();
 
-		await waitFor(() => screen.getByText("Sprint 1"));
-		fireEvent.click(screen.getByRole("button", { name: /^edit$/i }));
+		fireEvent.click(await screen.findByRole("button", { name: "Edit sprint Sprint 1" }));
 		await waitFor(() => screen.getByRole("button", { name: /cancel/i }));
 
 		fireEvent.click(screen.getByRole("button", { name: /cancel/i }));

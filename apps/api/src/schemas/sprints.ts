@@ -10,6 +10,10 @@ export const SprintIdOrRefSchema = z
 		message: 'must be a sprint UUID or a ref like "PROJ/sprint/12"',
 	});
 
+export const SPRINT_DATE_ORDER_MESSAGE = "End date can't be before the start date";
+
+const END_DATE_META = { description: "Unix timestamp for sprint end; may not be before startDate" };
+
 const SprintStatusEnum = z.enum(["planned", "active", "completed"]);
 
 export const ListSprintsSchema = z.object({
@@ -24,7 +28,7 @@ export const CreateSprintSchema = z.object({
 	name: z.string().min(1).max(255),
 	goal: z.string().max(2000).optional().meta({ description: "Sprint goal description" }),
 	startDate: z.number().int().optional().meta({ description: "Unix timestamp for sprint start" }),
-	endDate: z.number().int().optional().meta({ description: "Unix timestamp for sprint end" }),
+	endDate: z.number().int().optional().meta(END_DATE_META),
 });
 
 export const UpdateSprintFields = z.object({
@@ -32,7 +36,7 @@ export const UpdateSprintFields = z.object({
 	goal: z.string().max(2000).nullable().optional(),
 	status: SprintStatusEnum.optional(),
 	startDate: z.number().int().nullable().optional(),
-	endDate: z.number().int().nullable().optional(),
+	endDate: z.number().int().nullable().optional().meta(END_DATE_META),
 });
 
 export const UpdateSprintSchema = UpdateSprintFields.refine((obj) => Object.keys(obj).length > 0, {

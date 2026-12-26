@@ -6,7 +6,7 @@
  *  2. Assert the sprint appears in the sprint list.
  *  3. Follow "View issues →" to /issues filtered by that sprint.
  *  4. Assert the sprint banner shows the sprint name.
- *  5. Activate the sprint via the banner's inline Edit form.
+ *  5. Start the sprint from the banner.
  *  6. Return to /sprints and complete the sprint.
  *  7. Assert the completion summary panel appears.
  *
@@ -16,7 +16,7 @@
  */
 
 import { type Page } from "@playwright/test";
-import { expect, readCtx, test } from "./fixtures";
+import { expect, readCtx, test, waitForHydration } from "./fixtures";
 import type { E2EContext } from "./global-setup";
 
 function uniqueSprintName(): string {
@@ -32,6 +32,23 @@ function uniqueSprintName(): string {
  */
 async function openSprints(page: Page, ctx: E2EContext, projectId: string) {
 	await page.goto(`/sprints?projectId=${encodeURIComponent(projectId)}`);
+	await waitForHydration(page, "SprintManager");
+}
+
+function sprintRow(page: Page, name: string) {
+	return page
+		.getByTestId("sprint-row")
+		.filter({ has: page.getByRole("link", { name, exact: true }) });
+}
+
+async function createSprint(page: Page, name: string) {
+	await page.getByRole("button", { name: "New sprint", exact: true }).click();
+	const dialog = page.getByRole("dialog", { name: "New sprint" });
+	await expect(dialog.getByLabel("Name")).toBeFocused();
+	await dialog.getByLabel("Name").fill(name);
+	await dialog.getByRole("button", { name: "Create sprint" }).click();
+	await expect(dialog).toBeHidden();
+	await expect(sprintRow(page, name)).toBeVisible();
 }
 
 // ---------------------------------------------------------------------------
@@ -62,39 +79,16 @@ test.describe("Sprint planning flow", () => {
 		// -----------------------------------------------------------------------
 		// Step 2: Create a new sprint
 		// -----------------------------------------------------------------------
-		const newSprintBtn = page.getByRole("button", { name: "New sprint", exact: true });
-		await expect(newSprintBtn).toBeVisible({ timeout: 10_000 });
-		await newSprintBtn.click();
-
-		// The create form should be visible.
-		await expect(page.locator("h3", { hasText: "New sprint" })).toBeVisible({ timeout: 5_000 });
-
-		// Fill in the required name field.
-		await page.locator("#spr-name").fill(SPRINT_NAME);
-
-		// Submit.
-		await page.locator('button[type="submit"]', { hasText: "Create sprint" }).click();
-
-		// -----------------------------------------------------------------------
-		// Step 3: Verify the sprint appears in the list
-		// -----------------------------------------------------------------------
-		// The create form disappears on success and the list re-renders.
-		await expect(page.locator("h3", { hasText: "New sprint" })).not.toBeVisible({
-			timeout: 10_000,
-		});
-		// Sprint cards render the name in a font-semibold span.
-		await expect(
-			page.locator("span.font-semibold", { hasText: SPRINT_NAME }),
-		).toBeVisible({ timeout: 10_000 });
+		await createSprint(page, SPRINT_NAME);
 
 		// -----------------------------------------------------------------------
 		// Step 4: Navigate to /issues filtered by this sprint
 		// -----------------------------------------------------------------------
 		// Each sprint card links to the sprint's readable URL.
-		const sprintCard = page.locator("div.rounded-lg", {
-			has: page.locator("span.font-semibold", { hasText: SPRINT_NAME }),
+		const viewIssuesLink = sprintRow(page, SPRINT_NAME).getByRole("link", {
+			name: "View issues",
+			exact: true,
 		});
-		const viewIssuesLink = sprintCard.getByRole("link", { name: "View issues", exact: true });
 		await expect(viewIssuesLink).toBeVisible({ timeout: 5_000 });
 
 		await viewIssuesLink.click();
@@ -114,24 +108,10 @@ test.describe("Sprint planning flow", () => {
 		).toBeVisible({ timeout: 15_000 });
 
 		// -----------------------------------------------------------------------
-		// Step 6: Activate the sprint via the banner's inline Edit form
-		//
-		// "Complete sprint" in SprintManager only appears for status==="active"
-		// sprints.  The banner's Edit form lets us change the status in-place.
+		// Step 6: Start the sprint from the banner
 		// -----------------------------------------------------------------------
-		await page.locator("button", { hasText: "Edit" }).click();
-
-		// The native <select> for sprint status is inside the Edit form.
-		const statusSelect = page.getByLabel("Status");
-		await expect(statusSelect).toBeVisible({ timeout: 5_000 });
-		await statusSelect.selectOption("active");
-
-		// Save.
-		await page.locator('button[type="submit"]', { hasText: "Save" }).click();
-
-		// After saving, the banner (non-edit) view re-renders with the new status.
-		// The status badge shows "active" (capitalized in the UI).
-		await expect(page.locator("span", { hasText: "active" })).toBeVisible({ timeout: 10_000 });
+		await page.getByRole("button", { name: "Start sprint" }).click();
+		await expect(page.getByRole("button", { name: "Complete sprint" })).toBeVisible();
 
 		// -----------------------------------------------------------------------
 		// Step 7: Return to /sprints and complete the sprint
@@ -140,11 +120,9 @@ test.describe("Sprint planning flow", () => {
 		await expect(page.locator("h1", { hasText: "Sprints" })).toBeVisible({ timeout: 15_000 });
 
 		// The sprint is now active → "Complete sprint" button should appear.
-		const completeBtn = page
-			.locator("div.rounded-lg", {
-				has: page.locator("span.font-semibold", { hasText: SPRINT_NAME }),
-			})
-			.locator("button", { hasText: "Complete sprint" });
+		const completeBtn = sprintRow(page, SPRINT_NAME).getByRole("button", {
+			name: "Complete sprint",
+		});
 		await expect(completeBtn).toBeVisible({ timeout: 10_000 });
 		await completeBtn.click();
 
@@ -160,6 +138,43 @@ test.describe("Sprint planning flow", () => {
 		await expect(
 			page.locator("h3", { hasText: `Sprint complete: ${SPRINT_NAME}` }),
 		).toBeVisible({ timeout: 10_000 });
+	});
+
+	test("opens a sprint from its name, edits it and deletes it", async ({ page }) => {
+		test.skip(!process.env.E2E_BASE_URL, "E2E_BASE_URL not set — skipping live deployment test");
+
+		const ctx = readCtx();
+		const name = uniqueSprintName();
+		const renamed = `${name} renamed`;
+		await openSprints(page, ctx, ctx.grantedProjectId);
+		await createSprint(page, name);
+
+		await page.getByRole("link", { name, exact: true }).click();
+		await expect(page).toHaveURL(new RegExp(`/projects/${ctx.grantedProjectKey}/sprints/\\d+/`));
+		await expect(page.getByRole("button", { name: `Delete sprint ${name}` })).toBeVisible();
+
+		await openSprints(page, ctx, ctx.grantedProjectId);
+		await sprintRow(page, name).getByRole("button", { name: `Edit sprint ${name}` }).click();
+		const form = page.getByRole("dialog", { name: `Edit ${name}` });
+		await form.getByLabel("Name").fill(renamed);
+		await form.getByLabel("Start date").fill("2026-12-30");
+		await form.getByLabel("End date").fill("2026-12-20");
+		await expect(form.getByText("End date can't be before the start date")).toBeVisible();
+		await form.getByLabel("End date").fill("2026-12-31");
+		await form.getByRole("button", { name: "Save" }).click();
+		await expect(form).toBeHidden();
+		const dates = sprintRow(page, renamed).getByTestId("sprint-dates");
+		await expect(dates).toContainText("Dec 30, 2026");
+		await page.reload();
+		await waitForHydration(page, "SprintManager");
+		await expect(dates).toContainText("Dec 30, 2026");
+
+		await sprintRow(page, renamed).getByRole("button", { name: `Delete sprint ${renamed}` }).click();
+		const confirm = page.getByRole("dialog", { name: "Delete sprint?" });
+		await expect(confirm).toContainText("No issues are in this sprint.");
+		await confirm.getByRole("button", { name: "Delete sprint" }).click();
+		await expect(confirm).toBeHidden();
+		await expect(sprintRow(page, renamed)).toHaveCount(0);
 	});
 });
 
