@@ -348,10 +348,16 @@ since display names are not unique.
 | `workspace` | Workspace settings, including who may create projects, the token lifetime limit and the sign-in lapse period |
 | `project` | Direct project grants only |
 
+A personal access token made without a workspace works in every workspace its owner belongs
+to, so creating or revoking it writes a `credential` row, with `diff.allWorkspaces`, to the log
+of each workspace the owner belongs to at that moment. The owners and admins of each therefore
+see that the token exists, and its name. The row says nothing about the owner's other
+workspaces. When someone joins a workspace already holding such tokens, the join's `member` row
+gives the number of unexpired ones in `diff.allWorkspaceTokens`, left out when there are none.
+Removing a member does not revoke these tokens, so it records nothing about them.
+
 Some things are not in it:
 
-- A personal access token made without a workspace works in every workspace its owner
-  belongs to, but belongs to none, so no log records it.
 - An OAuth grant is recorded at consent, before it has an expiry. A consent the client never
   redeems lapses after ten minutes without another row.
 - Expired grants cleared by the nightly purge are not recorded.
