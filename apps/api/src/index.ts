@@ -324,14 +324,19 @@ app.use("/mcp/*", authMiddleware, workspaceMiddleware, mcpRateLimitGate);
 // normally sends, so GET here also accepts `?workspace=` as a resolution fallback (see
 // middleware/workspace.ts). Scoped to GET only; POST/DELETE always go through apiFetch, which
 // already sends the header.
-const allowFilesQueryWorkspaceFallback = async (c: Context<HonoEnv>, next: Next) => {
+//
+// RFC #613: a browser WebSocket handshake has the same constraint (it cannot carry a custom
+// header), so GET /api/realtime opts into the same `?workspace=` fallback. No other API path
+// accepts it.
+const allowQueryWorkspaceFallbackForGet = async (c: Context<HonoEnv>, next: Next) => {
 	if (c.req.method === "GET") c.set("allowQueryWorkspaceFallback", true);
 	await next();
 };
-app.use("/api/files/*", allowFilesQueryWorkspaceFallback);
+app.use("/api/files/*", allowQueryWorkspaceFallbackForGet);
 // PROJ-1037: the card image is loaded by an <img>, which can't send X-Workspace-Slug,
 // so that one GET path gets the same `?workspace=` fallback as /api/files.
-app.use("/api/link-preview/image", allowFilesQueryWorkspaceFallback);
+app.use("/api/link-preview/image", allowQueryWorkspaceFallbackForGet);
+app.use("/api/realtime", allowQueryWorkspaceFallbackForGet);
 app.use("/api/link-preview/*", authMiddleware, workspaceMiddleware);
 app.use("/api/files/*", authMiddleware, workspaceMiddleware);
 app.use("/api/task-types/*", authMiddleware, workspaceMiddleware);

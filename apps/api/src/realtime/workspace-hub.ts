@@ -40,6 +40,11 @@ const INTERNAL_TOKEN_ID_HEADER = "X-Internal-Token-Id";
 // it is refreshed from D1. Bounds stale access after admin demotion or removal.
 const SNAPSHOT_TTL_SECONDS = 300;
 
+// Abuse bounds for the optional hub. A browser holds one socket per tab; these caps
+// keep a single account or workspace from opening unbounded connections.
+const MAX_SOCKETS_PER_USER = 20;
+const MAX_SOCKETS_PER_WORKSPACE = 200;
+
 function isWorkspaceAdmin(role: Role | undefined): boolean {
 	return role === "owner" || role === "admin";
 }
@@ -153,6 +158,16 @@ export class WorkspaceHub {
 			const expiresAt = live.get(identity.tokenId);
 			if (expiresAt === undefined) return new Response("Forbidden", { status: 403 });
 			credential = { tokenId: identity.tokenId, expiresAt };
+		}
+
+		const existing = this.ctx.getWebSockets();
+		let userSockets = 0;
+		for (const socket of existing) {
+			const attachment = socket.deserializeAttachment() as SocketAttachment | null;
+			if (attachment?.userId === identity.userId) userSockets++;
+		}
+		if (userSockets >= MAX_SOCKETS_PER_USER || existing.length >= MAX_SOCKETS_PER_WORKSPACE) {
+			return new Response("Too many realtime connections", { status: 429 });
 		}
 
 		const pair = new WebSocketPair();

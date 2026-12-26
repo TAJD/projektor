@@ -1,6 +1,7 @@
 import type { Dispatch, StateUpdater } from "preact/hooks";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { t } from "../../i18n";
+import { suppressLiveEcho } from "../../lib/live";
 import { foldTagName, useProjectTags } from "../../lib/project-tags";
 import { ApiOfflineError, apiFetch } from "../../utils/api-client";
 import { resolveWorkspaceSlug } from "../../utils/workspace";
@@ -158,12 +159,24 @@ export function useCreateIssueModal({
 			createSprintId,
 			createTags,
 		};
+		// The optimistic card below is this tab's own issue; ignore the hub's echo until
+		// the response's id can identify it (a matching title/project covers the race
+		// where the broadcast wins over the HTTP response).
+		const expectedTitle = createTitle.trim();
+		let createdId: string | null = null;
+		const releaseEcho = suppressLiveEcho((event) => {
+			if (event.type !== "issue.created" || event.projectId !== createProjectId) return false;
+			const data = event.data as { id?: unknown; title?: unknown } | null;
+			if (createdId && data?.id === createdId) return true;
+			return data?.title === expectedTitle;
+		});
 		try {
 			const created = await apiFetch<{ id: string; number: number; rank?: string }>("/api/issues", {
 				method: "POST",
 				workspaceSlug,
 				body: buildCreateIssuePayload(createInput),
 			});
+			createdId = created.id;
 
 			const newIssue = buildOptimisticIssue(created, createInput, {
 				projects,
@@ -174,6 +187,7 @@ export function useCreateIssueModal({
 			setIssues((prev) => [{ ...newIssue, rank: created.rank ?? topRank(prev) }, ...prev]);
 			setShowCreateModal(false);
 		} catch (err) {
+			releaseEcho();
 			setCreateError(
 				err instanceof ApiOfflineError
 					? t("issues.create.offline")

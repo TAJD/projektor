@@ -42,7 +42,7 @@
     "issue-ref.js": 145,
     "issue-render-helpers.js": 4161,
     "issue-url.js": 282,
-    "IssueDetail.js": 12522,
+    "IssueDetail.js": 14198,
     "IssueList.js": 15735,
     "jsxRuntime.module.js": 381,
     "LazyMarkdownEditor.js": 865,
@@ -84,6 +84,7 @@
     "TagPicker.js": 1234,
     "TokenManager.js": 4907,
     "urls.js": 94,
+    "use-live.js": 2234,
     "view.astro_astro_type_script_index_0_lang.js": 65,
     "WikiPage.js": 17939,
     "workspace-role.js": 291

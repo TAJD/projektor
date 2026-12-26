@@ -146,7 +146,8 @@ export default defineConfig({
     },
     server: {
       proxy: {
-        '/api': devApiOrigin,
+        // ws: true so the browser's same-origin WebSocket reaches the local Worker.
+        '/api': { target: devApiOrigin, ws: true },
         '/mcp': devApiOrigin,
         // The account menu reads /auth/me; without this the dev header always
         // showed "Log in" even when the dev auth bypass had signed you in.
