@@ -152,6 +152,26 @@ describe("listing my own personal tokens", () => {
 	});
 });
 
+describe("a token row with scopes in an older or broken form", () => {
+	it.each([
+		["[read,write]", ["read", "write"]],
+		["not-json", []],
+	])("is listed in both lists when stored as %s", async (stored, scopes) => {
+		const admin = await deploymentAdmin();
+		const owner = await holder("legacy");
+		await env.DB.prepare("UPDATE api_tokens SET scopes = ? WHERE id = ?")
+			.bind(stored, owner.tokenId)
+			.run();
+
+		const mine = await browser(owner, "/auth/tokens");
+		const all = await allListed(admin);
+
+		expect(mine.status).toBe(200);
+		expect(await mine.json()).toEqual([expect.objectContaining({ id: owner.tokenId, scopes })]);
+		expect(all.find((t) => t.id === owner.tokenId)?.scopes).toEqual(scopes);
+	});
+});
+
 describe("a deployment admin listing everyone's personal tokens", () => {
 	it("shows each owner, including one in no workspace, and no secret", async () => {
 		const admin = await deploymentAdmin();

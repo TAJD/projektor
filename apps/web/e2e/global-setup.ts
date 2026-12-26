@@ -78,6 +78,13 @@ export default async function globalSetup(): Promise<void> {
 	const slug = `e2e-${Date.now()}`;
 	console.log(`[e2e setup] Creating isolated workspace: ${slug}`);
 
+	// Only someone already in a workspace can create one, so give serve.sh's empty database
+	// its first. A deployed dev instance doesn't share this secret and answers 403.
+	const seeded = await fetch(`${base}/bootstrap`, { headers: { "X-Bootstrap-Secret": "e2e" } });
+	if (!seeded.ok && seeded.status !== 403) {
+		throw new Error(`GET ${base}/bootstrap → ${seeded.status}: ${await seeded.text()}`);
+	}
+
 	// 1. Create workspace (auth: dev bypass on the server)
 	await post(`${base}/api/workspaces`, { name: "E2E Test Workspace", slug });
 

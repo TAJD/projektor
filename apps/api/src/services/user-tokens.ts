@@ -1,3 +1,4 @@
+import { parseScopes } from "../auth/scopes";
 import { CreateUserTokenSchema, ListAllUserTokensSchema } from "../schemas/user-tokens";
 import { type Actor, tokenActivityStatement } from "./activity";
 import { resolveTokenExpiry, tokenExpirySql, userTokenLifetimeDays } from "./credential-limits";
@@ -107,7 +108,7 @@ interface ListedToken {
 }
 
 function withScopes<T extends ListedToken>(row: T) {
-	return { ...row, scopes: JSON.parse(row.scopes) as string[] };
+	return { ...row, scopes: parseScopes(row.scopes) };
 }
 
 /** The caller's own tokens for all workspaces. */
