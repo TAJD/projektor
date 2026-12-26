@@ -108,6 +108,10 @@ dropping `global_fetch_strictly_public` or `cache_option_enabled` makes the serv
 advertise OAuth client registration support it does not have, and every attempt to
 add it as a connector in Claude fails.
 
+The template sets `AUTO_JOIN_ROLE = "viewer"`, so everyone Cloudflare Access admits joins as
+a viewer. To change that, and to add or remove people, see
+[Adding and removing people](/projektor/guides/adding-and-removing-people/).
+
 ### 4. Cloudflare API token — include D1
 
 This is the step that most often goes wrong. **Do not** use Cloudflare's built-in
@@ -445,7 +449,7 @@ commit, and push.
 
   Automatic joining (`AUTO_JOIN_ROLE` and `WORKSPACE_DOMAIN_MAP`) never grants `owner` or
   `admin`: either value becomes `viewer` and is logged as an error. Make owners with
-  `ADMIN_EMAILS`, and admins from the app as an owner. Memberships already granted keep
+  `ADMIN_EMAILS`, and admins with `update_member_role` as an owner. Memberships already granted keep
   their role.
 
 - **Nightly cron:** the Worker's `scheduled` handler only runs if `wrangler.toml` has a
