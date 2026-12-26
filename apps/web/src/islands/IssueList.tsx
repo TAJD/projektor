@@ -1,6 +1,7 @@
 import { useEffect, useState } from "preact/hooks";
 import { setDocumentTitleText, t } from "../i18n";
 import { redirectToProjectPicker } from "../lib/project-context";
+import { useLive, useLiveBurst, useViewerGate } from "../lib/use-live";
 import { useAccessGate } from "../utils/access-gate";
 import { apiFetch } from "../utils/api-client";
 import { parseSprintBoardPath } from "../utils/issue-url";
@@ -150,6 +151,7 @@ function ProjectIssueList({
 	}, [view]);
 
 	const gate = useAccessGate(workspaceSlug);
+	const viewer = useViewerGate(workspaceSlug);
 	const filters = useIssueFilters(routeSprint);
 	const data = useIssueListData(workspaceSlug, view, {
 		filterStatuses: filters.filterStatuses,
@@ -182,6 +184,26 @@ function ProjectIssueList({
 	// paginated result set, so the client only sorts the loaded rows. (Sorting is
 	// still page-local — tracked separately as a follow-up.)
 	const filtered = sortIssues(data.issues, filters.sortBy, filters.sortDir);
+
+	// Live view (RFC #613): hints are project-scoped and only trigger an authoritative
+	// reread of the current query at the depth already loaded. Filters, sorting, loaded
+	// pages and scroll position stay where they are; the server response decides what
+	// cards moved, appeared or disappeared and what the totals are.
+	const liveProjectId =
+		data.projects.find((p) => p.key === filters.filterProject)?.id ??
+		data.issues[0]?.project_id ??
+		null;
+	const scheduleLiveRefresh = useLiveBurst(() => {
+		void data.refreshIssues();
+	}, 80);
+	useLive({
+		workspaceSlug,
+		enabled: Boolean(liveProjectId) && viewer.ready && !viewer.isPublicViewer,
+		projects: liveProjectId ? [liveProjectId] : undefined,
+		eventTypes: ["issue.*"],
+		onEvent: () => scheduleLiveRefresh(),
+		onResync: () => scheduleLiveRefresh(),
+	});
 
 	if (gate.pending) return <AccessPending />;
 	if (data.loading && !data.hasLoadedOnce.current && !data.error) {
