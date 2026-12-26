@@ -13,8 +13,9 @@ describe("lib/date", () => {
 	afterEach(() => vi.useRealTimers());
 
 	it("matches the toLocale calls it replaced", () => {
-		expect(formatDate(TS)).toBe(new Date(TS * 1000).toLocaleDateString());
-		expect(formatDateTime(TS)).toBe(new Date(TS * 1000).toLocaleString());
+		// The browser's locale, not Node's: on a non-US host the two differ under jsdom.
+		expect(formatDate(TS)).toBe(new Date(TS * 1000).toLocaleDateString(navigator.language));
+		expect(formatDateTime(TS)).toBe(new Date(TS * 1000).toLocaleString(navigator.language));
 	});
 
 	it("formats ISO days in UTC and leaves anything else alone", () => {

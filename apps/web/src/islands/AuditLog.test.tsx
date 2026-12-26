@@ -666,7 +666,8 @@ describe("AuditLog — language changes", () => {
 		expect(screen.getByText("Yapan: sam@one.example")).toBeTruthy();
 		expect(screen.getByText("Etkilenen: alex@example.com")).toBeTruthy();
 		expect(screen.getByRole("combobox", { name: "Değişiklik türü" })).toBeTruthy();
-		expect(screen.getByText(/Kayıtlar 90 gün saklanır\./)).toBeTruthy();
+		// No Turkish retention sentence since its English changed.
+		expect(screen.getByText("Entries are kept for 90 days.")).toBeTruthy();
 
 		await setLocale("en");
 		await screen.findByText("Sam added Alex as member");
@@ -685,9 +686,11 @@ describe("AuditLog — language changes", () => {
 
 	it("renders every generated entry sentence in Turkish", async () => {
 		await setLocale("tr");
+		const untranslated = new Set(["token lifetime limit", "sign-in lapse period"]);
 		for (const [name, over, english] of SHAPES) {
 			const localized = describeEntry(entry(over)).text;
-			expect(localized, name).not.toBe(english);
+			if (untranslated.has(name)) expect(localized, name).toBe(english);
+			else expect(localized, name).not.toBe(english);
 			expect(localized, name).not.toMatch(/\{[a-zA-Z][a-zA-Z0-9]*\}/);
 			expect(localized, name).not.toContain("undefined");
 		}

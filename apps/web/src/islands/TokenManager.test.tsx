@@ -111,7 +111,7 @@ describe("TokenManager", () => {
 describe("validateExpiryDays", () => {
 	it("holds a value to the workspace limit", () => {
 		expect(validateExpiryDays("30", 30)).toBeNull();
-		expect(validateExpiryDays("31", 30)).toMatch(/between 1 and 30/);
+		expect(renderUiError(validateExpiryDays("31", 30))).toMatch(/between 1 and 30/);
 	});
 
 	it("accepts blank (the workspace limit) and whole days in range", () => {
