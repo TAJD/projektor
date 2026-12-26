@@ -377,7 +377,19 @@ async function tryDevBypassAuth(c: Context<HonoEnv>): Promise<AuthOutcome> {
 	// which is untouched.
 	if (mcpWorkspaceIdFromPath(c.req.path)) return { kind: "skip" };
 
-	const user = await upsertUserByEmail(c.env.DEV_USER_EMAIL, c.env.DB);
+	let email = c.env.DEV_USER_EMAIL;
+	if (isTruthy(c.env.DEV_USER_EMAIL_HEADER)) {
+		const headerEmail = c.req.header("X-Dev-User-Email")?.trim();
+		if (headerEmail) {
+			const parsed = z.string().email().safeParse(headerEmail.toLowerCase());
+			if (!parsed.success) {
+				return { kind: "deny", response: c.json({ error: "Invalid X-Dev-User-Email" }, 400) };
+			}
+			email = parsed.data;
+		}
+	}
+
+	const user = await upsertUserByEmail(email, c.env.DB);
 	await ensureUserProvisioned(c.env, user);
 	noteSignIn(c, user.id);
 	c.set("user", user);

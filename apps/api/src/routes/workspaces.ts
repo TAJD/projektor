@@ -23,7 +23,16 @@ import {
 
 export const workspaceRootRouter = operationsRouter(
 	"/api/workspaces",
-	workspaceOperations.filter((op) => op.workspace === false)
+	workspaceOperations.filter(
+		(op) => op.workspace === false && op.path.startsWith("/api/workspaces")
+	)
+);
+
+export const workspaceAccessRequestRouter = operationsRouter(
+	"/api/access-requests",
+	workspaceOperations.filter(
+		(op) => op.workspace === false && op.path.startsWith("/api/access-requests")
+	)
 );
 
 const router = operationsRouter(

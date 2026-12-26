@@ -152,6 +152,8 @@ export const settings = {
 		"Grupları yalnızca sahipler ve yöneticiler yönetir. Aşağıda size erişim veren gruplar yer alır.",
 	"settings.groups.tab.groups": "Gruplar",
 	"settings.groups.tab.members": "Üyeler",
+	"settings.groups.tab.requests": "Erişim istekleri",
+	"settings.groups.tab.requestsPending": "Erişim istekleri, {count} bekliyor",
 	"settings.groups.tablist": "Gruplar",
 	"settings.groups.yourGroups": "Gruplarınız",
 	"settings.limits.daysError": "1 ile {max} arasında bir tam gün sayısı girin",

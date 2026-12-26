@@ -2,6 +2,7 @@
 import { env, SELF } from "cloudflare:test";
 import type { Env } from "@projektor/types";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { approveAccessRequest, requestWorkspaceAccess } from "../services/access-requests";
 import { auditLogQuery, listAuditLog } from "../services/audit-log";
 import { createGroup, deleteGroup, removeGroupMember, updateGroup } from "../services/groups";
 import { removeProjectAccess, setProjectAccess } from "../services/project-access";
@@ -119,6 +120,50 @@ describe("member rows", () => {
 				...byHuman(owner.id),
 				action: "created",
 				diff: { email: invited, role: "viewer" },
+			},
+		]);
+	});
+
+	it("records an access-request approval as a member joining with provenance", async () => {
+		const { workspace, owner, ctx } = await setup();
+		const requester = await seedUser(email("approved-requester"));
+		const groupId = crypto.randomUUID();
+		await env.DB.prepare(
+			"INSERT INTO user_groups (id, workspace_id, name, created_at) VALUES (?, ?, ?, ?)"
+		)
+			.bind(groupId, workspace.id, "Engineering", 100)
+			.run();
+		const removedAt = 4321;
+		await env.DB.prepare(
+			"INSERT INTO provisioning_removals (workspace_id, user_id, removed_at) VALUES (?, ?, ?)"
+		)
+			.bind(workspace.id, requester.id, removedAt)
+			.run();
+
+		const request = await requestWorkspaceAccess(
+			{ ...ctx, workspaceId: "", userId: requester.id, role: "viewer" },
+			{ workspaceSlug: workspace.slug, message: "Please add me" }
+		);
+		await approveAccessRequest(ctx, {
+			id: request.id,
+			role: "viewer",
+			groupIds: [groupId],
+		});
+
+		expect(await logged(workspace.id)).toEqual([
+			{
+				entityType: "member",
+				entityId: requester.id,
+				...byHuman(owner.id),
+				action: "created",
+				diff: {
+					email: requester.email,
+					role: "viewer",
+					groupIds: [groupId],
+					via: "access_request",
+					requestId: request.id,
+					previouslyRemovedAt: removedAt,
+				},
 			},
 		]);
 	});

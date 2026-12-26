@@ -132,7 +132,9 @@ describe("PROJ-895: OpenAPI spec and search index from the operation registry", 
 		const index = buildSearchIndex();
 		const count = Object.values(index.domains).reduce((n, d) => n + d.ops.length, 0);
 		expect(count).toBe(ALL_OPERATIONS.length);
-		expect(JSON.stringify(index).length).toBeLessThan(24 * 1024);
+		// The access-request tools push the registry just past 24 KiB; keep the
+		// compact search index under 25 KiB as tools are added.
+		expect(JSON.stringify(index).length).toBeLessThan(25 * 1024);
 	});
 
 	it("GET /api/openapi.json needs auth and serves the generated spec", async () => {

@@ -9,6 +9,7 @@ import {
 	isPublicViewer,
 	requireInteractiveHuman,
 } from "../middleware/auth";
+import { requestWorkspaceSlug, tokenConfinedToOtherWorkspace } from "../middleware/workspace";
 import { isDeploymentAdmin } from "../services/types";
 import { readUserDisplayName, updateUserDisplayName } from "../services/user-profile";
 import {
@@ -19,6 +20,7 @@ import {
 	listUserTokens,
 	revokeAnyUserToken,
 } from "../services/user-tokens";
+import { getWorkspaceMembership } from "../services/workspaces";
 
 const router = new Hono<HonoEnv>();
 
@@ -34,9 +36,13 @@ router.get("/login", (c) => {
 
 router.get("/me", authMiddleware, async (c) => {
 	const user = c.get("user") as AuthUser;
-	const [workspaces, stored] = await Promise.all([
+	const workspaceSlug = requestWorkspaceSlug(c);
+	const [workspaces, stored, membership] = await Promise.all([
 		getUserWorkspaces({ db: c.env.DB, userId: user.id }, c.get("tokenWorkspaceId") ?? undefined),
 		readUserDisplayName({ db: c.env.DB, userId: user.id }),
+		workspaceSlug
+			? getWorkspaceMembership(c.env.DB, user.id, workspaceSlug)
+			: Promise.resolve(null),
 	]);
 	// Read the display name from D1 rather than the auth middleware's copy: that
 	// copy is cached per isolate for five minutes, so a name saved on another
@@ -45,9 +51,14 @@ router.get("/me", authMiddleware, async (c) => {
 	const nameSource = stored ? stored.nameSource : (user.nameSource ?? null);
 	const needsDisplayName =
 		c.get("authKind") === "human" && !isPublicViewer(user) && nameSource === "fallback";
+	const currentWorkspace =
+		membership && !tokenConfinedToOtherWorkspace(membership, c.get("tokenWorkspaceId"))
+			? membership
+			: null;
 	return c.json({
 		user: { id: user.id, email: user.email, name },
 		workspaces,
+		currentWorkspace,
 		needsDisplayName,
 		deploymentAdmin: isDeploymentAdmin(c.env, user.email),
 	});

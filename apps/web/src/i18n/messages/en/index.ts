@@ -1,3 +1,4 @@
+import { accessRequests } from "./accessRequests";
 import { account } from "./account";
 import { auditLog } from "./auditLog";
 import { common } from "./common";
@@ -24,6 +25,7 @@ export const en = {
 	...common,
 	...shell,
 	...account,
+	...accessRequests,
 	...auditLog,
 	...pages,
 	...help,
@@ -47,6 +49,7 @@ export const enAreas = {
 	common,
 	shell,
 	account,
+	accessRequests,
 	auditLog,
 	pages,
 	help,

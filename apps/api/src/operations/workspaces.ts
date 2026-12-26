@@ -1,17 +1,31 @@
 import { z } from "zod";
 import { refusePublicCaller } from "../auth/public-viewer";
 import { DESTRUCTIVE, PLAIN_WRITE } from "../mcp/annotations";
-import { toPage } from "../mcp/serialize";
+import { capPage, toPage } from "../mcp/serialize";
 import { ListAuditLogSchema } from "../schemas/audit-log";
 import {
+	ApproveAccessRequestSchema,
 	CreateWorkspaceSchema,
 	DeleteWorkspaceInput,
+	GetAccessRequestCountSchema,
+	GetMyAccessRequestSchema,
 	InviteMemberSchema,
+	ListAccessRequestsSchema,
+	RejectAccessRequestSchema,
+	RequestWorkspaceAccessSchema,
 	UpdateMemberPermissionsSchema,
 	UpdateRoleSchema,
 	UpdateWorkspaceBrandSchema,
 	UpdateWorkspaceSchema,
 } from "../schemas/workspaces";
+import {
+	approveAccessRequest,
+	getAccessRequestCount,
+	getMyAccessRequest,
+	listAccessRequests,
+	rejectAccessRequest,
+	requestWorkspaceAccess,
+} from "../services/access-requests";
 import { listAuditLog } from "../services/audit-log";
 import { ForbiddenError } from "../services/errors";
 import type { ServiceCtx } from "../services/types";
@@ -218,5 +232,98 @@ export const workspaceOperations = [
 			"Update the current workspace's white-label branding overrides. Admin+ only. Pass a field as null to clear it back to the deploy-level default; omit a field to leave it unchanged.",
 		input: UpdateWorkspaceBrandSchema,
 		run: (ctx, input) => updateWorkspaceBrand(ctx, current(ctx).slug, input),
+	}),
+	defineOperation({
+		...base,
+		id: "request_workspace_access",
+		method: "POST",
+		path: "/api/access-requests",
+		tier: "write",
+		workspace: false,
+		status: 201,
+		summary:
+			"Submit an explicit access request for a workspace by slug. Does not grant membership. " +
+			"Users who do not yet belong to any workspace must use REST (POST /api/access-requests), because MCP endpoints (/mcp/:workspaceId) require membership in that endpoint's workspace; an existing workspace member using a user-scoped credential can also call this tool over MCP to request access to another workspace. " +
+			"Refused for anonymous visitors, workspace-confined credentials, existing members, duplicate pending requests, or a request made within 24 hours of the latest rejection for this workspace (the refusal carries retryAt/retryAfterSeconds).",
+		input: RequestWorkspaceAccessSchema,
+		run: (ctx, input) => requestWorkspaceAccess(ctx, input),
+	}),
+	defineOperation({
+		...base,
+		id: "get_my_access_request",
+		method: "GET",
+		path: "/api/access-requests/mine",
+		tier: "read",
+		workspace: false,
+		summary:
+			"Read the caller's own pending access request for a workspace. Returns {request: null} when none exists. " +
+			"Never returns another user's request and needs no membership in the target workspace. " +
+			"Users who do not yet belong to any workspace must use REST (GET /api/access-requests/mine?workspaceSlug=...), because MCP endpoints (/mcp/:workspaceId) require membership in that endpoint's workspace. " +
+			"A token or connected app confined to one workspace is refused, matching request_workspace_access. " +
+			"An invalid slug is a validation error; an unknown workspace is a 404.",
+		input: GetMyAccessRequestSchema,
+		run: (ctx, input) => getMyAccessRequest(ctx, input),
+	}),
+	defineOperation({
+		...base,
+		id: "list_access_requests",
+		method: "GET",
+		path: `${WS}/access-requests`,
+		tier: "read",
+		minRole: "admin",
+		summary:
+			"List access requests for the current workspace (defaults to pending), oldest first and paged with limit/cursor (default 50, max 100). Each row includes previouslyRemovedAt when an owner removed the requester from this workspace before. Owners and admins only; never exposes users who have not requested access to this workspace. Returns {items, nextCursor} on REST and {items, next} over MCP.",
+		input: ListAccessRequestsSchema,
+		run: (ctx, input) => listAccessRequests(ctx, input),
+		mcpResult: (result) => {
+			const page = result as {
+				items: Array<{ createdAt: number; id: string }>;
+				nextCursor: string | null;
+			};
+			return capPage(toPage(page.items, page.nextCursor), {
+				cursorOf: (i) => {
+					const item = page.items[i];
+					return item ? `${item.createdAt}:${item.id}` : undefined;
+				},
+			});
+		},
+	}),
+	defineOperation({
+		...base,
+		id: "get_access_request_count",
+		method: "GET",
+		path: `${WS}/access-requests/count`,
+		tier: "read",
+		minRole: "admin",
+		summary:
+			"Count access requests for the current workspace (defaults to pending) without returning the rows. Owners and admins only. Returns {count}.",
+		input: GetAccessRequestCountSchema,
+		run: (ctx, input) => getAccessRequestCount(ctx, input),
+	}),
+	defineOperation({
+		...base,
+		id: "approve_access_request",
+		method: "POST",
+		path: `${WS}/access-requests/:id/approve`,
+		tier: "write",
+		annotations: PLAIN_WRITE,
+		minRole: "admin",
+		summary:
+			"Approve a pending access request for the current workspace and add the requester as a member with the chosen role and optional groupIds (groups in this workspace; none is allowed, and a member with no group or direct grant sees no projects). Owners and admins can approve; admins may only assign member or viewer. Clears stale direct project grants before the membership insert, plus stale group rows and the removal tombstone. Writes the approval as a member join in the audit log, recording the assigned role, selected groups, request provenance and any prior removal of the requester.",
+		input: ApproveAccessRequestSchema,
+		run: (ctx, input) => approveAccessRequest(ctx, input),
+	}),
+	defineOperation({
+		...base,
+		id: "reject_access_request",
+		method: "POST",
+		path: `${WS}/access-requests/:id/reject`,
+		tier: "write",
+		annotations: PLAIN_WRITE,
+		minRole: "admin",
+		summary:
+			"Reject a pending access request for the current workspace without granting membership. The requester must wait 24 hours after a rejection before requesting this workspace again. Owners and admins only.",
+		input: RejectAccessRequestSchema,
+		run: (ctx, input) => rejectAccessRequest(ctx, input),
 	}),
 ];

@@ -1,7 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { messageRef, renderUiError, t, type UiError } from "../i18n";
-import { apiFetch } from "../utils/api-client";
+import {
+	ACCESS_REQUEST_ADMIN_ROLES,
+	ACCESS_REQUEST_ROLES,
+	type AccessRequestPage,
+	type AccessRequestRole,
+	type AccessRequestRow,
+	announceAccessRequestsChanged,
+	describeOwnerError,
+	listAccessRequestsPath,
+	requestDisplayName,
+} from "../utils/access-requests";
+import { ApiError, apiFetch } from "../utils/api-client";
 import { resolveWorkspaceSlug } from "../utils/workspace";
+import AccessRequestsPanel, { type AccessRequestBusy } from "./AccessRequestsPanel";
 import type { ProjectLookup as ProjectLite } from "./board-utils";
 import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
@@ -73,10 +85,17 @@ const tabBtnClass = (active: boolean) =>
 		? "border-accent text-text-base"
 		: "border-transparent text-text-muted hover:text-text-base");
 
-type TabId = "members" | "groups";
+type TabId = "members" | "groups" | "requests";
 
 function tabLabel(id: TabId): string {
-	return id === "members" ? t("settings.groups.tab.members") : t("settings.groups.tab.groups");
+	switch (id) {
+		case "members":
+			return t("settings.groups.tab.members");
+		case "groups":
+			return t("settings.groups.tab.groups");
+		case "requests":
+			return t("settings.groups.tab.requests");
+	}
 }
 
 function isForbidden(e: unknown): boolean {
@@ -94,6 +113,31 @@ interface Loaded {
 	projects: ProjectLite[];
 	role: string;
 	isAdmin: boolean;
+	isOwner: boolean;
+	accessRequests: AccessRequestRow[];
+	accessRequestsNextCursor: string | null;
+	accessRequestsError: UiError | null;
+}
+
+interface ReviewAccessRequests {
+	items: AccessRequestRow[];
+	nextCursor: string | null;
+	error: UiError | null;
+}
+
+async function loadReviewAccessRequests(slug: string): Promise<ReviewAccessRequests> {
+	try {
+		const page = await apiFetch<AccessRequestPage>(listAccessRequestsPath(slug), {
+			workspaceSlug: slug,
+		});
+		return {
+			items: Array.isArray(page.items) ? page.items : [],
+			nextCursor: page.nextCursor ?? null,
+			error: null,
+		};
+	} catch (e) {
+		return { items: [], nextCursor: null, error: describeOwnerError(e) };
+	}
 }
 
 async function loadAll(slug: string): Promise<Loaded> {
@@ -106,14 +150,33 @@ async function loadAll(slug: string): Promise<Loaded> {
 	]);
 	const role = ws.currentUserRole;
 	const isAdmin = role === "owner" || role === "admin";
+	const isOwner = role === "owner";
 	// member-groups is admin-only; skip it for non-admins so they get a read-only
 	// view of their own groups instead of a 403.
-	const memberGroups = isAdmin
-		? await apiFetch<MemberGroupsRow[]>(`/api/workspaces/${slug}/member-groups`, {
-				workspaceSlug: slug,
-			})
-		: [];
-	return { groups, members: ws.members ?? [], memberGroups, projects, role, isAdmin };
+	// Access requests are reviewer-only (owners and admins); skip the request for
+	// members and viewers instead of issuing one that 403s.
+	const [memberGroups, access] = await Promise.all([
+		isAdmin
+			? apiFetch<MemberGroupsRow[]>(`/api/workspaces/${slug}/member-groups`, {
+					workspaceSlug: slug,
+				})
+			: Promise.resolve([]),
+		isAdmin
+			? loadReviewAccessRequests(slug)
+			: Promise.resolve({ items: [], nextCursor: null, error: null }),
+	]);
+	return {
+		groups,
+		members: ws.members ?? [],
+		memberGroups,
+		projects,
+		role,
+		isAdmin,
+		isOwner,
+		accessRequests: access.items,
+		accessRequestsNextCursor: access.nextCursor,
+		accessRequestsError: access.error,
+	};
 }
 
 // ---------------------------------------------------------------------------
@@ -125,6 +188,12 @@ function useGroupManagerData(slug: string) {
 	const [loading, setLoading] = useState(true);
 	const [error, setError] = useState<UiError | null>(null);
 	const [forbidden, setForbidden] = useState(false);
+	const [loadingMore, setLoadingMore] = useState(false);
+	const dataRef = useRef<Loaded | null>(null);
+
+	useEffect(() => {
+		dataRef.current = data;
+	}, [data]);
 
 	const refetch = useCallback(async () => {
 		if (!slug) return;
@@ -145,7 +214,218 @@ function useGroupManagerData(slug: string) {
 		void refetch();
 	}, [refetch]);
 
-	return { data, loading, error, setError, forbidden, refetch };
+	// Refresh only the review data (pending requests + members) so an
+	// approve/reject updates both lists in place without flashing the page or
+	// reloading groups/projects.
+	const refreshOwnerData = useCallback(async () => {
+		if (!slug || !dataRef.current?.isAdmin) return;
+		try {
+			const [ws, page] = await Promise.all([
+				apiFetch<{ members: WsMember[]; currentUserRole: string }>(`/api/workspaces/${slug}`, {
+					workspaceSlug: slug,
+				}),
+				apiFetch<AccessRequestPage>(listAccessRequestsPath(slug), { workspaceSlug: slug }),
+			]);
+			setData((prev) => {
+				if (!prev?.isAdmin) return prev;
+				return {
+					...prev,
+					members: ws.members ?? prev.members,
+					accessRequests: Array.isArray(page.items) ? page.items : [],
+					accessRequestsNextCursor: page.nextCursor ?? null,
+					accessRequestsError: null,
+				};
+			});
+		} catch (e) {
+			setData((prev) => {
+				if (!prev?.isAdmin) return prev;
+				return { ...prev, accessRequestsError: describeOwnerError(e) };
+			});
+		}
+	}, [slug]);
+
+	const loadMoreAccessRequests = useCallback(async () => {
+		const cursor = dataRef.current?.accessRequestsNextCursor;
+		if (!slug || !dataRef.current?.isAdmin || !cursor) return;
+		setLoadingMore(true);
+		try {
+			const page = await apiFetch<AccessRequestPage>(listAccessRequestsPath(slug, cursor), {
+				workspaceSlug: slug,
+			});
+			setData((prev) => {
+				if (!prev?.isAdmin) return prev;
+				return {
+					...prev,
+					accessRequests: [
+						...prev.accessRequests,
+						...(Array.isArray(page.items) ? page.items : []),
+					],
+					accessRequestsNextCursor: page.nextCursor ?? null,
+					accessRequestsError: null,
+				};
+			});
+		} catch (e) {
+			setData((prev) => {
+				if (!prev?.isAdmin) return prev;
+				return { ...prev, accessRequestsError: describeOwnerError(e) };
+			});
+		} finally {
+			setLoadingMore(false);
+		}
+	}, [slug]);
+
+	// While a reviewer is on this screen, pick up new requests and requests resolved
+	// elsewhere (e.g. an invite) when the page regains focus/visibility, without
+	// polling the full list continuously.
+	useEffect(() => {
+		if (!data?.isAdmin) return;
+		const refresh = () => {
+			if (document.visibilityState !== "hidden") void refreshOwnerData();
+		};
+		window.addEventListener("focus", refresh);
+		document.addEventListener("visibilitychange", refresh);
+		return () => {
+			window.removeEventListener("focus", refresh);
+			document.removeEventListener("visibilitychange", refresh);
+		};
+	}, [data?.isAdmin, refreshOwnerData]);
+
+	return {
+		data,
+		loading,
+		error,
+		setError,
+		forbidden,
+		refetch,
+		refreshOwnerData,
+		loadMoreAccessRequests,
+		loadingMore,
+	};
+}
+
+function useAccessRequestActions(slug: string, refreshOwnerData: () => Promise<void>) {
+	const [busy, setBusy] = useState<AccessRequestBusy | null>(null);
+	const [error, setError] = useState<UiError | null>(null);
+	const [notice, setNotice] = useState<UiError | null>(null);
+	const [roles, setRoles] = useState<Record<string, AccessRequestRole>>({});
+	const [groupsByRequest, setGroupsByRequest] = useState<Record<string, string[]>>({});
+
+	const roleFor = useCallback(
+		(requestId: string): AccessRequestRole => roles[requestId] ?? "member",
+		[roles]
+	);
+	const setRole = useCallback((requestId: string, role: AccessRequestRole) => {
+		setRoles((prev) => ({ ...prev, [requestId]: role }));
+	}, []);
+	const selectedGroupsFor = useCallback(
+		(requestId: string): readonly string[] => groupsByRequest[requestId] ?? [],
+		[groupsByRequest]
+	);
+	const toggleGroup = useCallback((requestId: string, groupId: string, selected: boolean) => {
+		setGroupsByRequest((prev) => {
+			const current = prev[requestId] ?? [];
+			const next = selected
+				? [...new Set([...current, groupId])]
+				: current.filter((id) => id !== groupId);
+			return { ...prev, [requestId]: next };
+		});
+	}, []);
+
+	function clearSelection(requestId: string) {
+		setRoles((prev) => {
+			if (!(requestId in prev)) return prev;
+			const next = { ...prev };
+			delete next[requestId];
+			return next;
+		});
+		setGroupsByRequest((prev) => {
+			if (!(requestId in prev)) return prev;
+			const next = { ...prev };
+			delete next[requestId];
+			return next;
+		});
+	}
+
+	async function approve(request: AccessRequestRow) {
+		const role = roleFor(request.id);
+		const groupIds = [...selectedGroupsFor(request.id)];
+		setBusy({ id: request.id, action: "approve" });
+		setError(null);
+		setNotice(null);
+		try {
+			const result = await apiFetch<{ role?: string }>(
+				`/api/workspaces/${slug}/access-requests/${request.id}/approve`,
+				{ method: "POST", workspaceSlug: slug, body: { role, groupIds } }
+			);
+			announceAccessRequestsChanged();
+			await refreshOwnerData();
+			clearSelection(request.id);
+			const approvedName = requestDisplayName(request);
+			const approvedRole = result?.role ?? role;
+			const noticeKey =
+				groupIds.length > 0
+					? "accessRequests.notice.approvedWithGroups"
+					: "accessRequests.notice.approved";
+			setNotice(
+				messageRef(noticeKey, {
+					name: approvedName,
+					role: approvedRole,
+					count: groupIds.length,
+				})
+			);
+		} catch (e) {
+			if (e instanceof ApiError && e.status === 409) {
+				announceAccessRequestsChanged();
+				await refreshOwnerData();
+				setNotice(messageRef("accessRequests.notice.alreadyHandled"));
+			} else {
+				setError(describeOwnerError(e));
+			}
+		} finally {
+			setBusy(null);
+		}
+	}
+
+	async function reject(request: AccessRequestRow) {
+		setBusy({ id: request.id, action: "reject" });
+		setError(null);
+		setNotice(null);
+		try {
+			await apiFetch(`/api/workspaces/${slug}/access-requests/${request.id}/reject`, {
+				method: "POST",
+				workspaceSlug: slug,
+				body: {},
+			});
+			announceAccessRequestsChanged();
+			await refreshOwnerData();
+			clearSelection(request.id);
+			setNotice(
+				messageRef("accessRequests.notice.rejected", { name: requestDisplayName(request) })
+			);
+		} catch (e) {
+			if (e instanceof ApiError && e.status === 409) {
+				announceAccessRequestsChanged();
+				await refreshOwnerData();
+				setNotice(messageRef("accessRequests.notice.alreadyHandled"));
+			} else {
+				setError(describeOwnerError(e));
+			}
+		} finally {
+			setBusy(null);
+		}
+	}
+
+	return {
+		busy,
+		error,
+		notice,
+		roleFor,
+		setRole,
+		selectedGroupsFor,
+		toggleGroup,
+		approve,
+		reject,
+	};
 }
 
 function useGroupActions(
@@ -1008,6 +1288,7 @@ interface GroupTabsProps {
 	tabs: TabId[];
 	activeTab: TabId;
 	tabRefs: { current: Partial<Record<TabId, HTMLButtonElement | null>> };
+	requestsCount?: number;
 	onTabKeyDown: (e: KeyboardEvent) => void;
 	onSelect: (id: TabId) => void;
 }
@@ -1033,9 +1314,19 @@ function GroupTabs(props: GroupTabsProps) {
 					aria-controls={`group-tabpanel-${id}`}
 					tabIndex={props.activeTab === id ? 0 : -1}
 					class={tabBtnClass(props.activeTab === id)}
+					aria-label={
+						id === "requests" && props.requestsCount
+							? t("settings.groups.tab.requestsPending", { count: props.requestsCount })
+							: undefined
+					}
 					onClick={() => props.onSelect(id)}
 				>
 					{tabLabel(id)}
+					{id === "requests" && props.requestsCount ? (
+						<Badge class="ml-1 badge-pill bg-accent text-on-accent" aria-hidden="true">
+							{props.requestsCount}
+						</Badge>
+					) : null}
 				</button>
 			))}
 		</div>
@@ -1088,14 +1379,17 @@ interface BodyProps {
 	selected: string | null;
 	setSelected: (id: string | null) => void;
 	actions: ReturnType<typeof useGroupActions>;
+	accessActions: ReturnType<typeof useAccessRequestActions>;
+	loadMoreAccessRequests: () => Promise<void>;
+	loadingMore: boolean;
 	refetch: () => Promise<void>;
 }
 
 function GroupManagerBody(props: BodyProps) {
 	const { data, setTab, focusTab } = props;
-	const { isAdmin } = data;
-	const tabs: TabId[] = isAdmin ? ["members", "groups"] : ["groups"];
-	const activeTab: TabId = isAdmin ? props.tab : "groups";
+	const { isAdmin, isOwner } = data;
+	const tabs: TabId[] = isAdmin ? ["members", "groups", "requests"] : ["groups"];
+	const activeTab: TabId = tabs.includes(props.tab) ? props.tab : "groups";
 
 	function onTabKeyDown(e: KeyboardEvent) {
 		const nextId = nextTabId(tabs, activeTab, e.key);
@@ -1126,11 +1420,13 @@ function GroupManagerBody(props: BodyProps) {
 		<div>
 			<RoleBanner role={data.role} isAdmin={isAdmin} />
 
+			{isAdmin && <div id="access-requests" />}
 			{tabs.length > 1 && (
 				<GroupTabs
 					tabs={tabs}
 					activeTab={activeTab}
 					tabRefs={props.tabRefs}
+					requestsCount={isAdmin ? data.accessRequests.length : undefined}
 					onTabKeyDown={onTabKeyDown}
 					onSelect={setTab}
 				/>
@@ -1155,6 +1451,28 @@ function GroupManagerBody(props: BodyProps) {
 				) : (
 					groupsSection
 				))}
+
+			{isAdmin && activeTab === "requests" && (
+				<div role="tabpanel" id="group-tabpanel-requests" aria-labelledby="group-tab-requests">
+					<AccessRequestsPanel
+						requests={data.accessRequests}
+						groups={data.groups}
+						selectedGroupsFor={props.accessActions.selectedGroupsFor}
+						onGroupToggle={props.accessActions.toggleGroup}
+						busy={props.accessActions.busy}
+						allowedRoles={isOwner ? ACCESS_REQUEST_ROLES : ACCESS_REQUEST_ADMIN_ROLES}
+						roleFor={props.accessActions.roleFor}
+						onRoleChange={props.accessActions.setRole}
+						onApprove={(request) => void props.accessActions.approve(request)}
+						onReject={(request) => void props.accessActions.reject(request)}
+						error={data.accessRequestsError ?? props.accessActions.error}
+						notice={props.accessActions.notice}
+						nextCursor={data.accessRequestsNextCursor}
+						onLoadMore={() => void props.loadMoreAccessRequests()}
+						loadingMore={props.loadingMore}
+					/>
+				</div>
+			)}
 		</div>
 	);
 }
@@ -1165,7 +1483,17 @@ function GroupManagerBody(props: BodyProps) {
 
 export default function GroupManager({ workspaceSlug }: Props) {
 	const slug = resolveWorkspaceSlug(workspaceSlug);
-	const { data, loading, error, setError, forbidden, refetch } = useGroupManagerData(slug);
+	const {
+		data,
+		loading,
+		error,
+		setError,
+		forbidden,
+		refetch,
+		refreshOwnerData,
+		loadMoreAccessRequests,
+		loadingMore,
+	} = useGroupManagerData(slug);
 	const [selected, setSelected] = useState<string | null>(null);
 	// Default admins to the Groups tab so the existing create/rename/grant flows
 	// (and their tests) stay reachable without an extra click; non-admins always
@@ -1175,6 +1503,28 @@ export default function GroupManager({ workspaceSlug }: Props) {
 	const actions = useGroupActions(slug, refetch, setError, (id) => {
 		if (selected === id) setSelected(null);
 	});
+	const accessActions = useAccessRequestActions(slug, refreshOwnerData);
+
+	useEffect(() => {
+		if (!data?.isAdmin) return;
+		const sync = () => {
+			if (window.location.hash === "#access-requests") setTab("requests");
+		};
+		sync();
+		window.addEventListener("hashchange", sync);
+		return () => window.removeEventListener("hashchange", sync);
+	}, [data?.isAdmin]);
+
+	function selectTab(id: TabId) {
+		setTab(id);
+		if (id !== "requests" && window.location.hash === "#access-requests") {
+			window.history.replaceState(
+				window.history.state,
+				"",
+				`${window.location.pathname}${window.location.search}`
+			);
+		}
+	}
 
 	return (
 		<GroupManagerGuard
@@ -1189,12 +1539,15 @@ export default function GroupManager({ workspaceSlug }: Props) {
 					slug={slug}
 					data={loadedData}
 					tab={tab}
-					setTab={setTab}
+					setTab={selectTab}
 					tabRefs={tabRefs}
 					focusTab={focusTab}
 					selected={selected}
 					setSelected={setSelected}
 					actions={actions}
+					accessActions={accessActions}
+					loadMoreAccessRequests={loadMoreAccessRequests}
+					loadingMore={loadingMore}
 					refetch={refetch}
 				/>
 			)}

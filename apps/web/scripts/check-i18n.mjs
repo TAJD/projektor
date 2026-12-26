@@ -82,6 +82,7 @@ function areaForFile(filePath) {
 		return "issues";
 	}
 	if (file.includes("/quick-capture/")) return "quickCapture";
+	if (/AccessRequests|RequestAccessPanel|WorkspaceHome/.test(file)) return "accessRequests";
 	if (/IssueDetail(?:Parts)?\.tsx$/.test(file)) return "issueDetail";
 	if (/IssueFeedbackSection|Feedback|feedback-format|NewSourceModal/.test(file)) return "feedback";
 	if (file.includes("WikiPage")) return "wiki";

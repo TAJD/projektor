@@ -4,6 +4,7 @@ import { type MessageKey, t } from '../i18n';
 import { localeBootstrapData } from '../i18n/locales';
 import { getBrandName } from '../utils/brand';
 import { AccountMenu } from '../islands/AccountMenu';
+import AccessRequestsNavIndicator from '../islands/AccessRequestsNavIndicator';
 import { AuditLogNavLink } from '../islands/AuditLogNavLink';
 import { GlossaryHelp } from '../islands/GlossaryHelp';
 import { OfflineBanner } from '../islands/OfflineBanner';
@@ -36,6 +37,7 @@ const resolvedDescription = effectiveDescriptionKey
   : (description ?? t('pages.meta.description', { brand: brandName }));
 const appVersion = pkg.version;
 const ogUrl = Astro.url.toString();
+const workspaceSlug = import.meta.env.PUBLIC_WORKSPACE_SLUG as string | undefined;
 const localeData = localeBootstrapData();
 const localeCodes = localeData.locales.map((locale) => locale.code);
 const localeDirs = Object.fromEntries(
@@ -230,7 +232,7 @@ const navItems: Array<{ href: string; labelKey: MessageKey; icon: NavIcon; gloss
         </div>
         <div class="app-topbar-end">
           <QuickCapture client:load workspaceSlug={import.meta.env.PUBLIC_WORKSPACE_SLUG} />
-          <AccountMenu client:load />
+          <AccountMenu client:load workspaceSlug={workspaceSlug} />
         </div>
       </header>
 
@@ -269,6 +271,9 @@ const navItems: Array<{ href: string; labelKey: MessageKey; icon: NavIcon; gloss
                   small island eagerly instead of leaving it hidden behind the
                   non-English unhydrated-island guard until an idle slot. */}
               {item.glossaryId && <GlossaryHelp client:load id={item.glossaryId} />}
+              {item.href === '/settings/groups' && (
+                <AccessRequestsNavIndicator client:idle workspaceSlug={workspaceSlug} />
+              )}
             </span>
           ))}
           <AuditLogNavLink

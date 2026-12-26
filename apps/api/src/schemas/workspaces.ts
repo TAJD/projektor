@@ -54,6 +54,74 @@ export const DeleteWorkspaceInput = z.object({
 	workspaceSlug: z.string().meta({ description: "Slug of the workspace to delete" }),
 });
 
+export const AccessRequestStatusEnum = z.enum(["pending", "approved", "rejected"]);
+
+export const RequestWorkspaceAccessSchema = z.object({
+	workspaceSlug: z
+		.string()
+		.min(2)
+		.max(50)
+		.regex(/^[a-z0-9-]+$/)
+		.meta({ description: "Slug of the workspace to request access to" }),
+	message: z
+		.string()
+		.trim()
+		.max(500)
+		.optional()
+		.meta({ description: "Optional note for the workspace owner" }),
+});
+
+export const GetMyAccessRequestSchema = z.object({
+	workspaceSlug: z
+		.string()
+		.min(2)
+		.max(50)
+		.regex(/^[a-z0-9-]+$/)
+		.meta({ description: "Slug of the workspace to read your own pending request for" }),
+});
+
+export const ListAccessRequestsSchema = z.object({
+	status: AccessRequestStatusEnum.default("pending").meta({
+		description: "Filter requests by status (defaults to pending)",
+	}),
+	cursor: z
+		.string()
+		.regex(/^\d+:[A-Za-z0-9-]+$/)
+		.optional()
+		.meta({
+			description:
+				"Pagination cursor: pass the previous page's `nextCursor` (REST) or `next` (MCP) unchanged",
+		}),
+	limit: z.coerce
+		.number()
+		.int()
+		.min(1)
+		.max(100)
+		.default(50)
+		.meta({ description: "Max requests to return (1–100, default 50)" }),
+});
+
+export const ApproveAccessRequestSchema = z.object({
+	id: z.string().min(1).meta({ description: "ID of the pending access request to approve" }),
+	role: RoleEnum.default("member").meta({
+		description: "Workspace role to assign when approving the request",
+	}),
+	groupIds: z.array(z.string().min(1)).max(200).optional().meta({
+		description:
+			"Optional group IDs in this workspace to add the approved user to. Pass none to let the person join the workspace without any group access.",
+	}),
+});
+
+export const RejectAccessRequestSchema = z.object({
+	id: z.string().min(1).meta({ description: "ID of the pending access request to reject" }),
+});
+
+export const GetAccessRequestCountSchema = z.object({
+	status: AccessRequestStatusEnum.default("pending").meta({
+		description: "Count requests with this status (defaults to pending)",
+	}),
+});
+
 const HexColor = z.string().regex(/^#[0-9a-fA-F]{6}$/);
 
 export const UpdateWorkspaceBrandSchema = z

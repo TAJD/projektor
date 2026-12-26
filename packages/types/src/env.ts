@@ -14,6 +14,10 @@ export interface Env {
 	CF_ACCESS_TEAM_DOMAIN: string;
 	CF_ACCESS_AUDIENCE: string;
 	DEV_USER_EMAIL?: string;
+	// Test-only extension of the dev bypass (development only): when truthy
+	// ("1", "true", "yes") a request may name its dev-bypass identity in the
+	// X-Dev-User-Email header. Ignored in production and when unset.
+	DEV_USER_EMAIL_HEADER?: string;
 	// Set this secret to enable /bootstrap in development; if unset the endpoint is disabled.
 	BOOTSTRAP_SECRET?: string;
 	// Login provisioning (see services/provisioning.ts). Runs on every Cloudflare Access

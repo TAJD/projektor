@@ -82,6 +82,7 @@ plain array.
 | `list_wiki_changes` | `cursor` (in place of `since`); `next` is absent when there were no changes |
 | `list_comments` | `cursor` (the next offset); `total` is included; `latest:N` for the newest N |
 | `list_messages` | `cursor` (a `createdAt:id` cursor); `order`, `since` and `limit` also apply |
+| `list_access_requests` | `cursor` (a `created_at:id` cursor); `limit` defaults to 50 and caps at 100 |
 | `list_project_activity`, `search_issues` | `{items}` only; use `limit`/`since` |
 | `wiki_tree` | `{items}` only, never cut |
 

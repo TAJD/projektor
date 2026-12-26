@@ -147,6 +147,8 @@ export const settings = {
 		"Only owners and admins manage groups. Below are the groups that grant you access.",
 	"settings.groups.tab.groups": "Groups",
 	"settings.groups.tab.members": "Members",
+	"settings.groups.tab.requests": "Access requests",
+	"settings.groups.tab.requestsPending": "Access requests, {count} pending",
 	"settings.groups.tablist": "Groups",
 	"settings.groups.yourGroups": "Your groups",
 	"settings.limits.daysError": "Enter a whole number of days from 1 to {max}",

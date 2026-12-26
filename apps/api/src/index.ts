@@ -64,7 +64,11 @@ import { taskTypesRouter } from "./routes/task-types";
 import { toolUsageRouter } from "./routes/tool-usage";
 import { wikiRouter } from "./routes/wiki";
 import { workflowRouter } from "./routes/workflow";
-import { workspaceRootRouter, workspacesRouter } from "./routes/workspaces";
+import {
+	workspaceAccessRequestRouter,
+	workspaceRootRouter,
+	workspacesRouter,
+} from "./routes/workspaces";
 import { ProjectOrderBySchema } from "./schemas/projects";
 import {
 	memberActivityStatement,
@@ -274,6 +278,10 @@ app.route("/auth", authRouter);
 // Workspace list + create — auth only, no workspace context
 app.use("/api/workspaces", authMiddleware);
 app.route("/api/workspaces", workspaceRootRouter);
+
+// Explicit workspace access requests — auth only, requester is not yet a member
+app.use("/api/access-requests/*", authMiddleware);
+app.route("/api/access-requests", workspaceAccessRequestRouter);
 
 // All remaining /api/* and /mcp/* routes need auth + workspace context.
 // PROJ-856: register each prefix ONCE, as `/x/*`. Hono's `/x/*` also matches the bare

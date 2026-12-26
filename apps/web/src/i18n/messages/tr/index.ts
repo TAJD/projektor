@@ -1,4 +1,5 @@
 import type { MessageKey } from "../en";
+import { accessRequests } from "./accessRequests";
 import { account } from "./account";
 import { auditLog } from "./auditLog";
 import { common } from "./common";
@@ -26,6 +27,7 @@ export const tr = {
 	...common,
 	...shell,
 	...account,
+	...accessRequests,
 	...auditLog,
 	...pages,
 	...help,
@@ -46,6 +48,7 @@ export const trAreas = {
 	common,
 	shell,
 	account,
+	accessRequests,
 	auditLog,
 	pages,
 	help,

@@ -79,6 +79,33 @@ export async function listWorkspaces(db: D1Database, userId: string, onlyWorkspa
 	}));
 }
 
+/**
+ * Resolve a workspace by slug together with the caller's role, or null when the
+ * workspace does not exist. A missing membership is a row with a null role, so
+ * callers can tell a non-member apart from an unknown/non-effective workspace.
+ */
+export async function getWorkspaceMembership(db: D1Database, userId: string, slug: string) {
+	const orm = drizzle(db, { schema });
+	const row = await orm
+		.select({
+			id: schema.workspaces.id,
+			name: schema.workspaces.name,
+			slug: schema.workspaces.slug,
+			role: schema.workspaceMembers.role,
+		})
+		.from(schema.workspaces)
+		.leftJoin(
+			schema.workspaceMembers,
+			and(
+				eq(schema.workspaceMembers.workspaceId, schema.workspaces.id),
+				eq(schema.workspaceMembers.userId, userId)
+			)
+		)
+		.where(eq(schema.workspaces.slug, slug))
+		.get();
+	return row ?? null;
+}
+
 // Not inside createWorkspace: provisioning calls that for the first login, before any membership.
 export async function requireMayCreateWorkspace(ctx: ServiceCtx) {
 	if (ctx.config?.deploymentAdmin) return;
@@ -234,6 +261,7 @@ export async function inviteMember(ctx: ServiceCtx, input: unknown) {
 	}
 
 	// PROJ-1226: group rows left by an earlier removal must not restore access.
+	// Resolve any pending access request for this user in the same workspace.
 	await ctx.db.batch([
 		deleteGroupRowsOfNonMember(ctx.db, ctx.workspaceId, user.id),
 		deleteDirectGrantsOfNonMember(ctx.db, ctx.workspaceId, user.id),
@@ -242,6 +270,13 @@ export async function inviteMember(ctx: ServiceCtx, input: unknown) {
 				"INSERT INTO workspace_members (workspace_id, user_id, role, joined_at) VALUES (?, ?, ?, ?)"
 			)
 			.bind(ctx.workspaceId, user.id, newRole, now),
+		ctx.db
+			.prepare(
+				`UPDATE workspace_access_requests
+				 SET status = 'approved', reviewed_by = ?1, reviewed_at = ?2, assigned_role = ?3
+				 WHERE workspace_id = ?4 AND user_id = ?5 AND status = 'pending'`
+			)
+			.bind(ctx.userId, now, newRole, ctx.workspaceId, user.id),
 		memberActivityStatement(ctx.db, await actorOf(ctx), {
 			workspaceId: ctx.workspaceId,
 			userId: user.id,
@@ -294,13 +329,19 @@ export function deleteGroupRowsOfNonMember(db: D1Database, workspaceId: string, 
 
 // Direct project grants end with workspace membership, like group rows (PROJ-1226),
 // so a removed member cannot regain project access on re-invite.
-export function deleteDirectGrantsOfNonMember(db: D1Database, workspaceId: string, userId: string) {
+export function deleteDirectGrantsOfNonMember(
+	db: D1Database,
+	workspaceId: string,
+	userId: string,
+	options?: Readonly<{ gateOnChanges?: boolean }>
+) {
 	return db
 		.prepare(
 			`DELETE FROM project_access_grants
 			 WHERE user_id = ?1
 			   AND project_id IN (SELECT id FROM projects WHERE workspace_id = ?2)
-			   AND NOT EXISTS (SELECT 1 FROM workspace_members WHERE workspace_id = ?2 AND user_id = ?1)`
+			   AND NOT EXISTS (SELECT 1 FROM workspace_members WHERE workspace_id = ?2 AND user_id = ?1)
+			   ${options?.gateOnChanges ? "AND changes() > 0" : ""}`
 		)
 		.bind(userId, workspaceId);
 }
@@ -617,6 +658,7 @@ const WORKSPACE_CLEANUP_SQL: readonly string[] = [
 	"DELETE FROM enabled_plugins WHERE workspace_id = ?1",
 	"DELETE FROM activity WHERE workspace_id = ?1",
 	"DELETE FROM api_tokens WHERE workspace_id = ?1",
+	"DELETE FROM workspace_access_requests WHERE workspace_id = ?1",
 	"DELETE FROM provisioning_removals WHERE workspace_id = ?1",
 	"DELETE FROM rank_rebalances WHERE workspace_id = ?1",
 	"DELETE FROM workspace_members WHERE workspace_id = ?1",

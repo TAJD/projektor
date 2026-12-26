@@ -16,6 +16,137 @@
 		}
 	],
 	"paths": {
+		"/api/access-requests": {
+			"post": {
+				"operationId": "request_workspace_access",
+				"tags": [
+					"workspaces"
+				],
+				"summary": "Submit an explicit access request for a workspace by slug",
+				"description": "Submit an explicit access request for a workspace by slug. Does not grant membership. Users who do not yet belong to any workspace must use REST (POST /api/access-requests), because MCP endpoints (/mcp/:workspaceId) require membership in that endpoint's workspace; an existing workspace member using a user-scoped credential can also call this tool over MCP to request access to another workspace. Refused for anonymous visitors, workspace-confined credentials, existing members, duplicate pending requests, or a request made within 24 hours of the latest rejection for this workspace (the refusal carries retryAt/retryAfterSeconds).",
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"workspaceSlug": {
+										"type": "string",
+										"minLength": 2,
+										"maxLength": 50,
+										"pattern": "^[a-z0-9-]+$",
+										"description": "Slug of the workspace to request access to"
+									},
+									"message": {
+										"description": "Optional note for the workspace owner",
+										"type": "string",
+										"maxLength": 500
+									}
+								},
+								"required": [
+									"workspaceSlug"
+								]
+							}
+						}
+					}
+				},
+				"responses": {
+					"201": {
+						"description": "OK",
+						"content": {
+							"application/json": {
+								"schema": {}
+							}
+						}
+					},
+					"400": {
+						"$ref": "#/components/responses/Error"
+					},
+					"401": {
+						"$ref": "#/components/responses/Error"
+					},
+					"403": {
+						"$ref": "#/components/responses/Error"
+					},
+					"404": {
+						"$ref": "#/components/responses/Error"
+					},
+					"409": {
+						"$ref": "#/components/responses/Error"
+					}
+				},
+				"x-tier": "write",
+				"x-keywords": [
+					"workspace",
+					"organisation",
+					"tenant",
+					"member",
+					"invite",
+					"team",
+					"brand"
+				]
+			}
+		},
+		"/api/access-requests/mine": {
+			"get": {
+				"operationId": "get_my_access_request",
+				"tags": [
+					"workspaces"
+				],
+				"summary": "Read the caller's own pending access request for a workspace",
+				"description": "Read the caller's own pending access request for a workspace. Returns {request: null} when none exists. Never returns another user's request and needs no membership in the target workspace. Users who do not yet belong to any workspace must use REST (GET /api/access-requests/mine?workspaceSlug=...), because MCP endpoints (/mcp/:workspaceId) require membership in that endpoint's workspace. A token or connected app confined to one workspace is refused, matching request_workspace_access. An invalid slug is a validation error; an unknown workspace is a 404.",
+				"parameters": [
+					{
+						"name": "workspaceSlug",
+						"in": "query",
+						"required": true,
+						"description": "Slug of the workspace to read your own pending request for",
+						"schema": {
+							"type": "string",
+							"minLength": 2,
+							"maxLength": 50,
+							"pattern": "^[a-z0-9-]+$"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "OK",
+						"content": {
+							"application/json": {
+								"schema": {}
+							}
+						}
+					},
+					"400": {
+						"$ref": "#/components/responses/Error"
+					},
+					"401": {
+						"$ref": "#/components/responses/Error"
+					},
+					"403": {
+						"$ref": "#/components/responses/Error"
+					},
+					"404": {
+						"$ref": "#/components/responses/Error"
+					},
+					"409": {
+						"$ref": "#/components/responses/Error"
+					}
+				},
+				"x-tier": "read",
+				"x-keywords": [
+					"workspace",
+					"organisation",
+					"tenant",
+					"member",
+					"invite",
+					"team",
+					"brand"
+				]
+			}
+		},
 		"/api/admin/resource-limits": {
 			"get": {
 				"operationId": "get_resource_limits",
@@ -10501,6 +10632,345 @@
 					}
 				},
 				"x-tier": "write",
+				"x-keywords": [
+					"workspace",
+					"organisation",
+					"tenant",
+					"member",
+					"invite",
+					"team",
+					"brand"
+				]
+			}
+		},
+		"/api/workspaces/{slug}/access-requests": {
+			"get": {
+				"operationId": "list_access_requests",
+				"tags": [
+					"workspaces"
+				],
+				"summary": "List access requests for the current workspace (defaults to pending), oldest first and paged with limit/cursor (default 50, max 100)",
+				"description": "List access requests for the current workspace (defaults to pending), oldest first and paged with limit/cursor (default 50, max 100). Each row includes previouslyRemovedAt when an owner removed the requester from this workspace before. Owners and admins only; never exposes users who have not requested access to this workspace. Returns {items, nextCursor} on REST and {items, next} over MCP.",
+				"parameters": [
+					{
+						"name": "slug",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					},
+					{
+						"name": "status",
+						"in": "query",
+						"required": false,
+						"description": "Filter requests by status (defaults to pending)",
+						"schema": {
+							"default": "pending",
+							"type": "string",
+							"enum": [
+								"pending",
+								"approved",
+								"rejected"
+							]
+						}
+					},
+					{
+						"name": "cursor",
+						"in": "query",
+						"required": false,
+						"description": "Pagination cursor: pass the previous page's `nextCursor` (REST) or `next` (MCP) unchanged",
+						"schema": {
+							"type": "string",
+							"pattern": "^\\d+:[A-Za-z0-9-]+$"
+						}
+					},
+					{
+						"name": "limit",
+						"in": "query",
+						"required": false,
+						"description": "Max requests to return (1–100, default 50)",
+						"schema": {
+							"default": 50,
+							"type": "integer",
+							"minimum": 1,
+							"maximum": 100
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "OK",
+						"content": {
+							"application/json": {
+								"schema": {}
+							}
+						}
+					},
+					"400": {
+						"$ref": "#/components/responses/Error"
+					},
+					"401": {
+						"$ref": "#/components/responses/Error"
+					},
+					"403": {
+						"$ref": "#/components/responses/Error"
+					},
+					"404": {
+						"$ref": "#/components/responses/Error"
+					},
+					"409": {
+						"$ref": "#/components/responses/Error"
+					}
+				},
+				"x-tier": "read",
+				"x-min-role": "admin",
+				"x-keywords": [
+					"workspace",
+					"organisation",
+					"tenant",
+					"member",
+					"invite",
+					"team",
+					"brand"
+				]
+			}
+		},
+		"/api/workspaces/{slug}/access-requests/count": {
+			"get": {
+				"operationId": "get_access_request_count",
+				"tags": [
+					"workspaces"
+				],
+				"summary": "Count access requests for the current workspace (defaults to pending) without returning the rows",
+				"description": "Count access requests for the current workspace (defaults to pending) without returning the rows. Owners and admins only. Returns {count}.",
+				"parameters": [
+					{
+						"name": "slug",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					},
+					{
+						"name": "status",
+						"in": "query",
+						"required": false,
+						"description": "Count requests with this status (defaults to pending)",
+						"schema": {
+							"default": "pending",
+							"type": "string",
+							"enum": [
+								"pending",
+								"approved",
+								"rejected"
+							]
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "OK",
+						"content": {
+							"application/json": {
+								"schema": {}
+							}
+						}
+					},
+					"400": {
+						"$ref": "#/components/responses/Error"
+					},
+					"401": {
+						"$ref": "#/components/responses/Error"
+					},
+					"403": {
+						"$ref": "#/components/responses/Error"
+					},
+					"404": {
+						"$ref": "#/components/responses/Error"
+					},
+					"409": {
+						"$ref": "#/components/responses/Error"
+					}
+				},
+				"x-tier": "read",
+				"x-min-role": "admin",
+				"x-keywords": [
+					"workspace",
+					"organisation",
+					"tenant",
+					"member",
+					"invite",
+					"team",
+					"brand"
+				]
+			}
+		},
+		"/api/workspaces/{slug}/access-requests/{id}/approve": {
+			"post": {
+				"operationId": "approve_access_request",
+				"tags": [
+					"workspaces"
+				],
+				"summary": "Approve a pending access request for the current workspace and add the requester as a member with the chosen role and optional groupIds (gr…",
+				"description": "Approve a pending access request for the current workspace and add the requester as a member with the chosen role and optional groupIds (groups in this workspace; none is allowed, and a member with no group or direct grant sees no projects). Owners and admins can approve; admins may only assign member or viewer. Clears stale direct project grants before the membership insert, plus stale group rows and the removal tombstone. Writes the approval as a member join in the audit log, recording the assigned role, selected groups, request provenance and any prior removal of the requester.",
+				"parameters": [
+					{
+						"name": "slug",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					},
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"description": "ID of the pending access request to approve",
+						"schema": {
+							"type": "string",
+							"minLength": 1
+						}
+					}
+				],
+				"requestBody": {
+					"required": false,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"role": {
+										"default": "member",
+										"description": "Workspace role to assign when approving the request",
+										"type": "string",
+										"enum": [
+											"owner",
+											"admin",
+											"member",
+											"viewer"
+										]
+									},
+									"groupIds": {
+										"description": "Optional group IDs in this workspace to add the approved user to. Pass none to let the person join the workspace without any group access.",
+										"maxItems": 200,
+										"type": "array",
+										"items": {
+											"type": "string",
+											"minLength": 1
+										}
+									}
+								}
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "OK",
+						"content": {
+							"application/json": {
+								"schema": {}
+							}
+						}
+					},
+					"400": {
+						"$ref": "#/components/responses/Error"
+					},
+					"401": {
+						"$ref": "#/components/responses/Error"
+					},
+					"403": {
+						"$ref": "#/components/responses/Error"
+					},
+					"404": {
+						"$ref": "#/components/responses/Error"
+					},
+					"409": {
+						"$ref": "#/components/responses/Error"
+					}
+				},
+				"x-tier": "write",
+				"x-min-role": "admin",
+				"x-keywords": [
+					"workspace",
+					"organisation",
+					"tenant",
+					"member",
+					"invite",
+					"team",
+					"brand"
+				]
+			}
+		},
+		"/api/workspaces/{slug}/access-requests/{id}/reject": {
+			"post": {
+				"operationId": "reject_access_request",
+				"tags": [
+					"workspaces"
+				],
+				"summary": "Reject a pending access request for the current workspace without granting membership",
+				"description": "Reject a pending access request for the current workspace without granting membership. The requester must wait 24 hours after a rejection before requesting this workspace again. Owners and admins only.",
+				"parameters": [
+					{
+						"name": "slug",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					},
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"description": "ID of the pending access request to reject",
+						"schema": {
+							"type": "string",
+							"minLength": 1
+						}
+					}
+				],
+				"requestBody": {
+					"required": false,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {}
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "OK",
+						"content": {
+							"application/json": {
+								"schema": {}
+							}
+						}
+					},
+					"400": {
+						"$ref": "#/components/responses/Error"
+					},
+					"401": {
+						"$ref": "#/components/responses/Error"
+					},
+					"403": {
+						"$ref": "#/components/responses/Error"
+					},
+					"404": {
+						"$ref": "#/components/responses/Error"
+					},
+					"409": {
+						"$ref": "#/components/responses/Error"
+					}
+				},
+				"x-tier": "write",
+				"x-min-role": "admin",
 				"x-keywords": [
 					"workspace",
 					"organisation",

@@ -31,4 +31,6 @@ wrangler dev --port "$PORT" --ip 127.0.0.1 \
 	--var ENVIRONMENT:development \
 	--var DEV_USER_EMAIL:dev@projektor.dev \
 	--var BOOTSTRAP_SECRET:e2e \
+	--var DEV_USER_EMAIL_HEADER:1 \
+	--var AUTO_JOIN_ROLE:none \
 	--var RATE_LIMIT_AUTH_MAX:10000
