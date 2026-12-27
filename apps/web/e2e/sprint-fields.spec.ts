@@ -82,6 +82,8 @@ test("defines a sprint field, switches sprints by it on the board, and narrows t
 
 	await choose(page, field, red);
 	await expect(combobox(page, "Sprint")).toContainText(sprints[0]);
+	// The board draws the sprint before it adds the history entry that Back needs.
+	await expect(page).toHaveURL(/field\.[^=]+=Red\b/);
 	await page.goBack();
 	await expect(combobox(page, "Sprint")).toContainText(sprints[1]);
 	await expect(combobox(page, field)).toContainText(blue);
