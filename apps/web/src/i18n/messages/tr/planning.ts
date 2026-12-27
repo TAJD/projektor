@@ -205,8 +205,6 @@ export const planning = {
 	"planning.sprints.completedIssues": "Tamamlanan işler",
 	"planning.sprints.copyLinkLabel": "{sprint} sprint'ine bağlantıyı kopyala",
 	"planning.sprints.count": "{count, plural, one {# sprint} other {# sprint}}",
-	"planning.sprints.create.activeWarning":
-		"Zaten etkin bir sprint var. Aynı anda yalnızca bir sprint etkin olabilir — sunucu ikinci bir sprint'i etkinleştirmeyi reddeder.",
 	"planning.sprints.create.creating": "Oluşturuluyor…",
 	"planning.sprints.create.submit": "Sprint oluştur",
 	"planning.sprints.dateRangeTo": "ile",
