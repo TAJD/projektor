@@ -156,7 +156,7 @@ export async function getSharedIssue(
 			`SELECT cfd.key, cfd.label, cfd.type, cfv.value
        FROM custom_field_values cfv
        JOIN custom_field_definitions cfd ON cfd.id = cfv.field_id
-       WHERE cfv.issue_id = ? AND cfd.is_internal = 0`
+       WHERE cfv.issue_id = ? AND cfd.is_internal = 0 AND cfd.applies_to = 'issue'`
 		)
 		.bind(live.issueId)
 		.all<{ key: string; label: string; type: string; value: string }>();

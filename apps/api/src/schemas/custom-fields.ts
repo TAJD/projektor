@@ -2,6 +2,8 @@ import { z } from "zod";
 
 const CustomFieldTypeEnum = z.enum(["text", "number", "select", "date", "user"]);
 
+export const AppliesToEnum = z.enum(["issue", "sprint"]);
+
 const OptionsSchema = z.array(z.string().min(1).max(100)).max(100);
 
 export const CreateCustomFieldDefSchema = z.object({
@@ -19,6 +21,9 @@ export const CreateCustomFieldDefSchema = z.object({
 	options: OptionsSchema.optional().meta({
 		description: "Allowed options (required for select type)",
 	}),
+	appliesTo: AppliesToEnum.optional().meta({
+		description: "What the field is on: issue (default) or sprint. Can't be changed later",
+	}),
 	projectId: z
 		.string()
 		.uuid()
@@ -29,7 +34,16 @@ export const CreateCustomFieldDefSchema = z.object({
 
 export const UpdateCustomFieldDefFields = z.object({
 	label: z.string().min(1).max(100).optional(),
-	options: OptionsSchema.nullable().optional(),
+	options: OptionsSchema.nullable()
+		.optional()
+		.meta({ description: "Replaces the options. One that sprints use can't be removed" }),
+	renameOption: z
+		.object({ from: z.string().min(1).max(100), to: z.string().min(1).max(100) })
+		.optional()
+		.meta({
+			description:
+				"Rename one option of a select field, in the definition and every value. Not with options",
+		}),
 });
 
 export const UpdateCustomFieldDefSchema = UpdateCustomFieldDefFields.refine(

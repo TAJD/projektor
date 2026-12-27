@@ -73,7 +73,8 @@ export const sprintOperations = [
 		path: "/api/sprints/:id",
 		tier: "write",
 		minRole: "viewer",
-		summary: "Update sprint fields — name, goal, status, start/end dates",
+		summary:
+			"Update sprint fields — name, goal, status, start/end dates. Also sets custom field values.",
 		input: UpdateSprintFields.extend({ id: z.string().min(1) }),
 		run: (ctx, { id, ...fields }) => updateSprint(ctx, id, fields),
 	}),

@@ -488,6 +488,8 @@ const PROJECT_CLEANUP_SQL: readonly string[] = [
 	`DELETE FROM issue_links WHERE source_issue_id IN (${ISSUES_OF_PROJECT}) OR target_issue_id IN (${ISSUES_OF_PROJECT})`,
 	`DELETE FROM custom_field_values WHERE issue_id IN (${ISSUES_OF_PROJECT})
 	   OR field_id IN (SELECT id FROM custom_field_definitions WHERE project_id = ?1 AND workspace_id = ?2)`,
+	`DELETE FROM sprint_field_values WHERE sprint_id IN (SELECT id FROM sprints WHERE project_id = ?1 AND workspace_id = ?2)
+	   OR field_id IN (SELECT id FROM custom_field_definitions WHERE project_id = ?1 AND workspace_id = ?2)`,
 	`DELETE FROM issue_file_claims WHERE issue_id IN (${ISSUES_OF_PROJECT})`,
 	`DELETE FROM issue_leases WHERE issue_id IN (${ISSUES_OF_PROJECT})`,
 	`DELETE FROM claim_conflicts WHERE rejected_issue_id IN (${ISSUES_OF_PROJECT}) OR holding_issue_id IN (${ISSUES_OF_PROJECT})`,

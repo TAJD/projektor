@@ -605,6 +605,7 @@ const WORKSPACE_CLEANUP_SQL: readonly string[] = [
 	"DELETE FROM issue_links WHERE workspace_id = ?1",
 	"DELETE FROM agent_sessions WHERE workspace_id = ?1",
 	"DELETE FROM custom_field_values WHERE field_id IN (SELECT id FROM custom_field_definitions WHERE workspace_id = ?1)",
+	"DELETE FROM sprint_field_values WHERE field_id IN (SELECT id FROM custom_field_definitions WHERE workspace_id = ?1)",
 	"DELETE FROM custom_field_definitions WHERE workspace_id = ?1",
 	"DELETE FROM feedback WHERE workspace_id = ?1",
 	"DELETE FROM feedback_sources WHERE workspace_id = ?1",

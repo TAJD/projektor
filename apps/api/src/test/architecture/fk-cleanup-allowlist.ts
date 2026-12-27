@@ -79,6 +79,16 @@ export const FK_CLEANUP_ALLOWLIST: Record<string, FkCleanupEntry> = {
 	"custom_field_values -> issues (CASCADE)": {
 		cleanedBy: ["services/issues.ts#deleteIssue", "services/projects.ts#PROJECT_CLEANUP_SQL"],
 	},
+	"sprint_field_values -> custom_field_definitions (CASCADE)": {
+		cleanedBy: [
+			"services/custom-fields.ts#deleteCustomFieldDef",
+			"services/projects.ts#PROJECT_CLEANUP_SQL",
+			"services/workspaces.ts#WORKSPACE_CLEANUP_SQL",
+		],
+	},
+	"sprint_field_values -> sprints (CASCADE)": {
+		cleanedBy: ["services/sprints.ts#deleteSprint", "services/projects.ts#PROJECT_CLEANUP_SQL"],
+	},
 	"enabled_plugins -> workspaces (CASCADE)": {
 		cleanedBy: ["services/workspaces.ts#WORKSPACE_CLEANUP_SQL"],
 	},

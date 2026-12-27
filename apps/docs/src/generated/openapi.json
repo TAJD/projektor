@@ -809,8 +809,8 @@
 				"tags": [
 					"custom-fields"
 				],
-				"summary": "List all custom field definitions for the workspace",
-				"description": "List all custom field definitions for the workspace",
+				"summary": "List custom field definitions",
+				"description": "List custom field definitions. Issue fields unless appliesTo is sprint, when each also carries sprintCount (sprints with a value).",
 				"parameters": [
 					{
 						"$ref": "#/components/parameters/WorkspaceSlug"
@@ -824,6 +824,19 @@
 							"type": [
 								"string",
 								"null"
+							]
+						}
+					},
+					{
+						"name": "appliesTo",
+						"in": "query",
+						"required": false,
+						"description": "Which fields to list: issue (default) or sprint",
+						"schema": {
+							"type": "string",
+							"enum": [
+								"issue",
+								"sprint"
 							]
 						}
 					}
@@ -868,8 +881,8 @@
 				"tags": [
 					"custom-fields"
 				],
-				"summary": "Create a new custom field definition (owner/admin only)",
-				"description": "Create a new custom field definition (owner/admin only)",
+				"summary": "Create a custom field definition (owner/admin only)",
+				"description": "Create a custom field definition (owner/admin only)",
 				"parameters": [
 					{
 						"$ref": "#/components/parameters/WorkspaceSlug"
@@ -915,6 +928,14 @@
 											"minLength": 1,
 											"maxLength": 100
 										}
+									},
+									"appliesTo": {
+										"description": "What the field is on: issue (default) or sprint. Can't be changed later",
+										"type": "string",
+										"enum": [
+											"issue",
+											"sprint"
+										]
 									},
 									"projectId": {
 										"description": "Scope to a specific project (null = workspace-wide)",
@@ -977,8 +998,8 @@
 				"tags": [
 					"custom-fields"
 				],
-				"summary": "Update a custom field definition label or options (owner/admin only)",
-				"description": "Update a custom field definition label or options (owner/admin only)",
+				"summary": "Update a custom field's label or options (owner/admin only)",
+				"description": "Update a custom field's label or options (owner/admin only). renameOption renames one option and its values; an option that sprints use can't be removed.",
 				"parameters": [
 					{
 						"name": "id",
@@ -1006,6 +1027,7 @@
 										"maxLength": 100
 									},
 									"options": {
+										"description": "Replaces the options. One that sprints use can't be removed",
 										"maxItems": 100,
 										"type": [
 											"array",
@@ -1016,6 +1038,26 @@
 											"minLength": 1,
 											"maxLength": 100
 										}
+									},
+									"renameOption": {
+										"description": "Rename one option of a select field, in the definition and every value. Not with options",
+										"type": "object",
+										"properties": {
+											"from": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 100
+											},
+											"to": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 100
+											}
+										},
+										"required": [
+											"from",
+											"to"
+										]
 									}
 								}
 							}
@@ -1063,8 +1105,8 @@
 				"tags": [
 					"custom-fields"
 				],
-				"summary": "Delete a custom field definition (owner/admin only)",
-				"description": "Delete a custom field definition (owner/admin only). Fails if any issues have values for this field.",
+				"summary": "Delete a custom field (owner/admin only)",
+				"description": "Delete a custom field (owner/admin only). An issue field with values is refused; a sprint field's values are deleted with it and counted in removedValues.",
 				"parameters": [
 					{
 						"name": "id",
@@ -6789,6 +6831,36 @@
 						"$ref": "#/components/parameters/WorkspaceSlug"
 					},
 					{
+						"name": "customFields",
+						"in": "query",
+						"required": false,
+						"description": "Only sprints matching every given value, e.g. {\"region\":\"EU\"}. Over REST pass the object as JSON",
+						"schema": {
+							"anyOf": [
+								{
+									"type": "object",
+									"propertyNames": {
+										"type": "string"
+									},
+									"additionalProperties": {
+										"anyOf": [
+											{
+												"type": "string",
+												"minLength": 1
+											},
+											{
+												"type": "number"
+											}
+										]
+									}
+								},
+								{
+									"type": "string"
+								}
+							]
+						}
+					},
+					{
 						"name": "projectId",
 						"in": "query",
 						"required": false,
@@ -6874,6 +6946,14 @@
 									"endDate": {
 										"description": "Unix timestamp for sprint end; may not be before startDate",
 										"type": "integer"
+									},
+									"customFields": {
+										"description": "Sprint custom field values keyed by field key; null clears one (see list_custom_field_defs with appliesTo:\"sprint\")",
+										"type": "object",
+										"propertyNames": {
+											"type": "string"
+										},
+										"additionalProperties": {}
 									}
 								},
 								"required": [
@@ -6983,7 +7063,7 @@
 					"sprints"
 				],
 				"summary": "Update sprint fields",
-				"description": "Update sprint fields — name, goal, status, start/end dates",
+				"description": "Update sprint fields — name, goal, status, start/end dates. Also sets custom field values.",
 				"parameters": [
 					{
 						"name": "id",
@@ -7037,6 +7117,14 @@
 											"integer",
 											"null"
 										]
+									},
+									"customFields": {
+										"description": "Sprint custom field values keyed by field key; null clears one (see list_custom_field_defs with appliesTo:\"sprint\")",
+										"type": "object",
+										"propertyNames": {
+											"type": "string"
+										},
+										"additionalProperties": {}
 									}
 								}
 							}

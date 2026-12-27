@@ -16,7 +16,36 @@ const END_DATE_META = { description: "Unix timestamp for sprint end; may not be 
 
 const SprintStatusEnum = z.enum(["planned", "active", "completed"]);
 
+const FieldFilterRecord = z
+	.record(z.string(), z.union([z.string().min(1), z.number()]).transform(String))
+	.refine((v) => Object.keys(v).length <= 10, "At most 10 field filters");
+
+// An object over MCP; a query string carries it as a JSON object.
+const FieldFilterSchema = z.union([
+	FieldFilterRecord,
+	z
+		.string()
+		.transform((v, ctx) => {
+			try {
+				return JSON.parse(v) as unknown;
+			} catch {
+				ctx.addIssue({ code: "custom", message: "Must be a JSON object" });
+				return z.NEVER;
+			}
+		})
+		.pipe(FieldFilterRecord),
+]);
+
+const CustomFieldValues = z.record(z.string(), z.unknown()).optional().meta({
+	description:
+		'Sprint custom field values keyed by field key; null clears one (see list_custom_field_defs with appliesTo:"sprint")',
+});
+
 export const ListSprintsSchema = z.object({
+	customFields: FieldFilterSchema.optional().meta({
+		description:
+			'Only sprints matching every given value, e.g. {"region":"EU"}. Over REST pass the object as JSON',
+	}),
 	projectId: z.string().uuid().optional().meta({
 		description:
 			"Project UUID. Omit for a workspace-wide list across every project visible to the caller.",
@@ -29,6 +58,7 @@ export const CreateSprintSchema = z.object({
 	goal: z.string().max(2000).optional().meta({ description: "Sprint goal description" }),
 	startDate: z.number().int().optional().meta({ description: "Unix timestamp for sprint start" }),
 	endDate: z.number().int().optional().meta(END_DATE_META),
+	customFields: CustomFieldValues,
 });
 
 export const UpdateSprintFields = z.object({
@@ -37,6 +67,7 @@ export const UpdateSprintFields = z.object({
 	status: SprintStatusEnum.optional(),
 	startDate: z.number().int().nullable().optional(),
 	endDate: z.number().int().nullable().optional().meta(END_DATE_META),
+	customFields: CustomFieldValues,
 });
 
 export const UpdateSprintSchema = UpdateSprintFields.refine((obj) => Object.keys(obj).length > 0, {
