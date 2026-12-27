@@ -1,8 +1,8 @@
 import { drizzle, schema } from "@projektor/db";
-import { and, asc, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, asc, count, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { IdSchema } from "../schemas/common";
 import { CreateCustomFieldDefSchema, UpdateCustomFieldDefSchema } from "../schemas/custom-fields";
-import { visibleProjectFilter } from "./access";
+import { visibleProjectFilter, visibleProjectPredicate } from "./access";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "./errors";
 import { inChunks } from "./sql";
 import type { ServiceCtx } from "./types";
@@ -25,9 +25,18 @@ export interface CustomFieldValue {
 	value: string;
 }
 
-export async function listCustomFieldDefs(ctx: ServiceCtx, projectId?: string | null) {
+export type AppliesTo = "issue" | "sprint";
+
+export async function listCustomFieldDefs(
+	ctx: ServiceCtx,
+	projectId?: string | null,
+	appliesTo: AppliesTo = "issue"
+) {
 	const orm = drizzle(ctx.db, { schema });
-	const conditions = [eq(schema.customFieldDefinitions.workspaceId, ctx.workspaceId)];
+	const conditions = [
+		eq(schema.customFieldDefinitions.workspaceId, ctx.workspaceId),
+		eq(schema.customFieldDefinitions.appliesTo, appliesTo),
+	];
 
 	// PROJ-837: a project-scoped definition is only listed when the caller can see
 	// its project (workspace-level definitions are visible to every member).
@@ -54,26 +63,56 @@ export async function listCustomFieldDefs(ctx: ServiceCtx, projectId?: string | 
 		.from(schema.customFieldDefinitions)
 		.where(and(...conditions))
 		.orderBy(asc(schema.customFieldDefinitions.createdAt));
-	return rows.map((d) => ({
+	const defs = rows.map((d) => ({
 		...d,
 		options: d.options ? (JSON.parse(d.options) as string[]) : null,
 	}));
+	if (appliesTo === "issue") return defs;
+
+	const counts = await countSprintsByField(
+		ctx,
+		defs.map((d) => d.id)
+	);
+	return defs.map((d) => ({ ...d, sprintCount: counts.get(d.id) ?? 0 }));
+}
+
+async function countSprintsByField(ctx: ServiceCtx, fieldIds: string[]) {
+	const orm = drizzle(ctx.db, { schema });
+	const rows = await inChunks(fieldIds, (chunk) =>
+		orm
+			.select({ fieldId: schema.sprintFieldValues.fieldId, n: count() })
+			.from(schema.sprintFieldValues)
+			.innerJoin(schema.sprints, eq(schema.sprints.id, schema.sprintFieldValues.sprintId))
+			.where(
+				and(
+					inArray(schema.sprintFieldValues.fieldId, chunk),
+					eq(schema.sprints.workspaceId, ctx.workspaceId),
+					visibleProjectPredicate(ctx, schema.sprints.projectId)
+				)
+			)
+			.groupBy(schema.sprintFieldValues.fieldId)
+	);
+	return new Map(rows.map((r) => [r.fieldId, r.n]));
+}
+
+function optionsError(message: string) {
+	return new ValidationError({ formErrors: [message], fieldErrors: {} });
 }
 
 function assertOptionsAllowedForType(type: string, options: string[] | undefined) {
 	if (type !== "select" && options && options.length > 0) {
-		throw new ValidationError({
-			formErrors: ["options can only be set for select fields"],
-			fieldErrors: {},
-		});
+		throw optionsError("options can only be set for select fields");
 	}
 }
+
+const SPRINT_SELECT_NEEDS_OPTION = "A sprint select field needs at least one option";
 
 async function assertCustomFieldKeyAvailable(
 	orm: ReturnType<typeof drizzle>,
 	workspaceId: string,
 	projectId: string | null | undefined,
-	key: string
+	key: string,
+	appliesTo: AppliesTo
 ) {
 	const projCondition = projectId
 		? eq(schema.customFieldDefinitions.projectId, projectId)
@@ -86,7 +125,8 @@ async function assertCustomFieldKeyAvailable(
 			and(
 				eq(schema.customFieldDefinitions.workspaceId, workspaceId),
 				projCondition,
-				eq(schema.customFieldDefinitions.key, key)
+				eq(schema.customFieldDefinitions.key, key),
+				eq(schema.customFieldDefinitions.appliesTo, appliesTo)
 			)
 		)
 		.get();
@@ -113,12 +153,15 @@ export async function createCustomFieldDef(ctx: ServiceCtx, raw: unknown) {
 	if (ctx.role === "member" || ctx.role === "viewer") throw new ForbiddenError();
 	const result = CreateCustomFieldDefSchema.safeParse(raw);
 	if (!result.success) throw new ValidationError(result.error.flatten());
-	const { key, label, type, options, projectId } = result.data;
+	const { key, label, type, options, projectId, appliesTo = "issue" } = result.data;
 
 	assertOptionsAllowedForType(type, options);
+	if (appliesTo === "sprint" && type === "select" && !options?.length) {
+		throw optionsError(SPRINT_SELECT_NEEDS_OPTION);
+	}
 
 	const orm = drizzle(ctx.db, { schema });
-	await assertCustomFieldKeyAvailable(orm, ctx.workspaceId, projectId, key);
+	await assertCustomFieldKeyAvailable(orm, ctx.workspaceId, projectId, key, appliesTo);
 	await assertCustomFieldDefLimitNotReached(orm, ctx.workspaceId);
 
 	const id = crypto.randomUUID();
@@ -132,18 +175,20 @@ export async function createCustomFieldDef(ctx: ServiceCtx, raw: unknown) {
 		type,
 		options: options && options.length > 0 ? JSON.stringify(options) : null,
 		createdAt: now,
+		appliesTo,
 	});
 
-	return { id, key, label, type };
+	return { id, key, label, type, appliesTo };
 }
 
-async function getCustomFieldDefForUpdate(
-	orm: ReturnType<typeof drizzle>,
-	workspaceId: string,
-	id: string
-) {
+async function getCustomFieldDef(orm: ReturnType<typeof drizzle>, workspaceId: string, id: string) {
 	const existing = await orm
-		.select({ id: schema.customFieldDefinitions.id, type: schema.customFieldDefinitions.type })
+		.select({
+			id: schema.customFieldDefinitions.id,
+			type: schema.customFieldDefinitions.type,
+			options: schema.customFieldDefinitions.options,
+			appliesTo: schema.customFieldDefinitions.appliesTo,
+		})
 		.from(schema.customFieldDefinitions)
 		.where(
 			and(
@@ -156,27 +201,87 @@ async function getCustomFieldDefForUpdate(
 	return existing;
 }
 
-function buildCustomFieldUpdateSet(
-	data: ReturnType<typeof UpdateCustomFieldDefSchema.parse>,
-	existingType: string
-) {
-	if ("options" in data && data.options !== undefined && existingType !== "select") {
-		throw new ValidationError({
-			formErrors: ["options can only be set for select fields"],
-			fieldErrors: {},
-		});
+type CustomFieldDefRow = Awaited<ReturnType<typeof getCustomFieldDef>>;
+type CustomFieldUpdate = ReturnType<typeof UpdateCustomFieldDefSchema.parse>;
+
+function renamedOptions(existing: CustomFieldDefRow, { from, to }: { from: string; to: string }) {
+	const options: string[] = existing.options ? (JSON.parse(existing.options) as string[]) : [];
+	if (!options.includes(from)) throw optionsError(`'${from}' is not an option of this field`);
+	if (options.includes(to)) throw optionsError(`'${to}' is already an option of this field`);
+	return options.map((o) => (o === from ? to : o));
+}
+
+function nextOptions(existing: CustomFieldDefRow, data: CustomFieldUpdate): string[] | undefined {
+	if (data.options === undefined && !data.renameOption) return undefined;
+	if (existing.type !== "select") throw optionsError("options can only be set for select fields");
+	if (data.options !== undefined && data.renameOption) {
+		throw optionsError("Pass options or renameOption, not both");
 	}
-
-	const setObj: Record<string, unknown> = {};
-	if (data.label !== undefined) setObj.label = data.label;
-	if ("options" in data) {
-		setObj.options = data.options && data.options.length > 0 ? JSON.stringify(data.options) : null;
+	const options = data.renameOption
+		? renamedOptions(existing, data.renameOption)
+		: (data.options ?? []);
+	if (existing.appliesTo === "sprint" && options.length === 0) {
+		throw optionsError(SPRINT_SELECT_NEEDS_OPTION);
 	}
+	return options;
+}
 
-	if (Object.keys(setObj).length === 0)
-		throw new ValidationError({ formErrors: ["Nothing to update"], fieldErrors: {} });
+// The values and the definition change in one batch. Both statements require the options
+// this request read, so a concurrent options change can't strand values. A sprint field
+// also requires that no sprint holds a value the new options lack.
+function buildOptionsStatements(
+	ctx: ServiceCtx,
+	existing: CustomFieldDefRow,
+	options: string[],
+	rename: CustomFieldUpdate["renameOption"]
+): D1PreparedStatement[] {
+	const next = options.length > 0 ? JSON.stringify(options) : null;
+	const statements: D1PreparedStatement[] = [];
+	if (rename) {
+		const table = existing.appliesTo === "sprint" ? "sprint_field_values" : "custom_field_values";
+		statements.push(
+			ctx.db
+				.prepare(
+					`UPDATE ${table} SET value = ?1 WHERE field_id = ?2 AND value = ?3
+					 AND EXISTS (SELECT 1 FROM custom_field_definitions
+					   WHERE id = ?2 AND workspace_id = ?4 AND options IS ?5)`
+				)
+				.bind(rename.to, existing.id, rename.from, ctx.workspaceId, existing.options)
+		);
+	}
+	const keepsUsed =
+		existing.appliesTo === "sprint" && !rename
+			? `AND NOT EXISTS (SELECT 1 FROM sprint_field_values
+				 WHERE field_id = ?2 AND value NOT IN (SELECT value FROM json_each(?1)))`
+			: "";
+	statements.push(
+		ctx.db
+			.prepare(
+				`UPDATE custom_field_definitions SET options = ?1
+				 WHERE id = ?2 AND workspace_id = ?3 AND options IS ?4 ${keepsUsed}`
+			)
+			.bind(next, existing.id, ctx.workspaceId, existing.options)
+	);
+	return statements;
+}
 
-	return setObj;
+async function explainRefusedOptions(
+	ctx: ServiceCtx,
+	fieldId: string,
+	options: string[]
+): Promise<never> {
+	const { results } = await ctx.db
+		.prepare(
+			`SELECT DISTINCT value FROM sprint_field_values
+			 WHERE field_id = ?1 AND value NOT IN (SELECT value FROM json_each(?2))`
+		)
+		.bind(fieldId, JSON.stringify(options))
+		.all<{ value: string }>();
+	if (results.length > 0) {
+		const used = results.map((r) => `'${r.value}'`).join(", ");
+		throw new ConflictError(`Sprints still use ${used}: change those sprints first`);
+	}
+	throw new ConflictError("Custom field options changed while saving. Try again");
 }
 
 export async function updateCustomFieldDef(ctx: ServiceCtx, id: string, raw: unknown) {
@@ -186,18 +291,30 @@ export async function updateCustomFieldDef(ctx: ServiceCtx, id: string, raw: unk
 	const data = result.data;
 
 	const orm = drizzle(ctx.db, { schema });
-	const existing = await getCustomFieldDefForUpdate(orm, ctx.workspaceId, id);
-	const setObj = buildCustomFieldUpdateSet(data, existing.type);
+	const existing = await getCustomFieldDef(orm, ctx.workspaceId, id);
+	const options = nextOptions(existing, data);
 
-	await orm
-		.update(schema.customFieldDefinitions)
-		.set(setObj)
-		.where(
-			and(
-				eq(schema.customFieldDefinitions.id, id),
-				eq(schema.customFieldDefinitions.workspaceId, ctx.workspaceId)
-			)
+	const statements =
+		options === undefined ? [] : buildOptionsStatements(ctx, existing, options, data.renameOption);
+	if (data.label !== undefined) {
+		// Only if the options statement before it applied, so a refused update changes nothing.
+		const onlyIfApplied = statements.length > 0 ? "AND changes() > 0" : "";
+		statements.push(
+			ctx.db
+				.prepare(
+					`UPDATE custom_field_definitions SET label = ?1
+					 WHERE id = ?2 AND workspace_id = ?3 ${onlyIfApplied}`
+				)
+				.bind(data.label, id, ctx.workspaceId)
 		);
+	}
+	if (statements.length === 0) throw optionsError("Nothing to update");
+
+	const results = await ctx.db.batch(statements);
+	if (options !== undefined) {
+		const optionsResult = results[data.renameOption ? 1 : 0];
+		if (optionsResult.meta.changes === 0) await explainRefusedOptions(ctx, id, options);
+	}
 
 	return { ok: true };
 }
@@ -209,17 +326,18 @@ export async function deleteCustomFieldDef(ctx: ServiceCtx, id: string) {
 	if (ctx.role === "member" || ctx.role === "viewer") throw new ForbiddenError();
 
 	const orm = drizzle(ctx.db, { schema });
-	const existing = await orm
-		.select({ id: schema.customFieldDefinitions.id })
-		.from(schema.customFieldDefinitions)
-		.where(
-			and(
-				eq(schema.customFieldDefinitions.id, id),
-				eq(schema.customFieldDefinitions.workspaceId, ctx.workspaceId)
-			)
-		)
-		.get();
-	if (!existing) throw new NotFoundError("Custom field not found");
+	const existing = await getCustomFieldDef(orm, ctx.workspaceId, id);
+	const deleteDef = ctx.db
+		.prepare("DELETE FROM custom_field_definitions WHERE id = ? AND workspace_id = ?")
+		.bind(id, ctx.workspaceId);
+
+	if (existing.appliesTo === "sprint") {
+		const [values] = await ctx.db.batch([
+			ctx.db.prepare("DELETE FROM sprint_field_values WHERE field_id = ?").bind(id),
+			deleteDef,
+		]);
+		return { ok: true, removedValues: values.meta.changes };
+	}
 
 	const inUse = await orm
 		.select({ issueId: schema.customFieldValues.issueId })
@@ -228,14 +346,7 @@ export async function deleteCustomFieldDef(ctx: ServiceCtx, id: string) {
 		.get();
 	if (inUse) throw new ConflictError("Custom field is in use by one or more issues");
 
-	await orm
-		.delete(schema.customFieldDefinitions)
-		.where(
-			and(
-				eq(schema.customFieldDefinitions.id, id),
-				eq(schema.customFieldDefinitions.workspaceId, ctx.workspaceId)
-			)
-		);
+	await deleteDef.run();
 
 	return { ok: true };
 }
@@ -249,6 +360,7 @@ export async function seedDefaultCustomFields(db: D1Database, workspaceId: strin
 			and(
 				eq(schema.customFieldDefinitions.workspaceId, workspaceId),
 				eq(schema.customFieldDefinitions.key, "story_points"),
+				eq(schema.customFieldDefinitions.appliesTo, "issue"),
 				isNull(schema.customFieldDefinitions.projectId)
 			)
 		)
@@ -272,11 +384,7 @@ export async function seedDefaultCustomFields(db: D1Database, workspaceId: strin
 		.onConflictDoNothing();
 }
 
-function assertValidCustomFieldValue(
-	key: string,
-	value: string,
-	def: typeof schema.customFieldDefinitions.$inferSelect
-) {
+function assertValidCustomFieldValue(key: string, value: string, def: CustomFieldDefRecord) {
 	if (def.type === "number") {
 		if (Number.isNaN(parseFloat(value)) || !Number.isFinite(parseFloat(value))) {
 			throw new ValidationError({
@@ -303,21 +411,15 @@ function assertValidCustomFieldValue(
 	}
 }
 
-export async function validateCustomFields(
-	db: D1Database,
-	workspaceId: string,
+type CustomFieldDefRecord = typeof schema.customFieldDefinitions.$inferSelect;
+
+// Shared by issue and sprint writes. null or "" lands in `clears`, which issue writes ignore.
+function checkCustomFieldValues(
+	defsByKey: ReadonlyMap<string, CustomFieldDefRecord>,
 	customFields: Record<string, unknown>
-): Promise<Array<{ fieldId: string; value: string }>> {
-	if (Object.keys(customFields).length === 0) return [];
-
-	const orm = drizzle(db, { schema });
-	const defs = await orm
-		.select()
-		.from(schema.customFieldDefinitions)
-		.where(eq(schema.customFieldDefinitions.workspaceId, workspaceId));
-
-	const defsByKey = new Map(defs.map((d) => [d.key, d]));
+) {
 	const writes: Array<{ fieldId: string; value: string }> = [];
+	const clears: string[] = [];
 
 	for (const [key, rawValue] of Object.entries(customFields)) {
 		const def = defsByKey.get(key);
@@ -329,6 +431,7 @@ export async function validateCustomFields(
 		}
 
 		if (rawValue === null || rawValue === undefined || rawValue === "") {
+			clears.push(def.id);
 			continue;
 		}
 
@@ -338,7 +441,129 @@ export async function validateCustomFields(
 		writes.push({ fieldId: def.id, value });
 	}
 
-	return writes;
+	return { writes, clears };
+}
+
+export async function validateCustomFields(
+	db: D1Database,
+	workspaceId: string,
+	customFields: Record<string, unknown>
+): Promise<Array<{ fieldId: string; value: string }>> {
+	if (Object.keys(customFields).length === 0) return [];
+
+	const orm = drizzle(db, { schema });
+	const defs = await orm
+		.select()
+		.from(schema.customFieldDefinitions)
+		.where(
+			and(
+				eq(schema.customFieldDefinitions.workspaceId, workspaceId),
+				eq(schema.customFieldDefinitions.appliesTo, "issue")
+			)
+		);
+
+	return checkCustomFieldValues(new Map(defs.map((d) => [d.key, d])), customFields).writes;
+}
+
+// A sprint sees its own project's fields and the workspace-wide ones; the project's wins.
+export async function validateSprintFields(
+	db: D1Database,
+	workspaceId: string,
+	projectId: string,
+	customFields: Record<string, unknown>
+) {
+	const orm = drizzle(db, { schema });
+	const defs = await orm
+		.select()
+		.from(schema.customFieldDefinitions)
+		.where(
+			and(
+				eq(schema.customFieldDefinitions.workspaceId, workspaceId),
+				eq(schema.customFieldDefinitions.appliesTo, "sprint"),
+				or(
+					isNull(schema.customFieldDefinitions.projectId),
+					eq(schema.customFieldDefinitions.projectId, projectId)
+				)
+			)
+		);
+	defs.sort((a, b) => Number(a.projectId !== null) - Number(b.projectId !== null));
+
+	return checkCustomFieldValues(new Map(defs.map((d) => [d.key, d])), customFields);
+}
+
+// json_each keeps the bound-parameter count fixed however many fields are written.
+export function buildSprintFieldStatements(
+	db: D1Database,
+	sprintId: string,
+	{ writes, clears }: Awaited<ReturnType<typeof validateSprintFields>>
+): D1PreparedStatement[] {
+	const statements: D1PreparedStatement[] = [];
+	if (clears.length > 0) {
+		statements.push(
+			db
+				.prepare(
+					`DELETE FROM sprint_field_values
+					 WHERE sprint_id = ? AND field_id IN (SELECT value FROM json_each(?))`
+				)
+				.bind(sprintId, JSON.stringify(clears))
+		);
+	}
+	if (writes.length > 0) {
+		statements.push(
+			db
+				.prepare(
+					`INSERT INTO sprint_field_values (sprint_id, field_id, value)
+					 SELECT ?, json_extract(j.value, '$.fieldId'), json_extract(j.value, '$.value')
+					 FROM json_each(?) j WHERE true
+					 ON CONFLICT (sprint_id, field_id) DO UPDATE SET value = excluded.value`
+				)
+				.bind(sprintId, JSON.stringify(writes))
+		);
+	}
+	return statements;
+}
+
+export async function batchLoadSprintFields(
+	db: D1Database,
+	workspaceId: string,
+	sprintIds: string[]
+): Promise<Record<string, CustomFieldValue[]>> {
+	const orm = drizzle(db, { schema });
+	const rows = await inChunks(sprintIds, (chunk) =>
+		orm
+			.select({
+				sprintId: schema.sprintFieldValues.sprintId,
+				key: schema.customFieldDefinitions.key,
+				label: schema.customFieldDefinitions.label,
+				type: schema.customFieldDefinitions.type,
+				value: schema.sprintFieldValues.value,
+			})
+			.from(schema.sprintFieldValues)
+			.innerJoin(
+				schema.customFieldDefinitions,
+				eq(schema.customFieldDefinitions.id, schema.sprintFieldValues.fieldId)
+			)
+			.innerJoin(schema.sprints, eq(schema.sprints.id, schema.sprintFieldValues.sprintId))
+			.where(
+				and(
+					inArray(schema.sprintFieldValues.sprintId, chunk),
+					eq(schema.customFieldDefinitions.workspaceId, workspaceId),
+					// A workspace-wide value is hidden once the sprint's project defines the same key.
+					sql`(${schema.customFieldDefinitions.projectId} IS NOT NULL OR NOT EXISTS (
+						SELECT 1 FROM custom_field_definitions p
+						WHERE p.workspace_id = ${workspaceId} AND p.project_id = ${schema.sprints.projectId}
+						  AND p.applies_to = 'sprint' AND p.key = ${schema.customFieldDefinitions.key}))`
+				)
+			)
+			.orderBy(asc(schema.customFieldDefinitions.createdAt))
+	);
+
+	const bySprint: Record<string, CustomFieldValue[]> = {};
+	for (const { sprintId, ...field } of rows) {
+		if (!bySprint[sprintId]) bySprint[sprintId] = [];
+		bySprint[sprintId].push(field);
+	}
+	return bySprint;
 }
 
 // PROJ-870: replaces writeCustomFieldValues' one-upsert-per-field loop. Builds (without

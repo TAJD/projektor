@@ -333,34 +333,37 @@ async function addCustomFieldFilter(
 	const { cfKey, cfOp, cfValue } = filters;
 	if (!cfKey) return;
 
-	const fieldDef = await orm
-		.select({ id: schema.customFieldDefinitions.id, type: schema.customFieldDefinitions.type })
+	// PROJ-1046: a key can be defined by several projects. The other conditions already
+	// scope the issues, so match whichever definition of the key holds the value.
+	const fieldDefs = await orm
+		.select({ id: schema.customFieldDefinitions.id })
 		.from(schema.customFieldDefinitions)
 		.where(
 			and(
 				eq(schema.customFieldDefinitions.workspaceId, ctx.workspaceId),
+				eq(schema.customFieldDefinitions.appliesTo, "issue"),
 				eq(schema.customFieldDefinitions.key, cfKey)
 			)
-		)
-		.get();
-	if (!fieldDef)
+		);
+	if (fieldDefs.length === 0)
 		throw new ValidationError({
 			formErrors: [`Unknown custom field key: ${cfKey}`],
 			fieldErrors: {},
 		});
+	const fieldIds = JSON.stringify(fieldDefs.map((d) => d.id));
 
 	const op = cfOp ?? "eq";
 	if (op === "eq") {
 		conditions.push(
 			sql`EXISTS (SELECT 1 FROM custom_field_values
-				WHERE issue_id = ${schema.issues.id} AND field_id = ${fieldDef.id}
+				WHERE issue_id = ${schema.issues.id} AND field_id IN (SELECT value FROM json_each(${fieldIds}))
 				AND value = ${cfValue ?? ""})`
 		);
 	} else {
 		const sqlOp = { gt: ">", gte: ">=", lt: "<", lte: "<=" }[op] ?? ">";
 		conditions.push(
 			sql`EXISTS (SELECT 1 FROM custom_field_values
-				WHERE issue_id = ${schema.issues.id} AND field_id = ${fieldDef.id}
+				WHERE issue_id = ${schema.issues.id} AND field_id IN (SELECT value FROM json_each(${fieldIds}))
 				AND CAST(value AS REAL) ${sql.raw(sqlOp)} ${parseFloat(cfValue ?? "0")})`
 		);
 	}
@@ -1009,7 +1012,7 @@ export async function getIssue(ctx: ServiceCtx, raw: unknown) {
 				.prepare(
 					`SELECT d.key, d.label, d.type, v.value FROM custom_field_values v
 				JOIN custom_field_definitions d ON d.id = v.field_id
-				WHERE v.issue_id = ? AND d.workspace_id = ?`
+				WHERE v.issue_id = ? AND d.workspace_id = ? AND d.applies_to = 'issue'`
 				)
 				.bind(issueId, ctx.workspaceId),
 			buildLinksForIssueStatement(ctx, issueId),
@@ -3333,7 +3336,7 @@ async function queryPrioritized(
 			           ${inboundLinkVisible}) AS indeg,
 			       (SELECT CAST(v.value AS REAL) FROM custom_field_values v
 			          JOIN custom_field_definitions d ON d.id = v.field_id
-			         WHERE v.issue_id = i.id AND CAST(v.value AS REAL) > 0
+			         WHERE v.issue_id = i.id AND CAST(v.value AS REAL) > 0 AND d.applies_to = 'issue'
 			           AND (d.key LIKE '%story%' OR d.key LIKE '%point%'
 			                OR d.label LIKE '%story%' OR d.label LIKE '%point%')
 			         ORDER BY v.rowid DESC LIMIT 1) AS sp

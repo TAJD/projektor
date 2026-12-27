@@ -1,5 +1,5 @@
 import { drizzle, schema } from "@projektor/db";
-import { and, asc, eq, getTableColumns, inArray, ne } from "drizzle-orm";
+import { and, asc, eq, getTableColumns, inArray, isNull, ne, or, type SQL, sql } from "drizzle-orm";
 import type { z } from "zod";
 import { IdSchema } from "../schemas/common";
 import {
@@ -16,6 +16,11 @@ import {
 	isWorkspaceAdmin,
 	visibleProjectPredicate,
 } from "./access";
+import {
+	batchLoadSprintFields,
+	buildSprintFieldStatements,
+	validateSprintFields,
+} from "./custom-fields";
 import { ForbiddenError, NotFoundError, ValidationError } from "./errors";
 import { resolveIssueIdsParam, workspaceScopeNoIndex } from "./issue-ref";
 import { inChunks } from "./sql";
@@ -45,40 +50,93 @@ function assertDateOrder(startDate?: number | null, endDate?: number | null): vo
 	});
 }
 
+// A field filter matches the value of the field that applies to the sprint: its
+// project's definition of the key, else the workspace-wide one.
+async function fieldFilterConditions(
+	ctx: ServiceCtx,
+	filters: Record<string, string>,
+	projectId?: string
+): Promise<SQL[]> {
+	const keys = Object.keys(filters);
+	if (keys.length === 0) return [];
+
+	const orm = drizzle(ctx.db, { schema });
+	const table = schema.customFieldDefinitions;
+	const visible = visibleProjectPredicate(ctx, table.projectId);
+	const scope = projectId
+		? or(isNull(table.projectId), eq(table.projectId, projectId))
+		: visible && or(isNull(table.projectId), visible);
+	// At most 50 definitions exist per workspace, so filtering by key here is bounded.
+	const defs = (
+		await orm
+			.select({ id: table.id, key: table.key, projectId: table.projectId })
+			.from(table)
+			.where(and(eq(table.workspaceId, ctx.workspaceId), eq(table.appliesTo, "sprint"), scope))
+	).filter((d) => keys.includes(d.key));
+
+	return keys.map((key) => {
+		const forKey = defs.filter((d) => d.key === key);
+		if (forKey.length === 0) {
+			throw new ValidationError({
+				formErrors: [],
+				fieldErrors: { [key]: [`Unknown custom field key: ${key}`] },
+			});
+		}
+		const own = forKey.filter((d) => d.projectId !== null);
+		const shared = forKey.filter((d) => d.projectId === null);
+		const holding = (ids: string[]) =>
+			sql`${schema.sprints.id} IN (SELECT sprint_id FROM sprint_field_values
+				WHERE field_id IN (SELECT value FROM json_each(${JSON.stringify(ids)}))
+				AND value = ${filters[key]})`;
+		const overriding = JSON.stringify(own.map((d) => d.projectId));
+		return sql`(${holding(own.map((d) => d.id))} OR (${holding(shared.map((d) => d.id))}
+			AND ${schema.sprints.projectId} NOT IN (SELECT value FROM json_each(${overriding}))))`;
+	});
+}
+
+async function withSprintFields<T extends { id: string }>(ctx: ServiceCtx, sprints: T[]) {
+	const fields = await batchLoadSprintFields(
+		ctx.db,
+		ctx.workspaceId,
+		sprints.map((s) => s.id)
+	);
+	return sprints.map((s) => ({ ...s, customFields: fields[s.id] ?? [] }));
+}
+
 export async function listSprints(ctx: ServiceCtx, raw: unknown) {
 	const result = ListSprintsSchema.safeParse(raw);
 	if (!result.success) throw new ValidationError(result.error.flatten());
-	const { projectId } = result.data;
+	const { projectId, customFields = {} } = result.data;
 
 	const orm = drizzle(ctx.db, { schema });
+
+	// A member without a grant on this project sees no sprints (existence hidden).
+	if (
+		projectId &&
+		!isWorkspaceAdmin(ctx.role) &&
+		(await effectiveProjectRole(ctx, projectId)) === null
+	) {
+		return { items: [] };
+	}
 
 	// Workspace-wide list (no projectId): every sprint in the projects the
 	// caller can see — owner/admin see all, everyone else only granted ones.
 	// Never silently falls back to a single project.
-	if (!projectId) {
-		const visible = visibleProjectPredicate(ctx, schema.sprints.projectId);
-		const items = await orm
-			.select()
-			.from(schema.sprints)
-			.where(and(eq(schema.sprints.workspaceId, ctx.workspaceId), visible))
-			.orderBy(asc(schema.sprints.createdAt));
-		return { items };
-	}
-
-	// A member without a grant on this project sees no sprints (existence hidden).
-	if (!isWorkspaceAdmin(ctx.role) && (await effectiveProjectRole(ctx, projectId)) === null) {
-		return { items: [] };
-	}
-
 	const items = await orm
 		.select()
 		.from(schema.sprints)
 		.where(
-			and(eq(schema.sprints.workspaceId, ctx.workspaceId), eq(schema.sprints.projectId, projectId))
+			and(
+				eq(schema.sprints.workspaceId, ctx.workspaceId),
+				projectId
+					? eq(schema.sprints.projectId, projectId)
+					: visibleProjectPredicate(ctx, schema.sprints.projectId),
+				...(await fieldFilterConditions(ctx, customFields, projectId))
+			)
 		)
 		.orderBy(asc(schema.sprints.createdAt));
 
-	return { items };
+	return { items: await withSprintFields(ctx, items) };
 }
 
 export async function getSprint(ctx: ServiceCtx, idOrRef: string) {
@@ -108,13 +166,14 @@ export async function getSprint(ctx: ServiceCtx, idOrRef: string) {
 
 	if (!sprint) throw new NotFoundError("Sprint not found");
 	await assertSprintProjectVisible(ctx, sprint.projectId);
-	return sprint;
+	const [withFields] = await withSprintFields(ctx, [sprint]);
+	return withFields;
 }
 
 export async function createSprint(ctx: ServiceCtx, raw: unknown) {
 	const result = CreateSprintSchema.safeParse(raw);
 	if (!result.success) throw new ValidationError(result.error.flatten());
-	const { projectId, name, goal, startDate, endDate } = result.data;
+	const { projectId, name, goal, startDate, endDate, customFields = {} } = result.data;
 
 	const orm = drizzle(ctx.db, { schema });
 	const project = await orm
@@ -125,6 +184,7 @@ export async function createSprint(ctx: ServiceCtx, raw: unknown) {
 	if (!project) throw new NotFoundError("Project not found");
 	await requireSprintProjectWrite(ctx, projectId);
 	assertDateOrder(startDate, endDate);
+	const fields = await validateSprintFields(ctx.db, ctx.workspaceId, projectId, customFields);
 
 	const id = crypto.randomUUID();
 	const now = Math.floor(Date.now() / 1000);
@@ -160,6 +220,7 @@ export async function createSprint(ctx: ServiceCtx, raw: unknown) {
 				now,
 				now
 			),
+		...buildSprintFieldStatements(ctx.db, id, fields),
 	]);
 	const row = (inserted.results as Array<{ number: number }>)[0];
 
@@ -213,13 +274,25 @@ export async function updateSprint(ctx: ServiceCtx, id: string, raw: unknown) {
 		);
 	}
 
+	const fields = await validateSprintFields(
+		ctx.db,
+		ctx.workspaceId,
+		existing.projectId,
+		data.customFields ?? {}
+	);
+
 	const now = Math.floor(Date.now() / 1000);
 	const setData = buildSprintSetData(data, now);
 
-	await orm
+	const update = orm
 		.update(schema.sprints)
 		.set(setData)
-		.where(and(eq(schema.sprints.id, id), eq(schema.sprints.workspaceId, ctx.workspaceId)));
+		.where(and(eq(schema.sprints.id, id), eq(schema.sprints.workspaceId, ctx.workspaceId)))
+		.toSQL();
+	await ctx.db.batch([
+		ctx.db.prepare(update.sql).bind(...update.params),
+		...buildSprintFieldStatements(ctx.db, id, fields),
+	]);
 
 	return { ok: true };
 }
@@ -268,14 +341,16 @@ export async function deleteSprint(ctx: ServiceCtx, id: string) {
 
 	// PROJ-863: unassign its issues explicitly — D1 doesn't guarantee FK enforcement
 	// (see PROJ-407), so ON DELETE SET NULL alone can leave issues pointing at a
-	// sprint that no longer exists.
-	await orm
-		.update(schema.issues)
-		.set({ sprintId: null })
-		.where(and(eq(schema.issues.sprintId, id), eq(schema.issues.workspaceId, ctx.workspaceId)));
-	await orm
-		.delete(schema.sprints)
-		.where(and(eq(schema.sprints.id, id), eq(schema.sprints.workspaceId, ctx.workspaceId)));
+	// sprint that no longer exists. Field values go the same way (sprint_field_values).
+	await ctx.db.batch([
+		ctx.db
+			.prepare("UPDATE issues SET sprint_id = NULL WHERE sprint_id = ? AND workspace_id = ?")
+			.bind(id, ctx.workspaceId),
+		ctx.db.prepare("DELETE FROM sprint_field_values WHERE sprint_id = ?").bind(id),
+		ctx.db
+			.prepare("DELETE FROM sprints WHERE id = ? AND workspace_id = ?")
+			.bind(id, ctx.workspaceId),
+	]);
 
 	return { ok: true };
 }

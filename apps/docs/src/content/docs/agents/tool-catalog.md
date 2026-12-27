@@ -230,10 +230,10 @@ running server.
 
 | Tool | Description | Kind |
 |------|-------------|------|
-| `list_custom_field_defs` | List all custom field definitions for the workspace | read-only |
-| `create_custom_field_def` | Create a new custom field definition (owner/admin only) | write |
-| `update_custom_field_def` | Update a custom field definition label or options (owner/admin only) | write |
-| `delete_custom_field_def` | Delete a custom field definition (owner/admin only). Fails if any issues have values for this field. | destructive |
+| `list_custom_field_defs` | List custom field definitions. Issue fields unless appliesTo is sprint, when each also carries sprintCount (sprints with a value). | read-only |
+| `create_custom_field_def` | Create a custom field definition (owner/admin only) | write |
+| `update_custom_field_def` | Update a custom field's label or options (owner/admin only). renameOption renames one option and its values; an option that sprints use can't be removed. | write |
+| `delete_custom_field_def` | Delete a custom field (owner/admin only). An issue field with values is refused; a sprint field's values are deleted with it and counted in removedValues. | destructive |
 
 ### Sprints (`sprints`)
 
@@ -242,7 +242,7 @@ running server.
 | `list_sprints` | List sprints for a project, ordered by creation date. Omit projectId for a workspace-wide list across every project visible to the caller. | read-only |
 | `get_sprint` | Get a sprint by UUID or by ref ("PROJ/sprint/12": project key plus the sprint's per-project number). Over REST, percent-encode the slashes in a ref. | read-only |
 | `create_sprint` | Create a new sprint in a project | write |
-| `update_sprint` | Update sprint fields — name, goal, status, start/end dates | write |
+| `update_sprint` | Update sprint fields — name, goal, status, start/end dates. Also sets custom field values. | write |
 | `complete_sprint` | Mark an active sprint as completed | write |
 | `delete_sprint` | Delete a sprint (issues in the sprint will have their sprint_id cleared) | destructive |
 | `move_issues_to_sprint` | Bulk move issues into a sprint by setting their sprint_id | write |

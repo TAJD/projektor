@@ -11,6 +11,24 @@ against an older release may rely on fields or errors that have since changed. T
 lists those changes, newest first. The REST API (`/api/*`) is not covered here: its rows
 keep the full shape.
 
+## Unreleased
+
+- **Custom fields on sprints** (PROJ-1281). A field definition now has `appliesTo`: `issue`
+  (the default, and every existing field) or `sprint`. It can't be changed later.
+  `create_sprint` and `update_sprint` take `customFields` keyed by field key (`null` clears
+  one), `get_sprint` and `list_sprints` return them, and `list_sprints` filters by them with
+  `customFields`, where a sprint must match every value. A project's sprint field wins over a
+  workspace-wide one with the same key.
+- **`list_custom_field_defs` returns issue fields unless `appliesTo` is `sprint`**, so existing
+  calls see the same fields. Sprint fields also carry `sprintCount`. The same key can exist once
+  for issues and once for sprints.
+- **`update_custom_field_def` takes `renameOption: {from, to}`**, which renames a select option
+  and every value holding it. An option that sprints use can't be removed.
+- **`delete_custom_field_def` on a sprint field deletes its values** and returns
+  `removedValues`. An issue field in use is still refused.
+- **`list_issues` `cfKey` works when several projects define the key** (PROJ-1046). It used to
+  filter on one project's field, chosen arbitrarily.
+
 ## v0.18.0
 
 - **Tokens expire** (PROJ-1204). Every API token now has an expiry, up to the workspace limit
