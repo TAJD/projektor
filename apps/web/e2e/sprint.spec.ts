@@ -103,9 +103,10 @@ test.describe("Sprint planning flow", () => {
 		// -----------------------------------------------------------------------
 		// IssueList reads sprintId from URL params on mount, fetches the sprint
 		// detail, then renders the banner.  Wait generously for the async fetch.
-		await expect(
-			page.locator("span.font-semibold", { hasText: SPRINT_NAME }),
-		).toBeVisible({ timeout: 15_000 });
+		await expect(page.getByRole("combobox", { name: "Sprint", exact: true })).toContainText(
+			SPRINT_NAME,
+			{ timeout: 15_000 }
+		);
 
 		// -----------------------------------------------------------------------
 		// Step 6: Start the sprint from the banner

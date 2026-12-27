@@ -14,6 +14,7 @@ import { type RouteSprint, useIssueFilters } from "./issue-list/useIssueFilters"
 import { useIssueListData } from "./issue-list/useIssueListData";
 import { useIssueSearch } from "./issue-list/useIssueSearch";
 import { useSavedViews } from "./issue-list/useSavedViews";
+import { useSprintSwitcher } from "./issue-list/useSprintSwitcher";
 import { FormError } from "./ui/FormError";
 import { Loading } from "./ui/Loading";
 
@@ -158,6 +159,7 @@ function ProjectIssueList({
 		filterType: filters.filterType,
 		filterEpicId: filters.filterEpicId,
 		filterSprintId: filters.filterSprintId,
+		noSprintMatch: !filters.filterSprintId && Object.keys(filters.sprintChoices).length > 0,
 		hideEpics: filters.hideEpics,
 		filterDateField: filters.filterDateField,
 		filterDateFrom: filters.filterDateFrom,
@@ -166,6 +168,7 @@ function ProjectIssueList({
 		filterTagsMode: filters.filterTagsMode,
 		orderBy: filters.sortBy === "rank" ? "rank" : "created",
 	});
+	const sprintView = useSprintSwitcher(workspaceSlug, filters, data);
 	const search = useIssueSearch(workspaceSlug, filters.filterTags, filters.filterTagsMode);
 	const saved = useSavedViews(filters.filterProject, filters.filtersBundle, filters.applyFilters);
 	const createModal = useCreateIssueModal({
@@ -198,6 +201,7 @@ function ProjectIssueList({
 			filters={filters}
 			search={search}
 			data={data}
+			sprintView={sprintView}
 			saved={saved}
 			createModal={createModal}
 		/>

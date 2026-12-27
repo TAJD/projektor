@@ -8,6 +8,8 @@ import { Dialog } from "../ui/Dialog";
 import { Field } from "../ui/Field";
 import { FormError } from "../ui/FormError";
 import { Input } from "../ui/Input";
+import { useMembers, useSprintFields } from "./fields";
+import { SprintFieldInput } from "./SprintFieldInputs";
 import type { SprintRecord } from "./types";
 
 // Matches what the API sends (apps/api/src/schemas/sprints.ts). Shown translated.
@@ -20,7 +22,24 @@ export interface SprintFormValues {
 	end: string;
 }
 
-export type SprintPatch = Partial<Pick<SprintRecord, "name" | "goal" | "startDate" | "endDate">>;
+export type SprintPatch = Partial<Pick<SprintRecord, "name" | "goal" | "startDate" | "endDate">> & {
+	customFields?: Record<string, string | null>;
+};
+
+type FieldValues = Record<string, string>;
+
+function fieldValuesOf(sprint: SprintRecord | undefined): FieldValues {
+	return Object.fromEntries((sprint?.customFields ?? []).map((f) => [f.key, f.value]));
+}
+
+/** Only what changed; an emptied control clears the value. */
+export function buildFieldPatch(before: FieldValues, after: FieldValues) {
+	return Object.fromEntries(
+		Object.entries(after)
+			.filter(([key, value]) => value !== (before[key] ?? ""))
+			.map(([key, value]) => [key, value || null])
+	);
+}
 
 function valuesOf(sprint: SprintRecord | undefined): SprintFormValues {
 	return {
@@ -66,6 +85,24 @@ type Props = Readonly<
 	)
 >;
 
+function useFieldValues(
+	sprint: SprintRecord | undefined,
+	projectId: string,
+	workspaceSlug: string | undefined
+) {
+	const { fields, failed } = useSprintFields(projectId, workspaceSlug);
+	const members = useMembers(
+		workspaceSlug,
+		fields.some((f) => f.type === "user")
+	);
+	const [initial] = useState(() => fieldValuesOf(sprint));
+	const [values, setValues] = useState(initial);
+	const set = (key: string, value: string) => setValues((prev) => ({ ...prev, [key]: value }));
+	const changes = () => buildFieldPatch(initial, values);
+
+	return { fields, failed, members, values, set, changes };
+}
+
 /** The one create and edit form. Mount it to open it. */
 export function SprintFormDialog(props: Props) {
 	const { sprint, workspaceSlug, onClose } = props;
@@ -74,6 +111,11 @@ export function SprintFormDialog(props: Props) {
 	const [saving, setSaving] = useState(false);
 	const [error, setError] = useState<UiError | null>(null);
 	const [serverDateError, setServerDateError] = useState(false);
+	const custom = useFieldValues(
+		sprint,
+		props.sprint ? props.sprint.projectId : props.projectId,
+		workspaceSlug
+	);
 
 	const datesChanged = values.start !== initial.start || values.end !== initial.end;
 	const badOrder =
@@ -101,8 +143,11 @@ export function SprintFormDialog(props: Props) {
 		setSaving(true);
 		setError(null);
 		try {
+			const customFields = custom.changes();
+			const hasFields = Object.keys(customFields).length > 0;
 			if (props.sprint) {
 				const patch = buildSprintPatch(initial, values);
+				if (hasFields) patch.customFields = customFields;
 				if (Object.keys(patch).length > 0) {
 					await apiFetch(`/api/sprints/${props.sprint.id}`, {
 						method: "PATCH",
@@ -115,7 +160,10 @@ export function SprintFormDialog(props: Props) {
 				await apiFetch("/api/sprints", {
 					method: "POST",
 					workspaceSlug,
-					body: buildCreateSprintBody(props.projectId, values),
+					body: {
+						...buildCreateSprintBody(props.projectId, values),
+						...(hasFields && { customFields }),
+					},
 				});
 				await props.onSaved();
 			}
@@ -176,6 +224,18 @@ export function SprintFormDialog(props: Props) {
 						/>
 					</Field>
 				</div>
+				{custom.fields.map((field) => (
+					<SprintFieldInput
+						key={field.key}
+						field={field}
+						value={custom.values[field.key] ?? ""}
+						members={custom.members}
+						onChange={(value) => custom.set(field.key, value)}
+					/>
+				))}
+				{custom.failed && (
+					<FormError class="m-0 mb-3">{t("planning.sprintFields.loadError")}</FormError>
+				)}
 				{error && <FormError class="m-0 mb-3">{renderUiError(error)}</FormError>}
 				<ButtonRow class="flex justify-end gap-2 mt-1">
 					<Button variant="outline" onClick={close} disabled={saving}>

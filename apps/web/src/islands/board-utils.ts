@@ -226,6 +226,7 @@ export interface BacklogSprint {
 	startDate?: number | null;
 	endDate?: number | null;
 	projectId?: string;
+	customFields?: import("./sprint/fields").SprintFieldValue[];
 }
 
 export interface SprintGroup {

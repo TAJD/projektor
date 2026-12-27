@@ -1,0 +1,13 @@
+---
+import { PageHeader } from '../../islands/ui/PageHeader';
+import Base from '../../layouts/Base.astro';
+import SprintFieldSettings from '../../islands/SprintFieldSettings';
+
+const workspaceSlug = import.meta.env.PUBLIC_WORKSPACE_SLUG as string | undefined;
+---
+<Base titleKey="pages.sprintFields.title">
+  <div class="page-container">
+    <PageHeader titleKey="pages.sprintFields.heading" descriptionKey="pages.sprintFields.description" />
+    <SprintFieldSettings client:load workspaceSlug={workspaceSlug} />
+  </div>
+</Base>

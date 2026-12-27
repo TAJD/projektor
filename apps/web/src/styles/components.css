@@ -246,6 +246,24 @@ td .select--compact .select-button {
 	font-weight: 600;
 }
 
+.select--wrap {
+	max-width: 100%;
+	min-width: 0;
+}
+.select--wrap .select-button {
+	max-width: 100%;
+}
+.select-menu--wrap .select-option {
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+.select-group-label {
+	padding: 0.375rem 0.75rem 0.125rem;
+	font-size: 0.75rem;
+	font-weight: 600;
+	color: var(--text-muted);
+}
+
 /* PROJ-397: the hand-rolled Select (islands/Select.tsx) shrink-wraps to
    its label by default, producing a ragged, uneven grid when several
    sit in a wrapping toolbar. Full-width + stacked (each forces its own

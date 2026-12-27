@@ -3,6 +3,7 @@ import { useState } from "preact/hooks";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { formatDate } from "../../lib/date";
 import { fakeSprintApi, makeSprint } from "../../test/sprint-api";
+import { stubSwitcher } from "../../test/sprint-switcher";
 import { stubLocation } from "../../test/stub-location";
 import type { BacklogSprint } from "../board-utils";
 import SprintBannerSection, { type SprintDetail } from "./SprintBannerSection";
@@ -18,12 +19,11 @@ function Board({ initial }: { initial: SprintDetail }) {
 	const [detail, setDetail] = useState<SprintDetail | null>(initial);
 	return (
 		<SprintBannerSection
-			filterSprintId={initial.id}
+			switcher={stubSwitcher(detail ?? undefined)}
 			projectKey="PROJ"
-			sprintDetail={detail}
 			setSprintDetail={setDetail}
 			setSprints={setSprints}
-			setFilterSprintId={vi.fn()}
+			reloadSprint={vi.fn()}
 			issues={[]}
 		/>
 	);

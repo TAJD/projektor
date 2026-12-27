@@ -3,6 +3,7 @@ import type { Dispatch, StateUpdater } from "preact/hooks";
 import { useState } from "preact/hooks";
 import { type MessageKey, t } from "../../i18n";
 import type { Issue, SortKey, TaskStatus } from "../board-utils";
+import { SprintSelect } from "../sprint/SprintSelect";
 import { Button } from "../ui/Button";
 import { ArrowDownIcon, ArrowUpIcon } from "../ui/icons";
 import Select from "../ui/Select";
@@ -13,11 +14,10 @@ import SavedViewsControl from "./SavedViewsControl";
 import SearchBox from "./SearchBox";
 import type { TagFilterState } from "./TagFilter";
 import type { useSavedViews } from "./useSavedViews";
+import type { SprintSwitcher } from "./useSprintSwitcher";
 
 interface FilterSelectsProps {
-	setFilterSprintId: Dispatch<StateUpdater<string>>;
-	sprints: Array<{ id: string; name: string; status: string }>;
-	filterSprintId: string;
+	sprintView: SprintSwitcher;
 	uniqueTypes: Array<[string, string]>;
 	filterType: string;
 	setFilterType: (v: string) => void;
@@ -29,9 +29,7 @@ interface FilterSelectsProps {
 }
 
 function FilterSelects({
-	setFilterSprintId,
-	sprints,
-	filterSprintId,
+	sprintView,
 	uniqueTypes,
 	filterType,
 	setFilterType,
@@ -43,18 +41,14 @@ function FilterSelects({
 }: FilterSelectsProps) {
 	return (
 		<>
-			{sprints.length > 0 && (
-				<Select
+			{!sprintView.inBanner && sprintView.sprints.length > 0 && (
+				<SprintSelect
+					sprints={sprintView.sprints}
+					value={sprintView.filterSprintId}
+					onChange={sprintView.pickFromToolbar}
+					members={sprintView.members}
 					ariaLabel={t("issues.filter.bySprint")}
-					value={filterSprintId}
-					onChange={setFilterSprintId}
-					options={[
-						{ value: "", label: t("issues.filter.allSprints") },
-						...sprints.map((s) => ({
-							value: s.id,
-							label: `${s.status === "active" ? "● " : ""}${s.name}`,
-						})),
-					]}
+					allLabel={t("issues.filter.allSprints")}
 				/>
 			)}
 

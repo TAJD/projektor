@@ -34,6 +34,9 @@ ref `KEY/sprint/N` (PROJ-1187). Sprint numbers are never reused, so a shared lin
 pointing at the same sprint after another one is deleted. An old `/issues?sprintId=S` link
 still works: it is rewritten to `/issues?project=KEY&sprintId=S` from the sprint's own
 project. My Issues is the one cross-project page, since it is a personal view.
+Sprint-field choices are `field.<key>=<value>` parameters on `/issues` and `/sprints`
+(`islands/sprint/fields.ts`). A person's pick is a `pushState` that keeps `history.state`, so
+Astro's router rebuilds the page from the address on Back; other filter changes replace.
 
 Read the result with `resolvedProjectId(urlHint?)`, not `currentProject`/`projectReady` directly.
 The store survives navigation, so on a new page's first render it can still hold the previous

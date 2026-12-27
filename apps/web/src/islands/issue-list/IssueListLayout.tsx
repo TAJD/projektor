@@ -13,6 +13,7 @@ import type { useIssueFilters } from "./useIssueFilters";
 import type { useIssueListData } from "./useIssueListData";
 import type { useIssueSearch } from "./useIssueSearch";
 import type { useSavedViews } from "./useSavedViews";
+import type { SprintSwitcher } from "./useSprintSwitcher";
 
 interface IssueListLayoutProps {
 	workspaceSlug?: string;
@@ -24,6 +25,7 @@ interface IssueListLayoutProps {
 	search: ReturnType<typeof useIssueSearch>;
 	data: ReturnType<typeof useIssueListData>;
 	saved: ReturnType<typeof useSavedViews>;
+	sprintView: SprintSwitcher;
 	createModal: ReturnType<typeof useCreateIssueModal>;
 }
 
@@ -38,6 +40,7 @@ function IssueListTop({
 	search,
 	data,
 	saved,
+	sprintView,
 	createModal,
 }: IssueListLayoutProps) {
 	return (
@@ -56,12 +59,11 @@ function IssueListTop({
 
 			{/* Sprint banner — shown when filtering by a specific sprint */}
 			<SprintBannerSection
-				filterSprintId={filters.filterSprintId}
+				switcher={sprintView}
 				projectKey={filters.filterProject}
-				sprintDetail={data.sprintDetail}
 				setSprintDetail={data.setSprintDetail}
 				setSprints={data.setSprints}
-				setFilterSprintId={filters.setFilterSprintId}
+				reloadSprint={data.reloadSprint}
 				workspaceSlug={workspaceSlug}
 				issues={data.issues}
 			/>
@@ -92,9 +94,7 @@ function IssueListTop({
 					filterProject: filters.filterProject,
 					workspaceSlug,
 				}}
-				setFilterSprintId={filters.setFilterSprintId}
-				sprints={data.sprints}
-				filterSprintId={filters.filterSprintId}
+				sprintView={sprintView}
 				uniqueTypes={deriveTypeOptions(data.issues)}
 				filterType={filters.filterType}
 				setFilterType={filters.setFilterType}

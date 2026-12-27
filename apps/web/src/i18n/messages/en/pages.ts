@@ -37,6 +37,10 @@ export const pages = {
 		"The Cloudflare resources this deployment uses, each with its Free-plan limit and the current usage where the app can measure it. Usage the Worker cannot see is labelled as such rather than guessed.",
 	"pages.resources.heading": "Resource limits",
 	"pages.resources.title": "Resource limits — {brand}",
+	"pages.sprintFields.description":
+		"Extra fields every sprint can have, for the whole workspace or for one project.",
+	"pages.sprintFields.heading": "Sprint fields",
+	"pages.sprintFields.title": "Sprint fields — {brand}",
 	"pages.sprints.title": "Sprints — {brand}",
 	"pages.tabs.epics": "Epics",
 	"pages.tabs.feedback": "Feedback",

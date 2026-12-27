@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/preact";
 import { describe, expect, it, vi } from "vitest";
+import { stubSwitcher } from "../../test/sprint-switcher";
 import SprintBannerSection, { type SprintDetail } from "./SprintBannerSection";
 
 const SPRINT: SprintDetail = {
@@ -19,12 +20,11 @@ describe("SprintBannerSection", () => {
 		Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
 		render(
 			<SprintBannerSection
-				filterSprintId="s1"
+				switcher={stubSwitcher(SPRINT)}
 				projectKey="WEB"
-				sprintDetail={SPRINT}
 				setSprintDetail={vi.fn()}
 				setSprints={vi.fn()}
-				setFilterSprintId={vi.fn()}
+				reloadSprint={vi.fn()}
 				issues={[]}
 			/>
 		);

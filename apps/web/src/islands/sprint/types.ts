@@ -1,3 +1,5 @@
+import type { SprintFieldValue } from "./fields";
+
 export interface SprintRecord {
 	id: string;
 	number: number;
@@ -8,4 +10,5 @@ export interface SprintRecord {
 	startDate: number | null;
 	endDate: number | null;
 	projectId: string;
+	customFields?: SprintFieldValue[];
 }
