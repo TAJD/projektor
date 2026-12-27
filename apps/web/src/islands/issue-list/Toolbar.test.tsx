@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/preact";
 import { createRef } from "preact";
 import { describe, expect, it, vi } from "vitest";
+import { stubSwitcher } from "../../test/sprint-switcher";
 import Toolbar from "./Toolbar";
 
 // The popover and saved-views control have their own tests; stub them so this file
@@ -33,9 +34,7 @@ function renderToolbar(overrides: Partial<ToolbarProps> = {}) {
 		setSortBy: noop,
 		sortDir: "desc",
 		setSortDir: noop,
-		setFilterSprintId: noop,
-		sprints: [],
-		filterSprintId: "",
+		sprintView: stubSwitcher(undefined),
 		uniqueTypes: [["task", "Task"]],
 		filterType: "",
 		setFilterType: noop,

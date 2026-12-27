@@ -2,6 +2,7 @@ import type { Dispatch, StateUpdater } from "preact/hooks";
 import { useEffect } from "preact/hooks";
 import { buildFilterUrlQueryString } from "../IssueList-helpers";
 import { cleanTagFilter, type TagsMode } from "../saved-views";
+import { type SprintChoices, writeChoices } from "../sprint/fields";
 import type { DateField } from "./FiltersPopover";
 import type { RouteSprint } from "./useIssueFilters";
 
@@ -47,6 +48,9 @@ interface UrlSyncState {
 	filterTags: string[];
 	filterTagsMode: TagsMode;
 	routeSprint?: RouteSprint | null;
+	sprintChoices: SprintChoices;
+	/** Set before a change that Back should undo. */
+	pushNext: { current: boolean };
 }
 
 /**
@@ -84,6 +88,8 @@ export function useFilterUrlSync(state: UrlSyncState) {
 		filterTags,
 		filterTagsMode,
 		routeSprint,
+		sprintChoices,
+		pushNext,
 	} = state;
 
 	// PROJ-862: initial state is read from the URL synchronously (useIssueFilters'
@@ -92,7 +98,7 @@ export function useFilterUrlSync(state: UrlSyncState) {
 
 	// Sync filter state back to URL without page reload.
 	useEffect(() => {
-		const qs = withTagParams(
+		const tagged = withTagParams(
 			buildFilterUrlQueryString(window.location.search, {
 				filterStatuses,
 				filterPriorities,
@@ -106,7 +112,15 @@ export function useFilterUrlSync(state: UrlSyncState) {
 			filterTags,
 			filterTagsMode
 		);
-		history.replaceState(history.state, "", filterUrl(qs, window.location.pathname, routeSprint));
+		const url = filterUrl(
+			writeChoices(tagged, sprintChoices),
+			window.location.pathname,
+			routeSprint
+		);
+		// PROJ-1281: a new entry keeps history.state, so Astro's router reloads the page on Back.
+		if (pushNext.current) history.pushState(history.state, "", url);
+		else history.replaceState(history.state, "", url);
+		pushNext.current = false;
 	}, [
 		filterStatuses,
 		filterPriorities,
@@ -119,5 +133,7 @@ export function useFilterUrlSync(state: UrlSyncState) {
 		filterTags,
 		filterTagsMode,
 		routeSprint,
+		sprintChoices,
+		pushNext,
 	]);
 }

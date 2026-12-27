@@ -1,6 +1,7 @@
-import { useState } from "preact/hooks";
+import { useRef, useState } from "preact/hooks";
 import type { SortKey } from "../board-utils";
 import { parseTagsMode, type SavedViewFilters, type TagsMode } from "../saved-views";
+import { readChoices, type SprintChoices, sameChoices } from "../sprint/fields";
 import type { DateField } from "./FiltersPopover";
 import {
 	parseDateField,
@@ -23,8 +24,10 @@ export interface RouteSprint {
 }
 
 function readInitialFilters(routeSprint: RouteSprint | null) {
-	const params = new URLSearchParams(typeof window === "undefined" ? "" : window.location.search);
+	const search = typeof window === "undefined" ? "" : window.location.search;
+	const params = new URLSearchParams(search);
 	return {
+		sprintChoices: readChoices(search),
 		statuses: parseListParam(params.get("status")),
 		priorities: parseListParam(params.get("priority")),
 		project: routeSprint?.projectKey ?? params.get("project") ?? "",
@@ -58,6 +61,16 @@ export function useIssueFilters(routeSprint: RouteSprint | null = null) {
 	const [filterTagsMode, setFilterTagsMode] = useState<TagsMode>(initial.tagsMode);
 	const [sortBy, setSortBy] = useState<SortKey>("rank");
 	const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
+	const [sprintChoices, setSprintChoices] = useState<SprintChoices>(initial.sprintChoices);
+	const pushNext = useRef(false);
+
+	/** A person's pick: unlike other filter changes, Back undoes it. */
+	function chooseSprint(sprintId: string, choices: SprintChoices) {
+		if (sprintId === filterSprintId && sameChoices(choices, sprintChoices)) return;
+		pushNext.current = true;
+		setFilterSprintId(sprintId);
+		setSprintChoices(choices);
+	}
 
 	useFilterUrlSync({
 		filterStatuses,
@@ -80,6 +93,8 @@ export function useIssueFilters(routeSprint: RouteSprint | null = null) {
 		filterTags,
 		filterTagsMode,
 		routeSprint,
+		sprintChoices,
+		pushNext,
 	});
 
 	function handleHeaderClick(key: SortKey) {
@@ -113,6 +128,7 @@ export function useIssueFilters(routeSprint: RouteSprint | null = null) {
 		setFilterType(filters.type);
 		setFilterEpicId(filters.epicId);
 		setFilterSprintId(filters.sprintId);
+		setSprintChoices({});
 		setHideEpics(filters.hideEpics);
 		setFilterDateField(parseDateField(filters.dateField));
 		setFilterDateFrom(filters.dateFrom);
@@ -142,6 +158,10 @@ export function useIssueFilters(routeSprint: RouteSprint | null = null) {
 		setFilterDateTo,
 		filterSprintId,
 		setFilterSprintId,
+		sprintChoices,
+		routeSprint,
+		setSprintChoices,
+		chooseSprint,
 		filterTags,
 		setFilterTags,
 		filterTagsMode,

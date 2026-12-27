@@ -3,7 +3,9 @@ import { useIssueFetching } from "./useIssueFetching";
 import { useIssueLookups } from "./useIssueLookups";
 import { useIssueMutations } from "./useIssueMutations";
 
-type FilterInputs = Parameters<typeof useIssueFetching>[2];
+type FilterInputs = Parameters<typeof useIssueFetching>[2] & { noSprintMatch: boolean };
+
+const NO_SPRINT = "00000000-0000-0000-0000-000000000000";
 
 /**
  * Owns all server-backed data for the issue list: the paginated issue set,
@@ -26,7 +28,8 @@ export function useIssueListData(
 	const fetching = useIssueFetching(
 		workspaceSlug,
 		view,
-		filters,
+		// PROJ-1281: field choices with no sprint picked match nothing, not the whole project.
+		filters.noSprintMatch ? { ...filters, filterSprintId: NO_SPRINT } : filters,
 		lookups.projects,
 		lookups.taskTypes,
 		lookupsReady

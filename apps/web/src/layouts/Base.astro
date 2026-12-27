@@ -7,6 +7,7 @@ import { AccountMenu } from '../islands/AccountMenu';
 import { AuditLogNavLink } from '../islands/AuditLogNavLink';
 import { GlossaryHelp } from '../islands/GlossaryHelp';
 import { OfflineBanner } from '../islands/OfflineBanner';
+import { SprintFieldsNavLink } from '../islands/SprintFieldsNavLink';
 import { QuickCapture } from '../islands/quick-capture/QuickCapture';
 import type { GlossaryTermId } from '../islands/glossary-definitions';
 import pkg from '../../package.json';
@@ -271,6 +272,11 @@ const navItems: Array<{ href: string; labelKey: MessageKey; icon: NavIcon; gloss
               {item.glossaryId && <GlossaryHelp client:load id={item.glossaryId} />}
             </span>
           ))}
+          <SprintFieldsNavLink
+            client:load
+            active={isActive('/settings/sprint-fields')}
+            workspaceSlug={import.meta.env.PUBLIC_WORKSPACE_SLUG}
+          />
           <AuditLogNavLink
             client:load
             active={isActive('/settings/audit-log')}

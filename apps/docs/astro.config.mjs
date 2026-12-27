@@ -102,6 +102,7 @@ export default defineConfig({
 						{ label: "Connect Claude", slug: "agents/mcp-connection" },
 						{ label: "Deploying & operating", slug: "guides/deploying" },
 						{ label: "Adding and removing people", slug: "guides/adding-and-removing-people" },
+						{ label: "Sprints and sprint fields", slug: "guides/sprints" },
 						{ label: "Live demo", slug: "guides/live-demo" },
 						{ label: "FAQ", slug: "faq" },
 						{ label: "Roadmap", slug: "roadmap" },

@@ -10,12 +10,17 @@ import { apiFetch } from "../utils/api-client";
 import { formatUnixDate } from "../utils/date-input";
 import { sprintBoardUrl } from "../utils/issue-url";
 import { useCanWriteProject } from "../utils/project-write";
+import { useIsWorkspaceAdmin } from "../utils/workspace-role";
 import type { ProjectLookup as Project } from "./board-utils";
+import type { Member } from "./issue-detail-helpers";
 import { type CompletionSummary, CompletionSummaryPanel } from "./sprint/CompletionSummaryPanel";
 import { SprintActions } from "./sprint/SprintActions";
+import { SprintFieldFilters } from "./sprint/SprintFieldFilters";
+import { SprintFieldValues } from "./sprint/SprintFieldValues";
 import { SprintFormDialog } from "./sprint/SprintFormDialog";
 import { fetchSprintIssues, getStoryPoints, type SprintIssue } from "./sprint/sprint-issues";
 import type { SprintRecord } from "./sprint/types";
+import { useSprintListFields } from "./sprint/useSprintListFields";
 import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
 import { CopyButton } from "./ui/CopyButton";
@@ -271,6 +276,8 @@ function SprintManagerContent({
 }: SprintManagerContentProps) {
 	const [creating, setCreating] = useState(false);
 	const [summary, setSummary] = useState<CompletionSummary | null>(null);
+	const isAdmin = useIsWorkspaceAdmin(workspaceSlug);
+	const byField = useSprintListFields(project.id, sprints, workspaceSlug);
 	const completedSprints = completedSprintsOf(sprints);
 	const showVelocity = shouldShowVelocity(completedSprints.length, velocity.velocityLoading);
 
@@ -294,9 +301,25 @@ function SprintManagerContent({
 
 			<ActiveSprintNotice sprints={sprints} projectKey={project.key} />
 
+			<div class="flex flex-wrap items-end gap-2 mb-4 empty:hidden">
+				<SprintFieldFilters
+					fields={byField.fields}
+					choices={byField.choices}
+					onChange={byField.choose}
+				/>
+			</div>
+
 			{/* Header row */}
-			<div class="flex justify-between items-center mb-4">
-				<p class="m-0 text-sm text-text-muted">{sprintCountLabel(sprints.length)}</p>
+			<div class="flex flex-wrap justify-between items-center gap-x-4 gap-y-2 mb-4">
+				<p class="m-0 text-sm text-text-muted">{sprintCountLabel(byField.matching.length)}</p>
+				{isAdmin && (
+					<a
+						href={`/settings/sprint-fields?project=${encodeURIComponent(project.key)}`}
+						class="ml-auto text-sm underline max-sm:inline-flex max-sm:min-h-11 max-sm:items-center"
+					>
+						{t("planning.sprintFields.manage")}
+					</a>
+				)}
 				{canWrite && (
 					<Button variant="primary" onClick={() => setCreating(true)}>
 						<PlusIcon className="h-4 w-4" aria-hidden="true" /> {t("planning.sprints.new")}
@@ -314,7 +337,9 @@ function SprintManagerContent({
 			)}
 
 			<SprintList
-				sprints={sprints}
+				sprints={byField.matching}
+				filtered={byField.matching.length < sprints.length}
+				members={byField.members}
 				projectKey={project.key}
 				canWrite={canWrite}
 				workspaceSlug={workspaceSlug}
@@ -408,6 +433,9 @@ function SprintDates({
 
 interface SprintListProps {
 	sprints: Sprint[];
+	/** Some sprints are hidden by the field dropdowns. */
+	filtered: boolean;
+	members: readonly Member[] | null;
 	projectKey: string;
 	canWrite: boolean;
 	workspaceSlug?: string;
@@ -422,7 +450,8 @@ function SprintRow({
 	workspaceSlug,
 	onChanged,
 	onCompleted,
-}: Omit<SprintListProps, "sprints"> & { sprint: Sprint }) {
+	members,
+}: Omit<SprintListProps, "sprints" | "filtered"> & { sprint: Sprint }) {
 	return (
 		<div
 			class="px-5 py-4 bg-surface border border-border rounded-lg mb-3 last:mb-0"
@@ -441,6 +470,9 @@ function SprintRow({
 				<p class="text-sm text-text-muted italic mb-2 [overflow-wrap:anywhere]">{sprint.goal}</p>
 			)}
 			<SprintDates startDate={sprint.startDate} endDate={sprint.endDate} />
+			<div class="mb-2 empty:hidden">
+				<SprintFieldValues values={sprint.customFields} members={members} />
+			</div>
 			<div class="flex gap-2 items-center flex-wrap">
 				<Button as="a" href={sprintBoardUrl(projectKey, sprint)} variant="outline">
 					{t("planning.sprints.viewIssues")}{" "}
@@ -465,7 +497,10 @@ function SprintRow({
 	);
 }
 
-function SprintList({ sprints, ...row }: SprintListProps) {
+function SprintList({ sprints, filtered, ...row }: SprintListProps) {
+	if (sprints.length === 0 && filtered) {
+		return <EmptyState title={t("planning.sprintSwitcher.noMatches")} />;
+	}
 	if (sprints.length === 0) {
 		return (
 			<EmptyState

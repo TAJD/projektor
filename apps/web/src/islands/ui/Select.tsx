@@ -6,6 +6,10 @@ import { Portal } from "./Popover";
 export interface SelectOption {
 	value: string;
 	label: string;
+	/** Consecutive options with the same group sit under one heading. */
+	group?: string;
+	/** A second line under the label. */
+	description?: string;
 	/**
 	 * PROJ-565: an optional trailing action rendered inside the option row (e.g. delete a
 	 * saved view). Stops propagation so it never triggers `onChange` for the option itself.
@@ -214,6 +218,16 @@ function createSelectKeyDownHandler({
 	};
 }
 
+function groupOptions(options: SelectOption[]) {
+	const groups: Array<{ group?: string; items: Array<{ opt: SelectOption; i: number }> }> = [];
+	options.forEach((opt, i) => {
+		const last = groups[groups.length - 1];
+		if (last && last.group === opt.group) last.items.push({ opt, i });
+		else groups.push({ group: opt.group, items: [{ opt, i }] });
+	});
+	return groups;
+}
+
 interface SelectMenuProps {
 	baseId: string;
 	options: SelectOption[];
@@ -223,6 +237,7 @@ interface SelectMenuProps {
 	menuPos: MenuPos | null;
 	ariaLabel: string;
 	capitalize: boolean;
+	wrap: boolean;
 	onHighlight: (i: number) => void;
 	onChoose: (i: number) => void;
 	menuRef: Ref<HTMLUListElement>;
@@ -236,6 +251,7 @@ function SelectMenu({
 	menuPos,
 	ariaLabel,
 	capitalize,
+	wrap,
 	onHighlight,
 	onChoose,
 	menuRef,
@@ -257,7 +273,7 @@ function SelectMenu({
 				if (pointerStart.current) dragged.current = true;
 			}}
 			id={`${baseId}-menu`}
-			class="select-menu"
+			class={wrap ? "select-menu select-menu--wrap" : "select-menu"}
 			role="listbox"
 			aria-label={ariaLabel}
 			style={
@@ -268,56 +284,80 @@ function SelectMenu({
 							left: `${menuPos.left}px`,
 							minWidth: `${menuPos.width}px`,
 							maxHeight: `${menuPos.maxHeight}px`,
+							...(wrap && { maxWidth: `min(28rem, calc(100vw - ${menuPos.left + 8}px))` }),
 						}
 					: undefined
 			}
 		>
-			{options.map((opt, i) => (
-				<li
-					key={opt.value}
-					id={`${baseId}-opt-${i}`}
-					role="option"
-					aria-selected={opt.value === value}
-					// PROJ-565: an explicit aria-label pins the accessible name to just the
-					// label — without it, the nested action button's own aria-label gets
-					// folded into the option's computed name (browser accname rules
-					// substitute a descendant's aria-label into the concatenation), so an
-					// option like "My bugs" would announce as "My bugs Delete view My bugs".
-					aria-label={opt.action ? opt.label : undefined}
-					data-selected={opt.value === value || undefined}
-					class={i === highlight ? "select-option highlighted" : "select-option"}
-					style={{ textTransform: capitalize ? "capitalize" : undefined }}
-					onMouseEnter={() => onHighlight(i)}
-					onClick={() => {
-						if (dragged.current) {
-							dragged.current = false;
-							return;
-						}
-						onChoose(i);
-					}}
-				>
-					{/* The selected option's check is the same left slot MultiSelect
+			{groupOptions(options).map(({ group, items }) => {
+				const rows = items.map(({ opt, i }) => (
+					<li
+						key={opt.value}
+						id={`${baseId}-opt-${i}`}
+						role="option"
+						aria-selected={opt.value === value}
+						// PROJ-565: an explicit aria-label pins the accessible name to just the
+						// label — without it, the nested action button's own aria-label gets
+						// folded into the option's computed name (browser accname rules
+						// substitute a descendant's aria-label into the concatenation), so an
+						// option like "My bugs" would announce as "My bugs Delete view My bugs".
+						aria-label={opt.action ? opt.label : undefined}
+						data-selected={opt.value === value || undefined}
+						class={i === highlight ? "select-option highlighted" : "select-option"}
+						style={{ textTransform: capitalize ? "capitalize" : undefined }}
+						onMouseEnter={() => onHighlight(i)}
+						onClick={() => {
+							if (dragged.current) {
+								dragged.current = false;
+								return;
+							}
+							onChoose(i);
+						}}
+					>
+						{/* The selected option's check is the same left slot MultiSelect
 					    uses; the old CSS ::after check is gone, so without this
 					    the single-select would show no selected marker at all. */}
-					<span class="select-option-check" aria-hidden="true">
-						{opt.value === value ? <CheckIcon className="h-4 w-4" /> : null}
-					</span>
-					{opt.action ? <span class="grow">{opt.label}</span> : opt.label}
-					{opt.action && (
-						<button
-							type="button"
-							aria-label={opt.action.ariaLabel}
-							onClick={(e: MouseEvent) => {
-								e.stopPropagation();
-								opt.action?.onClick();
-							}}
-							class="ml-auto bg-transparent border-none cursor-pointer text-text-muted px-[0.2rem] py-0 text-ui leading-none shrink-0"
-						>
-							{opt.action.icon ?? <XMarkIcon className="h-4 w-4" />}
-						</button>
-					)}
-				</li>
-			))}
+						<span class="select-option-check" aria-hidden="true">
+							{opt.value === value ? <CheckIcon className="h-4 w-4" /> : null}
+						</span>
+						{opt.description ? (
+							<span class="min-w-0">
+								{opt.label}
+								<span class="block text-xs font-normal text-text-muted">{opt.description}</span>
+							</span>
+						) : opt.action ? (
+							<span class="grow">{opt.label}</span>
+						) : (
+							opt.label
+						)}
+						{opt.action && (
+							<button
+								type="button"
+								aria-label={opt.action.ariaLabel}
+								onClick={(e: MouseEvent) => {
+									e.stopPropagation();
+									opt.action?.onClick();
+								}}
+								class="ml-auto bg-transparent border-none cursor-pointer text-text-muted px-[0.2rem] py-0 text-ui leading-none shrink-0"
+							>
+								{opt.action.icon ?? <XMarkIcon className="h-4 w-4" />}
+							</button>
+						)}
+					</li>
+				));
+				if (!group) return rows;
+				return (
+					<li key={`group-${group}`} role="presentation">
+						{/* biome-ignore lint/a11y/useSemanticElements: a listbox group, not a form one */}
+						<ul role="group" aria-label={group} class="list-none m-0 p-0">
+							<li role="presentation" aria-hidden="true" class="select-group-label">
+								{group}
+							</li>
+							{rows}
+						</ul>
+					</li>
+				);
+			})}
 		</ul>
 	);
 }
@@ -345,6 +385,8 @@ interface Props {
 	 * other content — a card's priority chip, the issue properties panel — opt out.
 	 */
 	compact?: boolean;
+	/** For long labels: the trigger stays inside its container and options wrap. */
+	wrap?: boolean;
 }
 
 /**
@@ -365,6 +407,7 @@ export default function Select({
 	buttonClass,
 	placeholder,
 	compact = false,
+	wrap = false,
 }: Props) {
 	const [open, setOpen] = useState(false);
 	const [highlight, setHighlight] = useState(0);
@@ -415,6 +458,12 @@ export default function Select({
 	}, [options.length, highlight]);
 
 	const menuRef = useRef<HTMLUListElement | null>(null);
+	// Only the keyboard scrolls the list: doing it on hover would move rows under the pointer.
+	const byKeyboard = useRef(false);
+	useEffect(() => {
+		if (!open || !byKeyboard.current) return;
+		document.getElementById(`${baseId}-opt-${highlight}`)?.scrollIntoView?.({ block: "nearest" });
+	}, [open, highlight, baseId]);
 	useCloseOnOutside(open, close, reposition, rootRef, menuRef);
 	// menuPos === null ⇔ mobile sheet mode (see reposition above).
 	const sheet = open && menuPos === null;
@@ -432,10 +481,14 @@ export default function Select({
 		runAction,
 	});
 
+	const rootClass = ["select", compact && "select--compact", wrap && "select--wrap"]
+		.filter(Boolean)
+		.join(" ");
+
 	const label = selected?.label ?? (value || placeholder || "");
 
 	return (
-		<div class={compact ? "select select--compact" : "select"} ref={rootRef}>
+		<div class={rootClass} ref={rootRef}>
 			<button
 				ref={buttonRef}
 				type="button"
@@ -449,7 +502,10 @@ export default function Select({
 				aria-activedescendant={open ? `${baseId}-opt-${highlight}` : undefined}
 				disabled={disabled}
 				onClick={() => (open ? close() : openMenu())}
-				onKeyDown={onKeyDown}
+				onKeyDown={(e: KeyboardEvent) => {
+					byKeyboard.current = true;
+					onKeyDown(e);
+				}}
 			>
 				<span class="min-w-0 truncate">{label}</span>
 				<span class="select-caret" aria-hidden="true">
@@ -467,7 +523,11 @@ export default function Select({
 							menuPos={menuPos}
 							ariaLabel={ariaLabel}
 							capitalize={capitalize}
-							onHighlight={setHighlight}
+							wrap={wrap}
+							onHighlight={(i) => {
+								byKeyboard.current = false;
+								setHighlight(i);
+							}}
 							onChoose={choose}
 							menuRef={menuRef}
 						/>

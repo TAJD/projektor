@@ -1,5 +1,6 @@
 import { vi } from "vitest";
 import type { Sprint } from "../islands/SprintManager";
+import type { SprintFieldDef } from "../islands/sprint/fields";
 
 export const PROJECT = { id: "p1", name: "Projektor", key: "PROJ" };
 
@@ -25,6 +26,18 @@ interface Call {
 }
 
 /** A stateful stand-in for the endpoints the sprint UI uses. */
+/** A workspace field unless projectId is given. */
+export function makeField(over: Partial<SprintFieldDef> & { key: string }): SprintFieldDef {
+	return {
+		id: `f-${over.projectId ?? "ws"}-${over.key}`,
+		projectId: null,
+		label: over.key,
+		type: "text",
+		options: null,
+		...over,
+	};
+}
+
 export function fakeSprintApi(
 	initial: Sprint[],
 	opts: {
@@ -33,6 +46,10 @@ export function fakeSprintApi(
 		/** Method → status and error body to answer with instead. */
 		fail?: Record<string, { status: number; error?: unknown }>;
 		failCount?: boolean;
+		/** Sprint field definitions, as GET /api/custom-fields returns them. */
+		fields?: SprintFieldDef[];
+		members?: Array<{ id: string; name: string | null; email: string }>;
+		role?: string;
 	} = {}
 ) {
 	const state = { sprints: [...initial] };
@@ -56,8 +73,15 @@ export function fakeSprintApi(
 				if (opts.failCount) return reply({}, 500);
 				return reply({ items: [], nextCursor: null, total: opts.issueCount ?? 0 });
 			}
-			if (url.includes("/api/projects?")) return reply([PROJECT]);
 			if (url.includes("/api/projects/")) return reply(PROJECT);
+			if (url.includes("/api/projects")) return reply([PROJECT]);
+			if (url.includes("/api/custom-fields")) {
+				return method === "GET" ? reply(opts.fields ?? []) : reply({ ok: true });
+			}
+			if (url.includes("/api/workspaces/")) {
+				return reply({ members: opts.members ?? [], currentUserRole: opts.role ?? "member" });
+			}
+			if (url.includes("/api/task-")) return reply([]);
 
 			const id = url.match(/\/api\/sprints\/([^/?]+)/)?.[1];
 			if (method === "POST") {
@@ -72,6 +96,10 @@ export function fakeSprintApi(
 			if (method === "DELETE") {
 				state.sprints = state.sprints.filter((s) => s.id !== id);
 				return reply({ ok: true });
+			}
+			if (id) {
+				const sprint = state.sprints.find((s) => s.id === id);
+				return sprint ? reply({ ...sprint }) : reply({ error: "Sprint not found" }, 404);
 			}
 			// A copy, as over HTTP: the component must not share the fake's array.
 			return reply({ items: [...state.sprints] });

@@ -1,5 +1,5 @@
-import { useEffect, useState } from "preact/hooks";
-import { apiFetch } from "../../utils/api-client";
+import { useCallback, useEffect, useState } from "preact/hooks";
+import { ApiError, apiFetch } from "../../utils/api-client";
 import { fetchAllIssues } from "../../utils/paginate";
 import { fetchProjects } from "../../utils/resolve-project-id";
 import type { BacklogSprint, Issue, TaskStatus } from "../board-utils";
@@ -18,12 +18,15 @@ function useSprintLookups(
 ) {
 	const [sprints, setSprints] = useState<BacklogSprint[]>([]);
 	const [sprintDetail, setSprintDetail] = useState<SprintDetail | null>(null);
+	const [sprintsFetched, setSprintsFetched] = useState(false);
+	const [missingSprintId, setMissingSprintId] = useState<string | null>(null);
 
 	// Fetch project's sprints when project filter is active, or when a sprintId is set
 	// (so the sprint selector appears even when navigating directly to a ?sprintId= URL).
 	const fallbackProjectId = !filterProject && sprintDetail ? sprintDetail.projectId : null;
 	useEffect(() => {
 		setSprints([]);
+		setSprintsFetched(false);
 		if (!filterProject && !fallbackProjectId) return;
 		let cancelled = false;
 		(async () => {
@@ -41,7 +44,10 @@ function useSprintLookups(
 					`/api/sprints?projectId=${encodeURIComponent(projectId)}`,
 					{ workspaceSlug }
 				);
-				if (!cancelled) setSprints(Array.isArray(data?.items) ? data.items : []);
+				if (!cancelled) {
+					setSprints(Array.isArray(data?.items) ? data.items : []);
+					setSprintsFetched(true);
+				}
 			} catch {
 				// non-fatal
 			}
@@ -62,8 +68,10 @@ function useSprintLookups(
 					workspaceSlug,
 				});
 				if (!cancelled) setSprintDetail(data);
-			} catch {
-				// non-fatal
+			} catch (e) {
+				// A deleted or made-up sprint in the address; other failures are non-fatal.
+				const gone = e instanceof ApiError && (e.status === 404 || e.status === 400);
+				if (!cancelled && gone) setMissingSprintId(filterSprintId);
 			}
 		})();
 		return () => {
@@ -71,8 +79,25 @@ function useSprintLookups(
 		};
 	}, [filterSprintId, workspaceSlug]);
 
+	/** Re-reads one sprint after an edit, without blanking the banner while it loads. */
+	const reloadSprint = useCallback(
+		async (sprintId: string) => {
+			try {
+				const data = await apiFetch<SprintDetail>(`/api/sprints/${sprintId}`, { workspaceSlug });
+				setSprintDetail((prev) => (prev?.id === sprintId ? data : prev));
+				setSprints((prev) => prev.map((s) => (s.id === sprintId ? { ...s, ...data } : s)));
+			} catch {
+				// non-fatal: the save itself worked
+			}
+		},
+		[workspaceSlug]
+	);
+
 	return {
 		sprints,
+		sprintsFetched,
+		missingSprintId,
+		reloadSprint,
 		sprintsScoped: !!filterProject || !!fallbackProjectId,
 		setSprints,
 		sprintDetail,
@@ -100,11 +125,7 @@ export function useIssueLookups(
 	// list (PROJ-211) so the dropdown is complete and survives "Hide epics", which
 	// now excludes epic-typed issues from the list server-side.
 	const [epics, setEpics] = useState<Issue[]>([]);
-	const { sprints, sprintsScoped, setSprints, sprintDetail, setSprintDetail } = useSprintLookups(
-		workspaceSlug,
-		filterProject,
-		filterSprintId
-	);
+	const sprintLookups = useSprintLookups(workspaceSlug, filterProject, filterSprintId);
 
 	useEffect(() => {
 		(async () => {
@@ -187,10 +208,6 @@ export function useIssueLookups(
 		taskTypes,
 		taskTypesLoaded,
 		epics,
-		sprints,
-		sprintsScoped,
-		sprintDetail,
-		setSprintDetail,
-		setSprints,
+		...sprintLookups,
 	};
 }

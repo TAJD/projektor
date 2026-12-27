@@ -197,10 +197,13 @@ function handleUnauthorized<T>(
 // several call sites already show `String(e)` to the user assuming it would be useful.
 async function describeApiError(res: Response): Promise<string> {
 	try {
-		const body = (await res.json()) as { error?: { formErrors?: string[] } | string };
+		const body = (await res.json()) as {
+			error?: { formErrors?: string[]; fieldErrors?: Record<string, string[]> } | string;
+		};
 		if (typeof body?.error === "string") return body.error;
-		const formError = body?.error?.formErrors?.[0];
-		if (formError) return formError;
+		const message =
+			body?.error?.formErrors?.[0] ?? Object.values(body?.error?.fieldErrors ?? {})[0]?.[0];
+		if (message) return message;
 	} catch {
 		// Not JSON, or no body — fall through to the status code.
 	}
