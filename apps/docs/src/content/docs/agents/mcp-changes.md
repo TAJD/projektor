@@ -11,7 +11,7 @@ against an older release may rely on fields or errors that have since changed. T
 lists those changes, newest first. The REST API (`/api/*`) is not covered here: its rows
 keep the full shape.
 
-## Unreleased
+## v0.19.0
 
 - **Custom fields on sprints** (PROJ-1281). A field definition now has `appliesTo`: `issue`
   (the default, and every existing field) or `sprint`. It can't be changed later.
