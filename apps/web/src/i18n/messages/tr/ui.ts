@@ -56,6 +56,6 @@ export const ui = {
 	"ui.tagLimit":
 		"Bir işin en fazla {max, number, integer} etiketi olabilir. Yeni eklemek için birini kaldırın.",
 	"ui.noAdministratorBody":
-		"Bu kurulumun bir dağıtım yöneticisi yok, bu yüzden ilk çalışma alanını kimse oluşturamaz. Kurulumu işleten kişi ADMIN_EMAILS değişkenini ayarlayıp yeniden dağıtabilir ya da bu komutu kendi veritabanı adı ve e-posta adresiyle çalıştırabilir:",
+		"Bu kurulumun bir dağıtım yöneticisi yok, bu yüzden ilk çalışma alanını kimse oluşturamaz. Kurulumu işleten kişi bu komutu kendi veritabanı adı ve e-posta adresiyle çalıştırabilir:",
 	"ui.noAdministratorTitle": "Henüz yönetici yok",
 } satisfies Partial<Record<UiKey, string>>;

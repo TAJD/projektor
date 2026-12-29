@@ -9,7 +9,7 @@ import {
 	isPublicViewer,
 	requireInteractiveHuman,
 } from "../middleware/auth";
-import { hasDeploymentAdmins, isDeploymentAdmin } from "../services/deployment-admins";
+import { isDeploymentAdmin, needsFirstAdministrator } from "../services/deployment-admins";
 import { readUserDisplayName, updateUserDisplayName } from "../services/user-profile";
 import {
 	createUserToken,
@@ -51,7 +51,7 @@ router.get("/me", authMiddleware, async (c) => {
 		workspaces.length === 0 &&
 		c.get("authKind") === "human" &&
 		!isPublicViewer(user) &&
-		!(await hasDeploymentAdmins(c.env));
+		(await needsFirstAdministrator(c.env));
 	return c.json({
 		user: { id: user.id, email: user.email, name },
 		workspaces,

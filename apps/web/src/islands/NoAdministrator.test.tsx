@@ -27,6 +27,8 @@ describe("ProjectList on an instance with no administrator", () => {
 		expect(await screen.findByText("No administrator yet")).toBeTruthy();
 		expect(screen.getByText(/INSERT OR IGNORE INTO deployment_admins/)).toBeTruthy();
 		expect(screen.queryByText(/Failed to load/)).toBeNull();
+		// ADMIN_EMAILS does nothing once the list has been seeded, even if later emptied.
+		expect(screen.queryByText(/ADMIN_EMAILS/)).toBeNull();
 	});
 
 	it("is not shown otherwise", async () => {

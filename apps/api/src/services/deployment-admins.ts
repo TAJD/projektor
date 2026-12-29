@@ -54,6 +54,8 @@ export async function isDeploymentAdmin(
 	return email !== undefined && (await readAdmins(env, email)).listed;
 }
 
-export async function hasDeploymentAdmins(env: DeploymentEnv): Promise<boolean> {
-	return (await readAdmins(env, "")).anyone;
+// True only before anyone can set the instance up: no administrator and no workspace.
+export async function needsFirstAdministrator(env: DeploymentEnv): Promise<boolean> {
+	if ((await readAdmins(env, "")).anyone) return false;
+	return !(await env.DB.prepare("SELECT 1 FROM workspaces LIMIT 1").first());
 }

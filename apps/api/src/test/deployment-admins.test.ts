@@ -199,7 +199,8 @@ it("takes the powers from a removed administrator on their next request", async 
 });
 
 describe("an instance with no administrator", () => {
-	it("says so to someone who has no workspace", async () => {
+	it("says so to someone on an instance with no workspace", async () => {
+		await env.DB.prepare("DELETE FROM workspaces").run();
 		const user = await seedUser(email("stranded"));
 		expect((await me(user)).needsAdministrator).toBe(true);
 	});
@@ -211,7 +212,13 @@ describe("an instance with no administrator", () => {
 		expect((await me(user)).needsAdministrator).toBe(false);
 	});
 
+	it("says nothing to someone waiting for access to an existing workspace", async () => {
+		await seedWorkspace(slugged());
+		expect((await me(await seedUser(email("waiting")))).needsAdministrator).toBe(false);
+	});
+
 	it("says nothing once there is an administrator", async () => {
+		await env.DB.prepare("DELETE FROM workspaces").run();
 		await storedAdmin();
 		expect((await me(await seedUser(email("waiting")))).needsAdministrator).toBe(false);
 	});

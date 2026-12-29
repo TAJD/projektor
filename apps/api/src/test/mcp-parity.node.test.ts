@@ -54,7 +54,7 @@ const REST_ONLY: Record<string, string> = {
 	"user-tokens.ts:listAllUserTokens": "browser only: a leaked admin token must not list others'",
 	"user-tokens.ts:revokeAnyUserToken": "browser only: a leaked admin token must not revoke others'",
 	"deployment-admins.ts:isDeploymentAdmin": "a permission check, not an operation",
-	"deployment-admins.ts:hasDeploymentAdmins":
+	"deployment-admins.ts:needsFirstAdministrator":
 		"tells a browser user with no workspace that the instance is not set up",
 	"credential-limits.ts:getCredentialLimits": "settings screen read; agents have no use for it",
 	"credential-limits.ts:updateCredentialLimits":
