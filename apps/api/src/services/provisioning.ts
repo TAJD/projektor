@@ -63,11 +63,18 @@ function resolveAutoJoinRole(raw?: string): Role | null {
 	// open auto-join must opt in explicitly (e.g. AUTO_JOIN_ROLE=viewer). This prevents
 	// a fresh public instance from silently granting every admitted user read access to
 	// the default workspace.
-	const v = (raw ?? "none").trim().toLowerCase();
+	const v = raw?.trim().toLowerCase() || "none";
 	if (v === "none") return null;
-	return (VALID_ROLES as readonly string[]).includes(v)
-		? capAutomaticRole(v as Role, "AUTO_JOIN_ROLE")
-		: "viewer";
+	if ((VALID_ROLES as readonly string[]).includes(v)) {
+		return capAutomaticRole(v as Role, "AUTO_JOIN_ROLE");
+	}
+	if (!refusedSettings.has("AUTO_JOIN_ROLE")) {
+		refusedSettings.add("AUTO_JOIN_ROLE");
+		console.error(
+			`[provisioning] AUTO_JOIN_ROLE is ${JSON.stringify(raw)}, which is not a role or "none"; nobody is joined automatically`
+		);
+	}
+	return null;
 }
 
 /**
@@ -336,8 +343,8 @@ export async function forgetProvisionedForTests(env: Env, userId: string): Promi
  *   - email ∈ ADMIN_EMAILS  → `owner` of EVERY workspace. The FIRST admin to log in also
  *                             creates the default workspace if it doesn't exist yet (first-run).
  *   - domain-mapped non-admin → confined to the single mapped workspace (never the default).
- *   - otherwise             → AUTO_JOIN_ROLE (default `viewer`) in the default workspace;
- *                             `none` disables auto-join.
+ *   - otherwise             → AUTO_JOIN_ROLE in the default workspace; the default `none`,
+ *                             and any value that isn't a role, disable auto-join.
  *
  * Non-admins who log in before any workspace exists simply get no membership yet (they will
  * 403 on workspace routes) until an admin has bootstrapped the default workspace.

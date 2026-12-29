@@ -96,7 +96,8 @@ ADMIN_EMAILS = "admin@projektor.dev"
 DEFAULT_WORKSPACE_SLUG = "projektor"
 DEFAULT_WORKSPACE_NAME = "Projektor"
 # viewer|member|none; owner and admin become viewer (only ADMIN_EMAILS grants owner).
-AUTO_JOIN_ROLE = "viewer"
+# Anything else means none.
+AUTO_JOIN_ROLE = "none"
 
 # Secrets (set via: wrangler secret put <NAME>):
 # JWT_SECRET

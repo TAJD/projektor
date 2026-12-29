@@ -23,6 +23,16 @@ function runWorkerFirst(toml: string): string[] {
 		.filter(Boolean);
 }
 
+// PROJ-1274: an instance deployed from a template must not be open to everyone Access admits.
+describe("automatic joining in the shipped configs", () => {
+	it.each([RELEASE_WRANGLER, join(REPO_ROOT, "apps", "api", "wrangler.toml")])(
+		"is off in %s",
+		(path) => {
+			expect(readFileSync(path, "utf8")).toMatch(/^AUTO_JOIN_ROLE = "none"\r?$/m);
+		}
+	);
+});
+
 describe("release wrangler config", () => {
 	const prefixes = runWorkerFirst(readFileSync(RELEASE_WRANGLER, "utf8"));
 

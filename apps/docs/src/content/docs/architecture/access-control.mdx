@@ -51,8 +51,8 @@ flowchart LR
 
 Access admits a first-time login and Projektor upserts a user record for them —
 but by default that's it. Auto-join is invite-only unless an operator opts in
-(`AUTO_JOIN_ROLE`, unset by default, though the shipped `wrangler.example.toml` sets
-`viewer`); a newly-admitted user with no workspace
+(`AUTO_JOIN_ROLE`, unset by default, and `none` in the shipped `wrangler.example.toml`);
+a newly-admitted user with no workspace
 membership gets **403 Forbidden** until an admin calls `invite_member`. Operators
 who want an open instance can set `AUTO_JOIN_ROLE=viewer`, which auto-joins every
 admitted user to the workspace as a `viewer` **with no groups**. Either way, groups
