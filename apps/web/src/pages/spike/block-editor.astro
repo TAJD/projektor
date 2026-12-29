@@ -1,0 +1,9 @@
+---
+import Base from '../../layouts/Base.astro';
+import BlockEditorSpike from '../../spike/BlockEditorSpike';
+
+const workspaceSlug = import.meta.env.PUBLIC_WORKSPACE_SLUG as string | undefined;
+---
+<Base title="Block editor trial">
+  <BlockEditorSpike client:load workspaceSlug={workspaceSlug} />
+</Base>
