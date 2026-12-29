@@ -21,6 +21,9 @@ Need to cut someone off now? Go to [Urgent removal](#urgent-removal).
 3. Deploy. Allow up to 10 minutes for running servers to pick up the change.
 4. Have both admins sign in once. Each becomes an owner when they first sign in.
 
+On a running instance, changing `ADMIN_EMAILS` does nothing: see
+[Deployment administrators](#deployment-administrators).
+
 **Check `AUTO_JOIN_ROLE` even if you never set it.** Older copies of `wrangler.example.toml`
 set it to `viewer`, which lets in everyone Cloudflare Access admits.
 
@@ -29,8 +32,8 @@ leave you with none.
 
 ### What each setting does
 
-- **`ADMIN_EMAILS`**: a listed address is an owner of every workspace. Someone already a member
-  is **promoted** to owner.
+- **`ADMIN_EMAILS`**: the first [deployment administrators](#deployment-administrators). It
+  is read once and then ignored.
 - **`WORKSPACE_DOMAIN_MAP`**: a new person joins the workspace mapped to their email domain, at
   the mapped role (`member` if the role is missing or unknown). Members are not changed.
 - **`AUTO_JOIN_ROLE` = `viewer` or `member`**: a new person joins the default workspace at that
@@ -45,11 +48,40 @@ These apply when someone signs in through Cloudflare Access, not when a token is
 ### Which wins
 
 1. A **removal** beats all three. Someone removed from a workspace is not added back to it.
-2. Then `ADMIN_EMAILS`.
+2. Then the deployment administrators.
 3. Then `WORKSPACE_DOMAIN_MAP`. A mapped person joins even if `AUTO_JOIN_ROLE` is `none`, and
    does not also join the default workspace. If the mapped workspace doesn't exist, they join
    nothing.
 4. Then `AUTO_JOIN_ROLE`.
+
+## Deployment administrators
+
+They can see resource usage, see and revoke anyone's personal token, and create a workspace
+without belonging to one. Each is also an owner of every workspace: someone already a member
+is **promoted** to owner within 10 minutes of using the web app.
+
+The list is kept in the database. The first time Projektor needs it, it copies every address
+in `ADMIN_EMAILS` into the list, including people who haven't signed in yet. It never reads
+the variable again, so editing it has no effect. When upgrading, keep it set until someone
+has signed in.
+
+There is no settings page for the list yet. Changing it needs access to the Cloudflare
+account. Use your database name from `wrangler.toml`, and your own address in place of
+`you@example.com`. Capitals don't matter.
+
+```bash
+# List them
+wrangler d1 execute projektor --remote --command "SELECT email FROM deployment_admins"
+
+# Add one, also the way back in if nobody is left
+wrangler d1 execute projektor --remote --command "INSERT OR IGNORE INTO deployment_admins (email, added_at) VALUES ('you@example.com', unixepoch())"
+
+# Remove one
+wrangler d1 execute projektor --remote --command "DELETE FROM deployment_admins WHERE email = 'you@example.com'"
+```
+
+Removing someone takes their administrator powers from their next request. It doesn't change
+their role in any workspace.
 
 ## How to run the member commands
 
@@ -81,7 +113,7 @@ these, signed in as an owner:
   ```
 
 Each command acts on **one workspace**. `await (await fetch("/api/workspaces")).json()` lists
-the workspaces you belong to. An address in `ADMIN_EMAILS` is an owner of all of them.
+the workspaces you belong to. A deployment administrator is an owner of all of them.
 
 ## Adding someone
 
@@ -128,9 +160,9 @@ apps too.
 What you can't change:
 
 - You can't demote the last owner.
-- Demoting someone listed in `ADMIN_EMAILS` doesn't last: provisioning makes them an owner
-  again. Take them out of `ADMIN_EMAILS` and deploy first.
-- Taking an address out of `ADMIN_EMAILS` doesn't demote anyone. Change the role as well.
+- Demoting a deployment administrator doesn't last: they are made an owner again. Take them
+  [off the list](#deployment-administrators) first.
+- Taking someone off the list doesn't demote them. Change the role as well.
 
 ## Removing someone
 
@@ -138,7 +170,8 @@ What you can't change:
    groups and direct grants. In the [audit log](#check-the-result), look for tokens they
    created. Those stop working at step 4, including ones a CI job or agent uses. Replace
    them first if the removal is planned.
-2. **If they are in `ADMIN_EMAILS`**, take them out and deploy.
+2. **If they are a deployment administrator**, take them
+   [off the list](#deployment-administrators).
 3. **Cloudflare Access:** remove their address from the Allow policy. If a rule admits their
    whole domain, add an Exclude rule for their address, or disable them in your identity
    provider. Then end the session they already have: **Zero Trust** > **Team & Resources** >
@@ -181,8 +214,8 @@ removed. Run the same command again with the same id.
 Someone who would join automatically is **not** added back to the workspace you removed them
 from. But:
 
-- The removal covers one workspace. `ADMIN_EMAILS`, the domain map or automatic joining can
-  still add them to another, including, for an `ADMIN_EMAILS` address, one created later.
+- The removal covers one workspace. The administrator list, the domain map or automatic
+  joining can still add them to another, including, for an administrator, one created later.
 - The removal covers one email address, however it is capitalised. If Access admits them under
   another address, they are a new person.
 - Inviting them again clears the removal, and then the settings apply again. Only an owner
@@ -197,7 +230,7 @@ if you invite them back. It ends when it expires or when the sign-in lapse passe
 To end it now, [revoke it](#revoke-a-personal-token).
 
 Someone who belongs to no workspace can't create one, so a removal from their last workspace
-leaves them with nothing to use. Addresses in `ADMIN_EMAILS` are the exception.
+leaves them with nothing to use. Deployment administrators are the exception.
 
 ### Revoke a personal token
 
@@ -205,8 +238,8 @@ Both lists are on the **Connect Agent** page, and need a signed-in browser sessi
 stops the token at once.
 
 - **Your own:** under **Your personal tokens**. Anyone signed in can do this.
-- **Someone else's:** under **Everyone's personal tokens**, which only addresses in
-  `ADMIN_EMAILS` see. It lists each token's owner, including people who belong to no workspace.
+- **Someone else's:** under **Everyone's personal tokens**, which only deployment
+  administrators see. It lists each token's owner, including people who belong to no workspace.
   Being a workspace owner is not enough.
 
 The revocation is in the [audit log](#check-the-result) of every workspace the token's owner
@@ -218,8 +251,8 @@ workspace, so revoke before you remove them if you want the record.
 **A leaked workspace API token** (`pk_…`, listed on **Connect Agent**): an owner or admin
 revokes it there. It stops at once. Then check what it did.
 
-**A leaked personal token for all workspaces:** its owner or a deployment admin
-[revokes it](#revoke-a-personal-token).
+**A leaked personal token for all workspaces:** its owner or a deployment
+administrator [revokes it](#revoke-a-personal-token).
 
 **A lost laptop or a taken-over account.** In this order:
 
@@ -227,7 +260,8 @@ revokes it there. It stops at once. Then check what it did.
 2. Revoke their session in **Zero Trust** > **Team & Resources** > **Users**.
 3. [Revoke their personal tokens](#revoke-a-personal-token).
 4. Run `remove_member` in every workspace they belong to. This ends their workspace tokens
-   and connected apps. If they are in `ADMIN_EMAILS`, take them out and deploy.
+   and connected apps. If they are a deployment administrator, take them
+   [off the list](#deployment-administrators).
 5. Rotate shared secrets they could have copied.
 6. [Check the audit log](#check-the-result) for what the account changed.
 
@@ -294,7 +328,7 @@ workspaces survive; [revoke them](#revoke-a-personal-token).
 
 Projektor matches people by the email address Cloudflare Access reports. It does not check
 that the address was verified. If any sign-in method lets someone claim another person's
-address, they become that person, and an `ADMIN_EMAILS` address makes them an owner.
+address, they become that person, and a deployment administrator's address makes them an owner.
 
 1. Go to **Zero Trust** > **Integrations** > **Identity providers** to see your sign-in
    methods, and check which ones your Projektor application accepts.

@@ -69,7 +69,7 @@ export const workspaceOperations = [
 		summary:
 			"Create a new workspace and add the caller as owner. Seeds default task types, statuses, and custom fields. " +
 			"Refused for a token or connected app confined to one workspace, and for a caller who " +
-			"belongs to no workspace and is not a deployment admin (ADMIN_EMAILS).",
+			"belongs to no workspace and is not a deployment administrator.",
 		input: CreateWorkspaceSchema,
 		run: async (ctx, input) => {
 			refusePublicCaller(ctx);

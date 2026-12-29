@@ -95,7 +95,7 @@ export interface PluginContext {
 		activityRetentionDays?: number;
 		mcpUsage?: (filter: McpUsageFilter) => Promise<McpUsageRow[]>;
 		defaultWorkspaceSlug?: string;
-		deploymentAdmin?: boolean;
+		isDeploymentAdmin?: () => Promise<boolean>;
 	};
 }
 

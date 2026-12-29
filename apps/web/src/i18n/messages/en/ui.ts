@@ -54,6 +54,9 @@ export const ui = {
 	"ui.shareLinkExpiry": "Share link · {expiry}",
 	"ui.tagLimit":
 		"An issue can have at most {max, number, integer} tags. Remove one to add another.",
+	"ui.noAdministratorBody":
+		"This instance has no deployment administrator, so nobody can create its first workspace. Whoever runs it can set ADMIN_EMAILS and deploy again, or run this command with their database name and email address:",
+	"ui.noAdministratorTitle": "No administrator yet",
 } as const;
 
 export type UiKey = keyof typeof ui;

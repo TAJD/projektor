@@ -24,4 +24,9 @@ beforeAll(async () => {
 // from a clean window — restoring the per-test freshness the old isolation gave.
 beforeEach(async () => {
 	await resetRateLimits();
+	// Each test starts as an instance that has not yet copied ADMIN_EMAILS.
+	await env.DB.batch([
+		env.DB.prepare("DELETE FROM deployment_admins"),
+		env.DB.prepare("DELETE FROM deployment_admin_seed"),
+	]);
 });

@@ -175,9 +175,9 @@ async function measuredUsage(ctx: ServiceCtx): Promise<MeasuredUsage> {
 }
 
 export async function getResourceLimits(ctx: ServiceCtx): Promise<ResourceLimitsResult> {
-	if (!ctx.config?.deploymentAdmin) {
+	if (!(await ctx.config?.isDeploymentAdmin?.())) {
 		throw new ForbiddenError(
-			"Resource usage covers the whole deployment, so only deployment admins (ADMIN_EMAILS) can see it"
+			"Resource usage covers the whole deployment, so only deployment administrators can see it"
 		);
 	}
 	const { measuredAt, d1, kv, r2 } = await measuredUsage(ctx);

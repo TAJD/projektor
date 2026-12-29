@@ -3,6 +3,7 @@ import type { Env } from "@projektor/types";
 import { and, eq, sql } from "drizzle-orm";
 import { setBounded } from "../lib/bounded-map";
 import { memberActivityStatement, SYSTEM_ACTOR, whenNotMember } from "./activity";
+import { isDeploymentAdmin } from "./deployment-admins";
 import { ConflictError } from "./errors";
 import { accountsSharingEmail } from "./user-emails";
 import {
@@ -12,7 +13,7 @@ import {
 } from "./workspaces";
 
 // PROJ-436: an owner's explicit removeMember call is durable — provisioning must not
-// re-add a tombstoned (workspace, user) pair, even though ADMIN_EMAILS / AUTO_JOIN_ROLE /
+// re-add a tombstoned (workspace, user) pair, even though the administrator list / AUTO_JOIN_ROLE /
 // WORKSPACE_DOMAIN_MAP would otherwise say they belong. An owner's inviteMember clears it.
 async function isRemovalTombstoned(
 	orm: ReturnType<typeof drizzle>,
@@ -38,7 +39,7 @@ type Role = (typeof VALID_ROLES)[number];
 
 const refusedSettings = new Set<string>();
 
-// PROJ-1201: owner comes only from ADMIN_EMAILS or the app, admin only from an owner.
+// PROJ-1201: owner comes only from being a deployment administrator or the app, admin only from an owner.
 function capAutomaticRole(role: Role, setting: string): Role {
 	if (role !== "owner" && role !== "admin") return role;
 	if (!refusedSettings.has(setting)) {
@@ -48,15 +49,6 @@ function capAutomaticRole(role: Role, setting: string): Role {
 		);
 	}
 	return "viewer";
-}
-
-export function parseEmailSet(raw?: string): Set<string> {
-	return new Set(
-		(raw ?? "")
-			.split(",")
-			.map((e) => e.trim().toLowerCase())
-			.filter(Boolean)
-	);
 }
 
 function resolveAutoJoinRole(raw?: string): Role | null {
@@ -277,8 +269,8 @@ async function provisionAdmin(
 
 // PROJ-433: this is reached on every authenticated request, not on a login event —
 // Cloudflare Access mints its cookie at the edge, so the Worker only ever sees an
-// already-valid JWT and there is no login to hang the work off. Its inputs (ADMIN_EMAILS,
-// AUTO_JOIN_ROLE, WORKSPACE_DOMAIN_MAP) are fixed until redeploy and the work is
+// already-valid JWT and there is no login to hang the work off. Its inputs (the administrator
+// list, AUTO_JOIN_ROLE, WORKSPACE_DOMAIN_MAP) rarely change and the work is
 // idempotent, so re-running it per request bought nothing but D1 latency. Remember that it
 // ran instead: isolate-local, with KV behind it for cold isolates — the same two-layer
 // shape middleware/auth.ts already uses for Access keys and users (PROJ-354).
@@ -342,7 +334,7 @@ export async function forgetProvisionedForTests(env: Env, userId: string): Promi
  *
  * Cloudflare Access (backed by the Entra email list) is the gate — it decides *who* may log
  * in. This decides *what they get* once inside:
- *   - email ∈ ADMIN_EMAILS  → `owner` of EVERY workspace. The FIRST admin to log in also
+ *   - deployment administrator → `owner` of EVERY workspace. The FIRST to log in also
  *                             creates the default workspace if it doesn't exist yet (first-run).
  *   - domain-mapped non-admin → confined to the single mapped workspace (never the default).
  *   - otherwise             → AUTO_JOIN_ROLE in the default workspace; the default `none`,
@@ -356,14 +348,14 @@ export async function forgetProvisionedForTests(env: Env, userId: string): Promi
  *
  * Runs at most once per user per TTL — up to 2× PROVISIONED_LOCAL_TTL_MS in the worst case,
  * since a KV hit re-extends the isolate-local marker. An admin therefore picks up ownership
- * of a workspace someone *else* created within that window rather than on their very next
+ * of a workspace someone *else* created (or one newly listed as an administrator does) within that window rather than on their very next
  * request; a workspace they create themselves makes them owner immediately, via
  * createWorkspace. Changing AUTO_JOIN_ROLE or WORKSPACE_DOMAIN_MAP likewise takes up to
  * that long to affect an already-marked user — the KV marker outlives a redeploy.
  *
  * PROJ-436: removeMember (services/workspaces.ts) tombstones the removal in
  * provisioning_removals, and grantOwner / the domain-map and auto-join paths above all check
- * it before re-adding — so a config match (ADMIN_EMAILS, AUTO_JOIN_ROLE, WORKSPACE_DOMAIN_MAP)
+ * it before re-adding — so a match (the administrator list, AUTO_JOIN_ROLE, WORKSPACE_DOMAIN_MAP)
  * no longer undoes an explicit removal. An owner's inviteMember clears the tombstone.
  */
 export async function ensureUserProvisioned(
@@ -380,7 +372,7 @@ export async function ensureUserProvisioned(
 async function runProvisioning(env: Env, user: { id: string; email: string }): Promise<boolean> {
 	const slug = env.DEFAULT_WORKSPACE_SLUG?.trim() || "projektor";
 	const name = env.DEFAULT_WORKSPACE_NAME?.trim() || "Projektor";
-	const isAdmin = parseEmailSet(env.ADMIN_EMAILS).has(user.email.toLowerCase());
+	const isAdmin = await isDeploymentAdmin(env, user.email);
 
 	const orm = drizzle(env.DB, { schema });
 

@@ -70,7 +70,7 @@ never write, create a workspace, or make the Worker fetch external link previews
 Unpublish by removing the grant; the group membership is re-provisioned automatically.
 
 Workspace **owner/admin bypass groups entirely** and see everything. This
-preserves the `ADMIN_EMAILS` bootstrap and makes lockout impossible — there is
+preserves the deployment administrator bootstrap and makes lockout impossible — there is
 always someone who can hand out the first grant.
 
 ## Data model
@@ -242,10 +242,13 @@ them for their project; workspace groups remain owner/admin-only.
 ## Creating a workspace
 
 A signed-in person can create a workspace, and becomes its owner, if they already belong to one
-in any role, or their address is in `ADMIN_EMAILS`. The same rule covers browser sessions and
+in any role, or they are a deployment administrator. The same rule covers browser sessions and
 API tokens. A token or connected app confined to one workspace can't create one at all. So
 someone removed from their last workspace can't make themselves a new one. The first
-`ADMIN_EMAILS` sign-in on an empty deployment still creates the default workspace.
+administrator to sign in on an empty deployment still creates the default workspace.
+
+Deployment administrators are a list in the database, seeded once from `ADMIN_EMAILS`. See
+[Deployment administrators](/projektor/guides/adding-and-removing-people/#deployment-administrators).
 
 ## Delegated project creation
 
@@ -294,7 +297,7 @@ existing tokens. An owner can revoke a workspace's own tokens, but not another p
 for all workspaces.
 
 **Personal tokens.** Anyone can list and revoke their own tokens for all workspaces, on the
-**Connect Agent** page. Deployment admins (`ADMIN_EMAILS`) can also list and revoke everyone's.
+**Connect Agent** page. Deployment administrators can also list and revoke everyone's.
 Both need a signed-in browser session, and neither shows a token or its hash. A workspace role,
 including owner, gives no access to other people's personal tokens.
 

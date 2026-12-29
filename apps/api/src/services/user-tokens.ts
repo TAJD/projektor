@@ -12,7 +12,7 @@ export interface UserCtx {
 	db: D1Database;
 	userId: string;
 	authKind?: ServiceCtx["authKind"];
-	deploymentAdmin?: boolean;
+	isDeploymentAdmin?: () => Promise<boolean>;
 }
 
 type RevokeCtx = UserCtx & Pick<ServiceCtx, "workspaceHub" | "waitUntil">;
@@ -124,16 +124,16 @@ export async function listUserTokens(ctx: UserCtx) {
 	return results.map(withScopes);
 }
 
-function requireDeploymentAdmin(ctx: UserCtx) {
-	if (!ctx.deploymentAdmin) {
+async function requireDeploymentAdmin(ctx: UserCtx) {
+	if (!(await ctx.isDeploymentAdmin?.())) {
 		throw new ForbiddenError(
-			"Only deployment admins (ADMIN_EMAILS) can see or revoke other people's tokens"
+			"Only deployment administrators can see or revoke other people's tokens"
 		);
 	}
 }
 
 export async function listAllUserTokens(ctx: UserCtx, input: unknown) {
-	requireDeploymentAdmin(ctx);
+	await requireDeploymentAdmin(ctx);
 	const parsed = ListAllUserTokensSchema.safeParse(input);
 	if (!parsed.success) throw new ValidationError(parsed.error.flatten());
 	const { cursor, limit } = parsed.data;
@@ -197,7 +197,7 @@ export async function deleteUserToken(ctx: RevokeCtx, id: string) {
 
 /** A deployment admin revoking anyone's token for all workspaces. */
 export async function revokeAnyUserToken(ctx: RevokeCtx, id: string) {
-	requireDeploymentAdmin(ctx);
+	await requireDeploymentAdmin(ctx);
 	const token = await ctx.db
 		.prepare("SELECT user_id, workspace_id FROM api_tokens WHERE id = ? AND workspace_id IS NULL")
 		.bind(id)
