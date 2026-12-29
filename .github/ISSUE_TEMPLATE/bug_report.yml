@@ -5,7 +5,8 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for taking the time to report this. For a security vulnerability,
+        Thanks for taking the time to report this. If you know the fix, you can skip this
+        form and open a pull request. For a security vulnerability,
         please don't open a public issue: follow [SECURITY.md](https://github.com/TAJD/projektor/blob/main/SECURITY.md) instead.
   - type: textarea
     id: what-happened

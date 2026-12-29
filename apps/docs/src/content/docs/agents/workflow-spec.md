@@ -1,6 +1,7 @@
 ---
 title: "Workflow spec"
 description: "The canonical agent workflow rules: definition of ready, state machine, human gates, WIP limits."
+editUrl: "https://github.com/TAJD/projektor/edit/main/apps/api/src/services/workflow-content.ts"
 sidebar:
   order: 4
 ---
