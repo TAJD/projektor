@@ -1,6 +1,7 @@
 ---
 title: "Feedback widget integration"
 description: "Collect end-user feedback from your own site or app and triage it into a projektor project."
+editUrl: "https://github.com/TAJD/projektor/edit/main/scripts/gen-feedback-example-page.ts"
 sidebar:
   order: 4
 ---

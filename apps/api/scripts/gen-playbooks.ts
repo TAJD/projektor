@@ -34,6 +34,7 @@ for (const playbook of PLAYBOOKS) {
 		"---",
 		`title: "${playbook.title}"`,
 		`description: "${playbook.description}"`,
+		'editUrl: "https://github.com/TAJD/projektor/edit/main/apps/api/src/services/playbook-content.ts"',
 		"sidebar:",
 		`  order: ${playbook.sidebarOrder}`,
 		"---",

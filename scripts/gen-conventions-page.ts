@@ -29,6 +29,7 @@ const outPath = join(
 const FRONTMATTER = `---
 title: "Contributor conventions"
 description: "Architecture contract and conventions for working on the Projektor codebase."
+editUrl: "https://github.com/TAJD/projektor/edit/main/AGENTS.md"
 sidebar:
   order: 1
 ---

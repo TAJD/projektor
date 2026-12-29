@@ -425,8 +425,10 @@ describe("PROJ-354: CF Access auth caches are isolate-local", () => {
 		// JWKS over the network (which fails in this test env) and re-run the
 		// D1 upsert path from scratch — it should instead be served entirely
 		// from the isolate-local caches.
+		const userKey = `user-by-email:v2:${email}`;
+		expect(await env.KV.get(userKey)).not.toBeNull();
 		await env.KV.delete("cf-access-certs");
-		await env.KV.delete(`user-by-email:${email}`);
+		await env.KV.delete(userKey);
 
 		const second = await SELF.fetch("http://localhost/auth/me", {
 			headers: { "Cf-Access-Jwt-Assertion": jwt },
@@ -435,6 +437,8 @@ describe("PROJ-354: CF Access auth caches are isolate-local", () => {
 		const secondBody = (await second.json()) as { user: { id: string; email: string } };
 		expect(secondBody.user.email).toBe(email);
 		expect(secondBody.user.id).toBe(firstBody.user.id);
+		// A read of D1 would have written the entry again.
+		expect(await env.KV.get(userKey)).toBeNull();
 	});
 });
 
@@ -1598,8 +1602,10 @@ describe("renamed display name survives re-login", () => {
 		// Expire both caches so the second login re-runs the D1 upsert path —
 		// the in-memory cache (5 min) and the KV entry (5 min) would otherwise
 		// serve the pre-rename row without touching D1 at all.
+		const userKey = `user-by-email:v2:${email}`;
+		expect(await env.KV.get(userKey)).not.toBeNull();
 		resetAuthCachesForTests();
-		await env.KV.delete(`user-by-email:${email}`);
+		await env.KV.delete(userKey);
 
 		const second = await SELF.fetch("http://localhost/auth/me", {
 			headers: { "Cf-Access-Jwt-Assertion": jwt },
@@ -1610,5 +1616,7 @@ describe("renamed display name survives re-login", () => {
 		};
 		expect(secondBody.user.id).toBe(firstBody.user.id);
 		expect(secondBody.user.name).toBe("Kiwi");
+		// /auth/me reads the name from D1 whatever is cached, so look at what sign-in cached.
+		expect(await env.KV.get(userKey, "json")).toMatchObject({ name: "Kiwi" });
 	});
 });

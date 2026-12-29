@@ -394,6 +394,10 @@ spelling in your `wrangler.toml` if you want people to join automatically. The t
 sets `none`; your existing `wrangler.toml` is not changed, so if it still has the old
 template's `viewer`, everyone Cloudflare Access admits still joins.
 
+**Email addresses are now matched without regard to capitals.** Nothing needs doing to
+upgrade, but check once for
+[two accounts for one address](/projektor/guides/adding-and-removing-people/#two-accounts-for-one-address).
+
 **v0.16.0 adds a manual issue order and sprint numbers.** Migration 0090 gives every
 issue a rank, newest first, so the order starts as the list looked before. Migration 0091
 numbers each project's existing sprints 1, 2, 3… in the order they were created. Neither

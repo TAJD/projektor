@@ -29,6 +29,7 @@ const frontmatter = [
 	"---",
 	`title: "${WORKFLOW_SPEC.title}"`,
 	`description: "${WORKFLOW_SPEC.description}"`,
+	'editUrl: "https://github.com/TAJD/projektor/edit/main/apps/api/src/services/workflow-content.ts"',
 	"sidebar:",
 	`  order: ${WORKFLOW_SPEC.sidebarOrder}`,
 	"---",

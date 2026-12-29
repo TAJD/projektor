@@ -1,5 +1,7 @@
 <!--
 Thanks for contributing! A few notes:
+- You don't need an issue first. For an unfinished idea, open this as a draft, fill in
+  "What changed" and "Feedback wanted", and leave the rest for later.
 - Keep the PR to one change. If it resolves a tracked issue, reference it below.
 - Please don't add the `release` label: it tags a release when the PR merges.
 -->
@@ -8,7 +10,11 @@ Thanks for contributing! A few notes:
 
 <!-- A short summary of the change and why it's needed. -->
 
-Closes #<!-- GitHub issue number -->, or Projektor ref <!-- e.g. PROJ-123 -->
+<!-- If there is one: Closes #123, or Projektor ref PROJ-123 -->
+
+## Feedback wanted
+
+<!-- For a draft: who has this problem, what do they do today, and what should I look at? Otherwise delete this section. -->
 
 ## How it was verified
 
