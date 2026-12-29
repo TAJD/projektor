@@ -268,6 +268,35 @@ describe("PROJ-1201: automatic joining never grants owner or admin", () => {
 		expect(role).toBe(granted);
 	});
 
+	// PROJ-1274: a typo must close the instance, not open it.
+	it.each(["non", "veiwer", "off", ""])("AUTO_JOIN_ROLE=%j joins nothing", async (configured) => {
+		const name = configured || "empty";
+		const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+		try {
+			const role = await join(`prov-1274-${name}`, `${name}@example.org`, {
+				AUTO_JOIN_ROLE: configured,
+			});
+			expect(role).toBeNull();
+		} finally {
+			errors.mockRestore();
+		}
+	});
+
+	it("logs an unknown AUTO_JOIN_ROLE once, with the value, and nothing for a blank one", async () => {
+		const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+		try {
+			await join("prov-1274-log-blank", "log-blank@example.org", { AUTO_JOIN_ROLE: "  " });
+			expect(errors).not.toHaveBeenCalled();
+			for (const n of [1, 2]) {
+				await join(`prov-1274-log-${n}`, `log-typo-${n}@example.org`, { AUTO_JOIN_ROLE: "non" });
+			}
+			expect(errors.mock.calls).toHaveLength(1);
+			expect(errors.mock.calls[0][0]).toContain('AUTO_JOIN_ROLE is "non"');
+		} finally {
+			errors.mockRestore();
+		}
+	});
+
 	it("logs each refused setting once, naming it", async () => {
 		const errors = vi.spyOn(console, "error").mockImplementation(() => {});
 		try {

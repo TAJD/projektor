@@ -108,8 +108,8 @@ dropping `global_fetch_strictly_public` or `cache_option_enabled` makes the serv
 advertise OAuth client registration support it does not have, and every attempt to
 add it as a connector in Claude fails.
 
-The template sets `AUTO_JOIN_ROLE = "viewer"`, so everyone Cloudflare Access admits joins as
-a viewer. To change that, and to add or remove people, see
+The template sets `AUTO_JOIN_ROLE = "none"`: apart from `ADMIN_EMAILS`, people need an invite.
+To have them join by themselves, and to add or remove people, see
 [Adding and removing people](/projektor/guides/adding-and-removing-people/).
 
 ### 4. Cloudflare API token — include D1
@@ -388,6 +388,11 @@ on v0.13 or earlier:
 Skipping step 2 can lose labels set during the upgrade's few minutes. Going straight to
 the release that drops the column also makes issue creates and deletes fail until the
 new Worker is live.
+
+**An unknown `AUTO_JOIN_ROLE` now means invite-only.** It used to mean `viewer`. Check the
+spelling in your `wrangler.toml` if you want people to join automatically. The template now
+sets `none`; your existing `wrangler.toml` is not changed, so if it still has the old
+template's `viewer`, everyone Cloudflare Access admits still joins.
 
 **Email addresses are now matched without regard to capitals.** Nothing needs doing to
 upgrade, but check once for

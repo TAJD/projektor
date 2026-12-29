@@ -21,9 +21,8 @@ Need to cut someone off now? Go to [Urgent removal](#urgent-removal).
 3. Deploy. Allow up to 10 minutes for running servers to pick up the change.
 4. Have both admins sign in once. Each becomes an owner when they first sign in.
 
-**Check `AUTO_JOIN_ROLE` even if you never set it.** The shipped `wrangler.example.toml` sets
-it to `viewer`, which lets in everyone Cloudflare Access admits. Spell the value exactly:
-any value Projektor does not know also counts as `viewer`.
+**Check `AUTO_JOIN_ROLE` even if you never set it.** Older copies of `wrangler.example.toml`
+set it to `viewer`, which lets in everyone Cloudflare Access admits.
 
 Use two owners so that one can remove the other, and so that losing one account doesn't
 leave you with none.
@@ -36,8 +35,8 @@ leave you with none.
   the mapped role (`member` if the role is missing or unknown). Members are not changed.
 - **`AUTO_JOIN_ROLE` = `viewer` or `member`**: a new person joins the default workspace at that
   role. Members are not changed.
-- **`AUTO_JOIN_ROLE` = `none` or unset**: a new person joins nothing until invited. Members are
-  not changed.
+- **`AUTO_JOIN_ROLE` = `none`, unset or anything else**: a new person joins nothing until
+  invited. A value that isn't a role is logged as an error. Members are not changed.
 
 Automatic joining never grants `owner` or `admin`. Either value becomes `viewer`.
 
