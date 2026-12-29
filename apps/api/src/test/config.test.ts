@@ -1,6 +1,7 @@
 import { SELF } from "cloudflare:test";
+import type { Env } from "@projektor/types";
 import { describe, expect, it } from "vitest";
-import { deriveBrandMark } from "../routes/config";
+import { deriveBrandMark, featureConfig } from "../routes/config";
 
 describe("GET /api/config/brand", () => {
 	it("reflects configured BRAND_* vars, deriving the mark and defaulting unset fields (open, no auth)", async () => {
@@ -12,7 +13,19 @@ describe("GET /api/config/brand", () => {
 			accent: "#123456",
 			onAccent: null,
 			logoUrl: null,
+			features: {
+				realtime: { enabled: false },
+			},
 		});
+	});
+});
+
+describe("featureConfig", () => {
+	it("reports realtime enabled only when WORKSPACE_HUB is configured", () => {
+		expect(featureConfig({ WORKSPACE_HUB: {} as Env["WORKSPACE_HUB"] })).toEqual({
+			realtime: { enabled: true },
+		});
+		expect(featureConfig({})).toEqual({ realtime: { enabled: false } });
 	});
 });
 

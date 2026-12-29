@@ -231,6 +231,12 @@ overhead. **Keep the `v1` migration even if you leave the binding out**, and kee
 above the rate limiter's `v2` (below): wrangler only applies migrations after the last
 tag it deployed, so a `v1` added after `v2` is skipped and WorkspaceHub is never created.
 
+The browser app connects to the same-origin `/api/realtime?workspace=<slug>` endpoint
+(a WebSocket handshake cannot send `X-Workspace-Slug`). A browser upgrade with a foreign
+`Origin` header is refused; if a separate browser dashboard should use the socket, list
+its origin in `CORS_ALLOWED_ORIGINS`. Non-browser clients that send no `Origin` can keep
+using `/api/workspaces/:slug/realtime` as before.
+
 ### 7a. Rate limiter (required)
 
 Request rate limits are counted in the `RateLimiter` Durable Object, one object per API

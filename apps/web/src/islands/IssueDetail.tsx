@@ -1,9 +1,13 @@
+import type { RefObject } from "preact";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { setDocumentTitle, t } from "../i18n";
 import { formatIssueRef } from "../lib/issue-ref";
+import { matchesIssueUpdate, suppressLiveEcho } from "../lib/live";
 import { currentProject, URL_CANONICALISED } from "../lib/project-context";
 import { foldTagName, type ProjectTag, useProjectTags } from "../lib/project-tags";
+import { useLive, useLiveBurst } from "../lib/use-live";
 import { ApiError, apiFetch } from "../utils/api-client";
+import { draftKey, loadDraft } from "../utils/drafts";
 import { claimPrefetchedIssue } from "../utils/issue-prefetch";
 import { issueUrl } from "../utils/issue-url";
 import { fetchAllIssues } from "../utils/paginate";
@@ -314,6 +318,22 @@ interface UseIssueCoreOptions {
 	seedIssue: IssueData | null;
 }
 
+interface IssueReadState {
+	inFlight: boolean;
+	queued: boolean;
+	queuedSilent: boolean;
+	/** Bumped on deletion: older reads must not write the issue or clear the deleted state. */
+	epoch: number;
+	waiters: Array<(data: IssueData | null) => void>;
+}
+
+interface CommentReadState {
+	inFlight: boolean;
+	queued: boolean;
+	epoch: number;
+	waiters: Array<() => void>;
+}
+
 function useIssueCore({
 	issueId,
 	readKey,
@@ -328,9 +348,27 @@ function useIssueCore({
 	const [taskTypes, setTaskTypes] = useState<TaskType[]>([]);
 	const [loading, setLoading] = useState(true);
 	const [error, setError] = useState<string | null>(null);
+	const [issueDeleted, setIssueDeleted] = useState(false);
 	const [members, setMembers] = useState<Member[]>([]);
 	const [currentUserId, setCurrentUserId] = useState<string | null>(null);
 	const [isPublicViewer, setIsPublicViewer] = useState(false);
+	// The live socket waits for /auth/me: a shared public viewer must never even attempt
+	// the WebSocket handshake, and a prefetched/pretty-URL seed can render the issue
+	// before the identity answer arrives.
+	const [identityReady, setIdentityReady] = useState(false);
+	const issueReadRef = useRef<IssueReadState>({
+		inFlight: false,
+		queued: false,
+		queuedSilent: false,
+		epoch: 0,
+		waiters: [],
+	});
+	const commentReadRef = useRef<CommentReadState>({
+		inFlight: false,
+		queued: false,
+		epoch: 0,
+		waiters: [],
+	});
 
 	// The seed resolves asynchronously, so it can't just be the useState initial value.
 	// Only ever fills the gap before the first real fetch lands — never clobbers fresher
@@ -339,27 +377,135 @@ function useIssueCore({
 		if (seedIssue) setIssue((prev) => prev ?? seedIssue);
 	}, [seedIssue]);
 
-	const fetchIssue = useCallback(async () => {
-		try {
-			// loadIssue, not apiFetch: on the ?id=<uuid> form the inline script prefetched
-			// under that same key, and this is the call that would otherwise duplicate it.
-			// Claiming is single-use, so the refresh-after-mutation callers still go to the
-			// network — which is the whole point of them.
-			const data = await loadIssue(issueId, workspaceSlug);
-			setIssue(data);
-		} catch (e) {
-			setError(String(e));
-		}
-	}, [issueId, workspaceSlug]);
+	/**
+	 * Deletion ends the write authority of reads that started earlier (a slow response
+	 * must not bring the issue back or clear the deleted state) and drops any queued
+	 * trailing read. Comments are hidden by the deleted state, so their reads are
+	 * invalidated too.
+	 */
+	const markIssueDeleted = useCallback(() => {
+		const read = issueReadRef.current;
+		read.epoch += 1;
+		read.queued = false;
+		read.queuedSilent = false;
+		const commentRead = commentReadRef.current;
+		commentRead.epoch += 1;
+		commentRead.queued = false;
+		setIssueDeleted(true);
+	}, []);
 
-	const fetchComments = useCallback(async () => {
-		if (!readKey) return;
-		try {
-			const data = await apiFetch<Comment[]>(`/api/issues/${readKey}/comments`, { workspaceSlug });
-			setComments(Array.isArray(data) ? data : []);
-		} catch {
-			// non-fatal
-		}
+	// Like fetchIssue, but hands the authoritative payload back so the live-view path
+	// can compare what changed while someone may be editing. Reads are serialized: a
+	// request arriving while one is in flight is coalesced into exactly one follow-up
+	// read after it completes. Letting both run concurrently would make api-client dedupe
+	// them onto the same pending GET and the newer change would never be read.
+	const fetchIssueData = useCallback(
+		(options: { silent?: boolean } = {}): Promise<IssueData | null> => {
+			const silent = options.silent === true;
+			const read = issueReadRef.current;
+			return new Promise<IssueData | null>((resolve) => {
+				read.waiters.push(resolve);
+				if (read.inFlight) {
+					if (!read.queued) {
+						read.queued = true;
+						read.queuedSilent = silent;
+					} else if (!silent) {
+						read.queuedSilent = false;
+					}
+					return;
+				}
+				read.inFlight = true;
+				read.queued = false;
+				read.queuedSilent = false;
+				void (async () => {
+					let pendingSilent = silent;
+					while (true) {
+						const epoch = read.epoch;
+						let data: IssueData | null = null;
+						try {
+							// loadIssue, not apiFetch: on the ?id=<uuid> form the inline script
+							// prefetched under that same key, and this is the call that would
+							// otherwise duplicate it. Claiming is single-use, so the
+							// refresh-after-mutation callers still go to the network.
+							const fetched = await loadIssue(issueId, workspaceSlug);
+							if (epoch === read.epoch) {
+								setIssue(fetched);
+								// A successful read clears any error left by an earlier failed read.
+								setError(null);
+								setIssueDeleted(false);
+								data = fetched;
+							}
+						} catch (e) {
+							if (epoch === read.epoch) {
+								if (pendingSilent) {
+									// A background (live/reconnect) read must not replace the
+									// rendered issue — and its drafts — with a full-page error. A
+									// 404 is the one exception: show the explicit deleted state.
+									if (e instanceof ApiError && e.status === 404) markIssueDeleted();
+								} else {
+									setError(String(e));
+								}
+							}
+						}
+						if (read.queued && epoch === read.epoch) {
+							pendingSilent = read.queuedSilent;
+							read.queued = false;
+							read.queuedSilent = false;
+							continue;
+						}
+						const waiters = read.waiters;
+						read.waiters = [];
+						read.inFlight = false;
+						read.queued = false;
+						read.queuedSilent = false;
+						for (const finish of waiters) finish(data);
+						return;
+					}
+				})();
+			});
+		},
+		[issueId, workspaceSlug, markIssueDeleted]
+	);
+
+	const fetchIssue = useCallback(async () => {
+		await fetchIssueData();
+	}, [fetchIssueData]);
+
+	const fetchComments = useCallback((): Promise<void> => {
+		if (!readKey) return Promise.resolve();
+		const read = commentReadRef.current;
+		return new Promise<void>((resolve) => {
+			read.waiters.push(resolve);
+			if (read.inFlight) {
+				read.queued = true;
+				return;
+			}
+			read.inFlight = true;
+			read.queued = false;
+			void (async () => {
+				while (true) {
+					const epoch = read.epoch;
+					try {
+						const data = await apiFetch<Comment[]>(`/api/issues/${readKey}/comments`, {
+							workspaceSlug,
+						});
+						if (epoch === read.epoch) setComments(Array.isArray(data) ? data : []);
+					} catch {
+						// non-fatal
+					}
+					if (read.queued && epoch === read.epoch) {
+						read.queued = false;
+						continue;
+					}
+					const waiters = read.waiters;
+					read.waiters = [];
+					read.inFlight = false;
+					read.queued = false;
+					for (const finish of waiters) finish();
+					return;
+				}
+			})();
+		});
 	}, [readKey, workspaceSlug]);
 
 	// PROJ-438: comments and links accept the same ref the URL carries, so they go out
@@ -374,6 +520,9 @@ function useIssueCore({
 	// Nothing here depends on which issue this is — no reason to sequence it behind
 	// the resolve.
 	useEffect(() => {
+		// A workspace change starts a fresh identity read; keep live closed again until
+		// the new /auth/me answer lands.
+		setIdentityReady(false);
 		(async () => {
 			try {
 				const data = await apiFetch<TaskStatus[]>("/api/task-statuses", { workspaceSlug });
@@ -397,8 +546,10 @@ function useIssueCore({
 				});
 				setCurrentUserId(data.user.id);
 				setIsPublicViewer(data.user.email === PUBLIC_VIEWER_EMAIL);
+				setIdentityReady(true);
 			} catch {
-				// non-fatal — edit/delete buttons simply won't show
+				// non-fatal — edit/delete buttons simply won't show. Identity stays unknown,
+				// so the live socket stays closed (fail closed, never a viewer socket).
 			}
 		})();
 		(async () => {
@@ -455,10 +606,14 @@ function useIssueCore({
 		taskTypes,
 		loading,
 		error,
+		issueDeleted,
+		markIssueDeleted,
 		members,
 		currentUserId,
 		isPublicViewer,
+		identityReady,
 		fetchIssue,
+		fetchIssueData,
 		fetchComments,
 	};
 }
@@ -506,6 +661,9 @@ function useIssueMutations(
 		);
 
 		setUpdatingStatus(true);
+		const releaseEcho = suppressLiveEcho((event) =>
+			matchesIssueUpdate(event, issueId, { statusId })
+		);
 		try {
 			await apiFetch(`/api/issues/${issueId}`, {
 				workspaceSlug,
@@ -513,6 +671,7 @@ function useIssueMutations(
 				body: { statusId },
 			});
 		} catch {
+			releaseEcho();
 			await fetchIssue();
 		} finally {
 			setUpdatingStatus(false);
@@ -525,6 +684,9 @@ function useIssueMutations(
 		setIssue((prev) => (prev ? { ...prev, priority } : prev));
 
 		setUpdatingPriority(true);
+		const releaseEcho = suppressLiveEcho((event) =>
+			matchesIssueUpdate(event, issueId, { priority })
+		);
 		try {
 			await apiFetch(`/api/issues/${issueId}`, {
 				workspaceSlug,
@@ -532,6 +694,7 @@ function useIssueMutations(
 				body: { priority },
 			});
 		} catch {
+			releaseEcho();
 			await fetchIssue();
 		} finally {
 			setUpdatingPriority(false);
@@ -555,6 +718,9 @@ function useIssueMutations(
 
 		setUpdatingType(true);
 		setTypeChangeError(null);
+		const releaseEcho = suppressLiveEcho((event) =>
+			matchesIssueUpdate(event, issueId, { typeId: typeId || null })
+		);
 		try {
 			await apiFetch(`/api/issues/${issueId}`, {
 				workspaceSlug,
@@ -565,6 +731,7 @@ function useIssueMutations(
 			// PROJ-602: the optimistic swap above is wrong once the request is rejected
 			// (e.g. demoting an epic that still has children) — fetchIssue() reverts the
 			// dropdown, but silently, with no explanation for why it snapped back.
+			releaseEcho();
 			setTypeChangeError(e instanceof ApiError ? e.detail : String(e));
 			await fetchIssue();
 		} finally {
@@ -601,13 +768,16 @@ function useIssueMutations(
 		let next: string[] | null = assigneeIds;
 		while (next) {
 			save.pending = null;
+			const payload = { assigneeIds: next };
+			const releaseEcho = suppressLiveEcho((event) => matchesIssueUpdate(event, issueId, payload));
 			try {
 				await apiFetch(`/api/issues/${issueId}`, {
 					workspaceSlug,
 					method: "PATCH",
-					body: { assigneeIds: next },
+					body: payload,
 				});
 			} catch {
+				releaseEcho();
 				await fetchIssue();
 			}
 			next = save.pending;
@@ -622,6 +792,9 @@ function useIssueMutations(
 		setIssue((prev) => (prev ? { ...prev, sprint_id: sprintId || null } : prev));
 
 		setUpdatingSprint(true);
+		const releaseEcho = suppressLiveEcho((event) =>
+			matchesIssueUpdate(event, issueId, { sprintId: sprintId || null })
+		);
 		try {
 			await apiFetch(`/api/issues/${issueId}`, {
 				workspaceSlug,
@@ -629,6 +802,7 @@ function useIssueMutations(
 				body: { sprintId: sprintId || null },
 			});
 		} catch {
+			releaseEcho();
 			await fetchIssue();
 		} finally {
 			setUpdatingSprint(false);
@@ -726,6 +900,152 @@ function useIssueTags(
 	return { projectTags, tagsError, changeTags };
 }
 
+type LiveIssueField =
+	| "title"
+	| "body"
+	| "status"
+	| "priority"
+	| "assignees"
+	| "sprint"
+	| "type"
+	| "labels";
+
+function sameOrderedList(
+	left: readonly string[] | undefined,
+	right: readonly string[] | undefined
+): boolean {
+	const a = left ?? [];
+	const b = right ?? [];
+	return a.length === b.length && a.every((value, index) => value === b[index]);
+}
+
+function sameStringSet(
+	left: readonly string[] | undefined,
+	right: readonly string[] | undefined
+): boolean {
+	const a = [...(left ?? [])].sort();
+	const b = [...(right ?? [])].sort();
+	return sameOrderedList(a, b);
+}
+
+/** The issue fields a live reread can change; used only to decide whether to warn an editor. */
+function changedIssueFields(previous: IssueData, next: IssueData): LiveIssueField[] {
+	const changed: LiveIssueField[] = [];
+	if (previous.title !== next.title) changed.push("title");
+	if ((previous.body ?? "") !== (next.body ?? "")) changed.push("body");
+	if ((previous.status_id ?? null) !== (next.status_id ?? null)) changed.push("status");
+	if ((previous.priority ?? "") !== (next.priority ?? "")) changed.push("priority");
+	if (
+		!sameOrderedList(
+			issueAssignees(previous).map((a) => a.id),
+			issueAssignees(next).map((a) => a.id)
+		)
+	) {
+		changed.push("assignees");
+	}
+	if ((previous.sprint_id ?? null) !== (next.sprint_id ?? null)) changed.push("sprint");
+	if ((previous.type_id ?? null) !== (next.type_id ?? null)) changed.push("type");
+	if (!sameStringSet(previous.labels, next.labels)) changed.push("labels");
+	return changed;
+}
+
+/** The title editor replaces the heading with an input inside the issue header. */
+function titleEditorOpen(root: HTMLElement | null): boolean {
+	if (!root) return false;
+	return root.querySelector("header input") !== null;
+}
+
+/** The description editor swaps the rendered body for the markdown editor. */
+function descriptionEditorOpen(root: HTMLElement | null): boolean {
+	if (!root) return false;
+	for (const section of Array.from(root.querySelectorAll("section"))) {
+		const label = section.querySelector("span");
+		if (label?.textContent?.trim() !== t("issueDetail.description")) continue;
+		return section.querySelector("textarea, input, [contenteditable='true'], .cm-editor") !== null;
+	}
+	return false;
+}
+
+/**
+ * Fields changed elsewhere while this person is editing the same field. Their draft is
+ * never overwritten either way — the child editors own local state — but showing the
+ * conflict keeps a save from silently clobbering the other change.
+ */
+function liveConflictFields(
+	previous: IssueData,
+	next: IssueData,
+	root: HTMLElement | null,
+	bodyDraftExists: boolean
+): LiveIssueField[] {
+	const conflicts: LiveIssueField[] = [];
+	for (const field of changedIssueFields(previous, next)) {
+		if (field === "title" && titleEditorOpen(root)) conflicts.push(field);
+		if (field === "body" && (bodyDraftExists || descriptionEditorOpen(root))) {
+			conflicts.push(field);
+		}
+	}
+	return conflicts;
+}
+
+/**
+ * True when an issue.updated/status_changed hint only describes state this tab already
+ * shows — the echo of a write made here (e.g. title/body/tags from a child section) — so
+ * rereading would be redundant. Unknown patch keys fail closed: reread.
+ */
+function issueUpdatesAlreadyApplied(
+	issue: IssueData | null,
+	updates: Record<string, unknown>
+): boolean {
+	if (!issue) return false;
+	const entries = Object.entries(updates);
+	if (entries.length === 0) return false;
+	for (const [key, value] of entries) {
+		switch (key) {
+			case "title":
+				if (issue.title !== value) return false;
+				break;
+			case "body":
+				if ((issue.body ?? "") !== (value ?? "")) return false;
+				break;
+			case "priority":
+				if (issue.priority !== value) return false;
+				break;
+			case "status":
+				if (issue.status_key !== value) return false;
+				break;
+			case "statusId":
+				if ((issue.status_id ?? null) !== (value ?? null)) return false;
+				break;
+			case "typeId":
+				if ((issue.type_id ?? null) !== (value ?? null)) return false;
+				break;
+			case "sprintId":
+				if ((issue.sprint_id ?? null) !== (value ?? null)) return false;
+				break;
+			case "parentId":
+				if ((issue.parent_id ?? null) !== (value ?? null)) return false;
+				break;
+			case "assigneeId":
+				if ((issue.assignee_id ?? null) !== (value ?? null)) return false;
+				break;
+			case "assigneeIds": {
+				const next = Array.isArray(value) ? value.map(String) : null;
+				const current = issueAssignees(issue).map((a) => a.id);
+				if (!next || !sameOrderedList(current, next)) return false;
+				break;
+			}
+			case "labels": {
+				const next = Array.isArray(value) ? value.map(String) : null;
+				if (!next || !sameStringSet(issue.labels, next)) return false;
+				break;
+			}
+			default:
+				return false;
+		}
+	}
+	return true;
+}
+
 function IssueBreadcrumb({ issue, backHref }: { issue: IssueData; backHref: string | null }) {
 	return (
 		<nav class="text-sm text-text-muted mb-5">
@@ -790,11 +1110,12 @@ function IssueDetailView(
 		changeTags: (names: string[]) => void;
 		isPublicViewer: boolean;
 		fetchIssue: () => Promise<void>;
+		articleRef: RefObject<HTMLElement>;
 	}>
 ) {
 	const { issue, issueId, workspaceSlug } = props;
 	return (
-		<article class="max-w-[900px]">
+		<article ref={props.articleRef} class="max-w-[900px]">
 			<IssueBreadcrumb issue={issue} backHref={props.backHref} />
 
 			{/* Blocked-by banner */}
@@ -943,10 +1264,14 @@ export default function IssueDetail({
 		taskTypes,
 		loading,
 		error,
+		issueDeleted,
+		markIssueDeleted,
 		members,
 		currentUserId,
 		isPublicViewer,
+		identityReady,
 		fetchIssue,
+		fetchIssueData,
 		fetchComments,
 	} = useIssueCore({
 		issueId,
@@ -992,10 +1317,116 @@ export default function IssueDetail({
 		fetchIssue,
 	});
 
+	// ── Live view (RFC #613) ──────────────────────────────────────────────────
+	// Hints only make us reread issue fields and comments from REST; local editor and
+	// composer state lives in the child sections, so a refresh never overwrites a draft.
+	const articleRef = useRef<HTMLElement>(null);
+	const liveIssueRef = useRef<IssueData | null>(issue);
+	liveIssueRef.current = issue;
+	const commentsRef = useRef<Comment[]>(comments);
+	commentsRef.current = comments;
+	const mutationBusyRef = useRef(false);
+	mutationBusyRef.current =
+		updatingStatus || updatingPriority || updatingAssignee || updatingSprint || updatingType;
+	const pendingLive = useRef({ issue: false, comments: false });
+	const [liveConflict, setLiveConflict] = useState(false);
+
+	const scheduleLiveFlush = useLiveBurst(() => {
+		void flushLive();
+	}, 80);
+
+	async function refreshIssueFromLive() {
+		// An optimistic local mutation owns the issue until it settles; reading now could
+		// put a pre-write server copy over it. Try again on the next tick.
+		if (mutationBusyRef.current) {
+			pendingLive.current.issue = true;
+			scheduleLiveFlush();
+			return;
+		}
+		const previous = liveIssueRef.current;
+		const next = await fetchIssueData({ silent: true });
+		if (!next || !previous || next.id !== previous.id) return;
+		const bodyDraft = !!issueId && loadDraft(draftKey(workspaceSlug, issueId, "body")) !== null;
+		if (liveConflictFields(previous, next, articleRef.current, bodyDraft).length > 0) {
+			setLiveConflict(true);
+		}
+	}
+
+	async function flushLive() {
+		const pending = pendingLive.current;
+		if (!pending.issue && !pending.comments) return;
+		const needIssue = pending.issue;
+		const needComments = pending.comments;
+		pending.issue = false;
+		pending.comments = false;
+		if (needIssue) await refreshIssueFromLive();
+		if (needComments) await fetchComments();
+	}
+
+	useLive({
+		workspaceSlug,
+		enabled: Boolean(issueId && issue) && identityReady && !isPublicViewer && !issueDeleted,
+		projects: issue?.project_id ? [issue.project_id] : undefined,
+		eventTypes: ["issue.*", "comment.*"],
+		onEvent: (event) => {
+			const data = event.data as {
+				id?: unknown;
+				issueId?: unknown;
+				updates?: Record<string, unknown>;
+			} | null;
+			if (event.type.startsWith("comment.")) {
+				if (!issueId || data?.issueId !== issueId) return;
+				// Only skip a comment.created event whose id is already rendered locally
+				// (this tab's own post, after its refetch landed). A same-author comment
+				// from another tab/device is not in the list yet and must be refetched.
+				if (event.type === "comment.created") {
+					const commentId = data?.id;
+					if (
+						typeof commentId === "string" &&
+						commentsRef.current.some((comment) => comment.id === commentId)
+					) {
+						return;
+					}
+				}
+				pendingLive.current.comments = true;
+				scheduleLiveFlush();
+				return;
+			}
+			if (event.type === "issue.created") return;
+			if (!issueId || data?.id !== issueId) return;
+			if (event.type === "issue.updated" || event.type === "issue.status_changed") {
+				const updates = data.updates && typeof data.updates === "object" ? data.updates : null;
+				if (updates && issueUpdatesAlreadyApplied(liveIssueRef.current, updates)) return;
+				pendingLive.current.issue = true;
+				scheduleLiveFlush();
+				return;
+			}
+			if (event.type === "issue.deleted") {
+				pendingLive.current.issue = false;
+				pendingLive.current.comments = false;
+				markIssueDeleted();
+			}
+		},
+		onResync: () => {
+			pendingLive.current.issue = true;
+			pendingLive.current.comments = true;
+			scheduleLiveFlush();
+		},
+	});
+
 	// Error first: a failed resolve leaves issueId empty, so this has to be checked
 	// before the branches below or it would show as a permanent "Loading…".
 	const loadError = error ?? resolveError;
 	if (loadError) return <FormError>{t("issueDetail.loadError", { error: loadError })}</FormError>;
+	if (issueDeleted)
+		return (
+			<FormError>
+				{t("issueDetail.deleted")}{" "}
+				<a href={backHref ?? `/issues${issue?.project_key ? `?project=${issue.project_key}` : ""}`}>
+					{t("issueDetail.backToIssues")}
+				</a>
+			</FormError>
+		);
 	if (!issueId && !resolving)
 		return (
 			<p class="text-text-muted">
@@ -1019,44 +1450,62 @@ export default function IssueDetail({
 	).href;
 
 	return (
-		<IssueDetailView
-			issue={issue}
-			issueId={issueId}
-			workspaceSlug={workspaceSlug}
-			backHref={backHref}
-			issueRef={issueRef}
-			copyUrl={copyUrl}
-			blockedByLinks={blockedByLinks}
-			parentEpic={parentEpic}
-			childIssues={childIssues}
-			links={links}
-			fetchingLinks={fetchingLinks}
-			fetchLinks={fetchLinks}
-			attachments={attachments}
-			fetchAttachments={fetchAttachments}
-			comments={comments}
-			currentUserId={currentUserId}
-			fetchComments={fetchComments}
-			statuses={statuses}
-			taskTypes={taskTypes}
-			members={members}
-			sprints={sprints}
-			updatingStatus={updatingStatus}
-			updatingPriority={updatingPriority}
-			updatingAssignee={updatingAssignee}
-			updatingSprint={updatingSprint}
-			updatingType={updatingType}
-			typeChangeError={typeChangeError}
-			changeStatus={changeStatus}
-			changePriority={changePriority}
-			changeAssignees={changeAssignees}
-			changeSprint={changeSprint}
-			changeType={changeType}
-			projectTags={projectTags}
-			tagsError={tagsError}
-			changeTags={changeTags}
-			isPublicViewer={isPublicViewer}
-			fetchIssue={fetchIssue}
-		/>
+		<>
+			{liveConflict && (
+				<div
+					role="status"
+					class="mb-4 px-[0.875rem] py-2 bg-warning-bg border border-warning-border rounded-md text-sm text-text-base flex items-center gap-2 flex-wrap"
+				>
+					<span class="flex-1 min-w-0">{t("issueDetail.liveConflict")}</span>
+					<button
+						type="button"
+						onClick={() => setLiveConflict(false)}
+						class="underline bg-transparent border-0 p-0 text-inherit cursor-pointer font-[inherit]"
+					>
+						{t("common.dismiss")}
+					</button>
+				</div>
+			)}
+			<IssueDetailView
+				issue={issue}
+				issueId={issueId}
+				workspaceSlug={workspaceSlug}
+				backHref={backHref}
+				issueRef={issueRef}
+				copyUrl={copyUrl}
+				blockedByLinks={blockedByLinks}
+				parentEpic={parentEpic}
+				childIssues={childIssues}
+				links={links}
+				fetchingLinks={fetchingLinks}
+				fetchLinks={fetchLinks}
+				attachments={attachments}
+				fetchAttachments={fetchAttachments}
+				comments={comments}
+				currentUserId={currentUserId}
+				fetchComments={fetchComments}
+				statuses={statuses}
+				taskTypes={taskTypes}
+				members={members}
+				sprints={sprints}
+				updatingStatus={updatingStatus}
+				updatingPriority={updatingPriority}
+				updatingAssignee={updatingAssignee}
+				updatingSprint={updatingSprint}
+				updatingType={updatingType}
+				typeChangeError={typeChangeError}
+				changeStatus={changeStatus}
+				changePriority={changePriority}
+				changeAssignees={changeAssignees}
+				changeSprint={changeSprint}
+				changeType={changeType}
+				projectTags={projectTags}
+				tagsError={tagsError}
+				changeTags={changeTags}
+				isPublicViewer={isPublicViewer}
+				fetchIssue={fetchIssue}
+				articleRef={articleRef}
+			/>
+		</>
 	);
 }

@@ -26,6 +26,10 @@ export function applyTagFilterParams(
 
 // PROJ-862: board/backlog page through at most this many 100-issue pages (5,000 issues).
 const BOARD_MAX_PAGES = 50;
+// Board/backlog walks can issue up to ~100 sequential page reads. Live hints arrive in
+// bursts, so consecutive live reconciles never overlap and are spaced at least this far
+// apart; the newest queued hint still gets one final walk.
+export const LIVE_REFRESH_MIN_INTERVAL_MS = 1_000;
 
 type IssuePage = {
 	items: Issue[];
@@ -68,6 +72,10 @@ export function useIssueFetching(
 	lookupsReady = true
 ) {
 	const [issues, setIssues] = useState<Issue[]>([]);
+	// Read inside callbacks that must see the currently rendered rows without becoming
+	// a dependency of the callback (a live refresh preserves the loaded depth).
+	const issuesRef = useRef<Issue[]>([]);
+	issuesRef.current = issues;
 	const [loading, setLoading] = useState(true);
 	const hasLoadedOnce = useRef(false);
 	// Guards against out-of-order responses when filters change rapidly: only the
@@ -96,6 +104,10 @@ export function useIssueFetching(
 	if (filters.orderBy === "rank") filterParams.set("orderBy", "rank");
 	const filterQs = filterParams.toString();
 	const buildFilterParams = useCallback(() => new URLSearchParams(filterQs), [filterQs]);
+	// The refresh scheduler may fire from an earlier render's closure; compare against the
+	// latest query so a stale trailing run cannot fetch an obsolete filter set.
+	const activeFilterRef = useRef(filterQs);
+	activeFilterRef.current = filterQs;
 
 	// List view paginates 30 at a time (PROJ-201). Board/backlog operate on the
 	// whole working set, so they request a larger page.
@@ -200,6 +212,139 @@ export function useIssueFetching(
 		}
 	}, [workspaceSlug, buildFilterParams, pageSize, nextCursor, loadingMore]);
 
+	// Live refresh scheduling: one walk in flight, one trailing walk at most, and a
+	// minimum spacing between walk starts. Waiters resolve when the final trailing walk
+	// has settled, so callers see a consistent final state.
+	const refreshInFlight = useRef(false);
+	const refreshQueued = useRef(false);
+	const refreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+	const refreshStartedAt = useRef(0);
+	const refreshWaiters = useRef<Array<() => void>>([]);
+	const settleRefreshWaiters = useCallback(() => {
+		const waiters = refreshWaiters.current;
+		refreshWaiters.current = [];
+		for (const resolve of waiters) resolve();
+	}, []);
+
+	/**
+	 * Live-view reconcile: reread the current query at the depth already on screen.
+	 * Unlike fetchIssues it never flips `loading`, so cards and scroll position stay put
+	 * while the authoritative rows, total and next cursor update.
+	 *
+	 * List view refetches exactly as many pages as are loaded (a burst of new issues
+	 * shifts rows, so the loaded window is recomputed server-side); board and backlog
+	 * already own the whole working set, so their full page walk is repeated.
+	 */
+	const runRefresh = useCallback(async (): Promise<void> => {
+		if (!hasLoadedOnce.current || activeFilterRef.current !== filterQs) {
+			settleRefreshWaiters();
+			return;
+		}
+		refreshInFlight.current = true;
+		refreshStartedAt.current = Date.now();
+		try {
+			const seq = ++fetchSeq.current;
+			const base = buildFilterParams();
+			base.set("limit", String(pageSize));
+			const walks = planWalks(view, base);
+			const targetRows =
+				view === "list" ? Math.max(issuesRef.current.length, pageSize) : Number.POSITIVE_INFINITY;
+			const seen = new Set<string>();
+			const items: Issue[] = [];
+			let total = 0;
+			let next: string | number | null = null;
+			for (const walk of walks) {
+				let cursor: string | number | null = null;
+				let firstPage = true;
+				for (let page = 0; page < BOARD_MAX_PAGES; page++) {
+					const qs = new URLSearchParams(walk);
+					if (cursor != null) qs.set("cursor", String(cursor));
+					const data: IssuePage = await apiFetch(`/api/issues?${qs.toString()}`, {
+						workspaceSlug,
+					});
+					if (seq !== fetchSeq.current) return;
+					if (firstPage) total += data.total ?? data.items.length;
+					firstPage = false;
+					for (const item of data.items) {
+						if (seen.has(item.id)) continue;
+						seen.add(item.id);
+						items.push(item);
+					}
+					next = data.nextCursor ?? null;
+					if (next == null) break;
+					if (items.length >= targetRows) break;
+					cursor = next;
+				}
+			}
+			setIssues(items);
+			setNextCursor(next);
+			setTotal(total);
+			setError(null);
+		} catch {
+			// Keep the last loaded state; the next hint, reconnect or explicit retry tries again.
+		} finally {
+			refreshInFlight.current = false;
+			if (refreshQueued.current) {
+				refreshQueued.current = false;
+				const wait = LIVE_REFRESH_MIN_INTERVAL_MS - (Date.now() - refreshStartedAt.current);
+				if (wait > 0) {
+					refreshTimer.current = setTimeout(() => {
+						refreshTimer.current = null;
+						refreshQueued.current = false;
+						void runRefresh();
+					}, wait);
+				} else {
+					void runRefresh();
+				}
+			} else {
+				settleRefreshWaiters();
+			}
+		}
+	}, [workspaceSlug, buildFilterParams, filterQs, pageSize, view, settleRefreshWaiters]);
+
+	const refreshIssues = useCallback((): Promise<void> => {
+		if (!hasLoadedOnce.current) return Promise.resolve();
+		if (refreshInFlight.current || refreshTimer.current !== null) {
+			// Coalesce into the single trailing walk.
+			refreshQueued.current = true;
+			return new Promise((resolve) => refreshWaiters.current.push(resolve));
+		}
+		const wait = LIVE_REFRESH_MIN_INTERVAL_MS - (Date.now() - refreshStartedAt.current);
+		if (wait > 0) {
+			refreshQueued.current = true;
+			refreshTimer.current = setTimeout(() => {
+				refreshTimer.current = null;
+				refreshQueued.current = false;
+				void runRefresh();
+			}, wait);
+			return new Promise((resolve) => refreshWaiters.current.push(resolve));
+		}
+		return runRefresh();
+	}, [runRefresh]);
+
+	// A filter change supersedes any pending trailing live refresh; the filter-driven
+	// fetchIssues call already reloads the authoritative set for the new query.
+	useEffect(() => {
+		if (refreshTimer.current !== null) {
+			clearTimeout(refreshTimer.current);
+			refreshTimer.current = null;
+		}
+		refreshQueued.current = false;
+		settleRefreshWaiters();
+	}, [filterQs, settleRefreshWaiters]);
+
+	useEffect(
+		() => () => {
+			if (refreshTimer.current !== null) {
+				clearTimeout(refreshTimer.current);
+				refreshTimer.current = null;
+			}
+			refreshQueued.current = false;
+			settleRefreshWaiters();
+		},
+		[settleRefreshWaiters]
+	);
+
 	useEffect(() => {
 		if (!lookupsReady) return;
 		fetchIssues();
@@ -215,6 +360,7 @@ export function useIssueFetching(
 		loadingMore,
 		total,
 		fetchIssues,
+		refreshIssues,
 		loadMore,
 	};
 }

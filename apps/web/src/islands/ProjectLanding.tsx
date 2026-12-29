@@ -12,9 +12,9 @@ import {
 	useProjectPickerRedirect,
 } from "../lib/project-context";
 import { statusDisplayName } from "../lib/status";
+import { useLive, useLiveBurst, useViewerGate } from "../lib/use-live";
 import { apiFetch } from "../utils/api-client";
 import { PROJECT_COLORS, projectBadgeStyle } from "../utils/project-color";
-import { usePublicViewer } from "../utils/public-viewer";
 import type ProjectAccessSection from "./ProjectAccess";
 import ProjectFlowCharts from "./ProjectFlowCharts";
 import type ProjectTagSettingsSection from "./ProjectTagSettings";
@@ -598,7 +598,8 @@ export default function ProjectLanding({ workspaceSlug }: Props) {
 	const projectId = resolvedProjectId(hint || null);
 	const redirecting = useProjectPickerRedirect(projectId);
 	const resolveError = resolvedProjectError(hint || null);
-	const isPublicViewer = usePublicViewer(workspaceSlug);
+	const viewer = useViewerGate(workspaceSlug);
+	const isPublicViewer = viewer.isPublicViewer;
 
 	const [project, setProject] = useState<Project | null>(null);
 	const [recentIssues, setRecentIssues] = useState<RecentIssue[]>([]);
@@ -684,6 +685,42 @@ export default function ProjectLanding({ workspaceSlug }: Props) {
 		fetchData(projectId);
 	}, [projectId, fetchData]);
 
+	// Live view (RFC #613): issue activity in this project refreshes the recent-issues
+	// list and the flow counters. The landing page makes no issue writes, so there is no
+	// own echo to ignore here.
+	const liveProjectId = project?.id ?? null;
+	const recentRefreshSeq = useRef(0);
+	const refreshRecentIssues = useCallback(async () => {
+		if (!liveProjectId) return;
+		const seq = ++recentRefreshSeq.current;
+		try {
+			const issuesData = await apiFetch<{ items: RecentIssue[] }>(
+				`/api/issues?project=${encodeURIComponent(liveProjectId)}`,
+				{ workspaceSlug }
+			);
+			// A burst/overlap can leave an older read in flight; only the newest may win.
+			if (seq !== recentRefreshSeq.current) return;
+			setRecentIssues(sortByRecency<RecentIssue>(issuesData?.items, 5));
+		} catch {
+			// Keep the last rendered list; the next hint or reconnect tries again.
+		}
+	}, [liveProjectId, workspaceSlug]);
+	const [flowRevision, setFlowRevision] = useState(0);
+	const scheduleLiveRefresh = useLiveBurst(() => {
+		void refreshRecentIssues();
+		// The flow charts own their fetch; remounting them rereads the counters after
+		// issue activity without duplicating their query parameters here.
+		setFlowRevision((n) => n + 1);
+	}, 120);
+	useLive({
+		workspaceSlug,
+		enabled: Boolean(liveProjectId) && viewer.ready && !viewer.isPublicViewer,
+		projects: liveProjectId ? [liveProjectId] : undefined,
+		eventTypes: ["issue.*"],
+		onEvent: () => scheduleLiveRefresh(),
+		onResync: () => scheduleLiveRefresh(),
+	});
+
 	if (redirecting) return null;
 	if (loading) return <Loading />;
 	if (error) return <FormError>{renderUiError(error)}</FormError>;
@@ -742,7 +779,7 @@ export default function ProjectLanding({ workspaceSlug }: Props) {
 				</div>
 			</div>
 
-			<ProjectFlowCharts workspaceSlug={workspaceSlug} projectId={project.id} />
+			<ProjectFlowCharts key={flowRevision} workspaceSlug={workspaceSlug} projectId={project.id} />
 			<RecentIssuesSection issues={recentIssues} />
 			<RecentWikiSection pages={recentWiki} />
 
