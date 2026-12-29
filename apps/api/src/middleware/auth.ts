@@ -746,7 +746,12 @@ async function upsertUserByEmail(
 		}
 	}
 
-	let matches = await findUsersByEmail(db, email);
+	// The anonymous account is its exact stored address: a copy spelled otherwise may hold access.
+	const find = async () => {
+		const found = await findUsersByEmail(db, email);
+		return email === PUBLIC_VIEWER_EMAIL ? found.filter((u) => u.email === email) : found;
+	};
+	let matches = await find();
 	if (matches.length === 0) {
 		await db
 			.prepare(
@@ -762,7 +767,7 @@ async function upsertUserByEmail(
 				Math.floor(Date.now() / 1000)
 			)
 			.run();
-		matches = await findUsersByEmail(db, email);
+		matches = await find();
 	}
 	let user = matches[0];
 	if (!user) throw new Error("Failed to upsert user");
@@ -782,8 +787,11 @@ async function upsertUserByEmail(
 		user = { ...user, name: providerName, nameSource: "provider" };
 	}
 
-	// Not cached while duplicates exist: which account is used depends on the spelling.
-	if (matches.length > 1) return user;
+	// Not cached while duplicates exist: which account is used depends on the spelling. Nor may
+	// a copy of the anonymous account be cached under its key.
+	const copyOfPublicViewer =
+		normalizeEmail(email) === PUBLIC_VIEWER_EMAIL && user.email !== PUBLIC_VIEWER_EMAIL;
+	if (matches.length > 1 || copyOfPublicViewer) return user;
 
 	if (kv) {
 		try {

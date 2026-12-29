@@ -205,3 +205,42 @@ describe("removal", () => {
 		expect(left?.n).toBe(0);
 	});
 });
+
+// The reserved anonymous account is its exact stored address, never a copy of it.
+describe("public viewer", () => {
+	const COPY = "Public-Viewer@Projektor.Local";
+
+	async function onlyACopy() {
+		await env.DB.prepare(
+			"DELETE FROM users WHERE lower(email) = 'public-viewer@projektor.local'"
+		).run();
+		return seedUser(COPY);
+	}
+
+	async function visitAnonymously() {
+		env.PUBLIC_READ_ONLY = "true";
+		try {
+			const res = await SELF.fetch("http://localhost/auth/me");
+			expect(res.status).toBe(200);
+			return ((await res.json()) as { user: { id: string; email: string } }).user;
+		} finally {
+			env.PUBLIC_READ_ONLY = undefined;
+		}
+	}
+
+	it("never gives anonymous visitors an account that differs only in capitals", async () => {
+		const copy = await onlyACopy();
+
+		const visitor = await visitAnonymously();
+
+		expect(visitor.id).not.toBe(copy.id);
+		expect(visitor.email).toBe("public-viewer@projektor.local");
+	});
+
+	it("is not replaced by a copy that signed in first", async () => {
+		const copy = await onlyACopy();
+		expect((await signIn(COPY)).id).toBe(copy.id);
+
+		expect((await visitAnonymously()).id).not.toBe(copy.id);
+	});
+});
