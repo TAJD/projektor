@@ -60,7 +60,30 @@ function mockFetch(opts: Readonly<{ status?: number; failOnce?: boolean }> = {})
 					json: () => Promise.resolve({ error: "Boom" }),
 				});
 			}
-			return Promise.resolve({ ok: true, json: () => Promise.resolve({ grants }) });
+			const people = [
+				{
+					userId: "u3",
+					email: "owner@example.com",
+					name: "Owner",
+					role: "owner",
+					workspaceRole: "owner",
+					everyProject: true,
+					sources: [],
+				},
+				...grants.map((g) => ({
+					userId: g.userId,
+					email: g.email,
+					name: g.name,
+					role: g.role,
+					workspaceRole: "member",
+					everyProject: false,
+					sources: [
+						{ kind: "group", groupId: "g1", groupName: "Crew", role: "viewer" },
+						{ kind: "direct", role: g.role },
+					],
+				})),
+			];
+			return Promise.resolve({ ok: true, json: () => Promise.resolve({ grants, people }) });
 		}
 		if (u.includes("/access/")) {
 			const userId = u.split("/access/")[1];
@@ -239,5 +262,19 @@ describe("ProjectAccess — language changes", () => {
 		).toBeTruthy();
 		expect(screen.getByText("Erişim")).toBeTruthy();
 		expect(screen.queryByText("Only project admins can manage access.")).toBeNull();
+	});
+});
+
+describe("ProjectAccess — everyone with access", () => {
+	afterEach(() => vi.unstubAllGlobals());
+
+	it("lists each person's effective role and where it comes from", async () => {
+		mockFetch();
+		render(<ProjectAccess projectId="p1" workspaceSlug="my-ws" />);
+		const list = within(await screen.findByRole("list", { name: "Everyone with access" }));
+		expect(list.getByText("Owner: owner")).toBeTruthy();
+		expect(list.getByText("Workspace owner")).toBeTruthy();
+		expect(list.getByText("Sam: admin")).toBeTruthy();
+		expect(list.getByText("Group Crew (viewer) · Direct (admin)")).toBeTruthy();
 	});
 });

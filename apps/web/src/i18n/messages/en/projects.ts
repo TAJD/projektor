@@ -11,6 +11,7 @@ export const projects = {
 	"projects.access.description":
 		"Direct grants on this project. Group grants are managed by workspace admins.",
 	"projects.access.empty": "No direct access grants yet.",
+	"projects.access.everyoneHeading": "Everyone with access",
 	"projects.access.forbidden": "Only project admins can manage access.",
 	"projects.access.heading": "Access",
 	"projects.access.loadFailed": "Couldn't load project access.",
@@ -26,6 +27,7 @@ export const projects = {
 	"projects.access.roleFor": "Role for {name}",
 	"projects.access.roleForNewMember": "Role for new member",
 	"projects.access.rolePrompt": "Change {name}'s role to {role}?",
+	"projects.access.workspaceRole": "Workspace {role}",
 	"projects.access.roleSelfWarning":
 		"Changing your own role to {role} may leave you unable to manage this project's settings and access. If this is your only admin access, only a workspace admin can restore it.",
 	"projects.archive": "Archive",

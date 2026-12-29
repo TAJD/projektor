@@ -5361,8 +5361,8 @@
 				"tags": [
 					"projects"
 				],
-				"summary": "List the direct user grants on a project (workspace owner/admin or project admin)",
-				"description": "List the direct user grants on a project (workspace owner/admin or project admin). Group grants are managed separately through the groups domain.",
+				"summary": "List a project's direct grants and everyone who can reach it (owner/admin or project admin)",
+				"description": "List a project's direct grants and everyone who can reach it (owner/admin or project admin)",
 				"parameters": [
 					{
 						"name": "projectId",
@@ -11552,8 +11552,8 @@
 				"tags": [
 					"groups"
 				],
-				"summary": "List every workspace member with the access groups they belong to (owner/admin only)",
-				"description": "List every workspace member with the access groups they belong to (owner/admin only). Members with no groups appear with an empty list — the pending/default-deny state.",
+				"summary": "List each workspace member's groups and project access (owner/admin only)",
+				"description": "List each workspace member's groups and project access (owner/admin only). No projects and everyProject false means pending (default-deny).",
 				"parameters": [
 					{
 						"name": "slug",

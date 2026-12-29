@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { messageRef, renderUiError, t, type UiError } from "../i18n";
 import { apiFetch } from "../utils/api-client";
 import { resolveWorkspaceSlug } from "../utils/workspace";
+import { type MemberAccess, MemberAccessCell } from "./AccessSources";
 import type { ProjectLookup as ProjectLite } from "./board-utils";
 import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
@@ -48,8 +49,7 @@ interface WsMember {
 	canCreateProjects?: boolean;
 }
 
-interface MemberGroupsRow {
-	userId: string;
+interface MemberGroupsRow extends MemberAccess {
 	groups: Array<{ id: string; name: string }>;
 }
 
@@ -94,6 +94,7 @@ interface Loaded {
 	projects: ProjectLite[];
 	role: string;
 	isAdmin: boolean;
+	currentUserId: string | null;
 }
 
 async function loadAll(slug: string): Promise<Loaded> {
@@ -113,7 +114,21 @@ async function loadAll(slug: string): Promise<Loaded> {
 				workspaceSlug: slug,
 			})
 		: [];
-	return { groups, members: ws.members ?? [], memberGroups, projects, role, isAdmin };
+	// Only picks which warning a removal shows, so a failure must not take the screen down.
+	const me = isAdmin
+		? await apiFetch<{ user?: { id?: string } }>("/auth/me", { workspaceSlug: slug }).catch(
+				() => null
+			)
+		: null;
+	return {
+		groups,
+		members: ws.members ?? [],
+		memberGroups,
+		projects,
+		role,
+		isAdmin,
+		currentUserId: me?.user?.id ?? null,
+	};
 }
 
 // ---------------------------------------------------------------------------
@@ -213,7 +228,24 @@ function useGroupActions(
 		}
 	}
 
+	async function removeDirectGrant(projectId: string, userId: string) {
+		setBusy(true);
+		setError(null);
+		try {
+			await apiFetch(`/api/projects/${projectId}/access/${userId}`, {
+				method: "DELETE",
+				workspaceSlug: slug,
+			});
+			await refetch();
+		} catch (e) {
+			setError(String(e));
+		} finally {
+			setBusy(false);
+		}
+	}
+
 	return {
+		removeDirectGrant,
 		newName,
 		setNewName,
 		createErr,
@@ -268,15 +300,19 @@ function MemberGroupsCell(
 	props: Readonly<{
 		member: WsMember;
 		groups: Array<{ id: string; name: string }>;
+		hasAccess: boolean;
 	}>
 ) {
 	const isAdmin = props.member.role === "owner" || props.member.role === "admin";
 	if (isAdmin) {
 		return <span class="text-ui text-text-muted">{t("settings.groups.allProjectsBypass")}</span>;
 	}
-	if (props.groups.length === 0) return <Badge>{t("settings.groups.pending")}</Badge>;
 	return (
 		<>
+			{!props.hasAccess && <Badge class="mr-1 mb-1">{t("settings.groups.pending")}</Badge>}
+			{props.hasAccess && props.groups.length === 0 && (
+				<span class="text-ui text-text-muted">{t("settings.groups.noGroups")}</span>
+			)}
 			{props.groups.map((g) => (
 				<Badge key={g.id} class={CHIP}>
 					{g.name}
@@ -284,6 +320,10 @@ function MemberGroupsCell(
 			))}
 		</>
 	);
+}
+
+function hasAccess(access: MemberAccess | undefined): boolean {
+	return Boolean(access?.everyProject || access?.projects.length);
 }
 
 function CreatorToggle({
@@ -328,14 +368,20 @@ function MembersMobileCards(
 	props: Readonly<{
 		members: WsMember[];
 		groupsByUser: Map<string, Array<{ id: string; name: string }>>;
+		accessByUser: Map<string, MemberAccess>;
+		currentUserId: string | null;
 		busy: boolean;
 		onToggleCreator: (userId: string, next: boolean) => void;
+		onRemoveDirect: (projectId: string, userId: string) => void;
 	}>
 ) {
 	return (
 		<div class="hidden max-sm:flex max-sm:flex-col max-sm:gap-3">
 			{props.members.map((m) => (
-				<div key={m.id} class="py-3 px-4 border border-border rounded-md bg-surface">
+				<div
+					key={m.id}
+					class="py-3 px-4 border border-border rounded-md bg-surface [overflow-wrap:anywhere]"
+				>
 					<div class="font-medium text-text-base">{m.name || m.email}</div>
 					<div class="text-xs text-text-muted mb-1">{m.email}</div>
 					<div class="text-xs text-text-muted mb-2">
@@ -345,9 +391,20 @@ function MembersMobileCards(
 						{t("settings.members.projectCreation")}:{" "}
 						<CreatorToggle member={m} busy={props.busy} onToggle={props.onToggleCreator} />
 					</div>
-					<div>
-						<MemberGroupsCell member={m} groups={props.groupsByUser.get(m.id) ?? []} />
+					<div class="mb-2">
+						<MemberGroupsCell
+							member={m}
+							groups={props.groupsByUser.get(m.id) ?? []}
+							hasAccess={hasAccess(props.accessByUser.get(m.id))}
+						/>
 					</div>
+					<MemberAccessCell
+						member={m}
+						access={props.accessByUser.get(m.id)}
+						currentUserId={props.currentUserId}
+						busy={props.busy}
+						onRemoveDirect={props.onRemoveDirect}
+					/>
 				</div>
 			))}
 		</div>
@@ -358,11 +415,14 @@ function MembersOverview(
 	props: Readonly<{
 		members: WsMember[];
 		memberGroups: MemberGroupsRow[];
+		currentUserId: string | null;
 		busy: boolean;
 		onToggleCreator: (userId: string, next: boolean) => void;
+		onRemoveDirect: (projectId: string, userId: string) => void;
 	}>
 ) {
 	const groupsByUser = new Map(props.memberGroups.map((r) => [r.userId, r.groups]));
+	const accessByUser = new Map(props.memberGroups.map((a) => [a.userId, a]));
 	return (
 		<section class={CARD}>
 			<h2 class={H2}>{t("settings.members.heading")}</h2>
@@ -375,6 +435,7 @@ function MembersOverview(
 							<TableHeaderCell>{t("settings.members.workspaceRoleColumn")}</TableHeaderCell>
 							<TableHeaderCell>{t("settings.members.projectCreation")}</TableHeaderCell>
 							<TableHeaderCell>{t("settings.members.groupsColumn")}</TableHeaderCell>
+							<TableHeaderCell>{t("settings.members.accessColumn")}</TableHeaderCell>
 						</TableRow>
 					</TableHead>
 					<TableBody>
@@ -389,7 +450,20 @@ function MembersOverview(
 									<CreatorToggle member={m} busy={props.busy} onToggle={props.onToggleCreator} />
 								</TableCell>
 								<TableCell>
-									<MemberGroupsCell member={m} groups={groupsByUser.get(m.id) ?? []} />
+									<MemberGroupsCell
+										member={m}
+										groups={groupsByUser.get(m.id) ?? []}
+										hasAccess={hasAccess(accessByUser.get(m.id))}
+									/>
+								</TableCell>
+								<TableCell>
+									<MemberAccessCell
+										member={m}
+										access={accessByUser.get(m.id)}
+										currentUserId={props.currentUserId}
+										busy={props.busy}
+										onRemoveDirect={props.onRemoveDirect}
+									/>
 								</TableCell>
 							</TableRow>
 						))}
@@ -399,8 +473,11 @@ function MembersOverview(
 			<MembersMobileCards
 				members={props.members}
 				groupsByUser={groupsByUser}
+				accessByUser={accessByUser}
+				currentUserId={props.currentUserId}
 				busy={props.busy}
 				onToggleCreator={props.onToggleCreator}
+				onRemoveDirect={props.onRemoveDirect}
 			/>
 		</section>
 	);
@@ -1141,6 +1218,8 @@ function GroupManagerBody(props: BodyProps) {
 					<MembersOverview
 						members={data.members}
 						memberGroups={data.memberGroups}
+						currentUserId={data.currentUserId}
+						onRemoveDirect={props.actions.removeDirectGrant}
 						busy={props.actions.busy}
 						onToggleCreator={props.actions.setProjectCreator}
 					/>

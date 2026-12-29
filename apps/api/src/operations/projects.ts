@@ -111,8 +111,7 @@ export const projectOperations = [
 		path: "/api/projects/:projectId/access",
 		tier: "read",
 		summary:
-			"List the direct user grants on a project (workspace owner/admin or project admin). " +
-			"Group grants are managed separately through the groups domain.",
+			"List a project's direct grants and everyone who can reach it (owner/admin or project admin)",
 		input: ListProjectAccessSchema,
 		run: (ctx, input) => listProjectAccess(ctx, input),
 	}),
