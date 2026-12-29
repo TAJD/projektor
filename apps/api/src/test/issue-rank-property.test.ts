@@ -78,90 +78,134 @@ function applyToRef(ref: string[], id: string, anchor: string, side: "above" | "
 	ref.splice(ref.indexOf(anchor) + (side === "below" ? 1 : 0), 0, id);
 }
 
-// Each seed is a short run, so no one test does much work: the batches are large enough
-// that a seed still rotates through every bucket within its steps.
-const SEEDS = [1, 7, 42, 99, 123, 2024];
-const STEPS = 60;
+type Operation =
+	| "create"
+	| "burstCreate"
+	| "burstMove"
+	| "move"
+	| "moveDuringRebalance"
+	| "rebalance";
+
+// How often each operation runs in one case. A fixed count, shuffled by the seed, so that
+// every case runs every operation however short it is.
+const MIX: Record<Operation, number> = {
+	create: 2,
+	burstCreate: 1,
+	burstMove: 1,
+	move: 5,
+	moveDuringRebalance: 5,
+	rebalance: 6,
+};
+
+const SEEDS = [1, 7, 42, 99, 123, 2024, 3, 11, 17, 23, 31, 57, 64, 88, 101, 256, 512, 999];
+
+function shuffled<T>(rand: () => number, items: T[]): T[] {
+	for (let i = items.length - 1; i > 0; i--) {
+		const j = Math.floor(rand() * (i + 1));
+		[items[i], items[j]] = [items[j], items[i]];
+	}
+	return items;
+}
+
+/** A project of six issues, the reference order for it, and one method per operation. */
+async function rankHarness(rand: () => number) {
+	const f = await seedProjectFixture();
+	const ctx: ServiceCtx = {
+		db: env.DB,
+		kv: env.KV,
+		r2: env.R2,
+		workspaceId: f.workspaceId,
+		userId: f.userId,
+		role: "owner",
+	};
+	const ref: string[] = [];
+	const rotations = new Set<number>();
+
+	const pick = <T>(xs: readonly T[]) => xs[Math.floor(rand() * xs.length)];
+	const burstSize = () => 2 + Math.floor(rand() * 4);
+	const newIssue = async (title: string) =>
+		((await createIssue(ctx, { projectId: f.projectId, title })) as { id: string }).id;
+	const side = () => (rand() < 0.5 ? "above" : "below");
+	const target = (anchor: string, to: "above" | "below") =>
+		to === "above" ? { beforeId: anchor } : { afterId: anchor };
+	const rotation = async () => {
+		const state = await currentState(f.workspaceId);
+		rotations.add(state.to_bucket);
+		return state;
+	};
+	/** Picks an issue, another to anchor it to and a side, moves it, and mirrors the move. */
+	const moveOne = async () => {
+		const id = pick(ref);
+		const anchor = pick(ref.filter((x) => x !== id));
+		const to = side();
+		await rankIssue(ctx, id, target(anchor, to));
+		applyToRef(ref, id, anchor, to);
+	};
+
+	const operations: Record<Operation, () => Promise<void>> = {
+		async create() {
+			ref.unshift(await newIssue("p"));
+		},
+		async burstCreate() {
+			const created = await Promise.all(
+				Array.from({ length: burstSize() }, () => newIssue("burst"))
+			);
+			ref.splice(0, ref.length, ...(await expectBlock(f.workspaceId, ref, created, 0)));
+		},
+		async burstMove() {
+			const anchor = pick(ref);
+			const to = side();
+			const movers = shuffled(
+				rand,
+				ref.filter((x) => x !== anchor)
+			).slice(0, burstSize());
+			await Promise.all(movers.map((m) => rankIssue(ctx, m, target(anchor, to))));
+			const rest = ref.filter((x) => !movers.includes(x));
+			const at = rest.indexOf(anchor) + (to === "below" ? 1 : 0);
+			ref.splice(0, ref.length, ...(await expectBlock(f.workspaceId, rest, movers, at)));
+		},
+		move: moveOne,
+		async moveDuringRebalance() {
+			const state = await rotation();
+			const size = 1 + Math.floor(rand() * 3);
+			beforeNextRankWrite(() => batch(state, size));
+			try {
+				await moveOne();
+			} finally {
+				vi.restoreAllMocks();
+			}
+		},
+		async rebalance() {
+			await batch(await rotation(), 4 + Math.floor(rand() * 8));
+		},
+	};
+
+	for (let i = 0; i < 6; i++) await operations.create();
+	return {
+		operations,
+		rotations,
+		async expectOrder(message: string) {
+			expect(await dbOrder(f.workspaceId), message).toEqual(ref);
+		},
+	};
+}
 
 describe("issue rank property test", () => {
-	for (const seed of SEEDS) {
-		it(`matches a reference array through random operations (seed ${seed})`, async () => {
-			const rand = mulberry32(seed);
-			const pick = <T>(xs: readonly T[]) => xs[Math.floor(rand() * xs.length)];
-			const f = await seedProjectFixture();
-			const ctx: ServiceCtx = {
-				db: env.DB,
-				kv: env.KV,
-				r2: env.R2,
-				workspaceId: f.workspaceId,
-				userId: f.userId,
-				role: "owner",
-			};
-			const ref: string[] = [];
-			const create = async () => {
-				const { id } = (await createIssue(ctx, { projectId: f.projectId, title: "p" })) as {
-					id: string;
-				};
-				ref.unshift(id);
-			};
-			for (let i = 0; i < 6; i++) await create();
+	it.each(SEEDS)("matches a reference array through random operations (seed %i)", async (seed) => {
+		const rand = mulberry32(seed);
+		const { operations, rotations, expectOrder } = await rankHarness(rand);
+		const steps = shuffled(
+			rand,
+			Object.entries(MIX).flatMap(([name, times]) =>
+				Array<Operation>(times).fill(name as Operation)
+			)
+		);
 
-			const buckets = new Set<number>();
-			for (let step = 0; step < STEPS; step++) {
-				const r = rand();
-				const id = pick(ref);
-				const anchor = pick(ref.filter((x) => x !== id));
-				const side = rand() < 0.5 ? "above" : "below";
-				if (r < 0.1) {
-					await create();
-				} else if (r < 0.16) {
-					const created = await Promise.all(
-						Array.from({ length: 2 + Math.floor(rand() * 4) }, () =>
-							createIssue(ctx, { projectId: f.projectId, title: "burst" })
-						)
-					);
-					const order = await expectBlock(
-						f.workspaceId,
-						ref,
-						created.map((c) => c.id),
-						0
-					);
-					ref.splice(0, ref.length, ...order);
-				} else if (r < 0.22) {
-					const movers = ref
-						.filter((x) => x !== anchor)
-						.sort(() => rand() - 0.5)
-						.slice(0, 2 + Math.floor(rand() * 4));
-					await Promise.all(
-						movers.map((m) =>
-							rankIssue(ctx, m, side === "above" ? { beforeId: anchor } : { afterId: anchor })
-						)
-					);
-					const rest = ref.filter((x) => !movers.includes(x));
-					const at = rest.indexOf(anchor) + (side === "below" ? 1 : 0);
-					ref.splice(0, ref.length, ...(await expectBlock(f.workspaceId, rest, movers, at)));
-				} else if (r < 0.45) {
-					await rankIssue(ctx, id, side === "above" ? { beforeId: anchor } : { afterId: anchor });
-					applyToRef(ref, id, anchor, side);
-				} else if (r < 0.7) {
-					const state = await currentState(f.workspaceId);
-					const size = 1 + Math.floor(rand() * 3);
-					beforeNextRankWrite(() => batch(state, size));
-					try {
-						await rankIssue(ctx, id, side === "above" ? { beforeId: anchor } : { afterId: anchor });
-					} finally {
-						vi.restoreAllMocks();
-					}
-					applyToRef(ref, id, anchor, side);
-				} else {
-					const state = await currentState(f.workspaceId);
-					buckets.add(state.to_bucket);
-					await batch(state, 1 + Math.floor(rand() * 8));
-				}
-				expect(await dbOrder(f.workspaceId), `step ${step}`).toEqual(ref);
-			}
-			// Every rotation ran, the 2→0 wrap included.
-			expect([...buckets].sort()).toEqual([0, 1, 2]);
-		});
-	}
+		for (const [step, name] of steps.entries()) {
+			await operations[name]();
+			await expectOrder(`step ${step}: ${name}`);
+		}
+		// Every rotation ran, the 2→0 wrap included.
+		expect([...rotations].sort()).toEqual([0, 1, 2]);
+	});
 });
