@@ -19,7 +19,6 @@
   "dependencies": {
     "@cloudflare/workers-oauth-provider": "0.10.3",
     "@projektor/db": "workspace:*",
-    "@projektor/plugin-sdk": "workspace:*",
     "@projektor/types": "workspace:*",
     "drizzle-orm": "^0.45.2",
     "fflate": "^0.8.2",

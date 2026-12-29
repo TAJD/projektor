@@ -1,4 +1,4 @@
-import type { AuthInfo } from "./plugin";
+import type { AuthInfo } from "./context";
 
 export interface Env {
 	DB: D1Database;

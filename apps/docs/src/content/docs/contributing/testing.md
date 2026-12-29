@@ -19,7 +19,7 @@ in this order, and a PR can't merge until all of them pass:
 | Generated docs are fresh | `pnpm gen:docs`, then `git diff` | A tool, spec or config change without the regenerated tool catalog, workflow spec, playbook pages, OpenAPI file, search index, conventions page, feedback widget guide or README stats. |
 | Lint | `pnpm lint` | Biome lint and formatting across the repo. |
 | Untranslated interface text | `pnpm --filter @projektor/web check:i18n` | A literal user-facing string in a page, layout or island that bypasses the message catalog. Reports the file, line and a suggested key. |
-| Type-check | `pnpm turbo type-check` | `tsc` for the API, packages and plugins; `astro check` for the web app and docs. |
+| Type-check | `pnpm turbo type-check` | `tsc` for the API and packages; `astro check` for the web app and docs. |
 | DB package tests | `pnpm --filter @projektor/db test` | Migrations apply cleanly in order and schema constraints hold, run against Node's built-in SQLite. |
 | API tests | `pnpm --filter @projektor/api test:coverage` | Two runtimes, described below. Fails if coverage drops under the thresholds in `apps/api/vitest.config.mts`. |
 | Web unit tests | `pnpm --filter @projektor/web test:coverage` | Islands, utilities, layouts and design tokens in jsdom. Fails if coverage drops under the thresholds in `apps/web/vitest.config.ts`. |

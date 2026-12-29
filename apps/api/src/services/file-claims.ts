@@ -76,8 +76,8 @@ const liveCutoff = () => Math.floor(Date.now() / 1000) - SESSION_TTL_SECONDS;
 // FILE_CLAIM_TTL_SECONDS (default 24h); invalid/non-positive values fall back to it.
 //
 // Fix-up: the raw env value is parsed once, in ctxFromHono, into ctx.config —
-// never carried on ServiceCtx as a whole, which (PluginContext being shared by every
-// service and MCP/plugin handler) would otherwise hand every tool every secret and
+// never carried on ServiceCtx as a whole, which (ServiceContext being shared by every
+// service and MCP handler) would otherwise hand every tool every secret and
 // binding. This function is exported so ctxFromHono can reuse the same parsing/default
 // without duplicating it.
 export const DEFAULT_FILE_CLAIM_TTL_SECONDS = 24 * 60 * 60;

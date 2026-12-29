@@ -1,7 +1,6 @@
 packages:
   - 'apps/*'
   - 'packages/*'
-  - 'plugins/*'
 
 onlyBuiltDependencies:
   - esbuild

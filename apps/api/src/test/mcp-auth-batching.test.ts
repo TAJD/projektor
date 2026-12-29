@@ -1,6 +1,6 @@
 import { env, SELF } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { pluginRegistry } from "../plugins/registry";
+import { coreMCPTools } from "../routes/mcp";
 import {
 	authHeaders,
 	hashToken,
@@ -54,21 +54,15 @@ let atHandler: { d1: number; digests: number } | undefined;
 let currentD1: () => number = () => 0;
 let currentDigests: () => number = () => 0;
 
-pluginRegistry.register({
-	id: "proj-1016-probe",
-	name: "probe",
-	version: "0.0.0",
-	mcpTools: [
-		{
-			name: "probe_pre_handler",
-			description: "records D1 round trips and digests seen before the handler started",
-			inputSchema: { type: "object", properties: {} },
-			handler: async () => {
-				atHandler = { d1: currentD1(), digests: currentDigests() };
-				return { ok: true };
-			},
-		},
-	],
+// Added before the first request, which is when the route indexes the tools by name.
+coreMCPTools.push({
+	name: "probe_pre_handler",
+	description: "records D1 round trips and digests seen before the handler started",
+	inputSchema: { type: "object", properties: {} },
+	handler: async () => {
+		atHandler = { d1: currentD1(), digests: currentDigests() };
+		return { ok: true };
+	},
 });
 
 function mcpCall(workspaceId: string, token: string, name: string, args: unknown = {}) {
@@ -117,7 +111,6 @@ describe("PROJ-1016: MCP auth path", () => {
 
 	it("resolves token, user, workspace and membership in one D1 round trip", async () => {
 		const f = await seedFixture({ role: "member" });
-		pluginRegistry.enableForWorkspace(f.workspace.id, "proj-1016-probe");
 		await warmLastUsedAt(f.workspace.id, f.token);
 
 		const { res, seen } = await measureProbe(f.workspace.id, f.token);
@@ -128,7 +121,6 @@ describe("PROJ-1016: MCP auth path", () => {
 
 	it("hashes the bearer token once per request", async () => {
 		const f = await seedFixture({ role: "member" });
-		pluginRegistry.enableForWorkspace(f.workspace.id, "proj-1016-probe");
 		await warmLastUsedAt(f.workspace.id, f.token);
 
 		const { seen } = await measureProbe(f.workspace.id, f.token);
@@ -166,7 +158,6 @@ describe("PROJ-1016: MCP auth path", () => {
 		await env.DB.prepare("UPDATE api_tokens SET workspace_id = NULL WHERE user_id = ?")
 			.bind(user.id)
 			.run();
-		pluginRegistry.enableForWorkspace(member.id, "proj-1016-probe");
 
 		expect((await mcpCall(member.id, token, "probe_pre_handler")).status).toBe(200);
 		expect((await mcpCall(other.id, token, "probe_pre_handler")).status).toBe(403);
@@ -185,7 +176,6 @@ describe("PROJ-1016: MCP auth path", () => {
 
 	it("a revoked membership takes effect on the next request", async () => {
 		const f = await seedFixture({ role: "member" });
-		pluginRegistry.enableForWorkspace(f.workspace.id, "proj-1016-probe");
 		expect((await mcpCall(f.workspace.id, f.token, "probe_pre_handler")).status).toBe(200);
 
 		await env.DB.prepare("DELETE FROM workspace_members WHERE workspace_id = ? AND user_id = ?")
@@ -226,7 +216,6 @@ describe("PROJ-1016: rate limiter runs alongside the auth lookup", () => {
 
 	it("an over-limit caller is 429 and its tool handler never runs", async () => {
 		const f = await seedFixture({ role: "member" });
-		pluginRegistry.enableForWorkspace(f.workspace.id, "proj-1016-probe");
 		await seedRateLimitCounter(`tok:${(await hashToken(f.token)).slice(0, 16)}`, 5);
 		atHandler = undefined;
 
@@ -249,7 +238,6 @@ describe("PROJ-1016: rate limiter runs alongside the auth lookup", () => {
 
 	it("fails open when the limiter is unavailable", async () => {
 		const f = await seedFixture({ role: "member" });
-		pluginRegistry.enableForWorkspace(f.workspace.id, "proj-1016-probe");
 		vi.spyOn(console, "error").mockImplementation(() => {});
 		const saved = env.RATE_LIMITER;
 		env.RATE_LIMITER = {

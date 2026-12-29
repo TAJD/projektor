@@ -97,21 +97,3 @@ export const apiTokens = sqliteTable("api_tokens", {
 	expiresAt: integer("expires_at"),
 	createdAt: integer("created_at").notNull(),
 });
-
-export const enabledPlugins = sqliteTable(
-	"enabled_plugins",
-	{
-		workspaceId: text("workspace_id")
-			.notNull()
-			.references(() => workspaces.id, { onDelete: "cascade" }),
-		pluginId: text("plugin_id").notNull(),
-		config: text("config", { mode: "json" })
-			.$type<Record<string, unknown>>()
-			.notNull()
-			.$defaultFn(() => ({})),
-		enabledAt: integer("enabled_at").notNull(),
-	},
-	(t) => ({
-		pk: primaryKey({ columns: [t.workspaceId, t.pluginId] }),
-	})
-);

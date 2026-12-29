@@ -1,4 +1,4 @@
-import type { AuthInfo, HonoEnv, PluginContext, Role } from "@projektor/types";
+import type { AuthInfo, HonoEnv, Role, ServiceContext } from "@projektor/types";
 import type { Context } from "hono";
 import { suppliedOAuthHelpers } from "../lib/oauth-helpers";
 import { DEFAULT_ACTIVITY_RETENTION_DAYS, parseRetentionDays } from "../lib/retention";
@@ -8,8 +8,8 @@ import { parseFileClaimTtlSeconds } from "./file-claims";
 import { revokeWorkspaceGrants } from "./oauth";
 
 // PROJ-889: one context type for REST and MCP — defined in @projektor/types as
-// PluginContext (so MCPTool handlers receive it without casts) and aliased here.
-export type ServiceCtx = PluginContext;
+// ServiceContext (so MCPTool handlers receive it without casts) and aliased here.
+export type ServiceCtx = ServiceContext;
 
 export function ctxFromHono(c: Context<HonoEnv>): ServiceCtx {
 	const workspace = c.get("workspace") as { id: string; name: string; slug: string };
@@ -35,7 +35,7 @@ export function ctxFromHono(c: Context<HonoEnv>): ServiceCtx {
 		revokeUserConnectors: async (userId, onRevoked) => {
 			await revokeWorkspaceGrants(suppliedOAuthHelpers(c.env), userId, workspace.id, onRevoked);
 		},
-		// PROJ-928 fix-up: parsed once here (never the raw env — see PluginContext.config's
+		// PROJ-928 fix-up: parsed once here (never the raw env — see ServiceContext.config's
 		// doc comment for why) so REST and MCP (both build their ctx via ctxFromHono) agree.
 		config: {
 			activityRetentionDays: parseRetentionDays(

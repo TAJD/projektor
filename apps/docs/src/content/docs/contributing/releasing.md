@@ -15,8 +15,7 @@ as `VERSION` in the tarball and injected into the MCP `serverInfo.version` via
 esbuild `--define`). Every other `apps/*`/`packages/*` package's `package.json`
 `version` field is a fixed `0.0.0-workspace` placeholder — those packages are
 workspace-internal and not independently released, so their version field is unused
-and intentionally never bumped. `plugins/*` packages carry their own unused
-placeholder versions (e.g. `0.0.0`, `0.0.1`), not `0.0.0-workspace`.
+and intentionally never bumped.
 
 **Releasing:** run the `release-prepare.yml` workflow (patch/minor/major); it opens a
 `release`-labelled version-bump PR, renaming `## Unreleased` in

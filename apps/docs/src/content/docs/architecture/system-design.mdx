@@ -68,7 +68,6 @@ flowchart TB
             REST["REST routes<br/>/api/projects · issues · wiki · comments · workspaces"]
             MCP["MCP endpoint<br/>POST /mcp/:workspaceId<br/>(JSON-RPC 2.0)"]
             BOOT["/bootstrap · /health<br/>(dev convenience)"]
-            REG["PluginRegistry<br/>(in-memory)"]
         end
         Pages["projektor-web<br/>(Astro + Preact SPA)"]
     end
@@ -79,8 +78,6 @@ flowchart TB
         R2[("R2<br/>file attachments<br/>(upload / download API)")]
     end
 
-    Plugins["plugins/github<br/>(defined, NOT wired in)"]
-
     AI -->|"Bearer token + X-Workspace-Slug"| MCP
     Browser -->|"CF_Authorization cookie"| Access --> REST
     Browser --> Pages
@@ -88,17 +85,13 @@ flowchart TB
 
     MW --> REST
     MW --> MCP
-    MCP --> REG
     REST --> D1
     MCP --> D1
     MW --> D1
     MW --> KV
     REST --> R2
-    REG -.->|"never registered"| Plugins
 
-    classDef gap fill:#ffe0e0,stroke:#c00,color:#900;
     classDef stub fill:#fff5d6,stroke:#c90,color:#960;
-    class Plugins gap;
     class BOOT stub;
 ```
 
@@ -109,9 +102,8 @@ flowchart TB
 | Frontend | Astro + Preact | `apps/web` | Full SPA — issues, board, sprints, wiki, settings, tokens. Dev-proxies `/api`, `/mcp` and `/auth` to `:8787`. |
 | API / edge runtime | Hono on Cloudflare Workers | `apps/api` | REST + MCP, two-mode auth, workspace tenancy. |
 | MCP server | JSON-RPC 2.0 over HTTP | `apps/api/src/routes/mcp.ts` | {mcpStats.tools} tools across {mcpStats.domains} domains (coordination + project data). Primary surface. |
-| Plugin system | Registry + SDK | `apps/api/src/plugins`, `packages/plugin-sdk` | `definePlugin` / `defineMCPTool`. **Not loaded at runtime.** |
 | Data model | Drizzle ORM → D1 | `packages/db` | Drizzle is the schema and primary query layer; raw `DB.prepare` remains in the auth/workspace middleware hot path, the dev bootstrap, and a handful of service queries (FTS, counters) where hand-written SQL is clearer. |
-| Shared types | TS | `packages/types` | `HonoEnv`, `Plugin`, `MCPTool`, `PluginContext`. |
+| Shared types | TS | `packages/types` | `HonoEnv`, `MCPTool`, `ServiceContext`. |
 | Auth | CF Access JWT (RS256) + API tokens (SHA-256) | `middleware/auth.ts` | Plus dev bypass via `DEV_USER_EMAIL`. |
 | Deploy | wrangler + GitHub Actions | `projektor-deploy-example` | projektor publishes a release artifact; a config-only deploy repo downloads + ships it (no submodule). |
 
