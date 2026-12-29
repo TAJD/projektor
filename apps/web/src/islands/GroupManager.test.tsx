@@ -342,7 +342,7 @@ describe("GroupManager — project access on the Members tab", () => {
 		role: "member",
 	});
 
-	function mockAccess() {
+	function mockAccess(me = "someone-else") {
 		let direct = true;
 		const fetchMock = vi.fn().mockImplementation((url: string, init?: RequestInit) => {
 			const u = String(url);
@@ -352,6 +352,7 @@ describe("GroupManager — project access on the Members tab", () => {
 				direct = false;
 				return json({ ok: true });
 			}
+			if (u.includes("/auth/me")) return json({ user: { id: me } });
 			if (u.includes("/member-groups")) {
 				return json([
 					{
@@ -401,18 +402,43 @@ describe("GroupManager — project access on the Members tab", () => {
 		expect(row(table, "Ned Nothing").getByText("Pending — no access")).toBeTruthy();
 	});
 
-	it("removes a direct grant from the member view", async () => {
-		const fetchMock = mockAccess();
-		const table = await openMembers();
+	const deletes = (fetchMock: ReturnType<typeof mockAccess>) =>
+		fetchMock.mock.calls.filter(([, init]) => init?.method === "DELETE");
+
+	async function askToRemove(table: HTMLElement) {
 		fireEvent.click(
 			within(table).getByRole("button", { name: "Remove direct access to Apollo for Dee Direct" })
 		);
+		return within(await screen.findByRole("dialog"));
+	}
+
+	it("asks first, and removes nothing on cancel", async () => {
+		const fetchMock = mockAccess();
+		const dialog = await askToRemove(await openMembers());
+		expect(dialog.getByText("Remove Dee Direct's direct access to this project?")).toBeTruthy();
+		expect(dialog.getByText("Apollo (APO)")).toBeTruthy();
+		fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+		await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+		expect(deletes(fetchMock)).toEqual([]);
+	});
+
+	it("removes the direct grant once confirmed", async () => {
+		const fetchMock = mockAccess();
+		const dialog = await askToRemove(await openMembers());
+		fireEvent.click(dialog.getByRole("button", { name: "Remove access" }));
 		await vi.waitFor(() =>
 			expect(
 				row(screen.getByRole("table"), "Dee Direct").getByText("Pending — no access")
 			).toBeTruthy()
 		);
-		const removed = fetchMock.mock.calls.find(([, init]) => init?.method === "DELETE");
-		expect(String(removed?.[0])).toContain("/api/projects/p1/access/d1");
+		expect(deletes(fetchMock).map(([url]) => String(url))).toEqual([
+			expect.stringContaining("/api/projects/p1/access/d1"),
+		]);
+	});
+
+	it("warns someone removing their own access", async () => {
+		mockAccess("d1");
+		const dialog = await askToRemove(await openMembers());
+		expect(dialog.getByText(/^Removing your own access may leave you/)).toBeTruthy();
 	});
 });

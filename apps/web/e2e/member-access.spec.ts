@@ -47,7 +47,16 @@ async function removeFromMembersTab(page: Page, name: string) {
 	await remove.scrollIntoViewIfNeeded();
 	await expectNoSidewaysScroll(page);
 
+	const dialog = page.getByRole("dialog", { name: "Remove project access" });
 	await remove.click();
+	await expect(dialog).toContainText(`Remove ${name}'s direct access`);
+	await expectNoSidewaysScroll(page);
+	await dialog.getByRole("button", { name: "Cancel" }).click();
+	await expect(dialog).toHaveCount(0);
+	await expect(remove).toBeVisible();
+
+	await remove.click();
+	await dialog.getByRole("button", { name: "Remove access" }).click();
 	await expect(remove).toHaveCount(0);
 }
 

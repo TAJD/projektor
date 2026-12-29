@@ -1,5 +1,7 @@
+import { useState } from "preact/hooks";
 import { t } from "../i18n";
 import { Button } from "./ui/Button";
+import { ConfirmDialog } from "./ui/ConfirmDialog";
 
 type GrantRole = "viewer" | "member" | "admin";
 
@@ -33,14 +35,19 @@ export function MemberAccessCell({
 	member,
 	access,
 	busy,
+	currentUserId,
 	onRemoveDirect,
 }: Readonly<{
 	member: { id: string; name: string; email: string; role: string };
 	access: MemberAccess | undefined;
 	busy: boolean;
+	currentUserId: string | null;
 	onRemoveDirect: (projectId: string, userId: string) => void;
 }>) {
 	const projects = access?.projects ?? [];
+	const [pending, setPending] = useState<MemberAccess["projects"][number] | null>(null);
+	const self = currentUserId === member.id;
+	const name = member.name || member.email;
 	return (
 		<div class="text-ui [overflow-wrap:anywhere]">
 			{access?.everyProject && (
@@ -67,15 +74,37 @@ export function MemberAccessCell({
 							disabled={busy}
 							aria-label={t("settings.access.removeDirectFor", {
 								project: p.name,
-								name: member.name || member.email,
+								name,
 							})}
-							onClick={() => onRemoveDirect(p.projectId, member.id)}
+							onClick={() => setPending(p)}
 						>
 							{t("settings.access.removeDirect")}
 						</Button>
 					)}
 				</div>
 			))}
+			{pending && (
+				<ConfirmDialog
+					open
+					title={t(self ? "projects.access.removeSelfTitle" : "projects.access.removeTitle")}
+					confirmLabel={t("projects.access.confirmRemove")}
+					busy={busy}
+					onConfirm={() => {
+						setPending(null);
+						onRemoveDirect(pending.projectId, member.id);
+					}}
+					onCancel={() => setPending(null)}
+				>
+					<p class="m-0 text-sm text-text-base">
+						{self
+							? t("projects.access.removeSelfWarning")
+							: t("projects.access.removePrompt", { name })}
+					</p>
+					<p class="m-0 mt-2 text-sm text-text-base">
+						{pending.name} ({pending.key})
+					</p>
+				</ConfirmDialog>
+			)}
 		</div>
 	);
 }

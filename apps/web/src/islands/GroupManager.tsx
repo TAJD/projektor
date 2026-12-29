@@ -94,6 +94,7 @@ interface Loaded {
 	projects: ProjectLite[];
 	role: string;
 	isAdmin: boolean;
+	currentUserId: string | null;
 }
 
 async function loadAll(slug: string): Promise<Loaded> {
@@ -113,7 +114,21 @@ async function loadAll(slug: string): Promise<Loaded> {
 				workspaceSlug: slug,
 			})
 		: [];
-	return { groups, members: ws.members ?? [], memberGroups, projects, role, isAdmin };
+	// Only picks which warning a removal shows, so a failure must not take the screen down.
+	const me = isAdmin
+		? await apiFetch<{ user?: { id?: string } }>("/auth/me", { workspaceSlug: slug }).catch(
+				() => null
+			)
+		: null;
+	return {
+		groups,
+		members: ws.members ?? [],
+		memberGroups,
+		projects,
+		role,
+		isAdmin,
+		currentUserId: me?.user?.id ?? null,
+	};
 }
 
 // ---------------------------------------------------------------------------
@@ -354,6 +369,7 @@ function MembersMobileCards(
 		members: WsMember[];
 		groupsByUser: Map<string, Array<{ id: string; name: string }>>;
 		accessByUser: Map<string, MemberAccess>;
+		currentUserId: string | null;
 		busy: boolean;
 		onToggleCreator: (userId: string, next: boolean) => void;
 		onRemoveDirect: (projectId: string, userId: string) => void;
@@ -385,6 +401,7 @@ function MembersMobileCards(
 					<MemberAccessCell
 						member={m}
 						access={props.accessByUser.get(m.id)}
+						currentUserId={props.currentUserId}
 						busy={props.busy}
 						onRemoveDirect={props.onRemoveDirect}
 					/>
@@ -398,6 +415,7 @@ function MembersOverview(
 	props: Readonly<{
 		members: WsMember[];
 		memberGroups: MemberGroupsRow[];
+		currentUserId: string | null;
 		busy: boolean;
 		onToggleCreator: (userId: string, next: boolean) => void;
 		onRemoveDirect: (projectId: string, userId: string) => void;
@@ -442,6 +460,7 @@ function MembersOverview(
 									<MemberAccessCell
 										member={m}
 										access={accessByUser.get(m.id)}
+										currentUserId={props.currentUserId}
 										busy={props.busy}
 										onRemoveDirect={props.onRemoveDirect}
 									/>
@@ -455,6 +474,7 @@ function MembersOverview(
 				members={props.members}
 				groupsByUser={groupsByUser}
 				accessByUser={accessByUser}
+				currentUserId={props.currentUserId}
 				busy={props.busy}
 				onToggleCreator={props.onToggleCreator}
 				onRemoveDirect={props.onRemoveDirect}
@@ -1198,6 +1218,7 @@ function GroupManagerBody(props: BodyProps) {
 					<MembersOverview
 						members={data.members}
 						memberGroups={data.memberGroups}
+						currentUserId={data.currentUserId}
 						onRemoveDirect={props.actions.removeDirectGrant}
 						busy={props.actions.busy}
 						onToggleCreator={props.actions.setProjectCreator}
