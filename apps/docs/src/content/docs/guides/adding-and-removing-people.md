@@ -95,8 +95,9 @@ the workspaces you belong to. An address in `ADMIN_EMAILS` is an owner of all of
    project directly (open the project, then **Settings** > **Add project access**).
 4. Ask them to sign in and confirm they see the projects.
 
-**Type the email exactly as their identity provider reports it, capitals included.**
-`Person@example.com` and `person@example.com` are two different people to Projektor.
+Capitals in an email address don't matter: `Person@example.com` and `person@example.com`
+are the same person. Instances used before this was so may still hold
+[two accounts for one address](#two-accounts-for-one-address).
 
 A new `member` or `viewer` sees **no projects** until you do step 3. Owners and admins see
 all of them.
@@ -183,8 +184,8 @@ from. But:
 
 - The removal covers one workspace. `ADMIN_EMAILS`, the domain map or automatic joining can
   still add them to another, including, for an `ADMIN_EMAILS` address, one created later.
-- The removal covers one email address. If Access admits them under another address, or the
-  same one with different capitals, they are a new person.
+- The removal covers one email address, however it is capitalised. If Access admits them under
+  another address, they are a new person.
 - Inviting them again clears the removal, and then the settings apply again. Only an owner
   can do it.
 
@@ -254,6 +255,41 @@ The log is per workspace. It does **not** show:
 
 See [The audit log](/projektor/architecture/access-control/#the-audit-log) for what it
 records and how long it keeps it.
+
+## Two accounts for one address
+
+Projektor used to treat capitals as part of the address, so one person could end up with two
+accounts, for example when an invite was typed with a capital their identity provider doesn't
+use. They are never merged for you, because that could give someone access they didn't have.
+
+List them. This needs access to the Cloudflare account; use your database name from
+`wrangler.toml`:
+
+```bash
+wrangler d1 execute projektor --remote --command "
+  SELECT u.email, u.id, date(u.last_sign_in_at, 'unixepoch') AS last_sign_in,
+         (SELECT group_concat(w.slug || ':' || m.role, ', ')
+            FROM workspace_members m JOIN workspaces w ON w.id = m.workspace_id
+           WHERE m.user_id = u.id) AS memberships
+    FROM users u
+   WHERE lower(u.email) IN (SELECT lower(email) FROM users GROUP BY lower(email) HAVING count(*) > 1)
+   ORDER BY lower(u.email), u.created_at"
+```
+
+No rows means there is nothing to do. Until you tidy a pair, a sign-in uses the account spelled
+exactly as the identity provider reports it, or else the lower case one, or else the older one.
+An invite picks by the same rule from what you type.
+
+For each pair:
+
+1. Keep the account they sign in with: the one with the latest `last_sign_in`.
+2. Note the other account's role, groups and direct grants, and what its tokens are used for.
+3. Run `remove_member` with the other account's id in every workspace under `memberships`.
+4. If the kept account needs those workspaces, invite it, typing the address exactly as the
+   list shows it for that account. An owner has to do this. Then give it the groups and grants.
+
+The emptied account stays in the list, with no memberships. Its personal tokens for all
+workspaces survive; [revoke them](#revoke-a-personal-token).
 
 ## Check that your identity provider verifies email
 

@@ -42,6 +42,7 @@ import { revalidateRealtimeAccess } from "./realtime";
 import { seedDefaultTaskStatuses } from "./task-statuses";
 import { seedDefaultTaskTypes } from "./task-types";
 import type { ServiceCtx } from "./types";
+import { accountsSharingEmail, findUsersByEmail, normalizeEmail } from "./user-emails";
 
 async function sha256hex(s: string): Promise<string> {
 	const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
@@ -193,16 +194,12 @@ export async function inviteMember(ctx: ServiceCtx, input: unknown) {
 	const now = Math.floor(Date.now() / 1000);
 
 	const orm = drizzle(ctx.db, { schema });
-	let user = await orm
-		.select({ id: schema.users.id })
-		.from(schema.users)
-		.where(eq(schema.users.email, email))
-		.get();
+	let user: { id: string } | undefined = (await findUsersByEmail(ctx.db, email))[0];
 	if (!user) {
 		const newId = crypto.randomUUID();
 		await orm.insert(schema.users).values({
 			id: newId,
-			email,
+			email: normalizeEmail(email),
 			name: email.split("@")[0],
 			nameSource: "fallback",
 			createdAt: now,
@@ -216,7 +213,7 @@ export async function inviteMember(ctx: ServiceCtx, input: unknown) {
 		.where(
 			and(
 				eq(schema.workspaceMembers.workspaceId, ctx.workspaceId),
-				eq(schema.workspaceMembers.userId, user.id)
+				sql`${schema.workspaceMembers.userId} IN ${accountsSharingEmail(user.id)}`
 			)
 		)
 		.get();
@@ -227,7 +224,7 @@ export async function inviteMember(ctx: ServiceCtx, input: unknown) {
 	// PROJ-1199: that can make them an owner again, so an admin may not do it.
 	const tombstone = and(
 		eq(schema.provisioningRemovals.workspaceId, ctx.workspaceId),
-		eq(schema.provisioningRemovals.userId, user.id)
+		sql`${schema.provisioningRemovals.userId} IN ${accountsSharingEmail(user.id)}`
 	);
 	if (ctx.role !== "owner" && (await orm.$count(schema.provisioningRemovals, tombstone)) > 0) {
 		throw new ForbiddenError("An owner removed this person; only an owner can invite them again");

@@ -102,6 +102,7 @@ import m0097 from "../../../../packages/db/migrations/0097_delegated_project_cre
 import m0098 from "../../../../packages/db/migrations/0098_audit_log_index.sql?raw";
 import m0099 from "../../../../packages/db/migrations/0099_credential_limits.sql?raw";
 import m0101 from "../../../../packages/db/migrations/0101_sprint_custom_fields.sql?raw";
+import m0102 from "../../../../packages/db/migrations/0102_users_email_lower.sql?raw";
 
 export const MIGRATIONS = [
 	m0000,
@@ -206,4 +207,5 @@ export const MIGRATIONS = [
 	m0098,
 	m0099,
 	m0101,
+	m0102,
 ];

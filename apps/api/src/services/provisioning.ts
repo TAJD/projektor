@@ -1,9 +1,10 @@
 import { drizzle, schema } from "@projektor/db";
 import type { Env } from "@projektor/types";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { setBounded } from "../lib/bounded-map";
 import { memberActivityStatement, SYSTEM_ACTOR, whenNotMember } from "./activity";
 import { ConflictError } from "./errors";
+import { accountsSharingEmail } from "./user-emails";
 import {
 	createWorkspace,
 	deleteDirectGrantsOfNonMember,
@@ -24,7 +25,8 @@ async function isRemovalTombstoned(
 		.where(
 			and(
 				eq(schema.provisioningRemovals.workspaceId, workspaceId),
-				eq(schema.provisioningRemovals.userId, userId)
+				// A removal holds for the person, so for every spelling of their address.
+				sql`${schema.provisioningRemovals.userId} IN ${accountsSharingEmail(userId)}`
 			)
 		)
 		.get();
