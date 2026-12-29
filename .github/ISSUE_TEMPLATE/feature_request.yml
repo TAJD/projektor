@@ -1,12 +1,15 @@
 name: Feature request
-description: Suggest an improvement or a new capability.
+description: Suggest an improvement you can't sketch in a pull request yourself.
 labels: ["enhancement"]
 body:
   - type: markdown
     attributes:
       value: |
-        Ideas are welcome. The most useful requests describe the problem first and
-        the solution second, so there's room to find the simplest fix.
+        **Could you sketch this as a draft pull request instead?** It doesn't need to be
+        finished, and you don't need an issue first. [How to do it](https://github.com/TAJD/projektor/blob/main/CONTRIBUTING.md#pull-requests-over-issues).
+
+        If not, that's fine: describe the problem first and the solution second, so
+        there's room to find the simplest fix.
   - type: textarea
     id: problem
     attributes:
@@ -32,5 +35,5 @@ body:
     attributes:
       label: Contributing
       options:
-        - label: I'd be interested in opening a pull request for this.
+        - label: I'd like to open a pull request for this, with some pointers.
           required: false

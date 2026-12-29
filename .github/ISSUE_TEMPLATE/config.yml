@@ -1,5 +1,8 @@
 blank_issues_enabled: true
 contact_links:
+  - name: Have an idea or a fix? Open a pull request
+    url: https://github.com/TAJD/projektor/blob/main/CONTRIBUTING.md#pull-requests-over-issues
+    about: Preferred over an issue. Drafts and rough sketches are welcome.
   - name: Report a security vulnerability
     url: https://github.com/TAJD/projektor/blob/main/SECURITY.md
     about: Please report security issues privately, not as a public issue.

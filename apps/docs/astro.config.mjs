@@ -32,6 +32,7 @@ export default defineConfig({
 			title: "Projektor",
 			description: DESCRIPTION,
 			routeMiddleware: "./src/routeData.ts",
+			editLink: { baseUrl: "https://github.com/TAJD/projektor/edit/main/apps/docs/" },
 			customCss: ["./src/styles/projektor.css"],
 			head: [
 				{

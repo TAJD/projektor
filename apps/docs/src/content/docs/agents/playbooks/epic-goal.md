@@ -1,6 +1,7 @@
 ---
 title: "Epic-driven autonomous goals"
 description: "Compose a standing goal directive for autonomously working an epic (or ticket list) to completion."
+editUrl: "https://github.com/TAJD/projektor/edit/main/apps/api/src/services/playbook-content.ts"
 sidebar:
   order: 1
 ---

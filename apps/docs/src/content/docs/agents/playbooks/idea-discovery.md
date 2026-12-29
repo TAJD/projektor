@@ -1,6 +1,7 @@
 ---
 title: "Idea discovery"
 description: "A domain-agnostic research process for turning a domain description into a sequenced, falsification-tested list of buildable product ideas."
+editUrl: "https://github.com/TAJD/projektor/edit/main/apps/api/src/services/playbook-content.ts"
 sidebar:
   order: 2
 ---
