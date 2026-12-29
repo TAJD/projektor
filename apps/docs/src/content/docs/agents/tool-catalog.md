@@ -89,7 +89,7 @@ running server.
 |------|-------------|------|
 | `list_groups` | List access groups. Owner/admin see all groups in the workspace; other members see only groups they belong to. | read-only |
 | `get_group` | Get an access group with its members and project grants | read-only |
-| `list_member_groups` | List every workspace member with the access groups they belong to (owner/admin only). Members with no groups appear with an empty list — the pending/default-deny state. | read-only |
+| `list_member_groups` | List each workspace member's groups and project access (owner/admin only). No projects and everyProject false means pending (default-deny). | read-only |
 | `create_group` | Create an access group (owner/admin only) | write |
 | `update_group` | Rename an access group or change its description (owner/admin only) | write |
 | `delete_group` | Delete an access group; its memberships and project grants cascade (owner/admin only) | destructive |
@@ -107,7 +107,7 @@ running server.
 | `get_project` | Get a project by ID (or by its URL slug) | read-only |
 | `update_project` | Update a project name, description, color, archived state, or epic-closing behaviour (workspace owner/admin or project admin). Set archived: true to hide it from the default project list, false to restore it. epicAutoClose: true closes an epic automatically when its last child is done/cancelled; false (default) makes update_issue/finish_work return parentReadyToClose:{ref} instead. | write |
 | `delete_project` | Delete a project and all its issues (owner only) | destructive |
-| `list_project_access` | List the direct user grants on a project (workspace owner/admin or project admin). Group grants are managed separately through the groups domain. | read-only |
+| `list_project_access` | List a project's direct grants and everyone who can reach it (owner/admin or project admin) | read-only |
 | `set_project_access` | Grant or change a workspace member's direct role on a project (workspace owner/admin or project admin). Independent of group grants; only applies to this project. | write |
 | `remove_project_access` | Remove a workspace member's direct grant on a project (workspace owner/admin or project admin). Group grants and access through other projects are unaffected. | destructive |
 

@@ -9,6 +9,7 @@ import {
 import { isWorkspaceAdmin } from "./access";
 import { recordActivity } from "./activity";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "./errors";
+import { memberProjectAccess } from "./project-access";
 import { revalidateRealtimeAccess } from "./realtime";
 import type { ServiceCtx } from "./types";
 
@@ -132,9 +133,9 @@ export async function getGroup(ctx: ServiceCtx, groupId: string) {
 }
 
 /**
- * Per-member group membership for the whole workspace, driving the members-admin
- * screen (group chips + the "no groups / pending" badge). Owner/admin only.
- * Includes members with zero groups so the pending state is visible.
+ * Per-member groups and project access for the whole workspace, driving the
+ * members-admin screen. Owner/admin only. Includes members with neither, so the
+ * pending state is visible.
  */
 export async function listMemberGroups(ctx: ServiceCtx) {
 	requireAdmin(ctx);
@@ -166,7 +167,10 @@ export async function listMemberGroups(ctx: ServiceCtx) {
 			byUser.get(r.userId)?.push({ id: r.groupId, name: r.groupName });
 		}
 	}
-	return Array.from(byUser.entries()).map(([userId, groups]) => ({ userId, groups }));
+	return (await memberProjectAccess(ctx)).map((access) => ({
+		...access,
+		groups: byUser.get(access.userId) ?? [],
+	}));
 }
 
 export async function createGroup(ctx: ServiceCtx, input: unknown) {

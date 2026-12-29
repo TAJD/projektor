@@ -58,8 +58,8 @@ export const groupOperations = [
 		tier: "read",
 		minRole: "admin",
 		summary:
-			"List every workspace member with the access groups they belong to (owner/admin only). " +
-			"Members with no groups appear with an empty list — the pending/default-deny state.",
+			"List each workspace member's groups and project access (owner/admin only). " +
+			"No projects and everyProject false means pending (default-deny).",
 		input: z.object({}),
 		run: (ctx) => listMemberGroups(ctx),
 	}),

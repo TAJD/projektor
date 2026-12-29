@@ -3,7 +3,7 @@
 // The detail editor is admin-only, so the workspace stub reports currentUserRole
 // "owner". Clicking the group name in the table opens the editor; the name input
 // is seeded from the fetched detail.
-import { fireEvent, render, screen } from "@testing-library/preact";
+import { fireEvent, render, screen, within } from "@testing-library/preact";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setLocale } from "../i18n/client";
 import { resetLocalesForTests } from "../i18n/locales";
@@ -110,7 +110,7 @@ function mockFetchForTabs(opts: Readonly<{ role: string }>) {
 			const json = (body: unknown) =>
 				Promise.resolve({ ok: true, json: () => Promise.resolve(body) });
 			if (u.includes("/member-groups")) {
-				return json([{ userId: "u2", groups: [{ id: "g1", name: "Engineering" }] }]);
+				return json([{ userId: "u2", groups: [{ id: "g1", name: "Engineering" }], projects: [] }]);
 			}
 			if (u.includes("/groups")) return json([GROUP]);
 			if (u.includes("/api/projects")) return json([]);
@@ -182,7 +182,7 @@ describe("GroupManager — delegated project creation", () => {
 				allowed = body.canCreateProjects;
 				return json({ ok: true });
 			}
-			if (u.includes("/member-groups")) return json([{ userId: "u2", groups: [] }]);
+			if (u.includes("/member-groups")) return json([{ userId: "u2", groups: [], projects: [] }]);
 			if (u.includes("/groups")) return json([GROUP]);
 			if (u.includes("/api/projects")) return json([]);
 			return json({
@@ -299,7 +299,7 @@ describe("GroupManager — localized action errors", () => {
 				if (u.includes("/permissions") && init?.method === "PATCH") {
 					return json({ error: "Forbidden" }, 403);
 				}
-				if (u.includes("/member-groups")) return json([{ userId: "u2", groups: [] }]);
+				if (u.includes("/member-groups")) return json([{ userId: "u2", groups: [], projects: [] }]);
 				if (u.includes("/groups")) return json([GROUP]);
 				if (u.includes("/api/projects")) return json([]);
 				return json({
@@ -331,5 +331,88 @@ describe("GroupManager — localized action errors", () => {
 		expect(
 			screen.queryByText("Error: Only workspace owners and admins can change project creation.")
 		).toBeNull();
+	});
+});
+
+describe("GroupManager — project access on the Members tab", () => {
+	const person = (id: string, name: string) => ({
+		id,
+		email: `${id}@example.com`,
+		name,
+		role: "member",
+	});
+
+	function mockAccess() {
+		let direct = true;
+		const fetchMock = vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+			const u = String(url);
+			const json = (body: unknown) =>
+				Promise.resolve({ ok: true, json: () => Promise.resolve(body) });
+			if (init?.method === "DELETE") {
+				direct = false;
+				return json({ ok: true });
+			}
+			if (u.includes("/member-groups")) {
+				return json([
+					{
+						userId: "d1",
+						everyProject: false,
+						projects: direct
+							? [
+									{
+										projectId: "p1",
+										key: "APO",
+										name: "Apollo",
+										role: "member",
+										sources: [{ kind: "direct", role: "member" }],
+									},
+								]
+							: [],
+					},
+					{ userId: "n1", groups: [], everyProject: false, projects: [] },
+				]);
+			}
+			if (u.includes("/groups")) return json([]);
+			if (u.includes("/api/projects")) return json([]);
+			return json({
+				members: [person("d1", "Dee Direct"), person("n1", "Ned Nothing")],
+				currentUserRole: "admin",
+			});
+		});
+		vi.stubGlobal("fetch", fetchMock);
+		return fetchMock;
+	}
+
+	async function openMembers() {
+		render(<GroupManager workspaceSlug="my-ws" />);
+		fireEvent.click(await screen.findByRole("tab", { name: "Members" }));
+		return await screen.findByRole("table");
+	}
+
+	const row = (table: HTMLElement, name: string) =>
+		within(within(table).getByText(name).closest("tr") as HTMLElement);
+
+	it("shows a direct grant and marks only a person with no grant as pending", async () => {
+		mockAccess();
+		const table = await openMembers();
+		expect(row(table, "Dee Direct").getByText("Apollo (APO): member")).toBeTruthy();
+		expect(row(table, "Dee Direct").getByText("Direct (member)")).toBeTruthy();
+		expect(row(table, "Dee Direct").queryByText("Pending — no access")).toBeNull();
+		expect(row(table, "Ned Nothing").getByText("Pending — no access")).toBeTruthy();
+	});
+
+	it("removes a direct grant from the member view", async () => {
+		const fetchMock = mockAccess();
+		const table = await openMembers();
+		fireEvent.click(
+			within(table).getByRole("button", { name: "Remove direct access to Apollo for Dee Direct" })
+		);
+		await vi.waitFor(() =>
+			expect(
+				row(screen.getByRole("table"), "Dee Direct").getByText("Pending — no access")
+			).toBeTruthy()
+		);
+		const removed = fetchMock.mock.calls.find(([, init]) => init?.method === "DELETE");
+		expect(String(removed?.[0])).toContain("/api/projects/p1/access/d1");
 	});
 });

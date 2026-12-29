@@ -3,6 +3,7 @@ import { t } from "../i18n";
 import { ApiError, apiFetch } from "../utils/api-client";
 import { PUBLIC_VIEWER_EMAIL } from "../utils/public-viewer";
 import { resolveWorkspaceSlug } from "../utils/workspace";
+import { type AccessSource, sourcesText } from "./AccessSources";
 import { Button } from "./ui/Button";
 import { ConfirmDialog } from "./ui/ConfirmDialog";
 import { EmptyState } from "./ui/EmptyState";
@@ -16,6 +17,21 @@ interface Grant {
 	email: string;
 	name: string;
 	role: GrantRole;
+}
+
+interface Person {
+	userId: string;
+	email: string;
+	name: string;
+	role: string;
+	workspaceRole: string;
+	everyProject: boolean;
+	sources: AccessSource[];
+}
+
+interface AccessResponse {
+	grants?: Grant[];
+	people?: Person[];
 }
 
 interface Member {
@@ -55,6 +71,30 @@ function pendingConfirmLabel(action: PendingAction): string {
 		: t("projects.access.confirmChangeRole", { role: action.role });
 }
 
+function Everyone({ people }: Readonly<{ people: Person[] }>) {
+	return (
+		<div class="mt-4">
+			<h4 class="m-0 mb-1 text-xs font-semibold text-text-muted">
+				{t("projects.access.everyoneHeading")}
+			</h4>
+			<ul class="list-none m-0 p-0" aria-label={t("projects.access.everyoneHeading")}>
+				{people.map((p) => (
+					<li key={p.userId} class="py-1 [overflow-wrap:anywhere]">
+						<span class="block text-ui text-text-base">
+							{p.name || p.email}: {p.role}
+						</span>
+						<span class="block text-xs text-text-muted">
+							{p.everyProject
+								? t("projects.access.workspaceRole", { role: p.workspaceRole })
+								: sourcesText(p.sources)}
+						</span>
+					</li>
+				))}
+			</ul>
+		</div>
+	);
+}
+
 /**
  * Direct project access grants, managed by a project admin (or a workspace
  * owner/admin). Workspace-wide group grants stay on the Groups settings screen.
@@ -65,6 +105,7 @@ export default function ProjectAccess({
 }: Readonly<{ projectId: string; workspaceSlug?: string }>) {
 	const [status, setStatus] = useState<"loading" | "admin" | "forbidden" | "error">("loading");
 	const [grants, setGrants] = useState<Grant[]>([]);
+	const [people, setPeople] = useState<Person[]>([]);
 	const [members, setMembers] = useState<Member[]>([]);
 	const [error, setError] = useState<string | null>(null);
 	const [actionError, setActionError] = useState<string | null>(null);
@@ -77,20 +118,24 @@ export default function ProjectAccess({
 
 	const accessPath = `/api/projects/${encodeURIComponent(projectId)}/access`;
 
-	const reloadGrants = useCallback(async () => {
-		const data = await apiFetch<{ grants?: Grant[] }>(accessPath, { workspaceSlug });
+	const applyAccess = useCallback((data: AccessResponse) => {
 		setGrants(Array.isArray(data?.grants) ? data.grants : []);
-	}, [accessPath, workspaceSlug]);
+		setPeople(Array.isArray(data?.people) ? data.people : []);
+	}, []);
+
+	const reloadGrants = useCallback(async () => {
+		applyAccess(await apiFetch<AccessResponse>(accessPath, { workspaceSlug }));
+	}, [accessPath, workspaceSlug, applyAccess]);
 
 	useEffect(() => {
 		let cancelled = false;
 		setStatus("loading");
 		setError(null);
 		setActionError(null);
-		apiFetch<{ grants?: Grant[] }>(accessPath, { workspaceSlug })
+		apiFetch<AccessResponse>(accessPath, { workspaceSlug })
 			.then(async (access) => {
 				if (cancelled) return;
-				setGrants(Array.isArray(access?.grants) ? access.grants : []);
+				applyAccess(access);
 				const ws = encodeURIComponent(resolveWorkspaceSlug(workspaceSlug));
 				const [workspace, me] = await Promise.all([
 					apiFetch<{ members?: Member[] }>(`/api/workspaces/${ws}`, { workspaceSlug }),
@@ -121,7 +166,7 @@ export default function ProjectAccess({
 		return () => {
 			cancelled = true;
 		};
-	}, [accessPath, workspaceSlug, attempt]);
+	}, [accessPath, workspaceSlug, attempt, applyAccess]);
 
 	const grantedIds = new Set(grants.map((g) => g.userId));
 	const addable = members.filter((m) => !grantedIds.has(m.id));
@@ -325,6 +370,7 @@ export default function ProjectAccess({
 						)}
 					</div>
 					{actionError && <FormError class="m-0 mt-2">{actionError}</FormError>}
+					<Everyone people={people} />
 				</>
 			)}
 			{pending && (
