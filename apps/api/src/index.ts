@@ -81,6 +81,7 @@ import { runRankRebalance } from "./services/rank-rebalance";
 import { seedDefaultTaskStatuses } from "./services/task-statuses";
 import { seedDefaultTaskTypes } from "./services/task-types";
 import type { ServiceCtx } from "./services/types";
+import { findUsersByEmail, normalizeEmail } from "./services/user-emails";
 import { purgeExpiredWikiPages, WIKI_TRASH_RETENTION_SECONDS } from "./services/wiki";
 
 const app = new Hono<HonoEnv>();
@@ -186,17 +187,16 @@ app.get("/bootstrap", async (c) => {
 	const now = Math.floor(Date.now() / 1000);
 
 	// Upsert user (dev bootstrap only). Same rule as upsertUserByEmail: a stored
-	// display name is authoritative, so the conflict arm inserts nothing.
-	const userId = crypto.randomUUID();
-	await c.env.DB.prepare(
-		`INSERT INTO users (id, email, name, name_source, created_at) VALUES (?, ?, ?, 'fallback', ?)
+	// display name is authoritative, so an existing account is left as it is.
+	if ((await findUsersByEmail(c.env.DB, email)).length === 0) {
+		await c.env.DB.prepare(
+			`INSERT INTO users (id, email, name, name_source, created_at) VALUES (?, ?, ?, 'fallback', ?)
      ON CONFLICT(email) DO NOTHING`
-	)
-		.bind(userId, email, email.split("@")[0], now)
-		.run();
-	const user = await c.env.DB.prepare("SELECT id, email, name FROM users WHERE email = ?")
-		.bind(email)
-		.first<{ id: string; email: string; name: string }>();
+		)
+			.bind(crypto.randomUUID(), normalizeEmail(email), email.split("@")[0], now)
+			.run();
+	}
+	const [user] = await findUsersByEmail(c.env.DB, email);
 
 	// Upsert workspace
 	const wsId = crypto.randomUUID();

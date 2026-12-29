@@ -69,6 +69,8 @@ const REST_ONLY: Record<string, string> = {
 	"activity.ts:memberActivityStatement": "audit row for the dev bootstrap endpoint",
 	"activity.ts:tokenActivityStatement": "audit row for the dev bootstrap endpoint",
 	"activity.ts:whenNotMember": "audit guard for the dev bootstrap endpoint",
+	"user-emails.ts:findUsersByEmail": "account lookup for the dev bootstrap endpoint",
+	"user-emails.ts:normalizeEmail": "stored spelling of an address for the dev bootstrap endpoint",
 	"oauth.ts:recordGrantActivity": "audit row for the human-only OAuth consent post",
 	"oauth.ts:recordProviderRevocation": "audit hook around the provider's own token endpoint",
 	// Public share links — issued by a human, consumed anonymously.

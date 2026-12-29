@@ -23,6 +23,7 @@ import {
 	tokenExpirySql,
 } from "../services/credential-limits";
 import { ensureUserProvisioned, provisionPublicViewer } from "../services/provisioning";
+import { findUsersByEmail, normalizeEmail } from "../services/user-emails";
 import { extractProviderDisplayName, type UserNameSource } from "../services/user-profile";
 import { bumpRateCounter, tokenHashFor } from "./rate-limit";
 import {
@@ -696,13 +697,19 @@ export function resetAuthCachesForTests(): void {
 	resetSignInChecksForTests();
 }
 
+// v2: keyed by address without capitals. Entries under the old keys must not be read.
+function userCacheKey(email: string): string {
+	return `user-by-email:v2:${normalizeEmail(email)}`;
+}
+
 export async function invalidateUserCache(email: string, kv?: KVNamespace): Promise<void> {
-	inMemoryUserCache.delete(email);
+	const key = userCacheKey(email);
+	inMemoryUserCache.delete(key);
 	if (kv) {
 		try {
-			await kv.delete(`user-by-email:${email}`);
+			await kv.delete(key);
 		} catch (err) {
-			console.error(`[auth] failed to delete user-by-email:${email} from KV:`, err);
+			console.error(`[auth] failed to delete ${key} from KV:`, err);
 		}
 	}
 }
@@ -713,7 +720,8 @@ async function upsertUserByEmail(
 	kv?: KVNamespace,
 	providerName?: string
 ): Promise<AuthUser> {
-	const local = inMemoryUserCache.get(email);
+	const key = userCacheKey(email);
+	const local = inMemoryUserCache.get(key);
 	if (
 		local &&
 		local.expiresAt > Date.now() &&
@@ -725,65 +733,74 @@ async function upsertUserByEmail(
 	if (kv) {
 		let cached: unknown;
 		try {
-			cached = await kv.get(`user-by-email:${email}`, "json");
+			cached = await kv.get(key, "json");
 		} catch (err) {
-			console.error(`[auth] failed to read user-by-email:${email} from KV, continuing:`, err);
+			console.error(`[auth] failed to read ${key} from KV, continuing:`, err);
 		}
 		if (cached) {
 			const user = cached as AuthUser;
 			if (!providerName || user.nameSource !== "fallback") {
-				setBounded(inMemoryUserCache, email, { user, expiresAt: Date.now() + USER_LOCAL_TTL_MS });
+				setBounded(inMemoryUserCache, key, { user, expiresAt: Date.now() + USER_LOCAL_TTL_MS });
 				return user;
 			}
 		}
 	}
 
-	const id = crypto.randomUUID();
-	const name = providerName ?? email.split("@")[0];
-	const nameSource: UserNameSource = providerName ? "provider" : "fallback";
-	const now = Math.floor(Date.now() / 1000);
+	// The anonymous account is its exact stored address: a copy spelled otherwise may hold access.
+	const find = async () => {
+		const found = await findUsersByEmail(db, email);
+		return email === PUBLIC_VIEWER_EMAIL ? found.filter((u) => u.email === email) : found;
+	};
+	let matches = await find();
+	if (matches.length === 0) {
+		await db
+			.prepare(
+				`INSERT INTO users (id, email, name, name_source, created_at)
+     VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT(email) DO NOTHING`
+			)
+			.bind(
+				crypto.randomUUID(),
+				normalizeEmail(email),
+				providerName ?? email.split("@")[0],
+				providerName ? "provider" : "fallback",
+				Math.floor(Date.now() / 1000)
+			)
+			.run();
+		matches = await find();
+	}
+	let user = matches[0];
+	if (!user) throw new Error("Failed to upsert user");
 
 	// A stored display name chosen by the person (or a pre-migration row with NULL
 	// name_source) is authoritative and must survive the next login. An auto-generated
 	// email-prefix placeholder (`name_source = 'fallback'`, including invited accounts)
 	// upgrades once a verified provider supplies a non-blank name.
-	await db
-		.prepare(
-			`INSERT INTO users (id, email, name, name_source, created_at)
-     VALUES (?, ?, ?, ?, ?)
-     ON CONFLICT(email) DO NOTHING`
-		)
-		.bind(id, email, name, nameSource, now)
-		.run();
-
-	if (providerName) {
+	if (providerName && user.nameSource === "fallback") {
 		await db
 			.prepare(
 				`UPDATE users SET name = ?, name_source = 'provider'
-         WHERE email = ? AND name_source = 'fallback'`
+         WHERE id = ? AND name_source = 'fallback'`
 			)
-			.bind(providerName, email)
+			.bind(providerName, user.id)
 			.run();
+		user = { ...user, name: providerName, nameSource: "provider" };
 	}
 
-	const user = await db
-		.prepare("SELECT id, email, name, name_source AS nameSource FROM users WHERE email = ?")
-		.bind(email)
-		.first<AuthUser>();
-
-	if (!user) throw new Error("Failed to upsert user");
+	// Not cached while duplicates exist: which account is used depends on the spelling. Nor may
+	// a copy of the anonymous account be cached under its key.
+	const copyOfPublicViewer =
+		normalizeEmail(email) === PUBLIC_VIEWER_EMAIL && user.email !== PUBLIC_VIEWER_EMAIL;
+	if (matches.length > 1 || copyOfPublicViewer) return user;
 
 	if (kv) {
 		try {
-			await kv.put(`user-by-email:${email}`, JSON.stringify(user), { expirationTtl: 300 });
+			await kv.put(key, JSON.stringify(user), { expirationTtl: 300 });
 		} catch (err) {
-			console.error(
-				`[auth] failed to cache user-by-email:${email} in KV, continuing without it:`,
-				err
-			);
+			console.error(`[auth] failed to cache ${key} in KV, continuing without it:`, err);
 		}
 	}
-	setBounded(inMemoryUserCache, email, { user, expiresAt: Date.now() + USER_LOCAL_TTL_MS });
+	setBounded(inMemoryUserCache, key, { user, expiresAt: Date.now() + USER_LOCAL_TTL_MS });
 
 	return user;
 }
