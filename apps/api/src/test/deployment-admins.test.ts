@@ -3,7 +3,9 @@ import { env, SELF } from "cloudflare:test";
 import type { Env } from "@projektor/types";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import guide from "../../../docs/src/content/docs/guides/adding-and-removing-people.md?raw";
+import { ConflictError } from "../services/errors";
 import { ensureUserProvisioned, resetProvisioningCacheForTests } from "../services/provisioning";
+import { createWorkspace } from "../services/workspaces";
 import {
 	authHeaders,
 	seedMember,
@@ -221,6 +223,52 @@ describe("an instance with no administrator", () => {
 		await env.DB.prepare("DELETE FROM workspaces").run();
 		await storedAdmin();
 		expect((await me(await seedUser(email("waiting")))).needsAdministrator).toBe(false);
+	});
+});
+
+describe("adding the first administrator while they are using the app", () => {
+	const config = (slug: string) =>
+		({ ...(env as unknown as Env), DEFAULT_WORKSPACE_SLUG: slug, AUTO_JOIN_ROLE: "none" }) as Env;
+	const addAdmin = (address: string) =>
+		env.DB.prepare("INSERT INTO deployment_admins (email, added_at) VALUES (?, unixepoch())")
+			.bind(address)
+			.run();
+
+	it("creates the default workspace on their next request", async () => {
+		await env.DB.prepare("DELETE FROM workspaces").run();
+		const slug = slugged();
+		const user = await seedUser(email("first"));
+		await ensureUserProvisioned(config(slug), user);
+
+		await addAdmin(user.email);
+		await ensureUserProvisioned(config(slug), user);
+
+		expect(await roleIn(slug, user.id)).toBe("owner");
+	});
+
+	it("serves every request of a page load that arrives at once", async () => {
+		await env.DB.prepare("DELETE FROM workspaces").run();
+		const slug = slugged();
+		const user = await seedUser(email("reload"));
+		await addAdmin(user.email);
+
+		await Promise.all([1, 2, 3].map(() => ensureUserProvisioned(config(slug), user)));
+
+		expect(await roleIn(slug, user.id)).toBe("owner");
+	});
+
+	it("answers a slug taken at the same moment as a conflict", async () => {
+		const user = await seedUser(email("twice"));
+		const input = { name: "Twice", slug: slugged() };
+
+		const results = await Promise.allSettled([
+			createWorkspace(env.DB, user.id, input),
+			createWorkspace(env.DB, user.id, input),
+		]);
+
+		const refused = results.flatMap((r) => (r.status === "rejected" ? [r.reason] : []));
+		expect(refused).toHaveLength(1);
+		expect(refused[0]).toBeInstanceOf(ConflictError);
 	});
 });
 

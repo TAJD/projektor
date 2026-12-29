@@ -3,7 +3,7 @@ import type { Env } from "@projektor/types";
 import { and, eq, sql } from "drizzle-orm";
 import { setBounded } from "../lib/bounded-map";
 import { memberActivityStatement, SYSTEM_ACTOR, whenNotMember } from "./activity";
-import { isDeploymentAdmin } from "./deployment-admins";
+import { isDeploymentAdmin, needsFirstAdministrator } from "./deployment-admins";
 import { ConflictError } from "./errors";
 import { accountsSharingEmail } from "./user-emails";
 import {
@@ -400,7 +400,9 @@ async function runProvisioning(env: Env, user: { id: string; email: string }): P
 
 	// Plain non-admin: auto-join the default workspace at AUTO_JOIN_ROLE, if it exists.
 	const role = resolveAutoJoinRole(env.AUTO_JOIN_ROLE);
-	if (!role) return true; // auto-join disabled — settled by config, nothing to retry
+	// Auto-join disabled is settled by config, except while this person could still be
+	// added as the first administrator.
+	if (!role) return !(await needsFirstAdministrator(env));
 
 	const ws = await orm
 		.select({ id: schema.workspaces.id })

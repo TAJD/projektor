@@ -124,17 +124,25 @@ export async function createWorkspace(
 		.insert(schema.workspaceMembers)
 		.values({ workspaceId: id, userId, role: "owner", joinedAt: now })
 		.toSQL();
-	await db.batch([
-		db.prepare(workspace.sql).bind(...workspace.params),
-		db.prepare(owner.sql).bind(...owner.params),
-		memberActivityStatement(db, audit.actor, {
-			workspaceId: id,
-			userId,
-			action: "created",
-			role: ["'owner'"],
-			reason: audit.reason,
-		}),
-	]);
+	try {
+		await db.batch([
+			db.prepare(workspace.sql).bind(...workspace.params),
+			db.prepare(owner.sql).bind(...owner.params),
+			memberActivityStatement(db, audit.actor, {
+				workspaceId: id,
+				userId,
+				action: "created",
+				role: ["'owner'"],
+				reason: audit.reason,
+			}),
+		]);
+	} catch (e) {
+		// The slug was taken between the check above and this insert.
+		if (String(e).includes("UNIQUE constraint failed: workspaces.slug")) {
+			throw new ConflictError("Slug already taken");
+		}
+		throw e;
+	}
 	await seedDefaultTaskTypes(db, id);
 	await seedDefaultTaskStatuses(db, id);
 	await seedDefaultCustomFields(db, id);
