@@ -3243,39 +3243,44 @@ describe("WikiPage — PROJ-806 a11y: closed drawer, menu, tree, breadcrumb", ()
 		}
 	});
 
-	it("keeps menu items out of the Tab order and closes the menu back to its trigger on Tab, Escape, or an action", async () => {
-		const restore = mockMobileViewport();
-		try {
+	describe("closing the mobile ⋯ menu", () => {
+		let restore: () => void;
+		let trigger: HTMLElement;
+
+		beforeEach(async () => {
+			restore = mockMobileViewport();
 			mockFetchWiki(PAGE);
 			render(<WikiPage slug="my-page" />);
 			await screen.findByText("My Page");
-			const trigger = screen.getByRole("button", { name: "More page actions" });
-
-			fireEvent.click(trigger);
-			const items = await screen.findAllByRole("menuitem");
-			expect(items.map((i) => i.getAttribute("tabindex"))).toEqual(["-1", "-1", "-1", "-1"]);
-
-			// Tab closes the menu and lands back on ⋯ (not wherever the portal sits).
-			fireEvent.keyDown(document.activeElement ?? document.body, { key: "Tab" });
-			expect(screen.queryByRole("menu")).toBeNull();
-			expect(document.activeElement).toBe(trigger);
-
+			trigger = screen.getByRole("button", { name: "More page actions" });
 			fireEvent.click(trigger);
 			await screen.findByRole("menu");
-			fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+		});
+
+		afterEach(() => restore());
+
+		const press = (key: string) =>
+			fireEvent.keyDown(document.activeElement ?? document.body, { key });
+
+		it("keeps menu items out of the Tab order", () => {
+			const items = within(screen.getByRole("menu")).getAllByRole("menuitem");
+			expect(items.map((i) => i.getAttribute("tabindex"))).toEqual(["-1", "-1", "-1", "-1"]);
+		});
+
+		// Tab lands back on ⋯, not wherever the portal sits.
+		it.each(["Tab", "Escape"])("closes on %s and returns focus to ⋯", (key) => {
+			press(key);
 			expect(screen.queryByRole("menu")).toBeNull();
 			expect(document.activeElement).toBe(trigger);
+		});
 
-			// Choosing an action unmounts the focused item; focus returns to ⋯ rather than
-			// falling to <body>.
-			fireEvent.click(trigger);
-			fireEvent.click(await screen.findByRole("menuitem", { name: "Move" }));
+		// Choosing an action unmounts the focused item; focus must not fall to <body>.
+		it("returns focus to ⋯ after an action is chosen", async () => {
+			fireEvent.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: "Move" }));
 			expect(screen.queryByRole("menu")).toBeNull();
 			expect(await screen.findByRole("combobox", { name: /new parent page/i })).toBeTruthy();
 			expect(document.activeElement).toBe(trigger);
-		} finally {
-			restore();
-		}
+		});
 	});
 
 	it("delays the closed drawer's visibility:hidden until its slide-out transition finishes", async () => {
