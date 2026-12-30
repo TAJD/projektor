@@ -6,6 +6,7 @@ import {
 	LIMITER_TIMEOUT_MS,
 	limiterNowMs,
 	limiterTimeoutMs,
+	rateLimiterObjectName,
 } from "../middleware/rate-limit";
 import { authHeaders, seedFixture } from "./helpers";
 import { seedRateLimitCounter } from "./rate-limit-reset";
@@ -54,6 +55,19 @@ describe("the test clock", () => {
 
 	it.each(["production", "staging", undefined])("is ignored when ENVIRONMENT is %s", (name) => {
 		expect(nowIn(name)).toBeGreaterThan(PINNED);
+	});
+});
+
+describe("the test epoch", () => {
+	const nameIn = (ENVIRONMENT?: string) =>
+		rateLimiterObjectName({ ENVIRONMENT, RATE_LIMIT_TEST_EPOCH: "e1" } as unknown as Env, "ip:x");
+
+	it("changes the limiter's object name in development", () => {
+		expect(nameIn("development")).toBe("e1|ip:x");
+	});
+
+	it.each(["production", "staging", undefined])("is ignored when ENVIRONMENT is %s", (name) => {
+		expect(nameIn(name)).toBe("ip:x");
 	});
 });
 
@@ -283,15 +297,18 @@ describe("PROJ-867: counters live in the RateLimiter Durable Object, not D1", ()
 			expect(limiterTimeoutMs({ ...base, RATE_LIMITER_TIMEOUT_MS: "250" })).toBe(250);
 		});
 
-		it('drops the deadline for "0" outside production', () => {
+		it('drops the deadline for "0" in development', () => {
 			expect(limiterTimeoutMs({ ...base, RATE_LIMITER_TIMEOUT_MS: "0" })).toBeNull();
 		});
 
-		it('keeps the deadline for "0" in production', () => {
-			expect(
-				limiterTimeoutMs({ ENVIRONMENT: "production", RATE_LIMITER_TIMEOUT_MS: "0" } as Env)
-			).toBe(LIMITER_TIMEOUT_MS);
-		});
+		it.each(["production", "staging", undefined])(
+			'keeps the deadline for "0" when ENVIRONMENT is %s',
+			(ENVIRONMENT) => {
+				expect(
+					limiterTimeoutMs({ ENVIRONMENT, RATE_LIMITER_TIMEOUT_MS: "0" } as unknown as Env)
+				).toBe(LIMITER_TIMEOUT_MS);
+			}
+		);
 	});
 
 	describe("without the binding (PROJ-924)", () => {

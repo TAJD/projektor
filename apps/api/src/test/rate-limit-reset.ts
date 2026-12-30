@@ -7,7 +7,7 @@ import { limiterNowMs, rateLimiterObjectName } from "../middleware/rate-limit";
  *
  * Counters live in RateLimiter Durable Objects, one per key, held in memory, so there is
  * no table to wipe. Instead this moves the test env to a new RATE_LIMIT_TEST_EPOCH, which
- * the limiter folds into every object name outside production — the next request lands
+ * the limiter folds into every object name in development — the next request lands
  * in a brand-new object with a zero count.
  */
 export async function resetRateLimits(): Promise<void> {
