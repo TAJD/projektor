@@ -12,7 +12,7 @@ test("skipping the display-name prompt restores access to the issue list", async
 	await page.goto(`/issues?project=${readCtx().grantedProjectKey}`);
 	const prompt = page.getByRole("dialog", { name: "What should we call you?" });
 	await expect(prompt).toBeVisible();
-	await page.unroute("**/auth/me");
+	await page.unrouteAll({ behavior: "wait" });
 
 	const saved = page.waitForResponse(
 		(res) => res.url().endsWith("/auth/me") && res.request().method() === "PATCH",
@@ -119,6 +119,6 @@ test.describe("display-name prompt on a scrolled phone page", { tag: "@mobile" }
 		expect(box.x + box.width).toBeLessThanOrEqual(390);
 		expect(box.y + box.height).toBeLessThanOrEqual(844);
 		await expect(prompt.getByRole("button", { name: "Skip for now" })).toBeInViewport();
-		await page.unroute("**/auth/me");
+		await page.unrouteAll({ behavior: "wait" });
 	});
 });
