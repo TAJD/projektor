@@ -90,7 +90,8 @@ export const FK_CLEANUP_ALLOWLIST: Record<string, FkCleanupEntry> = {
 		cleanedBy: ["services/sprints.ts#deleteSprint", "services/projects.ts#PROJECT_CLEANUP_SQL"],
 	},
 	"enabled_plugins -> workspaces (CASCADE)": {
-		cleanedBy: ["services/workspaces.ts#WORKSPACE_CLEANUP_SQL"],
+		guarded:
+			"nothing has ever written to this table; the plugin system is gone and a later release drops it",
 	},
 	"feedback -> feedback_sources (CASCADE)": {
 		cleanedBy: [

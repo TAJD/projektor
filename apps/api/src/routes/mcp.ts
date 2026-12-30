@@ -34,7 +34,6 @@ import { validateToolArgs } from "../mcp/validate-args";
 import { wikiTools } from "../mcp/wiki";
 import { workflowTools } from "../mcp/workflow";
 import { workspacesTools } from "../mcp/workspaces";
-import { pluginRegistry } from "../plugins/registry";
 import { ValidationError } from "../services/errors";
 import { ctxFromHono } from "../services/types";
 import { getWorkflow } from "../services/workflow";
@@ -47,8 +46,8 @@ import { getWorkflow } from "../services/workflow";
 const SERVER_VERSION = typeof __PROJEKTOR_VERSION__ === "string" ? __PROJEKTOR_VERSION__ : "dev";
 
 // PROJ-454: tools/list cache hint (2026-07-28 spec's cacheable-list-responses
-// addition, SEP-2549). The plugin registry has no change hook to invalidate
-// on, so this is a conservative TTL rather than an exact bound.
+// addition, SEP-2549). The list changes only with a deploy, which a client cannot
+// see, so this is a conservative TTL.
 const TOOLS_LIST_TTL_MS = 60_000;
 
 // "private" (HTTP Cache-Control semantics, not a projektor-specific value):
@@ -150,7 +149,7 @@ router.post("/:workspaceId", async (c) => {
 
 		case "tools/list": {
 			const domainsParam = c.req.query("domains");
-			let tools = getAllTools(workspace.id);
+			let tools = coreMCPTools;
 			if (domainsParam !== undefined) {
 				const requested = dedupe(
 					domainsParam
@@ -182,9 +181,8 @@ router.post("/:workspaceId", async (c) => {
 						inputSchema: t.inputSchema,
 						...(t.annotations ? { annotations: t.annotations } : {}),
 					})),
-					// PROJ-454: the tool list is workspace-scoped (core tools + the
-					// plugin registry's tools for this workspace) and changes rarely,
-					// so a short client-side cache is safe.
+					// PROJ-454: the tool list changes rarely, so a short client-side
+					// cache is safe.
 					ttlMs: TOOLS_LIST_TTL_MS,
 					cacheScope: TOOLS_LIST_CACHE_SCOPE,
 				})
@@ -211,7 +209,7 @@ router.post("/:workspaceId", async (c) => {
 				name: name.slice(0, 128),
 				startedAt: Date.now(),
 			};
-			const tool = findTool(workspace.id, name);
+			const tool = findTool(name);
 			if (!tool) {
 				recordUsage(c, call, rawArgs, undefined, "not_found");
 				return c.json(jsonRpcError(body.id, -32601, `Tool not found: ${name}`));
@@ -365,19 +363,12 @@ function dedupe(values: string[]): string[] {
 
 let coreToolsByName: Map<string, MCPTool> | undefined;
 
-function findTool(workspaceId: string, name: string): MCPTool | undefined {
+function findTool(name: string): MCPTool | undefined {
 	if (!coreToolsByName) {
 		coreToolsByName = new Map();
 		for (const t of coreMCPTools) if (!coreToolsByName.has(t.name)) coreToolsByName.set(t.name, t);
 	}
-	return (
-		coreToolsByName.get(name) ??
-		pluginRegistry.getToolsForWorkspace(workspaceId).find((t) => t.name === name)
-	);
-}
-
-function getAllTools(workspaceId: string): MCPTool[] {
-	return [...coreMCPTools, ...pluginRegistry.getToolsForWorkspace(workspaceId)];
+	return coreToolsByName.get(name);
 }
 
 // Exported for the parity test (src/test/mcp-parity.node.test.ts), which asserts this

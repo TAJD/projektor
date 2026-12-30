@@ -1,4 +1,4 @@
-import type { PluginContext } from "@projektor/types";
+import type { ServiceContext } from "@projektor/types";
 import { NotFoundError } from "../services/errors";
 import { composePlaybook } from "../services/playbook-compose";
 
@@ -45,7 +45,7 @@ export function listPrompts(): MCPPromptDescriptor[] {
 	return PROMPTS;
 }
 
-export async function getPrompt(ctx: PluginContext, name: string, args: Record<string, string>) {
+export async function getPrompt(ctx: ServiceContext, name: string, args: Record<string, string>) {
 	const prompt = PROMPTS.find((p) => p.name === name);
 	if (!prompt) {
 		throw new NotFoundError(`Unknown prompt "${name}"`, { validNames: PROMPTS.map((p) => p.name) });

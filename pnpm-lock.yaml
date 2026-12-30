@@ -45,9 +45,6 @@ importers:
       '@projektor/db':
         specifier: workspace:*
         version: link:../../packages/db
-      '@projektor/plugin-sdk':
-        specifier: workspace:*
-        version: link:../../packages/plugin-sdk
       '@projektor/types':
         specifier: workspace:*
         version: link:../../packages/types
@@ -224,16 +221,6 @@ importers:
         specifier: ^4.1.11
         version: 4.1.11(@types/node@26.2.0)(@vitest/coverage-v8@4.1.10)(jsdom@30.0.1)(vite@8.4.5(@types/node@26.2.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.12)(yaml@2.9.1))
 
-  packages/plugin-sdk:
-    dependencies:
-      '@projektor/types':
-        specifier: workspace:*
-        version: link:../types
-    devDependencies:
-      typescript:
-        specifier: ^6.0.3
-        version: 6.0.3
-
   packages/types:
     dependencies:
       fractional-indexing:
@@ -243,19 +230,6 @@ importers:
       '@cloudflare/workers-types':
         specifier: ^5.20260813.1
         version: 5.20260813.1
-      typescript:
-        specifier: ^6.0.3
-        version: 6.0.3
-
-  plugins/github:
-    dependencies:
-      '@projektor/plugin-sdk':
-        specifier: workspace:*
-        version: link:../../packages/plugin-sdk
-      '@projektor/types':
-        specifier: workspace:*
-        version: link:../../packages/types
-    devDependencies:
       typescript:
         specifier: ^6.0.3
         version: 6.0.3
