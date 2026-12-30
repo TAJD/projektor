@@ -59,6 +59,15 @@ test.describe("Opening a page", () => {
 		expect(await page.locator("astro-island[ssr]").count()).toBe(0);
 	});
 
+	test("an unrelated rejection does not fail the wait", async ({ page }) => {
+		await delayIslandScripts(page);
+		await page.addInitScript(() => {
+			Promise.reject(new DOMException("Transition was aborted", "InvalidStateError"));
+		});
+		await page.goto(issues());
+		expect(await page.locator("astro-island[ssr]").count()).toBe(0);
+	});
+
 	test("an island whose script fails to load is named", async ({ page }) => {
 		await page.context().route(/\/_astro\/QuickCapture\..*\.js/, (route) => route.abort());
 		await expect(page.goto(issues())).rejects.toThrow(/QuickCapture.*failed to hydrate/);

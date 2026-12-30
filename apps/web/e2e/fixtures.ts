@@ -45,8 +45,9 @@ export const test = base.extend<{ ctx: E2EContext }>({
 	},
 });
 
-// `island` is the component URL, when Astro says which island failed.
-type Fault = { island?: string; message: string };
+// `source` holds the URL of the component at fault: Astro names it for a script that
+// failed to load, and a render error has it in its stack.
+type Fault = { source: string; message: string };
 type LiveWindow = Window & { e2eSwapping?: boolean; e2eFaults?: Fault[] };
 
 // Runs in every document before the app's own scripts. The document listeners capture,
@@ -72,15 +73,18 @@ function watchPage() {
 			Boolean(location.hash || shown.hash);
 		if (router && event.state !== null && !hashOnly) page.e2eSwapping = true;
 	});
+	// A render error's stack is deep, and the component's frame is near the bottom.
+	Error.stackTraceLimit = 50;
 	document.addEventListener("astro:hydration-error", (event) => {
 		const { componentUrl, error } = (event as CustomEvent).detail;
 		const message = `${componentUrl} failed to hydrate: ${error}`;
-		page.e2eFaults?.push({ island: componentUrl, message });
+		page.e2eFaults?.push({ source: componentUrl, message });
 	}, true);
 	// Astro reports only a script that fails to load. A component that throws while
 	// rendering is an unhandled rejection.
 	addEventListener("unhandledrejection", (event) => {
-		page.e2eFaults?.push({ message: String(event.reason) });
+		const source = String(event.reason?.stack);
+		page.e2eFaults?.push({ source, message: String(event.reason) });
 	});
 }
 
@@ -93,8 +97,9 @@ function waitInPage(component: string | undefined) {
 			const islands = Array.from(document.querySelectorAll(selector));
 			const dead = islands.filter((island) => island.hasAttribute("ssr"));
 			const names = dead.map((island) => island.getAttribute("component-url"));
-			const faults = (page.e2eFaults ?? []).filter(
-				(fault) => !fault.island || names.includes(fault.island)
+			// Anything else that goes wrong on the page is not a reason to stop waiting.
+			const faults = (page.e2eFaults ?? []).filter((fault) =>
+				names.some((name) => name && fault.source.includes(name))
 			);
 			const loaded = component
 				? islands.length > 0
