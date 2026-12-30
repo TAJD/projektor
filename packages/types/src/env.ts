@@ -69,7 +69,8 @@ export interface Env {
 	WORKSPACE_HUB?: DurableObjectNamespace;
 	// PROJ-867: fixed-window rate-limit counters (apps/api/src/lib/rate-limiter-do.ts).
 	RATE_LIMITER?: DurableObjectNamespace<RateLimiterRpc>;
-	// Test-only (ignored in production): changes every limiter key so each test starts fresh.
+	// Test-only, honoured only in development: the epoch changes every limiter key so each test
+	// starts fresh, and the other pins the limiter's clock.
 	RATE_LIMIT_TEST_EPOCH?: string;
 	RATE_LIMIT_TEST_NOW_MS?: string;
 	MCP_USAGE?: AnalyticsEngineDataset;
