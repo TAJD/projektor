@@ -1,4 +1,4 @@
-import { env } from "cloudflare:test";
+import { env } from "cloudflare:workers";
 import { onTestFinished } from "vitest";
 import { limiterNowMs, rateLimiterObjectName } from "../middleware/rate-limit";
 

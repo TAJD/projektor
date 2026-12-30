@@ -5,7 +5,7 @@
 // can't do: FTS mirrors, share tokens, R2 objects and references without an FK.
 // fk-cleanup.node.test.ts is the guard that the app-level cleanup exists.
 
-import { env } from "cloudflare:test";
+import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { deleteGroup } from "../services/groups";
 import type { ServiceCtx } from "../services/types";

@@ -1,4 +1,4 @@
-import { env } from "cloudflare:test";
+import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 import m0030 from "../../../../packages/db/migrations/0030_backfill_review_timestamp.sql?raw";
 import { seedIssue, seedProject, seedUser, seedWorkspace } from "./helpers";

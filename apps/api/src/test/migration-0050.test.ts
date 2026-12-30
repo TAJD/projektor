@@ -1,4 +1,4 @@
-import { env } from "cloudflare:test";
+import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 import m0050 from "../../../../packages/db/migrations/0050_wiki_slug_slash_backfill.sql?raw";
 import { seedUser, seedWorkspace } from "./helpers";

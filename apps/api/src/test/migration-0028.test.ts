@@ -1,4 +1,4 @@
-import { env } from "cloudflare:test";
+import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 import m0028 from "../../../../packages/db/migrations/0028_downgrade_viewer_grants.sql?raw";
 import { seedMember, seedProject, seedUser, seedWorkspace } from "./helpers";
