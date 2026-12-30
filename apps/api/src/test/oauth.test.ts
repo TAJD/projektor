@@ -3,10 +3,10 @@ import type { Env } from "@projektor/types";
 import { beforeEach, describe, expect, it, onTestFinished } from "vitest";
 import { purgeExpiredOAuthData } from "../index";
 import { provideOAuthHelpers } from "../lib/oauth-helpers";
-import { resetAuthCachesForTests } from "../middleware/auth";
 import { oauthApi } from "../oauth/provider";
 import { resetSignInChecksForTests } from "../services/credential-limits";
 import { recordProviderRevocation, relyingPartyHost } from "../services/oauth";
+import { accessJwt, b64url, installAccessKeys } from "./access-jwt";
 import { seedFixture, seedMember, seedToken, seedUser, seedWorkspace, toolError } from "./helpers";
 
 // PROJ-656/657: the OAuth 2.1 authorization code flow, end to end.
@@ -26,61 +26,6 @@ const CLIENT_REDIRECT = "https://claude.ai/api/mcp/auth_callback";
 let clientIp: string;
 function browserHeaders(extra: Record<string, string> = {}): Record<string, string> {
 	return { "CF-Connecting-IP": clientIp, ...extra };
-}
-
-// ---------------------------------------------------------------------------
-// A Cloudflare Access session. The consent screen is deliberately unreachable by
-// any credential except a signed-in human, so every happy-path test needs one.
-// ---------------------------------------------------------------------------
-
-const CF_DOMAIN = "test-oauth.example.com";
-const CF_AUDIENCE = "oauth-test-audience";
-
-function b64url(bytes: Uint8Array): string {
-	return btoa(String.fromCharCode(...bytes))
-		.replace(/\+/g, "-")
-		.replace(/\//g, "_")
-		.replace(/=/g, "");
-}
-
-let signingKey: CryptoKey;
-
-async function installAccessKeys(): Promise<void> {
-	const pair = (await crypto.subtle.generateKey(
-		{
-			name: "RSASSA-PKCS1-v1_5",
-			modulusLength: 2048,
-			publicExponent: new Uint8Array([1, 0, 1]),
-			hash: "SHA-256",
-		},
-		true,
-		["sign", "verify"]
-	)) as CryptoKeyPair;
-	signingKey = pair.privateKey;
-	resetAuthCachesForTests();
-	env.CF_ACCESS_TEAM_DOMAIN = CF_DOMAIN;
-	env.CF_ACCESS_AUDIENCE = CF_AUDIENCE;
-	await env.KV.put(
-		"cf-access-certs",
-		JSON.stringify([await crypto.subtle.exportKey("jwk", pair.publicKey)])
-	);
-}
-
-async function accessJwt(email: string): Promise<string> {
-	const part = (obj: unknown) => b64url(new TextEncoder().encode(JSON.stringify(obj)));
-	const header = part({ alg: "RS256", typ: "JWT" });
-	const body = part({
-		exp: Math.floor(Date.now() / 1000) + 3600,
-		aud: CF_AUDIENCE,
-		iss: `https://${CF_DOMAIN}`,
-		email,
-	});
-	const sig = await crypto.subtle.sign(
-		"RSASSA-PKCS1-v1_5",
-		signingKey,
-		new TextEncoder().encode(`${header}.${body}`)
-	);
-	return `${header}.${body}.${b64url(new Uint8Array(sig))}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -696,6 +641,60 @@ describe("an OAuth grant cannot list or revoke personal access tokens (PROJ-1271
 		} finally {
 			env.ADMIN_EMAILS = undefined;
 		}
+	});
+});
+
+describe("another website's requests (PROJ-1309)", () => {
+	const elsewhere = { Origin: "https://claude.ai", "Sec-Fetch-Site": "cross-site" };
+
+	it("still accepts a write made with an OAuth grant", async () => {
+		const fixture = await seedFixture();
+		const { tokens } = await connect({
+			email: fixture.user.email,
+			workspaceId: fixture.workspace.id,
+		});
+
+		const res = await SELF.fetch(`${HOST}/mcp/${fixture.workspace.id}`, {
+			method: "POST",
+			headers: {
+				Authorization: `Bearer ${tokens.access_token}`,
+				"Content-Type": "application/json",
+				"CF-Connecting-IP": clientIp,
+				...elsewhere,
+			},
+			body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }),
+		});
+
+		expect(res.status).toBe(200);
+	});
+
+	// The consent form is protected by its own signed token.
+	it("leaves the consent approval to the consent token", async () => {
+		const fixture = await seedFixture();
+		const jwt = await accessJwt(fixture.user.email);
+		const { clientId } = await seedOAuthClient();
+		const { challenge } = await pkce();
+		const resource = `${HOST}/mcp/${fixture.workspace.id}`;
+		const page = await SELF.fetch(authorizeUrl({ clientId, resource, challenge }), {
+			headers: browserHeaders({ "Cf-Access-Jwt-Assertion": jwt }),
+		});
+
+		const approved = await SELF.fetch(`${HOST}/oauth/authorize`, {
+			method: "POST",
+			headers: browserHeaders({
+				"Cf-Access-Jwt-Assertion": jwt,
+				"Content-Type": "application/x-www-form-urlencoded",
+				// What a browser sends for a form on a page with no referrer.
+				Origin: "null",
+			}),
+			body: new URLSearchParams({
+				consent_token: consentTokenFrom(await page.text()),
+				decision: "approve",
+			}).toString(),
+			redirect: "manual",
+		});
+
+		expect(approved.status).toBe(302);
 	});
 });
 

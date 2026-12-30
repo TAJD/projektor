@@ -40,6 +40,11 @@ The Worker is live, but **Cloudflare Access** must front it before anyone can lo
 workspace — and mint a token for agents. Full handoff:
 [CONFIGURE.md](https://github.com/TAJD/projektor-deploy-example/blob/main/CONFIGURE.md).
 
+In the Access application's cookie settings, set **SameSite Attribute** to **Lax**, so the
+browser doesn't send the login cookie with other sites' requests. Projektor also refuses
+writes and realtime connections that another site makes with a signed-in session. If you run
+the web app on a different origin from the API, list it in `CORS_ALLOWED_ORIGINS`.
+
 **Updating later:** bump `projektor.version` and re-deploy (or push, if you wired CI).
 
 ## Manual or CI deploys
