@@ -93,7 +93,13 @@ export function memberActivityStatement(
 		userId: string;
 		action: "created" | "updated" | "deleted";
 		role: Sql;
-		reason?: "admin_list" | "auto_join" | "domain_map" | "public_viewer" | "bootstrap";
+		reason?:
+			| "admin_list"
+			| "auto_join"
+			| "domain_map"
+			| "public_viewer"
+			| "bootstrap"
+			| "ownership_taken";
 		from?: Sql;
 	}>
 ): D1PreparedStatement {

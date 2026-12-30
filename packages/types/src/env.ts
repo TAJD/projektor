@@ -21,9 +21,9 @@ export interface Env {
 	ADMIN_EMAILS?: string; // comma-separated; copied once into deployment_admins, then ignored
 	DEFAULT_WORKSPACE_SLUG?: string; // default 'projektor' (matches the workers.dev subdomain)
 	DEFAULT_WORKSPACE_NAME?: string; // default 'Projektor'
-	AUTO_JOIN_ROLE?: string; // role for non-admins CF admits: viewer|member|none (default none = invite-only, as is any other value); owner and admin become viewer
-	// Confine non-admin logins by email domain to a single workspace. JSON object:
-	// {"example.com":{"slug":"example-team","role":"member"}}. Deployment admins bypass this.
+	AUTO_JOIN_ROLE?: string; // role for people CF admits: viewer|member|none (default none = invite-only, as is any other value); owner and admin become viewer
+	// Confine logins by email domain to a single workspace. JSON object:
+	// {"example.com":{"slug":"example-team","role":"member"}}.
 	WORKSPACE_DOMAIN_MAP?: string;
 	// Rate-limit tunables — override in wrangler.toml [vars] or as secrets.
 	// Defaults: 10 req/window for IP-keyed (no bearer token), 120 for token-keyed.

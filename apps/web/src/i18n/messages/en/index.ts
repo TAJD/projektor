@@ -1,6 +1,7 @@
 import { account } from "./account";
 import { auditLog } from "./auditLog";
 import { common } from "./common";
+import { deployment } from "./deployment";
 import { feedback } from "./feedback";
 import { help } from "./help";
 import { issueDetail } from "./issueDetail";
@@ -22,6 +23,7 @@ import { wiki } from "./wiki";
  */
 export const en = {
 	...common,
+	...deployment,
 	...shell,
 	...account,
 	...auditLog,
@@ -45,6 +47,7 @@ export type MessageKey = keyof typeof en;
 /** Area modules, before merging. Tests use this to check key prefixes and overlaps. */
 export const enAreas = {
 	common,
+	deployment,
 	shell,
 	account,
 	auditLog,

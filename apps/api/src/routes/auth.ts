@@ -9,6 +9,13 @@ import {
 	isPublicViewer,
 	requireInteractiveHuman,
 } from "../middleware/auth";
+import {
+	addAdministrator,
+	getDeploymentOverview,
+	listDeploymentActivity,
+	removeAdministrator,
+	takeOwnership,
+} from "../services/deployment";
 import { isDeploymentAdmin, needsFirstAdministrator } from "../services/deployment-admins";
 import { readUserDisplayName, updateUserDisplayName } from "../services/user-profile";
 import {
@@ -118,8 +125,12 @@ function tokenCtx(c: Context<HonoEnv>) {
 	};
 }
 
-async function humanOnly(c: Context<HonoEnv>, run: () => Promise<unknown>) {
-	const denied = requireInteractiveHuman(c, HUMAN_SESSION_REQUIRED);
+async function humanOnly(
+	c: Context<HonoEnv>,
+	run: () => Promise<unknown>,
+	refusal = HUMAN_SESSION_REQUIRED
+) {
+	const denied = requireInteractiveHuman(c, refusal);
 	if (denied) return denied;
 	try {
 		return c.json(await run());
@@ -140,6 +151,37 @@ router.get("/admin/tokens", authMiddleware, (c) =>
 
 router.delete("/admin/tokens/:id", authMiddleware, (c) =>
 	humanOnly(c, () => revokeAnyUserToken(tokenCtx(c), c.req.param("id") ?? ""))
+);
+
+const DEPLOYMENT_SESSION_REQUIRED =
+	"The deployment can only be managed from a signed-in browser session, not with an API token or connected app.";
+
+function deploymentCtx(c: Context<HonoEnv>) {
+	const user = c.get("user") as AuthUser;
+	return { db: c.env.DB, env: c.env, userId: user.id, email: user.email };
+}
+
+const deployment = (c: Context<HonoEnv>, run: () => Promise<unknown>) =>
+	humanOnly(c, run, DEPLOYMENT_SESSION_REQUIRED);
+
+router.get("/admin/deployment", authMiddleware, (c) =>
+	deployment(c, () => getDeploymentOverview(deploymentCtx(c)))
+);
+
+router.get("/admin/deployment/activity", authMiddleware, (c) =>
+	deployment(c, () => listDeploymentActivity(deploymentCtx(c), c.req.query("before")))
+);
+
+router.post("/admin/administrators", authMiddleware, (c) =>
+	deployment(c, async () => addAdministrator(deploymentCtx(c), await jsonBody(c)))
+);
+
+router.delete("/admin/administrators/:email", authMiddleware, (c) =>
+	deployment(c, () => removeAdministrator(deploymentCtx(c), c.req.param("email") ?? ""))
+);
+
+router.post("/admin/workspaces/:id/ownership", authMiddleware, (c) =>
+	deployment(c, () => takeOwnership(deploymentCtx(c), c.req.param("id") ?? ""))
 );
 
 export { router as authRouter };

@@ -124,16 +124,20 @@ describe("seeding the administrators from ADMIN_EMAILS", () => {
 	});
 
 	it("happens once when two first requests arrive together", async () => {
+		await env.DB.prepare("DELETE FROM workspaces").run();
 		const one = await seedUser(email("one"));
 		const two = await seedUser(email("two"));
 		const slug = slugged();
+		const config = { ADMIN_EMAILS: `${one.email},${two.email}`, AUTO_JOIN_ROLE: "viewer" };
 
-		await Promise.all([
-			signIn(one, { ADMIN_EMAILS: one.email }, slug),
-			signIn(two, { ADMIN_EMAILS: two.email }, slug),
-		]);
+		await Promise.all([signIn(one, config, slug), signIn(two, config, slug)]);
 
-		expect(await listed()).toHaveLength(1);
+		expect(await listed()).toEqual([one.email, two.email].sort());
+		const workspaces = await env.DB.prepare("SELECT slug FROM workspaces").all();
+		expect(workspaces.results).toEqual([{ slug }]);
+		// Only whoever created it owns it; the other joins like anyone else.
+		const roles = [await roleIn(slug, one.id), await roleIn(slug, two.id)];
+		expect(roles.sort()).toEqual(["owner", "viewer"]);
 	});
 });
 

@@ -53,6 +53,11 @@ const REST_ONLY: Record<string, string> = {
 	"user-tokens.ts:listUserTokens": "personal token inventory is a human audit view",
 	"user-tokens.ts:listAllUserTokens": "browser only: a leaked admin token must not list others'",
 	"user-tokens.ts:revokeAnyUserToken": "browser only: a leaked admin token must not revoke others'",
+	"deployment.ts:getDeploymentOverview": "PROJ-1276: managed from a browser session only",
+	"deployment.ts:listDeploymentActivity": "PROJ-1276: managed from a browser session only",
+	"deployment.ts:addAdministrator": "PROJ-1276: managed from a browser session only",
+	"deployment.ts:removeAdministrator": "PROJ-1276: managed from a browser session only",
+	"deployment.ts:takeOwnership": "PROJ-1276: managed from a browser session only",
 	"deployment-admins.ts:isDeploymentAdmin": "a permission check, not an operation",
 	"deployment-admins.ts:needsFirstAdministrator":
 		"tells a browser user with no workspace that the instance is not set up",

@@ -5,6 +5,9 @@ export const pages = {
 		"Bu çalışma alanında erişimi kimin değiştirdiği, en yeniden eskiye.",
 	"pages.auditLog.heading": "Denetim günlüğü",
 	"pages.auditLog.title": "Denetim günlüğü — {brand}",
+	"pages.deployment.description": "Bu dağıtımı kimin yönettiği ve içindeki tüm çalışma alanları.",
+	"pages.deployment.heading": "Dağıtım",
+	"pages.deployment.title": "Dağıtım — {brand}",
 	"pages.connectAgent.apiTokens.description":
 		"Yukarıdaki bağlayıcı oturum açma akışını kullanamayan ajanlar ve betikler için paylaşılan çalışma alanı token'ları.",
 	"pages.connectAgent.apiTokens.heading": "API token'ları — yalnızca yöneticiler",

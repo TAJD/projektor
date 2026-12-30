@@ -28,6 +28,11 @@ const HAND_WRITTEN: Record<string, string> = {
 	"POST /auth/tokens": "tokens: personal access tokens are minted in the UI",
 	"DELETE /auth/tokens/:id": "tokens: revoking a personal access token is a UI action",
 	"GET /auth/tokens": "tokens: personal access tokens are managed in the UI",
+	"GET /auth/admin/deployment": "deployment: browser session only",
+	"GET /auth/admin/deployment/activity": "deployment: browser session only",
+	"POST /auth/admin/administrators": "deployment: browser session only",
+	"DELETE /auth/admin/administrators/:email": "deployment: browser session only",
+	"POST /auth/admin/workspaces/:id/ownership": "deployment: browser session only",
 	"GET /auth/admin/tokens": "tokens: deployment admins manage personal access tokens in the UI",
 	"DELETE /auth/admin/tokens/:id":
 		"tokens: deployment admins manage personal access tokens in the UI",

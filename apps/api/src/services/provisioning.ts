@@ -13,7 +13,7 @@ import {
 } from "./workspaces";
 
 // PROJ-436: an owner's explicit removeMember call is durable — provisioning must not
-// re-add a tombstoned (workspace, user) pair, even though the administrator list / AUTO_JOIN_ROLE /
+// re-add a tombstoned (workspace, user) pair, even though AUTO_JOIN_ROLE /
 // WORKSPACE_DOMAIN_MAP would otherwise say they belong. An owner's inviteMember clears it.
 async function isRemovalTombstoned(
 	orm: ReturnType<typeof drizzle>,
@@ -39,7 +39,7 @@ type Role = (typeof VALID_ROLES)[number];
 
 const refusedSettings = new Set<string>();
 
-// PROJ-1201: owner comes only from being a deployment administrator or the app, admin only from an owner.
+// PROJ-1201: owner comes only from first setup or the app, admin only from an owner.
 function capAutomaticRole(role: Role, setting: string): Role {
 	if (role !== "owner" && role !== "admin") return role;
 	if (!refusedSettings.has(setting)) {
@@ -156,115 +156,29 @@ async function joinWorkspace(
 }
 
 /**
- * Make `user` an `owner` of the given workspace, whether or not they're already a member.
- *
- * One upsert, no preceding read. The role provisionAdmin holds comes from a join taken
- * several awaits earlier, so acting on it would be a lost update: if a membership row
- * appeared in the meantime (an invite, or another isolate provisioning the same admin) an
- * insert-if-absent would be silently discarded and leave the admin under-privileged —
- * previously self-healing on the next request, but now cached for the whole TTL.
+ * First setup: the first administrator to sign in to an instance with no workspace creates the
+ * default one and owns it. Nothing else makes an administrator an owner (PROJ-1276).
  */
-async function grantOwner(
-	orm: ReturnType<typeof drizzle>,
-	db: D1Database,
-	workspaceId: string,
-	userId: string
-): Promise<void> {
-	// PROJ-436: an owner who was explicitly removed from this workspace stays removed,
-	// even though they're still an admin instance-wide.
-	if (await isRemovalTombstoned(orm, workspaceId, userId)) return;
-	await db.batch([
-		deleteGroupRowsOfNonMember(db, workspaceId, userId),
-		deleteDirectGrantsOfNonMember(db, workspaceId, userId),
-		memberActivityStatement(db, SYSTEM_ACTOR, {
-			workspaceId,
-			userId,
-			action: "created",
-			role: ["'owner'"],
-			reason: "admin_list",
-			from: whenNotMember(workspaceId, userId),
-		}),
-		memberActivityStatement(db, SYSTEM_ACTOR, {
-			workspaceId,
-			userId,
-			action: "updated",
-			role: ["json_object('from', role, 'to', 'owner')"],
-			reason: "admin_list",
-			from: [
-				"FROM workspace_members WHERE workspace_id = ? AND user_id = ? AND role != 'owner'",
-				workspaceId,
-				userId,
-			],
-		}),
-		db
-			.prepare(
-				`INSERT INTO workspace_members (workspace_id, user_id, role, joined_at) VALUES (?, ?, 'owner', ?)
-				 ON CONFLICT (workspace_id, user_id) DO UPDATE SET role = 'owner'`
-			)
-			.bind(workspaceId, userId, Math.floor(Date.now() / 1000)),
-	]);
-}
-
-/**
- * Provision an admin: they own EVERY workspace on this instance. The first admin to log in
- * also bootstraps the default workspace if it doesn't exist yet (first-run).
- */
-async function provisionAdmin(
-	orm: ReturnType<typeof drizzle>,
+async function createFirstWorkspace(
 	env: Env,
-	user: Readonly<{ id: string; email: string }>,
+	userId: string,
 	slug: string,
 	name: string
-): Promise<void> {
-	// PROJ-433: every workspace plus this admin's role in each, in one query. The previous
-	// shape read the workspace list and then looped a per-workspace membership SELECT, so
-	// the cost of an already-provisioned admin grew with the number of workspaces. Steady
-	// state is now this single read and no writes.
-	const rows = await orm
-		.select({
-			id: schema.workspaces.id,
-			slug: schema.workspaces.slug,
-			role: schema.workspaceMembers.role,
-		})
-		.from(schema.workspaces)
-		.leftJoin(
-			schema.workspaceMembers,
-			and(
-				eq(schema.workspaceMembers.workspaceId, schema.workspaces.id),
-				eq(schema.workspaceMembers.userId, user.id)
-			)
-		)
-		.all();
-
-	// First-run bootstrap: createWorkspace inserts the caller as `owner` and seeds default
-	// task types/statuses. Only reachable once per instance, so the extra read it costs
-	// never lands on the warm path.
-	if (!rows.some((r) => r.slug === slug)) {
-		try {
-			await createWorkspace(
-				env.DB,
-				user.id,
-				{ name, slug },
-				{ actor: SYSTEM_ACTOR, reason: "admin_list" }
-			);
-		} catch (e) {
-			// Lost a race with another admin's concurrent login — they created it, so we are
-			// not its owner and the join above never saw it. Ensure membership explicitly.
-			if (!(e instanceof ConflictError)) throw e;
-		}
-		const created = await orm
-			.select({ id: schema.workspaces.id })
-			.from(schema.workspaces)
-			.where(eq(schema.workspaces.slug, slug))
-			.get();
-		if (created) await grantOwner(orm, env.DB, created.id, user.id);
+): Promise<boolean> {
+	if (await env.DB.prepare("SELECT 1 FROM workspaces LIMIT 1").first()) return false;
+	try {
+		await createWorkspace(
+			env.DB,
+			userId,
+			{ name, slug },
+			{ actor: SYSTEM_ACTOR, reason: "admin_list" }
+		);
+	} catch (e) {
+		// Another administrator signing in at the same moment created it.
+		if (e instanceof ConflictError) return false;
+		throw e;
 	}
-
-	// Admins own every workspace, including migrated ones they didn't create. The role here
-	// only decides whether a write is worth issuing; grantOwner is correct either way.
-	for (const w of rows) {
-		if (w.role !== "owner") await grantOwner(orm, env.DB, w.id, user.id);
-	}
+	return true;
 }
 
 // PROJ-433: this is reached on every authenticated request, not on a login event —
@@ -334,28 +248,26 @@ export async function forgetProvisionedForTests(env: Env, userId: string): Promi
  *
  * Cloudflare Access (backed by the Entra email list) is the gate — it decides *who* may log
  * in. This decides *what they get* once inside:
- *   - deployment administrator → `owner` of EVERY workspace. The FIRST to log in also
- *                             creates the default workspace if it doesn't exist yet (first-run).
- *   - domain-mapped non-admin → confined to the single mapped workspace (never the default).
+ *   - deployment administrator, on an instance with no workspace → creates the default one
+ *                             and owns it (first setup). Otherwise the same as anyone else.
+ *   - domain-mapped           → confined to the single mapped workspace (never the default).
  *   - otherwise             → AUTO_JOIN_ROLE in the default workspace; the default `none`,
  *                             and any value that isn't a role, disable auto-join.
  *
- * Non-admins who log in before any workspace exists simply get no membership yet (they will
+ * Others who log in before any workspace exists simply get no membership yet (they will
  * 403 on workspace routes) until an admin has bootstrapped the default workspace.
  *
  * API-token / MCP auth never reaches here — those identities are provisioned explicitly when
  * the token is minted, so we leave them untouched.
  *
  * Runs at most once per user per TTL — up to 2× PROVISIONED_LOCAL_TTL_MS in the worst case,
- * since a KV hit re-extends the isolate-local marker. An admin therefore picks up ownership
- * of a workspace someone *else* created (or one newly listed as an administrator does) within that window rather than on their very next
- * request; a workspace they create themselves makes them owner immediately, via
- * createWorkspace. Changing AUTO_JOIN_ROLE or WORKSPACE_DOMAIN_MAP likewise takes up to
- * that long to affect an already-marked user — the KV marker outlives a redeploy.
+ * since a KV hit re-extends the isolate-local marker. Changing AUTO_JOIN_ROLE or
+ * WORKSPACE_DOMAIN_MAP takes up to that long to affect an already-marked user — the KV
+ * marker outlives a redeploy.
  *
  * PROJ-436: removeMember (services/workspaces.ts) tombstones the removal in
- * provisioning_removals, and grantOwner / the domain-map and auto-join paths above all check
- * it before re-adding — so a match (the administrator list, AUTO_JOIN_ROLE, WORKSPACE_DOMAIN_MAP)
+ * provisioning_removals, and the domain-map and auto-join paths check it before re-adding,
+ * so a match (AUTO_JOIN_ROLE, WORKSPACE_DOMAIN_MAP)
  * no longer undoes an explicit removal. An owner's inviteMember clears the tombstone.
  */
 export async function ensureUserProvisioned(
@@ -373,16 +285,11 @@ async function runProvisioning(env: Env, user: { id: string; email: string }): P
 	const slug = env.DEFAULT_WORKSPACE_SLUG?.trim() || "projektor";
 	const name = env.DEFAULT_WORKSPACE_NAME?.trim() || "Projektor";
 	const isAdmin = await isDeploymentAdmin(env, user.email);
+	if (isAdmin && (await createFirstWorkspace(env, user.id, slug, name))) return true;
 
 	const orm = drizzle(env.DB, { schema });
 
-	// Admins own everything — bootstrap the default workspace if needed, then own all workspaces.
-	if (isAdmin) {
-		await provisionAdmin(orm, env, user, slug, name);
-		return true;
-	}
-
-	// Domain confinement: a non-admin whose email domain is mapped joins ONLY the mapped
+	// Domain confinement: someone whose email domain is mapped joins ONLY the mapped
 	// workspace (never the default), so membership-scoped reads naturally confine them to it.
 	const mapped = resolveDomainMapping(env.WORKSPACE_DOMAIN_MAP, user.email);
 	if (mapped) {
@@ -398,11 +305,11 @@ async function runProvisioning(env: Env, user: { id: string; email: string }): P
 		return true;
 	}
 
-	// Plain non-admin: auto-join the default workspace at AUTO_JOIN_ROLE, if it exists.
+	// Everyone else: auto-join the default workspace at AUTO_JOIN_ROLE, if it exists.
 	const role = resolveAutoJoinRole(env.AUTO_JOIN_ROLE);
 	// Auto-join disabled is settled by config, except while this person could still be
 	// added as the first administrator.
-	if (!role) return !(await needsFirstAdministrator(env));
+	if (!role) return isAdmin || !(await needsFirstAdministrator(env));
 
 	const ws = await orm
 		.select({ id: schema.workspaces.id })
