@@ -151,6 +151,56 @@ describe.each(ROUTES)("%s %s", (method, path, body) => {
 	});
 });
 
+describe("requests made by another site", () => {
+	const post = async (as: User, address: string, headers: Record<string, string>) => {
+		env.DEV_USER_EMAIL = as.email;
+		try {
+			return await SELF.fetch(`${HOST}/auth/admin/administrators`, {
+				method: "POST",
+				// What a plain HTML form can send without a preflight.
+				headers: { "Content-Type": "text/plain", ...headers },
+				body: JSON.stringify({ email: address }),
+			});
+		} finally {
+			env.DEV_USER_EMAIL = "";
+		}
+	};
+
+	it.each([
+		["a cross-site page", { "Sec-Fetch-Site": "cross-site" }],
+		["a sibling subdomain", { "Sec-Fetch-Site": "same-site" }],
+		["another origin, from a browser without fetch metadata", { Origin: "https://example.org" }],
+		["an opaque origin", { Origin: "null" }],
+	])("are refused from %s", async (_, headers: Record<string, string>) => {
+		const me = await admin("me");
+		const target = email("forged");
+
+		const res = await post(me, target, headers);
+
+		expect(res.status).toBe(403);
+		expect(await listed()).not.toContain(target);
+	});
+
+	it.each([
+		["the app itself", { "Sec-Fetch-Site": "same-origin", Origin: HOST }],
+		["the same origin without fetch metadata", { Origin: HOST }],
+		[
+			"an origin listed in CORS_ALLOWED_ORIGINS",
+			{ "Sec-Fetch-Site": "cross-site", Origin: "https://app.example.net" },
+		],
+	])("are allowed from %s", async (_, headers: Record<string, string>) => {
+		env.CORS_ALLOWED_ORIGINS = "https://app.example.net";
+		const me = await admin("me");
+		const target = email("mine");
+
+		const res = await post(me, target, headers);
+		env.CORS_ALLOWED_ORIGINS = undefined;
+
+		expect(res.status).toBe(200);
+		expect(await listed()).toContain(target);
+	});
+});
+
 describe("the overview", () => {
 	it("lists administrators and whether each has signed in, and every workspace", async () => {
 		const me = await admin("me");
