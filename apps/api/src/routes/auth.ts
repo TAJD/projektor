@@ -161,22 +161,8 @@ function deploymentCtx(c: Context<HonoEnv>) {
 	return { db: c.env.DB, env: c.env, userId: user.id, email: user.email };
 }
 
-// The session cookie can travel with another site's form post, which needs no preflight.
-function fromAnotherSite(c: Context<HonoEnv>): boolean {
-	const origin = c.req.header("Origin");
-	const allowed = (c.env.CORS_ALLOWED_ORIGINS ?? "").split(",").map((s) => s.trim());
-	if (origin && allowed.includes(origin)) return false;
-	const site = c.req.header("Sec-Fetch-Site");
-	if (site) return site !== "same-origin" && site !== "none";
-	return !!origin && origin !== new URL(c.req.url).origin;
-}
-
-function deployment(c: Context<HonoEnv>, run: () => Promise<unknown>) {
-	if (c.req.method !== "GET" && fromAnotherSite(c)) {
-		return c.json({ error: "Requests from other sites are refused." }, 403);
-	}
-	return humanOnly(c, run, DEPLOYMENT_SESSION_REQUIRED);
-}
+const deployment = (c: Context<HonoEnv>, run: () => Promise<unknown>) =>
+	humanOnly(c, run, DEPLOYMENT_SESSION_REQUIRED);
 
 router.get("/admin/deployment", authMiddleware, (c) =>
 	deployment(c, () => getDeploymentOverview(deploymentCtx(c)))

@@ -81,7 +81,7 @@ export async function mcpRateLimitGate(
 
 export function limiterNowMs(env: Env): number {
 	const testNow =
-		env.ENVIRONMENT !== "production" && env.RATE_LIMIT_TEST_NOW_MS
+		env.ENVIRONMENT === "development" && env.RATE_LIMIT_TEST_NOW_MS
 			? Number(env.RATE_LIMIT_TEST_NOW_MS)
 			: NaN;
 	return Number.isFinite(testNow) ? testNow : Date.now();
@@ -166,16 +166,16 @@ async function sha256Hex(input: string): Promise<string> {
 export const LIMITER_TIMEOUT_MS = 500;
 
 /**
- * The Durable Object name for a limiter key. Outside production a test can set
+ * The Durable Object name for a limiter key. In development a test can set
  * RATE_LIMIT_TEST_EPOCH to start every counter afresh (test/rate-limit-reset.ts).
  */
 export function rateLimiterObjectName(env: Env, key: string): string {
-	const epoch = env.ENVIRONMENT !== "production" ? env.RATE_LIMIT_TEST_EPOCH : undefined;
+	const epoch = env.ENVIRONMENT === "development" ? env.RATE_LIMIT_TEST_EPOCH : undefined;
 	return epoch ? `${epoch}|${key}` : key;
 }
 
 export function limiterTimeoutMs(env: Env): number | null {
-	if (env.RATE_LIMITER_TIMEOUT_MS === "0" && env.ENVIRONMENT !== "production") return null;
+	if (env.RATE_LIMITER_TIMEOUT_MS === "0" && env.ENVIRONMENT === "development") return null;
 	return Number(env.RATE_LIMITER_TIMEOUT_MS) || LIMITER_TIMEOUT_MS;
 }
 

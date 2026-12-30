@@ -1,7 +1,13 @@
 import { env, SELF } from "cloudflare:test";
 import type { Env } from "@projektor/types";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
-import { bumpRateCounter, LIMITER_TIMEOUT_MS, limiterTimeoutMs } from "../middleware/rate-limit";
+import {
+	bumpRateCounter,
+	LIMITER_TIMEOUT_MS,
+	limiterNowMs,
+	limiterTimeoutMs,
+	rateLimiterObjectName,
+} from "../middleware/rate-limit";
 import { authHeaders, seedFixture } from "./helpers";
 import { seedRateLimitCounter } from "./rate-limit-reset";
 
@@ -37,6 +43,33 @@ function withoutLimiterBinding() {
 		env.RATE_LIMITER = saved;
 	});
 }
+
+describe("the test clock", () => {
+	const PINNED = 1_000;
+	const nowIn = (ENVIRONMENT?: string) =>
+		limiterNowMs({ ENVIRONMENT, RATE_LIMIT_TEST_NOW_MS: String(PINNED) } as unknown as Env);
+
+	it("is honoured in development", () => {
+		expect(nowIn("development")).toBe(PINNED);
+	});
+
+	it.each(["production", "staging", undefined])("is ignored when ENVIRONMENT is %s", (name) => {
+		expect(nowIn(name)).toBeGreaterThan(PINNED);
+	});
+});
+
+describe("the test epoch", () => {
+	const nameIn = (ENVIRONMENT?: string) =>
+		rateLimiterObjectName({ ENVIRONMENT, RATE_LIMIT_TEST_EPOCH: "e1" } as unknown as Env, "ip:x");
+
+	it("changes the limiter's object name in development", () => {
+		expect(nameIn("development")).toBe("e1|ip:x");
+	});
+
+	it.each(["production", "staging", undefined])("is ignored when ENVIRONMENT is %s", (name) => {
+		expect(nameIn(name)).toBe("ip:x");
+	});
+});
 
 describe("PROJ-19: rate limiting", () => {
 	const ENDPOINT = "http://localhost/api/workspaces";
@@ -264,15 +297,18 @@ describe("PROJ-867: counters live in the RateLimiter Durable Object, not D1", ()
 			expect(limiterTimeoutMs({ ...base, RATE_LIMITER_TIMEOUT_MS: "250" })).toBe(250);
 		});
 
-		it('drops the deadline for "0" outside production', () => {
+		it('drops the deadline for "0" in development', () => {
 			expect(limiterTimeoutMs({ ...base, RATE_LIMITER_TIMEOUT_MS: "0" })).toBeNull();
 		});
 
-		it('keeps the deadline for "0" in production', () => {
-			expect(
-				limiterTimeoutMs({ ENVIRONMENT: "production", RATE_LIMITER_TIMEOUT_MS: "0" } as Env)
-			).toBe(LIMITER_TIMEOUT_MS);
-		});
+		it.each(["production", "staging", undefined])(
+			'keeps the deadline for "0" when ENVIRONMENT is %s',
+			(ENVIRONMENT) => {
+				expect(
+					limiterTimeoutMs({ ENVIRONMENT, RATE_LIMITER_TIMEOUT_MS: "0" } as unknown as Env)
+				).toBe(LIMITER_TIMEOUT_MS);
+			}
+		);
 	});
 
 	describe("without the binding (PROJ-924)", () => {
