@@ -97,7 +97,12 @@ export const PROJECTS_PATH = "/api/projects?orderBy=recent";
 // only exists while its request is in flight, and every joiner shares the outcome
 // (success or failure) of that one request. Note joiners receive the SAME parsed JSON
 // object — treat responses as immutable (no current caller mutates them in place).
-const inFlightGets = new Map<string, Promise<unknown>>();
+//
+// PROJ-1317: a GET sent before a write may answer without it. Once a write finishes, the next
+// GET for that path is sent afresh, and callers of the older one get the newer answer too, so
+// an old reply arriving last can't undo the refresh.
+type SharedGet = { request: Promise<unknown>; stale: boolean; replacedBy?: SharedGet };
+const inFlightGets = new Map<string, SharedGet>();
 
 /** Test-only: reset module state between tests (see the module-level state above). */
 export function __resetApiFetchStateForTests(): void {
@@ -118,23 +123,24 @@ type ApiFetchOpts = {
 export async function apiFetch<T = unknown>(path: string, opts: ApiFetchOpts = {}): Promise<T> {
 	const method = opts.method ?? "GET";
 	const dedupeKey = dedupeKeyFor(path, method, opts);
-	if (dedupeKey === null) return apiFetchUncached<T>(path, opts, method);
-
-	let promise = inFlightGets.get(dedupeKey);
-	if (!promise) {
-		const created: Promise<unknown> = apiFetchUncached<T>(path, opts, method, true);
-		promise = created;
-		inFlightGets.set(dedupeKey, created);
-		created.then(
-			() => clearInFlightEntry(dedupeKey, created),
-			() => clearInFlightEntry(dedupeKey, created)
-		);
+	if (dedupeKey === null) {
+		try {
+			return await apiFetchUncached<T>(path, opts, method);
+		} finally {
+			if (method !== "GET") for (const get of inFlightGets.values()) get.stale = true;
+		}
 	}
-	return (promise as Promise<T>).catch((e) =>
-		e instanceof SharedUnauthorized
-			? handleUnauthorized<T>(path, method, opts.on401)
-			: Promise.reject(e)
-	);
+
+	let shared = inFlightGets.get(dedupeKey);
+	if (!shared || shared.stale) {
+		const newer = shareGet(dedupeKey, apiFetchUncached<T>(path, opts, method, true));
+		if (shared) shared.replacedBy = newer;
+		shared = newer;
+	}
+	return newestAnswer(shared, (e) => {
+		if (e instanceof SharedUnauthorized) return handleUnauthorized<T>(path, method, opts.on401);
+		throw e;
+	}) as Promise<T>;
 }
 
 class SharedUnauthorized extends Error {}
@@ -148,8 +154,21 @@ function dedupeKeyFor(path: string, method: string, opts: ApiFetchOpts): string 
 	return dedupeable ? `${path}\x00${opts.workspaceSlug ?? ""}` : null;
 }
 
-function clearInFlightEntry(dedupeKey: string, promise: Promise<unknown>): void {
-	if (inFlightGets.get(dedupeKey) === promise) inFlightGets.delete(dedupeKey);
+function shareGet(dedupeKey: string, request: Promise<unknown>): SharedGet {
+	const get: SharedGet = { request, stale: false };
+	inFlightGets.set(dedupeKey, get);
+	const clear = () => {
+		if (inFlightGets.get(dedupeKey) === get) inFlightGets.delete(dedupeKey);
+	};
+	request.then(clear, clear);
+	return get;
+}
+
+function newestAnswer(get: SharedGet, onError: (e: unknown) => unknown): Promise<unknown> {
+	return get.request.then(
+		(body) => (get.replacedBy ? newestAnswer(get.replacedBy, onError) : body),
+		(e) => (get.replacedBy ? newestAnswer(get.replacedBy, onError) : onError(e))
+	);
 }
 
 function buildRequestInit(method: string, opts: ApiFetchOpts, isFormData: boolean): RequestInit {

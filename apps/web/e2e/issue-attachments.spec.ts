@@ -57,6 +57,49 @@ test.describe("Issue attachments panel", () => {
 		await expect(page.locator("a", { hasText: "e2e-note.txt" })).toHaveCount(0, { timeout: 10_000 });
 	});
 
+	test("file: one added while the list is still loading appears, and stays (PROJ-1317)", async ({
+		page,
+		request,
+	}) => {
+		const ctx = readCtx();
+		const issue = await createIssue(request, ctx, "E2E attachments — slow first list");
+
+		// The first list is read before the upload, and its reply is kept back until released.
+		let release = () => {};
+		const released = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		let lists = 0;
+		await page.route(/\/api\/files\?/, async (route) => {
+			if (++lists > 1) return route.fallback();
+			const response = await route.fetch({
+				headers: { ...route.request().headers(), "x-workspace-slug": ctx.workspaceSlug },
+			});
+			await released;
+			await route.fulfill({ response });
+		});
+
+		const firstList = page.waitForRequest(/\/api\/files\?/);
+		await openIssue(page, ctx, issue.id);
+		await firstList;
+		await page.getByRole("button", { name: "Attach file" }).click();
+		await page.locator('input[type="file"]').setInputFiles({
+			name: "e2e-slow-list.txt",
+			mimeType: "text/plain",
+			buffer: Buffer.from("hello from e2e"),
+		});
+		await page.getByRole("button", { name: "Upload" }).click();
+
+		const row = page.locator("a", { hasText: "e2e-slow-list.txt" });
+		await expect(row).toBeVisible();
+
+		const oldReply = page.waitForEvent("requestfinished", (r) => /\/api\/files\?/.test(r.url()));
+		release();
+		await oldReply;
+		await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve))));
+		await expect(row).toBeVisible();
+	});
+
 	test("file: disallowed type shows inline error and adds no entry", async ({ page, request }) => {
 		test.skip(!process.env.E2E_BASE_URL, "E2E_BASE_URL not set — skipping live deployment test");
 
