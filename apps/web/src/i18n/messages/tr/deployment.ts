@@ -6,6 +6,8 @@ export const deployment = {
 	"deployment.loadFailed": "Dağıtım yüklenemedi.",
 	"deployment.tryAgain": "Tekrar dene",
 	"deployment.changeFailed": "İşlem başarısız oldu. Tekrar deneyin.",
+	"deployment.refreshFailed":
+		"Değişiklik kaydedildi ancak liste yenilenemedi. Sayfayı yeniden yükleyin.",
 	"deployment.forbidden": "Bu sayfayı yalnızca dağıtım yöneticileri görebilir.",
 	"deployment.lost": "Artık dağıtım yöneticisi değilsiniz, bu yüzden hiçbir şey değiştirilmedi.",
 	"deployment.you": "(siz)",

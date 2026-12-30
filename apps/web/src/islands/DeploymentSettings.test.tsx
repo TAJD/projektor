@@ -100,6 +100,21 @@ describe("DeploymentSettings", () => {
 		expect(calls).toContain("POST /auth/admin/administrators");
 	});
 
+	it.each([
+		[500, /The change was saved, but the list couldn't be refreshed/],
+		// Removed while the change went through: it was saved, so don't say otherwise.
+		[403, /Only deployment administrators/],
+	])("after a saved change, a reload answering %i is not a failed change", async (status, text) => {
+		render(<DeploymentSettings />);
+		const field = (await screen.findByLabelText("Email address")) as HTMLInputElement;
+		fireEvent.input(field, { target: { value: "new@example.com" } });
+		replies["GET /auth/admin/deployment"] = { status };
+		await click("Add administrator");
+
+		expect(await screen.findByText(text)).toBeTruthy();
+		expect(screen.queryByText(/That didn't work|nothing was changed/)).toBeNull();
+	});
+
 	it("says what is wrong with a bad address", async () => {
 		replies["POST /auth/admin/administrators"] = { status: 400 };
 		render(<DeploymentSettings />);

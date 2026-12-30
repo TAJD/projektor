@@ -135,10 +135,13 @@ export default function DeploymentSettings({
 		setError(null);
 		try {
 			await run();
-			await load();
+			// Past this point the change is saved, whatever the reload answers.
+			await load().catch((e) => {
+				if (refused(e)) setStatus("forbidden");
+				else setError({ section, text: t("deployment.refreshFailed") });
+			});
 			return true;
 		} catch (e) {
-			// Removing yourself succeeds and then can't reload, which is not a refusal.
 			if (refused(e)) setStatus("lost");
 			else {
 				const text = (e instanceof ApiError && explain(e)) || t("deployment.changeFailed");
@@ -309,7 +312,9 @@ export default function DeploymentSettings({
 									{workspace.owners.length > 0 ? (
 										t("deployment.workspaces.owners", { owners: workspace.owners.join(", ") })
 									) : (
-										<Badge>{t("deployment.workspaces.noOwner")}</Badge>
+										<Badge class="font-medium bg-bg border border-border text-text-muted">
+											{t("deployment.workspaces.noOwner")}
+										</Badge>
 									)}
 								</p>
 								<p class="m-0 text-xs text-text-muted">

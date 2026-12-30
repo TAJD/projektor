@@ -5,6 +5,8 @@ export const deployment = {
 	"deployment.loadFailed": "Couldn't load the deployment.",
 	"deployment.tryAgain": "Try again",
 	"deployment.changeFailed": "That didn't work. Try again.",
+	"deployment.refreshFailed":
+		"The change was saved, but the list couldn't be refreshed. Reload the page.",
 	"deployment.forbidden": "Only deployment administrators can see this page.",
 	"deployment.lost": "You are no longer a deployment administrator, so nothing was changed.",
 	"deployment.you": "(you)",
