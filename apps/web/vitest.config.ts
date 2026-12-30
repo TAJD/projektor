@@ -14,6 +14,7 @@ export default defineConfig({
           reporters: [
             'default',
             ['github-actions', { jobSummary: { enabled: false } }],
+            '../../scripts/near-limit-vitest.ts',
             ['json', { outputFile: `${ciReportDir}/web.json` }],
           ],
           includeTaskLocation: true,
