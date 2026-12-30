@@ -34,7 +34,7 @@ const SRC = join(import.meta.dirname, "..");
 // shrinks when a gap is closed instead of quietly rotting.
 // ---------------------------------------------------------------------------
 
-/** MCP tools with no REST equivalent. Each is a real parity gap, tracked in PROJ-633. */
+/** MCP tools with no REST equivalent. Each is a parity gap, so each entry needs a reason. */
 const MCP_ONLY: Record<string, string> = {};
 
 /**

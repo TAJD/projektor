@@ -1,7 +1,12 @@
 import { env, SELF } from "cloudflare:test";
 import type { Env } from "@projektor/types";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
-import { bumpRateCounter, LIMITER_TIMEOUT_MS, limiterTimeoutMs } from "../middleware/rate-limit";
+import {
+	bumpRateCounter,
+	LIMITER_TIMEOUT_MS,
+	limiterNowMs,
+	limiterTimeoutMs,
+} from "../middleware/rate-limit";
 import { authHeaders, seedFixture } from "./helpers";
 import { seedRateLimitCounter } from "./rate-limit-reset";
 
@@ -37,6 +42,20 @@ function withoutLimiterBinding() {
 		env.RATE_LIMITER = saved;
 	});
 }
+
+describe("the test clock", () => {
+	const PINNED = 1_000;
+	const nowIn = (ENVIRONMENT?: string) =>
+		limiterNowMs({ ENVIRONMENT, RATE_LIMIT_TEST_NOW_MS: String(PINNED) } as unknown as Env);
+
+	it("is honoured in development", () => {
+		expect(nowIn("development")).toBe(PINNED);
+	});
+
+	it.each(["production", "staging", undefined])("is ignored when ENVIRONMENT is %s", (name) => {
+		expect(nowIn(name)).toBeGreaterThan(PINNED);
+	});
+});
 
 describe("PROJ-19: rate limiting", () => {
 	const ENDPOINT = "http://localhost/api/workspaces";

@@ -81,7 +81,7 @@ export async function mcpRateLimitGate(
 
 export function limiterNowMs(env: Env): number {
 	const testNow =
-		env.ENVIRONMENT !== "production" && env.RATE_LIMIT_TEST_NOW_MS
+		env.ENVIRONMENT === "development" && env.RATE_LIMIT_TEST_NOW_MS
 			? Number(env.RATE_LIMIT_TEST_NOW_MS)
 			: NaN;
 	return Number.isFinite(testNow) ? testNow : Date.now();
