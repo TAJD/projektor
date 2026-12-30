@@ -204,7 +204,7 @@ export const settings = {
 	"settings.personalTokens.revokeNamed": "{name} token'ını iptal et",
 	"settings.personalTokens.revokeNamedOwner": "{email} adlı kullanıcının {name} token'ını iptal et",
 	"settings.resources.adminOnly":
-		"Kaynak kullanımı tüm dağıtımı kapsar; bu yüzden yalnızca yöneticileri (ADMIN_EMAILS içindeki e-postalar) bunu görebilir.",
+		"Kaynak kullanımı tüm dağıtımı kapsar; bu yüzden yalnızca dağıtım yöneticileri bunu görebilir.",
 	"settings.resources.countCapped": "(1.000'den fazla — sayım tek liste çağrısıyla sınırlandı)",
 	"settings.resources.databaseSize": "veritabanı boyutu",
 	"settings.resources.footnote":

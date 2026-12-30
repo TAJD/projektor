@@ -88,14 +88,14 @@ ENVIRONMENT = "development"
 CF_ACCESS_TEAM_DOMAIN = ""
 CF_ACCESS_AUDIENCE = ""
 
-# Login provisioning (services/provisioning.ts). A login by an ADMIN_EMAILS user creates
-# the default workspace and owns it. Locally, the default DEV_USER_EMAIL
+# Login provisioning (services/provisioning.ts). ADMIN_EMAILS seeds the deployment
+# administrators once; one of them logging in creates the default workspace and owns it. Locally, the default DEV_USER_EMAIL
 # (dev@projektor.dev) is not in this list: seed its workspace with GET /bootstrap
 # (see AGENTS.md "Dev workflow"), or add the address here.
 ADMIN_EMAILS = "admin@projektor.dev"
 DEFAULT_WORKSPACE_SLUG = "projektor"
 DEFAULT_WORKSPACE_NAME = "Projektor"
-# viewer|member|none; owner and admin become viewer (only ADMIN_EMAILS grants owner).
+# viewer|member|none; owner and admin become viewer (only deployment administrators get owner).
 # Anything else means none.
 AUTO_JOIN_ROLE = "none"
 

@@ -82,7 +82,7 @@ export async function listWorkspaces(db: D1Database, userId: string, onlyWorkspa
 
 // Not inside createWorkspace: provisioning calls that for the first login, before any membership.
 export async function requireMayCreateWorkspace(ctx: ServiceCtx) {
-	if (ctx.config?.deploymentAdmin) return;
+	if (await ctx.config?.isDeploymentAdmin?.()) return;
 	const membership = await ctx.db
 		.prepare("SELECT 1 FROM workspace_members WHERE user_id = ? LIMIT 1")
 		.bind(ctx.userId)
@@ -124,17 +124,25 @@ export async function createWorkspace(
 		.insert(schema.workspaceMembers)
 		.values({ workspaceId: id, userId, role: "owner", joinedAt: now })
 		.toSQL();
-	await db.batch([
-		db.prepare(workspace.sql).bind(...workspace.params),
-		db.prepare(owner.sql).bind(...owner.params),
-		memberActivityStatement(db, audit.actor, {
-			workspaceId: id,
-			userId,
-			action: "created",
-			role: ["'owner'"],
-			reason: audit.reason,
-		}),
-	]);
+	try {
+		await db.batch([
+			db.prepare(workspace.sql).bind(...workspace.params),
+			db.prepare(owner.sql).bind(...owner.params),
+			memberActivityStatement(db, audit.actor, {
+				workspaceId: id,
+				userId,
+				action: "created",
+				role: ["'owner'"],
+				reason: audit.reason,
+			}),
+		]);
+	} catch (e) {
+		// The slug was taken between the check above and this insert.
+		if (String(e).includes("UNIQUE constraint failed: workspaces.slug")) {
+			throw new ConflictError("Slug already taken");
+		}
+		throw e;
+	}
 	await seedDefaultTaskTypes(db, id);
 	await seedDefaultTaskStatuses(db, id);
 	await seedDefaultCustomFields(db, id);
@@ -220,7 +228,7 @@ export async function inviteMember(ctx: ServiceCtx, input: unknown) {
 	if (existing) throw new ConflictError("Already a member");
 
 	// PROJ-436: an owner re-inviting a previously-removed user clears their removal tombstone,
-	// so provisioning can re-add them again if config (ADMIN_EMAILS etc) says it should.
+	// so provisioning can re-add them again if the administrator list or config says it should.
 	// PROJ-1199: that can make them an owner again, so an admin may not do it.
 	const tombstone = and(
 		eq(schema.provisioningRemovals.workspaceId, ctx.workspaceId),
@@ -363,7 +371,7 @@ export async function removeMember(ctx: ServiceCtx, targetUserId: string) {
 		throw new ConflictError(LAST_OWNER);
 	}
 	await revalidateRealtimeAccess(ctx);
-	// PROJ-436: tombstone the removal so ensureUserProvisioned (ADMIN_EMAILS / AUTO_JOIN_ROLE /
+	// PROJ-436: tombstone the removal so ensureUserProvisioned (administrators / AUTO_JOIN_ROLE /
 	// WORKSPACE_DOMAIN_MAP) doesn't silently re-add this user once their provisioning cache
 	// expires. Cleared when an owner re-invites them (inviteMember above).
 	await orm

@@ -22,6 +22,17 @@ export const workspaces = sqliteTable("workspaces", {
 	credentialLapseDays: integer("credential_lapse_days").notNull().default(30),
 });
 
+export const deploymentAdmins = sqliteTable("deployment_admins", {
+	// COLLATE NOCASE in the migration.
+	email: text("email").primaryKey(),
+	addedAt: integer("added_at").notNull(),
+});
+
+export const deploymentAdminSeed = sqliteTable("deployment_admin_seed", {
+	id: integer("id").primaryKey(),
+	seededAt: integer("seeded_at").notNull(),
+});
+
 export const users = sqliteTable("users", {
 	id: text("id").primaryKey(),
 	email: text("email").notNull().unique(),

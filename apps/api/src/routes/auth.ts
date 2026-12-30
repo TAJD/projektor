@@ -9,7 +9,7 @@ import {
 	isPublicViewer,
 	requireInteractiveHuman,
 } from "../middleware/auth";
-import { isDeploymentAdmin } from "../services/types";
+import { isDeploymentAdmin, needsFirstAdministrator } from "../services/deployment-admins";
 import { readUserDisplayName, updateUserDisplayName } from "../services/user-profile";
 import {
 	createUserToken,
@@ -45,11 +45,19 @@ router.get("/me", authMiddleware, async (c) => {
 	const nameSource = stored ? stored.nameSource : (user.nameSource ?? null);
 	const needsDisplayName =
 		c.get("authKind") === "human" && !isPublicViewer(user) && nameSource === "fallback";
+	const deploymentAdmin = await isDeploymentAdmin(c.env, user.email);
+	// Only someone with nowhere to go needs to hear that nobody can set the instance up.
+	const needsAdministrator =
+		workspaces.length === 0 &&
+		c.get("authKind") === "human" &&
+		!isPublicViewer(user) &&
+		(await needsFirstAdministrator(c.env));
 	return c.json({
 		user: { id: user.id, email: user.email, name },
 		workspaces,
 		needsDisplayName,
-		deploymentAdmin: isDeploymentAdmin(c.env, user.email),
+		deploymentAdmin,
+		needsAdministrator,
 	});
 });
 
@@ -104,7 +112,7 @@ function tokenCtx(c: Context<HonoEnv>) {
 		db: c.env.DB,
 		userId: user.id,
 		authKind: c.get("authKind"),
-		deploymentAdmin: isDeploymentAdmin(c.env, user.email),
+		isDeploymentAdmin: () => isDeploymentAdmin(c.env, user.email),
 		workspaceHub: c.env.WORKSPACE_HUB,
 		waitUntil: (p: Promise<unknown>) => c.executionCtx.waitUntil(p),
 	};

@@ -145,7 +145,7 @@ describe("ResourceLimits", () => {
 		mockFetch({ error: { message: "Forbidden" } }, false, 403);
 		render(<ResourceLimits workspaceSlug="projektor" />);
 
-		expect(await screen.findByText(/only its admins/)).toBeTruthy();
+		expect(await screen.findByText(/only deployment administrators/)).toBeTruthy();
 		expect(screen.queryByRole("alert")).toBeNull();
 	});
 });

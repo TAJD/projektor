@@ -5,6 +5,7 @@ import { apiFetch, PROJECTS_PATH } from "../utils/api-client";
 import { projectBadgeStyle } from "../utils/project-color";
 import { usePublicViewer } from "../utils/public-viewer";
 import AccessPending from "./AccessPending";
+import NoAdministrator, { useNeedsAdministrator } from "./NoAdministrator";
 import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
 import { Card } from "./ui/Card";
@@ -326,6 +327,7 @@ export default function ProjectList({ workspaceSlug }: { workspaceSlug?: string 
 
 	const gate = useAccessGate(workspaceSlug);
 	const isPublicViewer = usePublicViewer(workspaceSlug);
+	const needsAdministrator = useNeedsAdministrator(workspaceSlug);
 	const canCreate = !isPublicViewer && gate.canCreateProjects;
 
 	const createForm = useProjectCreateForm(workspaceSlug, (p) =>
@@ -334,6 +336,7 @@ export default function ProjectList({ workspaceSlug }: { workspaceSlug?: string 
 
 	// A delegated creator with no projects yet should get the empty state and the
 	// create action instead of the "access pending" panel.
+	if (needsAdministrator) return <NoAdministrator />;
 	if (gate.pending && !canCreate) return <AccessPending />;
 	if (loading) return <Loading text={t("projects.loading")} />;
 	if (error) return <FormError>{t("projects.loadFailed", { error })}</FormError>;

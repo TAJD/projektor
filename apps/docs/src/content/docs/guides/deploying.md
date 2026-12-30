@@ -108,7 +108,9 @@ dropping `global_fetch_strictly_public` or `cache_option_enabled` makes the serv
 advertise OAuth client registration support it does not have, and every attempt to
 add it as a connector in Claude fails.
 
-The template sets `AUTO_JOIN_ROLE = "none"`: apart from `ADMIN_EMAILS`, people need an invite.
+The template sets `AUTO_JOIN_ROLE = "none"`: apart from the administrators named in `ADMIN_EMAILS`, people need an
+invite. `ADMIN_EMAILS` is read once; after that, see
+[Deployment administrators](/projektor/guides/adding-and-removing-people/#deployment-administrators).
 To have them join by themselves, and to add or remove people, see
 [Adding and removing people](/projektor/guides/adding-and-removing-people/).
 
@@ -457,8 +459,7 @@ commit, and push.
   | `WORKSPACE_DOMAIN_MAP` | JSON mapping an email domain to the workspace and role its non-admin users get, for example `{"example.com": {"slug": "example-team", "role": "member"}}` | unset: everyone uses the default workspace |
 
   Automatic joining (`AUTO_JOIN_ROLE` and `WORKSPACE_DOMAIN_MAP`) never grants `owner` or
-  `admin`: either value becomes `viewer` and is logged as an error. Make owners with
-  `ADMIN_EMAILS`, and admins with `update_member_role` as an owner. Memberships already granted keep
+  `admin`: either value becomes `viewer` and is logged as an error. Make owners and admins with `update_member_role` as an owner. Memberships already granted keep
   their role.
 
 - **Nightly cron:** the Worker's `scheduled` handler only runs if `wrangler.toml` has a

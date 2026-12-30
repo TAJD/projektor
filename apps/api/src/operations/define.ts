@@ -5,8 +5,9 @@ import { refusePublicCaller } from "../auth/public-viewer";
 import { jsonBody } from "../http/body";
 import { serviceErrToResponse } from "../http/error-adapter";
 import { CREATE, DESTRUCTIVE, IDEMPOTENT_WRITE, READ } from "../mcp/annotations";
+import { isDeploymentAdmin } from "../services/deployment-admins";
 import { ForbiddenError, ValidationError } from "../services/errors";
-import { ctxFromHono, isDeploymentAdmin, type ServiceCtx } from "../services/types";
+import { ctxFromHono, type ServiceCtx } from "../services/types";
 import { hashWorkflowContent } from "../services/workflow";
 
 export type Tier = "read" | "write" | "destructive" | "admin";
@@ -235,7 +236,7 @@ export function operationsRouter(base: string, ops: Operation[]) {
 								userId: user?.id,
 								auth: c.get("auth"),
 								tokenWorkspaceId: c.get("tokenWorkspaceId") ?? undefined,
-								config: { deploymentAdmin: isDeploymentAdmin(c.env, user?.email) },
+								config: { isDeploymentAdmin: () => isDeploymentAdmin(c.env, user?.email) },
 							} as ServiceCtx)
 						: ctxFromHono(c);
 				requireRole(op, ctx);

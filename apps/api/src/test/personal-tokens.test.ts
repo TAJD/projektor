@@ -336,7 +336,12 @@ describe("a deployment admin revoking a personal token", () => {
 		const { revalidated, namespace } = hubRecorder();
 
 		await revokeAnyUserToken(
-			{ db: env.DB, userId: admin.id, deploymentAdmin: true, workspaceHub: namespace },
+			{
+				db: env.DB,
+				userId: admin.id,
+				isDeploymentAdmin: async () => true,
+				workspaceHub: namespace,
+			},
 			target.tokenId
 		);
 

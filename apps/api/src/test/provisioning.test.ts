@@ -502,7 +502,7 @@ function countingDb(db: D1Database) {
 }
 
 describe("PROJ-433: provisioning query count", () => {
-	it("costs one query for an already-owning admin, regardless of workspace count", async () => {
+	it("costs two queries for an already-owning admin, regardless of workspace count", async () => {
 		const admin = await seedUser("count-admin@example.com");
 		const slug = "prov-count-default";
 		for (const s of [slug, "prov-count-a", "prov-count-b", "prov-count-c"]) {
@@ -522,9 +522,9 @@ describe("PROJ-433: provisioning query count", () => {
 		const { counts, proxy } = countingDb(env.DB);
 		await ensureUserProvisioned(envWith({ ...config, DB: proxy }), admin);
 
-		// One joined read of every workspace plus this admin's role in each. Previously it
-		// was a workspace-list read plus a membership SELECT per workspace — dozens here.
-		expect(counts.prepare).toBe(1);
+		// The administrator lookup, then one joined read of every workspace plus this admin's
+		// role in each. Previously it was a membership SELECT per workspace — dozens here.
+		expect(counts.prepare).toBe(2);
 	});
 
 	it("costs nothing at all once the user is cached", async () => {

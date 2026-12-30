@@ -206,7 +206,7 @@ export const settings = {
 	"settings.personalTokens.revokeNamed": "Revoke {name}",
 	"settings.personalTokens.revokeNamedOwner": "Revoke {name} of {email}",
 	"settings.resources.adminOnly":
-		"Resource usage covers the whole deployment, so only its admins (the emails in ADMIN_EMAILS) can see it.",
+		"Resource usage covers the whole deployment, so only deployment administrators can see it.",
 	"settings.resources.countCapped": "(more than 1,000 — count capped at one list call)",
 	"settings.resources.databaseSize": "database size",
 	"settings.resources.footnote":
