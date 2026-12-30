@@ -3,7 +3,7 @@
  * active sprints, switches between them from the board, and narrows the sprints page.
  */
 import { type Page } from "@playwright/test";
-import { expect, readCtx, test, waitForHydration } from "./fixtures";
+import { expect, readCtx, test } from "./fixtures";
 
 const combobox = (page: Page, name: string) => page.getByRole("combobox", { name, exact: true });
 
@@ -39,7 +39,6 @@ test("defines a sprint field, switches sprints by it on the board, and narrows t
 	const list = `/sprints?projectId=${encodeURIComponent(ctx.grantedProjectId)}`;
 
 	await page.goto(settings);
-	await waitForHydration(page, "SprintFieldSettings");
 	await page.getByRole("button", { name: "Add field" }).click();
 	const form = page.getByRole("dialog", { name: "Add field" });
 	await form.getByLabel("Name").fill(field);
@@ -50,7 +49,6 @@ test("defines a sprint field, switches sprints by it on the board, and narrows t
 	await expectNoSidewaysScroll(page);
 
 	await page.goto(list);
-	await waitForHydration(page, "SprintManager");
 	for (const [i, name] of sprints.entries()) {
 		await page.getByRole("button", { name: "New sprint", exact: true }).click();
 		const dialog = page.getByRole("dialog", { name: "New sprint" });
@@ -92,13 +90,11 @@ test("defines a sprint field, switches sprints by it on the board, and narrows t
 
 	// The sprints page narrows by the same field, and Back widens it again.
 	await page.goto(list);
-	await waitForHydration(page, "SprintManager");
 	await choose(page, field, blue);
 	await expect(sprintRow(page, sprints[1])).toBeVisible();
 	await expect(sprintRow(page, sprints[0])).toHaveCount(0);
 	await expectNoSidewaysScroll(page);
 	await page.reload();
-	await waitForHydration(page, "SprintManager");
 	await expect(combobox(page, field)).toContainText(blue);
 	await expect(sprintRow(page, sprints[0])).toHaveCount(0);
 	await choose(page, field, "All");
@@ -118,7 +114,6 @@ test("defines a sprint field, switches sprints by it on the board, and narrows t
 		await expect(confirm).toBeHidden();
 	}
 	await page.goto(settings);
-	await waitForHydration(page, "SprintFieldSettings");
 	await page.getByRole("button", { name: `Delete ${field}` }).click();
 	const confirm = page.getByRole("dialog", { name: `Delete ${field}` });
 	await confirm.getByRole("button", { name: "Delete field" }).click();

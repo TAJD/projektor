@@ -1,4 +1,4 @@
-import { expect, readCtx, test, waitForHydration } from "./fixtures";
+import { expect, readCtx, test } from "./fixtures";
 
 test("skipping the display-name prompt restores access to the issue list", async ({ page }) => {
 	// Global setup has already onboarded the shared account. Simulate the first
@@ -84,9 +84,6 @@ test.describe("display-name prompt on a scrolled phone page", { tag: "@mobile" }
 		});
 
 		await page.goto(`/issues?project=${project.key}`);
-		await page.waitForLoadState("load");
-		await waitForHydration(page, "AccountMenu");
-		await waitForHydration(page, "IssueList");
 		await expect(page.getByText("Scroll test issue 12", { exact: true })).toBeVisible({
 			timeout: 15_000,
 		});
