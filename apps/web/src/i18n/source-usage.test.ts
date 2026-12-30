@@ -135,17 +135,21 @@ function scanAstro(file: string, source: string, errors: string[]): void {
 	}
 }
 
+const files: string[] = [];
+walk(SRC, files);
+const sources = files.map((file) => file.slice(SRC.length + 1).replaceAll("\\", "/")).sort();
+
 describe("message key usage in source", () => {
-	it("only uses known keys and passes the declared parameters", () => {
-		const files: string[] = [];
-		walk(SRC, files);
+	it("finds the source files", () => {
+		expect(sources).toContain("layouts/Base.astro");
+	});
+
+	// One test per file, so no test grows with the tree (PROJ-1283).
+	it.each(sources)("%s only uses known keys and passes the declared parameters", (rel) => {
 		const errors: string[] = [];
-		for (const file of files.sort()) {
-			const rel = file.slice(SRC.length + 1).replaceAll("\\", "/");
-			const source = readFileSync(file, "utf8");
-			if (file.endsWith(".astro")) scanAstro(rel, source, errors);
-			else scanTs(rel, source, errors);
-		}
+		const source = readFileSync(join(SRC, rel), "utf8");
+		if (rel.endsWith(".astro")) scanAstro(rel, source, errors);
+		else scanTs(rel, source, errors);
 		expect(errors).toEqual([]);
 	});
 });
