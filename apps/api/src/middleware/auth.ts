@@ -26,6 +26,7 @@ import { ensureUserProvisioned, provisionPublicViewer } from "../services/provis
 import { findUsersByEmail, normalizeEmail } from "../services/user-emails";
 import { extractProviderDisplayName, type UserNameSource } from "../services/user-profile";
 import { bumpRateCounter, tokenHashFor } from "./rate-limit";
+import { crossSiteRefusal } from "./same-origin";
 import {
 	credentialRefusal,
 	mcpWorkspaceIdFromPath,
@@ -432,7 +433,9 @@ export async function authMiddleware(c: Context<HonoEnv>, next: Next) {
 	]) {
 		const outcome = await attempt(c);
 		if (outcome.kind === "deny") return withMcpAuthChallenge(c, outcome.response);
-		if (outcome.kind === "allow") return next();
+		if (outcome.kind !== "allow") continue;
+		// Only a browser session travels with another site's request; a token has to be sent.
+		return (c.get("authKind") === "human" && crossSiteRefusal(c)) || next();
 	}
 
 	return withMcpAuthChallenge(c, c.json({ error: "Unauthorized" }, 401));

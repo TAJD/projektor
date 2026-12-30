@@ -17,6 +17,7 @@ import {
 	mcpRateLimitMiddleware,
 	rateLimitMiddleware,
 } from "./middleware/rate-limit";
+import { allowedOrigins } from "./middleware/same-origin";
 import {
 	optionalWorkspaceMiddleware,
 	pathWorkspaceMiddleware,
@@ -126,13 +127,8 @@ app.use("*", logger());
 app.use(
 	"*",
 	cors({
-		origin: (origin, c) => {
-			const allowed = ((c.env as Env).CORS_ALLOWED_ORIGINS ?? "")
-				.split(",")
-				.map((s) => s.trim())
-				.filter(Boolean);
-			return allowed.includes(origin) ? origin : null;
-		},
+		origin: (origin, c) =>
+			allowedOrigins((c.env as Env).CORS_ALLOWED_ORIGINS).includes(origin) ? origin : null,
 		allowHeaders: ["Authorization", "Content-Type", "Cf-Access-Jwt-Assertion", "X-Workspace-Slug"],
 	})
 );
