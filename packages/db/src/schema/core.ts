@@ -26,6 +26,18 @@ export const deploymentAdmins = sqliteTable("deployment_admins", {
 	// COLLATE NOCASE in the migration.
 	email: text("email").primaryKey(),
 	addedAt: integer("added_at").notNull(),
+	addedBy: text("added_by"),
+});
+
+export const deploymentActivity = sqliteTable("deployment_activity", {
+	id: integer("id").primaryKey({ autoIncrement: true }),
+	createdAt: integer("created_at").notNull(),
+	actorId: text("actor_id").notNull(),
+	actorEmail: text("actor_email").notNull(),
+	action: text("action", { enum: ["admin_added", "admin_removed", "ownership_taken"] }).notNull(),
+	targetEmail: text("target_email"),
+	workspaceId: text("workspace_id"),
+	workspaceSlug: text("workspace_slug"),
 });
 
 export const deploymentAdminSeed = sqliteTable("deployment_admin_seed", {

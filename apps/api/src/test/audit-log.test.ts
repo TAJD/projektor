@@ -278,31 +278,8 @@ describe("member rows for automatic joins", () => {
 		expect(await logged(workspace.id)).toEqual([joined(user, "member", "domain_map")]);
 	});
 
-	it("records the admin list adding an owner, and promoting an existing member", async () => {
-		const added = await seedWorkspace(`audit-adm-${crypto.randomUUID().slice(0, 8)}`);
-		const promoted = await seedWorkspace(`audit-adm-${crypto.randomUUID().slice(0, 8)}`);
-		const admin = await seedUser(email("listed"));
-		await seedMember(promoted.id, admin.id, "viewer");
-
-		await provision({ ADMIN_EMAILS: admin.email, DEFAULT_WORKSPACE_SLUG: added.slug }, admin);
-
-		expect(await logged(added.id)).toEqual([joined(admin, "owner", "admin_list")]);
-		expect(await logged(promoted.id)).toEqual([
-			{
-				entityType: "member",
-				entityId: admin.id,
-				...bySystem,
-				action: "updated",
-				diff: {
-					email: admin.email,
-					role: { from: "viewer", to: "owner" },
-					reason: "admin_list",
-				},
-			},
-		]);
-	});
-
 	it("records the admin list creating the default workspace, with no actor", async () => {
+		await env.DB.prepare("DELETE FROM workspaces").run();
 		const slug = `audit-first-${crypto.randomUUID().slice(0, 8)}`;
 		const admin = await seedUser(email("first"));
 

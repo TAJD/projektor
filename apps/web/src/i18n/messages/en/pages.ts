@@ -2,6 +2,9 @@ export const pages = {
 	"pages.auditLog.description": "Who changed access to this workspace, newest first.",
 	"pages.auditLog.heading": "Audit log",
 	"pages.auditLog.title": "Audit log — {brand}",
+	"pages.deployment.description": "Who administers this deployment, and every workspace in it.",
+	"pages.deployment.heading": "Deployment",
+	"pages.deployment.title": "Deployment — {brand}",
 	"pages.connectAgent.apiTokens.description":
 		"Shared workspace tokens for agents and scripts that can't use the connector sign-in flow above.",
 	"pages.connectAgent.apiTokens.heading": "API tokens — admins only",

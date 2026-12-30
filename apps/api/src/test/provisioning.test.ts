@@ -128,7 +128,7 @@ describe("login provisioning", () => {
 		expect(await memberRole(ws.id, user.id)).toBeNull();
 	});
 
-	it("promotes an existing lower-role member to owner when they are now an admin", async () => {
+	it("leaves an existing member's role alone when they become an administrator", async () => {
 		const slug = "prov-promote";
 		const ws = await seedWorkspace(slug);
 		const user = await seedUser("promote-me@example.com");
@@ -143,7 +143,7 @@ describe("login provisioning", () => {
 			user
 		);
 
-		expect(await memberRole(ws.id, user.id)).toBe("owner");
+		expect(await memberRole(ws.id, user.id)).toBe("viewer");
 	});
 
 	it("confines a non-admin to the workspace mapped to their email domain (not the default)", async () => {
@@ -166,7 +166,7 @@ describe("login provisioning", () => {
 		expect(await memberRole(defaultWs.id, user.id)).toBeNull();
 	});
 
-	it("an admin in a mapped domain owns default + mapped workspace (ADMIN_EMAILS beats confinement)", async () => {
+	it("confines an administrator by their mapped domain like anyone else", async () => {
 		const mappedWs = await seedWorkspace("prov-mapped-2");
 		const defaultWs = await seedWorkspace("prov-default-2");
 		const admin = await seedUser("tajd@example.com");
@@ -181,34 +181,12 @@ describe("login provisioning", () => {
 			admin
 		);
 
-		// The domain rule never confines an admin; admins own every workspace, mapped or not.
-		expect(await memberRole(defaultWs.id, admin.id)).toBe("owner");
-		expect(await memberRole(mappedWs.id, admin.id)).toBe("owner");
-	});
-
-	it("an admin is made owner of every existing workspace on login, not just the default", async () => {
-		const defaultWs = await seedWorkspace("prov-own-all-default");
-		const wsA = await seedWorkspace("prov-own-all-a");
-		const wsB = await seedWorkspace("prov-own-all-b");
-		const admin = await seedUser("owns-everything@example.com");
-		// Pre-existing low role in one of them must be promoted to owner, not left as-is.
-		await seedMember(wsA.id, admin.id, "viewer");
-
-		await ensureUserProvisioned(
-			envWith({
-				ADMIN_EMAILS: "owns-everything@example.com",
-				DEFAULT_WORKSPACE_SLUG: "prov-own-all-default",
-				AUTO_JOIN_ROLE: "viewer",
-			}),
-			admin
-		);
-
-		expect(await memberRole(defaultWs.id, admin.id)).toBe("owner");
-		expect(await memberRole(wsA.id, admin.id)).toBe("owner");
-		expect(await memberRole(wsB.id, admin.id)).toBe("owner");
+		expect(await memberRole(defaultWs.id, admin.id)).toBeNull();
+		expect(await memberRole(mappedWs.id, admin.id)).toBe("member");
 	});
 
 	it("matches ADMIN_EMAILS case-insensitively", async () => {
+		await env.DB.prepare("DELETE FROM workspaces").run();
 		const slug = "prov-case";
 		const user = await seedUser("mixed-case@example.com");
 
@@ -321,25 +299,6 @@ describe("PROJ-1201: automatic joining never grants owner or admin", () => {
 // respect it across all three re-add paths, without affecting workspaces the user wasn't
 // removed from.
 describe("PROJ-436: removal tombstone", () => {
-	it("a tombstoned admin is not re-owned of that workspace, but still owns others", async () => {
-		const removedFrom = await seedWorkspace("prov-436-admin-removed");
-		const stillOwns = await seedWorkspace("prov-436-admin-other");
-		const admin = await seedUser("removed-admin@example.com");
-		await tombstoneRemoval(removedFrom.id, admin.id);
-
-		await ensureUserProvisioned(
-			envWith({
-				ADMIN_EMAILS: "removed-admin@example.com",
-				DEFAULT_WORKSPACE_SLUG: "prov-436-admin-default-unused",
-				AUTO_JOIN_ROLE: "viewer",
-			}),
-			admin
-		);
-
-		expect(await memberRole(removedFrom.id, admin.id)).toBeNull();
-		expect(await memberRole(stillOwns.id, admin.id)).toBe("owner");
-	});
-
 	it("a tombstoned user is not auto-rejoined to the default workspace", async () => {
 		const slug = "prov-436-autojoin-removed";
 		const ws = await seedWorkspace(slug);
@@ -502,7 +461,7 @@ function countingDb(db: D1Database) {
 }
 
 describe("PROJ-433: provisioning query count", () => {
-	it("costs two queries for an already-owning admin, regardless of workspace count", async () => {
+	it("costs two queries for a settled admin, regardless of workspace count", async () => {
 		const admin = await seedUser("count-admin@example.com");
 		const slug = "prov-count-default";
 		for (const s of [slug, "prov-count-a", "prov-count-b", "prov-count-c"]) {
@@ -513,17 +472,13 @@ describe("PROJ-433: provisioning query count", () => {
 			DEFAULT_WORKSPACE_SLUG: slug,
 		});
 
-		// An admin owns *every* workspace, and this suite's D1 is shared, so the first run
-		// legitimately writes a membership for each one. Measure the steady state after that:
-		// same admin, same workspaces, nothing left to do.
 		await ensureUserProvisioned(config, admin);
 		await forgetProvisionedForTests(config, admin.id);
 
 		const { counts, proxy } = countingDb(env.DB);
 		await ensureUserProvisioned(envWith({ ...config, DB: proxy }), admin);
 
-		// The administrator lookup, then one joined read of every workspace plus this admin's
-		// role in each. Previously it was a membership SELECT per workspace — dozens here.
+		// The administrator lookup, then whether any workspace exists.
 		expect(counts.prepare).toBe(2);
 	});
 
@@ -629,14 +584,6 @@ describe("PROJ-1233: joining clears group rows and direct grants left by an earl
 			}),
 			ensureUserProvisioned,
 		],
-		[
-			"admin",
-			(slug: string) => ({
-				DEFAULT_WORKSPACE_SLUG: slug,
-				ADMIN_EMAILS: "new@admin.example,existing@admin.example",
-			}),
-			ensureUserProvisioned,
-		],
 		["public-viewer", (slug: string) => ({ DEFAULT_WORKSPACE_SLUG: slug }), provisionPublicViewer],
 	] as const;
 
@@ -669,7 +616,7 @@ describe("PROJ-1233: joining clears group rows and direct grants left by an earl
 			await provision(envWith({ ...config(s.slug), DB: db }), s.user);
 			expect(await s.rows()).toBe(1);
 			expect(await s.grants()).toBe(1);
-			// The admin path promotes this member, and public-viewer keeps its own group up to date.
+			// public-viewer keeps its own group up to date.
 			if (name === "auto-join" || name === "domain-map") {
 				expect(sql.filter((q) => /^\s*(insert|update|delete)/i.test(q))).toEqual([]);
 			}

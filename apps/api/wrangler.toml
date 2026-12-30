@@ -95,7 +95,7 @@ CF_ACCESS_AUDIENCE = ""
 ADMIN_EMAILS = "admin@projektor.dev"
 DEFAULT_WORKSPACE_SLUG = "projektor"
 DEFAULT_WORKSPACE_NAME = "Projektor"
-# viewer|member|none; owner and admin become viewer (only deployment administrators get owner).
+# viewer|member|none; owner and admin become viewer (automatic joining never grants either).
 # Anything else means none.
 AUTO_JOIN_ROLE = "none"
 

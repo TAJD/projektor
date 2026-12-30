@@ -1,0 +1,13 @@
+---
+import { PageHeader } from '../../islands/ui/PageHeader';
+import Base from '../../layouts/Base.astro';
+import DeploymentSettings from '../../islands/DeploymentSettings';
+
+const workspaceSlug = import.meta.env.PUBLIC_WORKSPACE_SLUG as string | undefined;
+---
+<Base titleKey="pages.deployment.title">
+  <div class="page-container">
+    <PageHeader titleKey="pages.deployment.heading" descriptionKey="pages.deployment.description" />
+    <DeploymentSettings client:load workspaceSlug={workspaceSlug} />
+  </div>
+</Base>

@@ -11,6 +11,13 @@ against an older release may rely on fields or errors that have since changed. T
 lists those changes, newest first. The REST API (`/api/*`) is not covered here: its rows
 keep the full shape.
 
+## Unreleased
+
+- **Deployment administrators no longer own every workspace** (PROJ-1276). Their tokens and
+  connected apps reach the workspaces they belong to, as before, but they aren't added to new
+  ones. Upgrading changes no one's role. They manage the list and take ownership from the new
+  **Deployment** page, in the web app only: there are no MCP tools for it.
+
 ## v0.19.0
 
 - **Custom fields on sprints** (PROJ-1281). A field definition now has `appliesTo`: `issue`

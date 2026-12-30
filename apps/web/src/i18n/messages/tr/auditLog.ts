@@ -102,6 +102,7 @@ export const auditLog = {
 	"auditLog.member.reason.bootstrap": " (geliştirme bootstrap'ı tarafından)",
 	"auditLog.member.reason.domainMap":
 		" (e-posta alan adı bu çalışma alanına otomatik olarak katıldığı için)",
+	"auditLog.member.reason.ownershipTaken": " (dağıtım yöneticisi olarak sahipliği üstlendi)",
 	"auditLog.member.reason.publicViewer": " (anonim ziyaretçilere salt okunur erişim vermek için)",
 	"auditLog.member.removed": "{actor}, {person} kaldırdı",
 	"auditLog.member.removedBySystem": "{person} kaldırıldı{why}",

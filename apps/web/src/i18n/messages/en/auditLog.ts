@@ -93,6 +93,7 @@ export const auditLog = {
 	"auditLog.member.reason.bootstrap": " by the development bootstrap",
 	"auditLog.member.reason.domainMap":
 		" because their email domain joins this workspace automatically",
+	"auditLog.member.reason.ownershipTaken": " by taking ownership as a deployment administrator",
 	"auditLog.member.reason.publicViewer": " to give anonymous visitors read-only access",
 	"auditLog.member.removed": "{actor} removed {person}",
 	"auditLog.member.removedBySystem": "{person} was removed{why}",

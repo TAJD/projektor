@@ -2,6 +2,7 @@ import type { MessageKey } from "../en";
 import { account } from "./account";
 import { auditLog } from "./auditLog";
 import { common } from "./common";
+import { deployment } from "./deployment";
 import { feedback } from "./feedback";
 import { help } from "./help";
 import { issueDetail } from "./issueDetail";
@@ -24,6 +25,7 @@ import { wiki } from "./wiki";
  */
 export const tr = {
 	...common,
+	...deployment,
 	...shell,
 	...account,
 	...auditLog,
@@ -44,6 +46,7 @@ export const tr = {
 
 export const trAreas = {
 	common,
+	deployment,
 	shell,
 	account,
 	auditLog,

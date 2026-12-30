@@ -40,6 +40,7 @@ The script sets what a run needs:
   them per IP (default 300 a minute). A serial run from one machine goes past that, and
   requests start returning 429. Any deployment that runs the suite needs a higher value.
 - **`ENVIRONMENT=development` and `DEV_USER_EMAIL`**, for the dev bypass below.
+- **The dev user as a deployment administrator** (`ADMIN_EMAILS`), for the deployment page.
 - **A workspace the dev user already belongs to**, because only a member can create the
   run's workspace. `serve.sh` sets `BOOTSTRAP_SECRET` and `globalSetup` seeds one with
   `GET /bootstrap`. On a deployed instance, add the dev user to a workspace first.

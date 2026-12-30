@@ -66,6 +66,8 @@ function access(scopes: unknown): string {
 
 function memberReason(reason: string | null): string {
 	switch (reason) {
+		case "ownership_taken":
+			return t("auditLog.member.reason.ownershipTaken");
 		case "admin_list":
 			return t("auditLog.member.reason.adminList");
 		case "auto_join":

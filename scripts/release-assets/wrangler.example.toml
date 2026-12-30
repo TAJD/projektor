@@ -114,7 +114,7 @@ CF_ACCESS_AUDIENCE   = "REPLACE_WITH_YOUR_CF_ACCESS_AUDIENCE_TAG"
 
 # ─── Login provisioning (services/provisioning.ts) ─────────────
 # Cloudflare Access gates who can log in; these decide what they get inside.
-# ADMIN_EMAILS → the first deployment administrators, who own every workspace (the first to
+# ADMIN_EMAILS → the first deployment administrators (the first to
 # log in creates the default one). Read once; see the "Adding and removing people" guide.
 # Everyone else CF admits needs an invite (AUTO_JOIN_ROLE = "none"). Set viewer or member to
 # have them join by themselves; owner and admin are never granted that way, either value

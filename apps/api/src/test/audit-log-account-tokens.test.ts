@@ -266,12 +266,10 @@ describe("join rows count the tokens for all workspaces the person holds", () =>
 		});
 	});
 
-	it("on the admin list joining and creating, but not on a promotion", async () => {
-		const joined = await seedWorkspace(unique("adm"));
-		const promoted = await seedWorkspace(unique("adm"));
+	it("when the first administrator creates the default workspace", async () => {
+		await env.DB.prepare("DELETE FROM workspaces").run();
 		const slug = unique("adm-default");
 		const user = await holder(1);
-		await seedMember(promoted.id, user.id, "viewer");
 
 		await ensureUserProvisioned(
 			provisioningEnv({ ADMIN_EMAILS: user.email, DEFAULT_WORKSPACE_SLUG: slug }),
@@ -281,15 +279,10 @@ describe("join rows count the tokens for all workspaces the person holds", () =>
 		const created = await env.DB.prepare("SELECT id FROM workspaces WHERE slug = ?")
 			.bind(slug)
 			.first<{ id: string }>();
-		for (const id of [joined.id, created?.id as string]) {
-			expect(await joinDiff(id, user.id)).toMatchObject({
-				reason: "admin_list",
-				allWorkspaceTokens: 1,
-			});
-		}
-		const [promotion] = await logged(promoted.id, "member");
-		expect(promotion.action).toBe("updated");
-		expect(promotion.diff).not.toHaveProperty("allWorkspaceTokens");
+		expect(await joinDiff(created?.id as string, user.id)).toMatchObject({
+			reason: "admin_list",
+			allWorkspaceTokens: 1,
+		});
 	});
 
 	it("on the public viewer joining", async () => {
