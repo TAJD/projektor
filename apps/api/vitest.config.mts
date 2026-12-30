@@ -1,4 +1,4 @@
-import { cloudflareTest } from '@cloudflare/vitest-pool-workers'
+import { cloudflareTest } from '@cloudflare/vitest-plugin'
 import { readFileSync } from 'node:fs'
 import { configDefaults, defineConfig } from 'vitest/config'
 
@@ -39,7 +39,7 @@ export default defineConfig({
     // tool surfaces agree — workerd has no node:fs, so they can't run there.
     projects: [
       {
-        // vitest-pool-workers ≥0.13 (vitest 4) exposes the Workers test runtime as a
+        // @cloudflare/vitest-plugin exposes the Workers test runtime as a
         // plugin instead of `poolOptions.workers` / `defineWorkersConfig`.
         plugins: [
           cloudflareTest({
@@ -84,7 +84,7 @@ export default defineConfig({
       },
     ],
     // workerd has no node:inspector, so the v8 coverage provider can't attach —
-    // use istanbul (source instrumentation) instead, per @cloudflare/vitest-pool-workers.
+    // use istanbul (source instrumentation) instead, per @cloudflare/vitest-plugin.
     coverage: {
       provider: 'istanbul',
       reporter: ['text', 'html', 'json-summary'],

@@ -5,7 +5,7 @@
     // import.meta.dirname. It resolved without being declared only because drizzle-orm 0.33
     // shipped a `/// <reference types="node" />` in sqlite-core/columns/blob.d.ts, which pulled
     // @types/node into the program as a side effect; 0.45 dropped that reference (PROJ-302).
-    "types": ["@cloudflare/workers-types", "@cloudflare/vitest-pool-workers/types", "node"]
+    "types": ["@cloudflare/workers-types", "@cloudflare/vitest-plugin/types", "node"]
   },
   "include": ["src"]
 }
