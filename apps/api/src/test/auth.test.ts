@@ -1373,7 +1373,7 @@ describe("PROJ-430: CF Access certs fetch failure", () => {
 		// Stub fetch to simulate the certs endpoint being unreachable, rather
 		// than letting a real DNS lookup for this non-existent domain happen:
 		// a real lookup here triggers a workerd `jsg.Error: internal error`
-		// under vitest-pool-workers and can hang a full test run (PROJ-640).
+		// under the Workers test runtime and can hang a full test run (PROJ-640).
 		vi.stubGlobal(
 			"fetch",
 			vi.fn(async () => {
