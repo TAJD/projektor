@@ -3834,7 +3834,7 @@
 										]
 									},
 									"customFields": {
-										"description": "Custom field values keyed by field key (see list_custom_field_defs)",
+										"description": "Custom field values keyed by field key (see list_custom_field_defs); null or an empty string clears one",
 										"type": "object",
 										"propertyNames": {
 											"type": "string"

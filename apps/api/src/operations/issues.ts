@@ -550,7 +550,7 @@ export const issueOperations = [
 			),
 			customFields: d(
 				UpdateIssueSchema.shape.customFields,
-				"Custom field values keyed by field key (see list_custom_field_defs)"
+				"Custom field values keyed by field key (see list_custom_field_defs); null or an empty string clears one"
 			),
 			agentSessionId: d(
 				UpdateIssueSchema.shape.agentSessionId,
