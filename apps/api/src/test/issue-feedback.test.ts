@@ -168,6 +168,35 @@ describe("PROJ-1176: feedback on getIssue", () => {
 		expect(fb.items.map((i) => i.body)).toEqual(["two", "one"]);
 	});
 
+	it.each(["single", "bulk"] as const)(
+		"a shared issue made by %s conversion doesn't name the sender (PROJ-1180)",
+		async (kind) => {
+			const { f, base } = await setup();
+			const fbId = await seedFeedback(base, { body: "Slow page", label: "bob@example.com" });
+			const post = (path: string, body: unknown = {}) =>
+				SELF.fetch(`http://localhost/api/${path}`, {
+					method: "POST",
+					headers: authHeaders(f.token, f.slug),
+					body: JSON.stringify(body),
+				});
+			const converted = await (kind === "single"
+				? post(`projects/${f.projectId}/feedback/${fbId}/convert-to-issue`)
+				: post(`projects/${f.projectId}/feedback/bulk-convert-to-issue`, { feedbackIds: [fbId] }));
+			const { id } = (await converted.json()) as { id: string };
+
+			const { token } = (await (await post(`issues/${id}/share`)).json()) as { token: string };
+			const shared = await (await SELF.fetch(`http://localhost/api/share/${token}`)).text();
+			expect(shared).toContain("Slow page");
+			expect(shared).not.toContain("bob@example.com");
+
+			const issue = await restIssue(f, id);
+			expect(`${issue.title} ${issue.body}`).not.toContain("bob@example.com");
+			expect((issue.feedback as FeedbackBlock).items[0].submitterLabel).toBe("bob@example.com");
+			const viaMcp = (await mcpIssue(f, { id })).feedback as FeedbackBlock;
+			expect(viaMcp.items[0].submitterLabel).toBe("bob@example.com");
+		}
+	);
+
 	it("returns the newest 20 of 21 with the full total", async () => {
 		const { f, base, issueId } = await setup();
 		for (let n = 1; n <= 21; n++) {

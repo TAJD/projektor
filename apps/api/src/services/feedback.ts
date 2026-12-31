@@ -254,9 +254,14 @@ interface ConvertFeedbackRow {
 	rating: number | null;
 	rating_scale: string | null;
 	body: string | null;
-	submitter_label: string | null;
 	status: string;
 	linked_issue_id: string | null;
+}
+
+// Issues can be shared publicly, so their text never names the sender (PROJ-1180).
+function conversionFooter(fb: Pick<ConvertFeedbackRow, "rating" | "rating_scale">): string {
+	const rating = fb.rating !== null ? `, rating: ${fb.rating} (${fb.rating_scale})` : "";
+	return `— submitted via feedback source${rating}`;
 }
 
 export async function convertFeedbackToIssue(
@@ -272,7 +277,7 @@ export async function convertFeedbackToIssue(
 
 	const fb = await ctx.db
 		.prepare(
-			`SELECT rating, rating_scale, body, submitter_label, status, linked_issue_id
+			`SELECT rating, rating_scale, body, status, linked_issue_id
        FROM feedback WHERE id = ? AND project_id = ? AND workspace_id = ?`
 		)
 		.bind(feedbackId, resolvedProjectId, ctx.workspaceId)
@@ -285,9 +290,7 @@ export async function convertFeedbackToIssue(
 	const title = fb.body
 		? fb.body.slice(0, 120)
 		: `${ratingLabel(fb.rating, fb.rating_scale)} feedback`;
-	const footer =
-		`— submitted via feedback source${fb.submitter_label ? ` by ${fb.submitter_label}` : ""}` +
-		(fb.rating !== null ? `, rating: ${fb.rating} (${fb.rating_scale})` : "");
+	const footer = conversionFooter(fb);
 
 	const issue = await createIssue(ctx, {
 		projectId: resolvedProjectId,
@@ -338,7 +341,6 @@ interface BulkConvertFeedbackRow {
 	rating: number | null;
 	rating_scale: string | null;
 	body: string | null;
-	submitter_label: string | null;
 	linked_issue_id: string | null;
 }
 
@@ -356,7 +358,7 @@ export async function bulkConvertToIssue(
 		const placeholders = chunk.map(() => "?").join(", ");
 		return ctx.db
 			.prepare(
-				`SELECT id, rating, rating_scale, body, submitter_label, linked_issue_id
+				`SELECT id, rating, rating_scale, body, linked_issue_id
          FROM feedback WHERE id IN (${placeholders}) AND project_id = ? AND workspace_id = ?`
 			)
 			.bind(...chunk, projectId, ctx.workspaceId)
@@ -376,9 +378,7 @@ export async function bulkConvertToIssue(
 		.filter((r): r is BulkConvertFeedbackRow => r !== undefined);
 	const body = orderedRows
 		.map((fb, i) => {
-			const footer =
-				`— submitted via feedback source${fb.submitter_label ? ` by ${fb.submitter_label}` : ""}` +
-				(fb.rating !== null ? `, rating: ${fb.rating} (${fb.rating_scale})` : "");
+			const footer = conversionFooter(fb);
 			return [`${i + 1}. ${ratingLabel(fb.rating, fb.rating_scale)}`, fb.body ?? "", footer].join(
 				"\n"
 			);
