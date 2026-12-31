@@ -23,6 +23,9 @@ keep the full shape.
   `create_issues` and `update_issue` use the project's field for a key, else the
   workspace-wide one. A key that only another project defines is now refused as unknown. A
   value stored earlier on another field stays readable until that key is next written.
+- **Allowed origins are checked** (PROJ-1236). `create_feedback_source` and
+  `update_feedback_source` refuse an `allowedOrigins` entry that isn't an `http(s)` URL, and
+  save the rest as plain origins, so `https://Acme.test/` is saved as `https://acme.test`.
 
 ## v0.19.3
 

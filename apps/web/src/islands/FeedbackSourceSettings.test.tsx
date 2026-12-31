@@ -78,6 +78,23 @@ describe("FeedbackSourceSettings", () => {
 		expect(await screen.findByText("Saved.")).toBeTruthy();
 	});
 
+	it("shows the server's reason when an origin is refused", async () => {
+		const reason = "Enter each origin as a full http(s) URL, e.g. https://app.example.com";
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async () =>
+				Response.json(
+					{ error: { formErrors: [], fieldErrors: { allowedOrigins: [reason] } } },
+					{ status: 400 }
+				)
+			)
+		);
+		renderSettings();
+		fireEvent.input(screen.getByLabelText("Allowed origins"), { target: { value: "acme.test" } });
+		fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+		expect((await screen.findByRole("alert")).textContent).toBe(reason);
+	});
+
 	it("Pause PATCHes isActive false", async () => {
 		const fetchMock = stubFetch();
 		const onChanged = renderSettings();

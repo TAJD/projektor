@@ -237,6 +237,122 @@ describe("PROJ-1118: allowedOrigins can be edited after creation", () => {
 	});
 });
 
+describe("PROJ-1236: allowed origins are checked and tidied when saved", () => {
+	const TYPED = [
+		"https://Acme.test",
+		"https://acme.test:443",
+		"https://acme.test/",
+		"https://acme.test/feedback?x=1",
+	];
+	const REFUSED = ["acme.test", "ftp://acme.test", "*"];
+
+	type Save = (
+		f: Awaited<ReturnType<typeof seedProjectFixture>>,
+		allowedOrigins: string[]
+	) => Promise<string | undefined>;
+
+	async function restError(res: Response): Promise<string | undefined> {
+		if (res.ok) return undefined;
+		expect(res.status).toBe(400);
+		return res.text();
+	}
+
+	const saves: Array<[string, Save]> = [
+		[
+			"REST create",
+			async (f, allowedOrigins) =>
+				restError(
+					await SELF.fetch(`http://localhost/api/projects/${f.projectId}/feedback-sources`, {
+						method: "POST",
+						headers: authHeaders(f.token, f.slug),
+						body: JSON.stringify({ name: "W", allowedOrigins }),
+					})
+				),
+		],
+		[
+			"REST update",
+			async (f, allowedOrigins) => {
+				const { id } = await createSource(f);
+				return restError(
+					await SELF.fetch(`http://localhost/api/projects/${f.projectId}/feedback-sources/${id}`, {
+						method: "PATCH",
+						headers: authHeaders(f.token, f.slug),
+						body: JSON.stringify({ allowedOrigins }),
+					})
+				);
+			},
+		],
+		[
+			"MCP create",
+			async (f, allowedOrigins) => {
+				const res = await mcpCall(
+					f.workspaceId,
+					"create_feedback_source",
+					{ projectId: f.projectId, name: "W", allowedOrigins },
+					authHeaders(f.token, f.slug)
+				);
+				const error = toolError(res);
+				if (error) expect(error.code).toBe("validation");
+				return error && JSON.stringify(error);
+			},
+		],
+		[
+			"MCP update",
+			async (f, allowedOrigins) => {
+				const { id } = await createSource(f);
+				const res = await mcpCall(
+					f.workspaceId,
+					"update_feedback_source",
+					{ sourceId: id, allowedOrigins },
+					authHeaders(f.token, f.slug)
+				);
+				const error = toolError(res);
+				if (error) expect(error.code).toBe("validation");
+				return error && JSON.stringify(error);
+			},
+		],
+	];
+
+	async function storedOrigins(projectId: string): Promise<string[] | null> {
+		const row = await env.DB.prepare(
+			"SELECT allowed_origins FROM feedback_sources WHERE project_id = ?"
+		)
+			.bind(projectId)
+			.first<{ allowed_origins: string | null }>();
+		return JSON.parse(row?.allowed_origins ?? "null");
+	}
+
+	it.each(saves)("%s stores the canonical origin", async (_name, save) => {
+		const f = await seedProjectFixture({ role: "owner" });
+		expect(await save(f, [...TYPED, "http://Localhost:3000/app"])).toBeUndefined();
+		expect(await storedOrigins(f.projectId)).toEqual([
+			"https://acme.test",
+			"http://localhost:3000",
+		]);
+	});
+
+	it.each(saves)("%s refuses entries that aren't http(s) URLs", async (_name, save) => {
+		for (const entry of REFUSED) {
+			const f = await seedProjectFixture({ role: "owner" });
+			expect(await save(f, ["https://acme.test", entry])).toContain(
+				"Enter each origin as a full http(s) URL"
+			);
+		}
+	});
+
+	it.each(TYPED)("a stored %s matches the browser's origin", async (entry) => {
+		const f = await seedProjectFixture({ role: "owner" });
+		const { id, token } = await createSource(f);
+		await env.DB.prepare("UPDATE feedback_sources SET allowed_origins = ? WHERE id = ?")
+			.bind(JSON.stringify(["acme.test", entry]), id)
+			.run();
+		const res = await submit(token, { body: "hi" }, "https://acme.test");
+		expect(res.status).toBe(201);
+		expect(res.headers.get("Access-Control-Allow-Origin")).toBe("https://acme.test");
+		expect((await submit(token, { body: "hi" }, "https://evil.test")).status).toBe(403);
+	});
+});
+
 describe("PROJ-1118: inbox data", () => {
 	it("the summary counts new items per source", async () => {
 		const f = await seedProjectFixture({ role: "owner" });
