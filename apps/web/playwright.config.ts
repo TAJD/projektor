@@ -26,7 +26,11 @@ export default defineConfig({
 	fullyParallel: false,
 	forbidOnly: !!process.env.CI,
 	retries: 0,
-	reporter: [["list"], ["html", { open: "never" }]],
+	reporter: [
+		["list"],
+		["html", { open: "never" }],
+		...(process.env.CI ? [["../../scripts/near-limit-playwright.ts"] as const] : []),
+	],
 	globalSetup: "./e2e/global-setup",
 	globalTeardown: "./e2e/global-teardown",
 
