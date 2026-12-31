@@ -91,28 +91,31 @@ export function InviteForm({
 	}
 
 	return (
-		<form class="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center" onSubmit={submit}>
-			<Input
-				type="email"
-				required
-				class="sm:flex-1"
-				autoComplete="off"
-				aria-label={t("settings.members.inviteEmail")}
-				placeholder={t("settings.members.inviteEmail")}
-				value={email}
-				onInput={(e) => setEmail((e.target as HTMLInputElement).value)}
-			/>
-			<select
-				class="select-native"
-				aria-label={t("settings.members.inviteRole")}
-				value={role}
-				onChange={(e) => setRole((e.target as HTMLSelectElement).value)}
-			>
-				<RoleOptions roles={roles} />
-			</select>
-			<Button type="submit" variant="primary" disabled={busy || !email.trim()}>
-				{t("settings.members.invite")}
-			</Button>
+		<form class="mb-4 flex flex-col gap-2" onSubmit={submit}>
+			<div class="flex flex-col gap-2 sm:flex-row sm:items-center">
+				<Input
+					type="email"
+					required
+					class="sm:flex-1"
+					autoComplete="off"
+					aria-label={t("settings.members.inviteEmail")}
+					placeholder={t("settings.members.inviteEmail")}
+					value={email}
+					onInput={(e) => setEmail((e.target as HTMLInputElement).value)}
+				/>
+				<select
+					class="select-native"
+					aria-label={t("settings.members.inviteRole")}
+					value={role}
+					onChange={(e) => setRole((e.target as HTMLSelectElement).value)}
+				>
+					<RoleOptions roles={roles} />
+				</select>
+				<Button type="submit" variant="primary" disabled={busy || !email.trim()}>
+					{t("settings.members.invite")}
+				</Button>
+			</div>
+			<p class="m-0 text-xs text-text-muted">{t("settings.members.inviteHint")}</p>
 		</form>
 	);
 }

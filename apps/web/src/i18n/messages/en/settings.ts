@@ -181,6 +181,8 @@ export const settings = {
 	"settings.members.heading": "Members",
 	"settings.members.invite": "Invite",
 	"settings.members.inviteEmail": "Email to invite",
+	"settings.members.inviteHint":
+		"No email is sent, so tell them yourself. To sign in, they also need to be allowed in Cloudflare Access.",
 	"settings.members.inviteRole": "Role for the invited person",
 	"settings.members.noMembers": "No members yet.",
 	"settings.members.ownRole": "This is your own role. You may not be able to change it back.",

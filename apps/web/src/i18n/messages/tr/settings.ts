@@ -179,6 +179,8 @@ export const settings = {
 	"settings.members.heading": "Üyeler",
 	"settings.members.invite": "Davet et",
 	"settings.members.inviteEmail": "Davet edilecek e-posta",
+	"settings.members.inviteHint":
+		"E-posta gönderilmez; kendiniz haber verin. Oturum açabilmeleri için Cloudflare Access'te de izinli olmaları gerekir.",
 	"settings.members.inviteRole": "Davet edilen kişinin rolü",
 	"settings.members.noMembers": "Henüz üye yok.",
 	"settings.members.ownRole": "Bu sizin kendi rolünüz. Geri değiştiremeyebilirsiniz.",

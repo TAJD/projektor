@@ -70,6 +70,13 @@ function invite(email: string, role: string) {
 const emailField = () => screen.getByLabelText("Email to invite") as HTMLInputElement;
 
 describe("inviting", () => {
+	it("says that no email is sent and that Cloudflare Access must allow them", async () => {
+		mockApi();
+		await openMembers();
+
+		expect(screen.getByText(/^No email is sent/).textContent).toContain("Cloudflare Access");
+	});
+
 	it("sends the email and role, then clears the field", async () => {
 		const sent = mockApi();
 		await openMembers();
