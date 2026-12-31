@@ -43,8 +43,12 @@ function mockFetch() {
 	return fetchMock;
 }
 
+async function openGroupsTab() {
+	fireEvent.click(await screen.findByRole("tab", { name: "Groups" }));
+}
+
 async function openEditor() {
-	await screen.findByRole("table");
+	await openGroupsTab();
 	const nameButtons = await screen.findAllByRole("button", { name: "Engineering" });
 	fireEvent.click(nameButtons[0]);
 	return (await screen.findByLabelText(/^Group name$/i)) as HTMLInputElement;
@@ -98,8 +102,6 @@ describe("GroupManager rename", () => {
 	});
 });
 
-// PROJ-343: Members and Groups now render as separate tabs, defaulting to
-// Groups so the flows above stay reachable without switching tabs first.
 const REGULAR_MEMBER = { id: "u2", email: "mo@example.com", name: "Mo Member", role: "member" };
 
 function mockFetchForTabs(opts: Readonly<{ role: string }>) {
@@ -120,29 +122,28 @@ function mockFetchForTabs(opts: Readonly<{ role: string }>) {
 }
 
 describe("GroupManager tabs", () => {
-	it("renders both Members and Groups tabs for an admin, defaulting to Groups", async () => {
+	it("renders both Members and Groups tabs for an admin, defaulting to Members", async () => {
 		mockFetchForTabs({ role: "admin" });
 		render(<GroupManager workspaceSlug="my-ws" />);
 
 		const groupsTab = await screen.findByRole("tab", { name: "Groups" });
 		const membersTab = screen.getByRole("tab", { name: "Members" });
-		expect(groupsTab.getAttribute("aria-selected")).toBe("true");
-		expect(membersTab.getAttribute("aria-selected")).toBe("false");
+		expect(membersTab.getAttribute("aria-selected")).toBe("true");
+		expect(groupsTab.getAttribute("aria-selected")).toBe("false");
 
-		expect(screen.getAllByText("Engineering").length).toBeGreaterThan(0);
-		expect(screen.queryByText("Mo Member")).toBeNull();
+		expect(screen.getAllByText("Mo Member").length).toBeGreaterThan(0);
+		expect(screen.queryByPlaceholderText("New group name")).toBeNull();
 	});
 
-	it("shows the Members panel and hides Groups when the Members tab is clicked", async () => {
+	it("shows the Groups panel and hides Members when the Groups tab is clicked", async () => {
 		mockFetchForTabs({ role: "admin" });
 		render(<GroupManager workspaceSlug="my-ws" />);
 
-		await screen.findAllByText("Engineering");
-		fireEvent.click(screen.getByRole("tab", { name: "Members" }));
+		await openGroupsTab();
 
-		expect((await screen.findAllByText("Mo Member")).length).toBeGreaterThan(0);
-		expect(screen.queryByPlaceholderText("New group name")).toBeNull();
-		expect(screen.getByRole("tab", { name: "Members" }).getAttribute("aria-selected")).toBe("true");
+		expect(await screen.findByPlaceholderText("New group name")).toBeTruthy();
+		expect(screen.queryByText("Mo Member")).toBeNull();
+		expect(screen.getByRole("tab", { name: "Groups" }).getAttribute("aria-selected")).toBe("true");
 	});
 
 	it("shows no Members tab (or tablist) for a non-admin caller", async () => {
@@ -157,6 +158,7 @@ describe("GroupManager tabs", () => {
 	it("renders a mobile-card fallback for the groups table", async () => {
 		mockFetchForTabs({ role: "admin" });
 		render(<GroupManager workspaceSlug="my-ws" />);
+		await openGroupsTab();
 		// Desktop table + mobile card both render (CSS hides one per viewport).
 		expect((await screen.findAllByText("Engineering")).length).toBe(2);
 	});
@@ -164,8 +166,6 @@ describe("GroupManager tabs", () => {
 	it("renders a mobile-card fallback for the members table", async () => {
 		mockFetchForTabs({ role: "admin" });
 		render(<GroupManager workspaceSlug="my-ws" />);
-		await screen.findAllByText("Engineering");
-		fireEvent.click(screen.getByRole("tab", { name: "Members" }));
 		expect((await screen.findAllByText("Mo Member")).length).toBe(2);
 	});
 });
@@ -201,8 +201,6 @@ describe("GroupManager — delegated project creation", () => {
 		vi.stubGlobal("fetch", fetchMock);
 		render(<GroupManager workspaceSlug="my-ws" />);
 
-		await screen.findAllByText("Engineering");
-		fireEvent.click(screen.getByRole("tab", { name: "Members" }));
 		const [grantButton] = await screen.findAllByRole("button", {
 			name: "Grant project creation for Mo Member",
 		});
@@ -276,7 +274,7 @@ describe("GroupManager — localized action errors", () => {
 		);
 
 		render(<GroupManager workspaceSlug="my-ws" />);
-		await screen.findAllByText("Engineering");
+		await openGroupsTab();
 		fireEvent.input(screen.getByLabelText("New group name"), {
 			target: { value: "Platform" },
 		});
@@ -310,8 +308,6 @@ describe("GroupManager — localized action errors", () => {
 		);
 
 		render(<GroupManager workspaceSlug="my-ws" />);
-		await screen.findAllByText("Engineering");
-		fireEvent.click(screen.getByRole("tab", { name: "Members" }));
 		const [grantButton] = await screen.findAllByRole("button", {
 			name: "Grant project creation for Mo Member",
 		});
@@ -386,7 +382,6 @@ describe("GroupManager — project access on the Members tab", () => {
 
 	async function openMembers() {
 		render(<GroupManager workspaceSlug="my-ws" />);
-		fireEvent.click(await screen.findByRole("tab", { name: "Members" }));
 		return await screen.findByRole("table");
 	}
 

@@ -1302,10 +1302,7 @@ export default function GroupManager({ workspaceSlug }: Props) {
 	const slug = resolveWorkspaceSlug(workspaceSlug);
 	const { data, loading, error, setError, forbidden, refetch } = useGroupManagerData(slug);
 	const [selected, setSelected] = useState<string | null>(null);
-	// Default admins to the Groups tab so the existing create/rename/grant flows
-	// (and their tests) stay reachable without an extra click; non-admins always
-	// land on Groups anyway since they have no Members tab.
-	const [tab, setTab] = useState<TabId>("groups");
+	const [tab, setTab] = useState<TabId>("members");
 	const { tabRefs, focusTab } = useTabRefs();
 	const actions = useGroupActions(slug, refetch, setError, (id) => {
 		if (selected === id) setSelected(null);
