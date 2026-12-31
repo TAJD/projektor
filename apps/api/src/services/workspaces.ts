@@ -538,6 +538,9 @@ export async function listTokens(ctx: ServiceCtx, enforceLapse = false) {
 			lastUsedAt: schema.apiTokens.lastUsedAt,
 			expiresAt: schema.apiTokens.expiresAt,
 			createdAt: schema.apiTokens.createdAt,
+			ownerId: schema.apiTokens.userId,
+			ownerName: schema.users.name,
+			ownerEmail: schema.users.email,
 			lastSignInAt: schema.users.lastSignInAt,
 			ownerCreatedAt: schema.users.createdAt,
 		})

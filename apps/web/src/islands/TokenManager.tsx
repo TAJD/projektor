@@ -5,6 +5,7 @@ import { apiFetch } from "../utils/api-client";
 import { formatUnixDate } from "../utils/date-input";
 import { resolveWorkspaceSlug } from "../utils/workspace";
 import { type CredentialLimits, CredentialLimitsPanel } from "./CredentialLimitsPanel";
+import { TokenOwner } from "./TokenOwner";
 import { Button } from "./ui/Button";
 import { ConfirmDialog } from "./ui/ConfirmDialog";
 import { EmptyState } from "./ui/EmptyState";
@@ -24,6 +25,8 @@ interface ApiToken {
 	/** When it stops working unless its owner signs in first; null if nothing lapses. */
 	lapsesAt?: number | null;
 	createdAt: number;
+	ownerName: string;
+	ownerEmail: string;
 }
 
 interface NewTokenResult {
@@ -493,6 +496,9 @@ function TokenTableRow({ tok, onSelectRevoke }: TokenTableRowProps) {
 	return (
 		<TableRow>
 			<TableCell class="text-text-base font-medium">{tok.name}</TableCell>
+			<TableCell class="[overflow-wrap:anywhere]">
+				<TokenOwner name={tok.ownerName} email={tok.ownerEmail} />
+			</TableCell>
 			<TableCell muted>{formatScopes(tok.scopes)}</TableCell>
 			<TableCell muted>{formatDate(tok.createdAt)}</TableCell>
 			<TableCell class={`text-ui ${pastClass(tok.expiresAt, "text-text-muted")}`}>
@@ -522,8 +528,14 @@ function TokenMobileCards({ tokens, onSelectRevoke }: TokenTableProps) {
 		<div class="hidden max-sm:flex max-sm:flex-col max-sm:gap-3">
 			{tokens.map((tok) => (
 				<div key={tok.id} class="py-3 px-4 border border-border rounded-md bg-surface">
-					<div class="text-sm text-text-base font-medium mb-2">{tok.name}</div>
+					<div class="text-sm text-text-base font-medium mb-2 [overflow-wrap:anywhere]">
+						{tok.name}
+					</div>
 					<dl class="grid grid-cols-[auto_1fr] gap-x-2 gap-y-1 text-ui text-text-muted mb-3">
+						<dt class="font-semibold">{t("settings.column.owner")}</dt>
+						<dd class="m-0 [overflow-wrap:anywhere]">
+							<TokenOwner name={tok.ownerName} email={tok.ownerEmail} />
+						</dd>
 						<dt class="font-semibold">{t("settings.scope.label")}</dt>
 						<dd class="m-0">{formatScopes(tok.scopes)}</dd>
 						<dt class="font-semibold">{t("settings.column.created")}</dt>
@@ -567,6 +579,7 @@ function TokenTable({ tokens, onSelectRevoke }: TokenTableProps) {
 					<TableHead>
 						<TableRow>
 							<TableHeaderCell>{t("settings.name")}</TableHeaderCell>
+							<TableHeaderCell>{t("settings.column.owner")}</TableHeaderCell>
 							<TableHeaderCell>{t("settings.scope.label")}</TableHeaderCell>
 							<TableHeaderCell>{t("settings.column.created")}</TableHeaderCell>
 							<TableHeaderCell>{t("settings.column.expires")}</TableHeaderCell>

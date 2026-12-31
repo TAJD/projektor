@@ -9,7 +9,14 @@
 
 import { env, SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { authHeaders, seedFixture, seedUserToken } from "./helpers";
+import {
+	authHeaders,
+	seedFixture,
+	seedMember,
+	seedToken,
+	seedUser,
+	seedUserToken,
+} from "./helpers";
 
 async function asHuman<T>(email: string, fn: () => Promise<T>): Promise<T> {
 	const prev = env.DEV_USER_EMAIL;
@@ -119,5 +126,33 @@ describe("PROJ-917: workspace tokens require a human session", () => {
 			headers: authHeaders(f.token, f.workspace.slug),
 		});
 		expect(res.status).toBe(200);
+	});
+});
+
+describe("PROJ-1273: the token list names each token's owner", () => {
+	it("gives the owner of every token, not the person asking", async () => {
+		const f = await seedFixture({ role: "owner" });
+		const other = await seedUser(`other-${crypto.randomUUID()}@example.com`);
+		await env.DB.prepare("UPDATE users SET name = ? WHERE id = ?")
+			.bind("Other Admin", other.id)
+			.run();
+		await seedMember(f.workspace.id, other.id, "admin");
+		await seedToken(f.workspace.id, other.id);
+
+		const res = await SELF.fetch(`http://localhost/api/workspaces/${f.workspace.slug}/tokens`, {
+			headers: authHeaders(f.token, f.workspace.slug),
+		});
+		expect(res.status).toBe(200);
+		const listed = (await res.json()) as Array<{
+			ownerId: string;
+			ownerName: string;
+			ownerEmail: string;
+		}>;
+		expect(listed.map((t) => [t.ownerId, t.ownerName, t.ownerEmail]).sort()).toEqual(
+			[
+				[f.user.id, "Test User", f.user.email],
+				[other.id, "Other Admin", other.email],
+			].sort()
+		);
 	});
 });

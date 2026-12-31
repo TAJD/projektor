@@ -5,6 +5,7 @@ import { formatUnixDate } from "../utils/date-input";
 import { PUBLIC_VIEWER_EMAIL } from "../utils/public-viewer";
 import { resolveWorkspaceSlug } from "../utils/workspace";
 import { formatScopeList, pastClass } from "./TokenManager";
+import { TokenOwner } from "./TokenOwner";
 import { Button } from "./ui/Button";
 import { ConfirmDialog } from "./ui/ConfirmDialog";
 import { EmptyState } from "./ui/EmptyState";
@@ -37,15 +38,6 @@ const WRAP = "[overflow-wrap:anywhere]";
 const message = (e: unknown) => (e instanceof ApiError ? e.detail : String(e));
 const lastUsed = (ts: number | null) =>
 	ts === null ? t("settings.tokens.never") : formatUnixDate(ts);
-
-function Owner({ token }: { token: PersonalToken }) {
-	return (
-		<>
-			{token.ownerName}
-			<div class="text-text-muted">{token.ownerEmail}</div>
-		</>
-	);
-}
 
 interface ListProps {
 	tokens: PersonalToken[];
@@ -99,7 +91,7 @@ function TokenTable({ tokens, showOwner, onSelect }: ListProps) {
 						<TableRow key={token.id}>
 							{showOwner && (
 								<TableCell class={`text-text-base ${WRAP}`}>
-									<Owner token={token} />
+									<TokenOwner name={token.ownerName} email={token.ownerEmail} />
 								</TableCell>
 							)}
 							<TableCell class={`text-text-base font-medium ${WRAP}`}>{token.name}</TableCell>
@@ -131,7 +123,7 @@ function TokenCards({ tokens, showOwner, onSelect }: ListProps) {
 							<>
 								<dt class="font-semibold">{t("settings.column.owner")}</dt>
 								<dd class="m-0">
-									<Owner token={token} />
+									<TokenOwner name={token.ownerName} email={token.ownerEmail} />
 								</dd>
 							</>
 						)}
