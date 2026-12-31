@@ -32,7 +32,10 @@ export async function resolveActionAttribution(
 	ctx: ServiceCtx,
 	providedSessionId?: string
 ): Promise<ActionAttribution> {
-	const session = providedSessionId ? await readControlledSession(ctx, providedSessionId) : null;
+	// An admin outside an agent credential can be neither refused nor named: skip the read.
+	const needsSession = ctx.authKind === "agent" || !isWorkspaceAdmin(ctx.role);
+	const session =
+		providedSessionId && needsSession ? await readControlledSession(ctx, providedSessionId) : null;
 	if (ctx.authKind === "agent" && session && isCallersSession(ctx, session)) {
 		return {
 			authorKind: "agent",
