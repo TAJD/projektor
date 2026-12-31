@@ -247,11 +247,14 @@ test.describe("Web i18n", () => {
 		await expect(editor).toBeVisible({ timeout: 20_000 });
 		await editor.click();
 		await page.keyboard.type(commentText);
-		// The CodeMirror composer holds the same text until the post succeeds; wait for
-		// the rendered comment before reloading or switching the language.
-		const postedComment = page.getByRole("paragraph").filter({ hasText: commentText });
+		// The composer previews the same text until the post succeeds, so look outside its form.
+		const postedComment = page
+			.getByRole("paragraph")
+			.filter({ hasText: commentText })
+			.and(page.locator(":not(form *)"));
 		await page.getByRole("button", { name: "Yorum yap", exact: true }).click();
 		await expect(postedComment).toBeVisible({ timeout: 20_000 });
+		await expect(page.locator("form").filter({ hasText: commentText })).toHaveCount(0);
 
 		await page.reload();
 		await waitForApp(page);
