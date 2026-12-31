@@ -132,22 +132,23 @@ describe("PROJ-1163: project tags", () => {
 	}
 
 	describe("permissions", () => {
-		it("lets project admins manage tags, anyone with read list them, and hides the project otherwise", async () => {
-			const cases: Array<[string, Principal, number, number]> = [
-				["owner", owner, 200, 201],
-				["workspace admin", wsAdmin, 200, 201],
-				["project admin grant", projAdmin, 200, 201],
-				["project member grant", projMember, 200, 403],
-				["project viewer grant", projViewer, 200, 403],
-				["no grant", noGrant, 404, 404],
-			];
-			for (const [label, who, listStatus, createStatus] of cases) {
-				const list = await rest(who, "GET", tagsPath());
-				expect(list.status, label).toBe(listStatus);
-				const created = await rest(who, "POST", tagsPath(), { name: `t-${label}` });
-				expect(created.status, label).toBe(createStatus);
+		it.each<[string, () => Principal, number, number]>([
+			["owner", () => owner, 200, 201],
+			["workspace admin", () => wsAdmin, 200, 201],
+			["project admin grant", () => projAdmin, 200, 201],
+			["project member grant", () => projMember, 200, 403],
+			["project viewer grant", () => projViewer, 200, 403],
+			["no grant", () => noGrant, 404, 404],
+		])(
+			"%s can list and create tags only as their role allows",
+			async (label, who, listStatus, createStatus) => {
+				expect((await rest(who(), "GET", tagsPath())).status).toBe(listStatus);
+				const created = await rest(who(), "POST", tagsPath(), { name: `t-${label}` });
+				expect(created.status).toBe(createStatus);
 			}
+		);
 
+		it("only project admins can change or delete a tag, and it is hidden without a grant", async () => {
 			const tag = (await rest(owner, "POST", tagsPath(), { name: "shared" })).body as TagItem;
 			for (const [who, status] of [
 				[projMember, 403],

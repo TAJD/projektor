@@ -77,16 +77,17 @@ describe("PROJ-864: claim_files/release_files write batching", () => {
 			.run();
 	}
 
-	async function seedLiveClaim(workspaceId: string, issueId: string, path: string) {
+	async function seedLiveClaims(workspaceId: string, issueId: string, paths: readonly string[]) {
 		const now = Math.floor(Date.now() / 1000);
 		// agentId NULL — an agentless claim is always "live" (never auto-reclaimed).
-		await env.DB.prepare(
+		const insert = env.DB.prepare(
 			`INSERT INTO issue_file_claims
 				(id, workspace_id, issue_id, agent_id, path, claimed_at, released_at, release_reason)
 			 VALUES (?, ?, ?, NULL, ?, ?, NULL, NULL)`
-		)
-			.bind(crypto.randomUUID(), workspaceId, issueId, path, now)
-			.run();
+		);
+		await env.DB.batch(
+			paths.map((path) => insert.bind(crypto.randomUUID(), workspaceId, issueId, path, now))
+		);
 	}
 
 	it("claiming 100 paths (10 conflicts + 5 stale, force:true) uses ≤10 D1 round trips", async () => {
@@ -99,7 +100,7 @@ describe("PROJ-864: claim_files/release_files write batching", () => {
 		const paths = [...conflictPaths, ...stalePaths, ...freshPaths];
 		expect(paths).toHaveLength(100);
 
-		for (const p of conflictPaths) await seedLiveClaim(workspaceId, holder.id, p);
+		await seedLiveClaims(workspaceId, holder.id, conflictPaths);
 		for (const p of stalePaths) await seedStaleClaim(workspaceId, holder.id, p);
 
 		const tracker = trackD1RoundTrips();
@@ -132,7 +133,7 @@ describe("PROJ-864: claim_files/release_files write batching", () => {
 		const freshPaths = Array.from({ length: 85 }, (_, i) => `src/rfresh-${i}.ts`);
 		const paths = [...conflictPaths, ...stalePaths, ...freshPaths];
 
-		for (const p of conflictPaths) await seedLiveClaim(workspaceId, holder.id, p);
+		await seedLiveClaims(workspaceId, holder.id, conflictPaths);
 		for (const p of stalePaths) await seedStaleClaim(workspaceId, holder.id, p);
 
 		const tracker = trackD1RoundTrips();
@@ -270,7 +271,7 @@ describe("PROJ-864: claim_files/release_files write batching", () => {
 			{ length: 100 },
 			(_, i) => `src/${"deep/".repeat(58)}file-${String(i).padStart(3, "0")}.ts`
 		);
-		for (const p of paths) await seedLiveClaim(workspaceId, holder.id, p);
+		await seedLiveClaims(workspaceId, holder.id, paths);
 
 		const res = await SELF.fetch("http://localhost/api/file-claims", {
 			method: "POST",

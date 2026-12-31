@@ -1,5 +1,6 @@
-import { env, SELF } from "cloudflare:test";
+import { createExecutionContext, env, SELF, waitOnExecutionContext } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
+import { app } from "../index";
 import { usersWithProjectReadAccess } from "../services/access";
 import { createProject } from "../services/projects";
 import { computeFreshness } from "../services/wiki-freshness";
@@ -1050,7 +1051,7 @@ describe("Wiki API", () => {
 			body: JSON.stringify({ parentId: other.id }),
 		});
 		expect([200, 400]).toContain(moveRes.status);
-	}, 10_000);
+	});
 
 	it("GET /api/wiki/tree returns nested structure", async () => {
 		const rootRes = await SELF.fetch("http://localhost/api/wiki", {
@@ -5554,8 +5555,13 @@ describe("Wiki watchers + list_wiki_changes (PROJ-493)", () => {
 		workspaceId = fixture.workspace.id;
 	});
 
+	// Watchers are notified after the response, so wait for that work as well.
 	async function req(url: string, opts?: RequestInit) {
-		return resetRateLimitAndFetch(url, opts);
+		await resetRateLimits();
+		const ctx = createExecutionContext();
+		const res = await app.fetch(new Request(url, opts), env, ctx);
+		await waitOnExecutionContext(ctx);
+		return res;
 	}
 
 	async function createPage(pageSlug: string, title: string, content = "") {

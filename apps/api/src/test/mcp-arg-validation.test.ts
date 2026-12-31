@@ -1,6 +1,7 @@
 import { env, SELF } from "cloudflare:test";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { validateToolArgs } from "../mcp/validate-args";
+import { coreMCPTools } from "../routes/mcp";
 import { authHeaders, seedFixture, toolError } from "./helpers";
 
 // PROJ-920: MCP arguments are validated against each tool's inputSchema (types, enums,
@@ -65,6 +66,21 @@ async function rpc(
 	}>;
 }
 
+function toolArgs(tool: Readonly<{ inputSchema: unknown }>) {
+	const schema = tool.inputSchema as Schema;
+	const props = (schema.properties ?? {}) as Record<string, Schema>;
+	const required = ((schema.required ?? []) as string[]).filter((k) => props[k]);
+	return { props, required };
+}
+
+async function toolCaller() {
+	const f = await seedFixture({ role: "owner" });
+	const headers = authHeaders(f.token, f.workspace.slug);
+	return async (name: string, args: Record<string, unknown>) =>
+		toolError(await rpc(f.workspace.id, headers, "tools/call", { name, arguments: args }));
+}
+type ToolCaller = Awaited<ReturnType<typeof toolCaller>>;
+
 describe("PROJ-920: MCP tool arguments are type-checked before the handler runs", () => {
 	const prevMax = env.RATE_LIMIT_API_MAX;
 	beforeAll(() => {
@@ -74,37 +90,31 @@ describe("PROJ-920: MCP tool arguments are type-checked before the handler runs"
 		env.RATE_LIMIT_API_MAX = prevMax;
 	});
 
-	it("every tool rejects a wrongly-typed required argument with a validation tool error naming it", async () => {
-		const f = await seedFixture({ role: "owner" });
-		const headers = authHeaders(f.token, f.workspace.slug);
-		const list = await rpc(f.workspace.id, headers, "tools/list", {});
-		const tools = list.result?.tools ?? [];
-		expect(tools.length).toBeGreaterThan(50);
-
-		const failures: string[] = [];
-		let checked = 0;
-		for (const tool of tools) {
-			const props = (tool.inputSchema.properties ?? {}) as Record<string, Schema>;
-			const required = ((tool.inputSchema.required ?? []) as string[]).filter((k) => props[k]);
+	describe("every tool rejects a wrongly-typed required argument, naming it", () => {
+		const cases = coreMCPTools.flatMap((tool) => {
+			const { props, required } = toolArgs(tool);
 			const target = required.find((k) => wrongValue(props[k]) !== undefined);
-			if (!target) continue;
+			return target ? [{ name: tool.name, props, required, target }] : [];
+		});
+		let call: ToolCaller;
+		beforeAll(async () => {
+			call = await toolCaller();
+		});
+
+		it("covers more than 50 tools", () => {
+			expect(cases.length).toBeGreaterThan(50);
+		});
+
+		it.each(cases)("$name.$target", async ({ name, props, required, target }) => {
 			const args: Record<string, unknown> = {};
 			for (const k of required) args[k] = validValue(props[k]);
 			args[target] = wrongValue(props[target]);
 
-			const res = await rpc(f.workspace.id, headers, "tools/call", {
-				name: tool.name,
-				arguments: args,
-			});
-			checked++;
-			const err = toolError(res);
-			if (err?.code !== "validation" || !err.fields || !(target in err.fields)) {
-				failures.push(`${tool.name}.${target}: ${err?.code ?? "ok"} ${err?.message ?? ""}`);
-			}
-		}
-		expect(checked).toBeGreaterThan(50);
-		expect(failures).toEqual([]);
-	}, 120_000);
+			const err = await call(name, args);
+			expect(err?.code, err?.message).toBe("validation");
+			expect(Object.keys(err?.fields ?? {})).toContain(target);
+		});
+	});
 
 	it("puts the failing field in fields like a service ValidationError", async () => {
 		const f = await seedFixture({ role: "owner" });
@@ -175,36 +185,29 @@ describe("PROJ-1007: every argument problem is reported in one pass", () => {
 		expect(err?.message).toBe("Missing required argument(s): id");
 	});
 
-	it("every tool reports an unknown key, with a did-you-mean, before its handler runs", async () => {
-		const f = await seedFixture({ role: "owner" });
-		const headers = authHeaders(f.token, f.workspace.slug);
-		const tools = (await rpc(f.workspace.id, headers, "tools/list", {})).result?.tools ?? [];
-		expect(tools.length).toBeGreaterThan(50);
+	describe("every tool reports an unknown key, with a did-you-mean, before its handler runs", () => {
+		let call: ToolCaller;
+		beforeAll(async () => {
+			call = await toolCaller();
+		});
 
-		const failures: string[] = [];
-		for (const tool of tools) {
-			const props = (tool.inputSchema.properties ?? {}) as Record<string, Schema>;
-			const required = ((tool.inputSchema.required ?? []) as string[]).filter((k) => props[k]);
-			const args: Record<string, unknown> = {};
-			for (const k of required) args[k] = validValue(props[k]);
-			const first = Object.keys(props)[0];
-			const typo = first ? `${first}x` : "bogusArg";
-			args[typo] = "x";
-			const expected = first
-				? `Unknown argument "${typo}"; did you mean "${first}"?`
-				: `Unknown argument "${typo}"`;
+		it.each(coreMCPTools.map((tool) => ({ name: tool.name, ...toolArgs(tool) })))(
+			"$name",
+			async ({ name, props, required }) => {
+				const args: Record<string, unknown> = {};
+				for (const k of required) args[k] = validValue(props[k]);
+				const first = Object.keys(props)[0];
+				const typo = first ? `${first}x` : "bogusArg";
+				args[typo] = "x";
+				const expected = first
+					? `Unknown argument "${typo}"; did you mean "${first}"?`
+					: `Unknown argument "${typo}"`;
 
-			const err = toolError(
-				await rpc(f.workspace.id, headers, "tools/call", { name: tool.name, arguments: args })
-			);
-			if (err?.fields?.[typo]?.[0] !== expected) {
-				failures.push(
-					`${tool.name}: ${err?.code ?? "ok"} ${JSON.stringify(err?.fields ?? err?.message)}`
-				);
+				const err = await call(name, args);
+				expect(err?.fields?.[typo]?.[0], JSON.stringify(err)).toBe(expected);
 			}
-		}
-		expect(failures).toEqual([]);
-	}, 120_000);
+		);
+	});
 });
 
 describe("validateToolArgs", () => {

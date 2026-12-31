@@ -4,7 +4,7 @@
 import { env, SELF } from "cloudflare:test";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { capPage, shapeIssue, splitShapeOpts, toPage } from "../mcp/serialize";
-import { seedIssue, seedProjectFixture } from "./helpers";
+import { seedIssue, seedIssues, seedProjectFixture } from "./helpers";
 
 type Rpc = { result?: { content?: Array<{ text: string }>; isError?: boolean } };
 
@@ -260,12 +260,18 @@ describe("PROJ-891: MCP tools", () => {
 
 	it("PROJ-1015: list_issues defaults to summary rows, a 30-row page is under 4 KB, view:full restores rows", async () => {
 		const parent = await seedIssue(f.workspaceId, f.projectId, f.userId, { title: "Parent epic" });
-		for (let i = 0; i < 29; i++) {
-			await seedIssue(f.workspaceId, f.projectId, f.userId, {
-				title: `Fix the board filter bug ${i}`,
-				parentId: i % 2 ? parent.id : undefined,
-			});
-		}
+		const createdAt = Math.floor(Date.now() / 1000);
+		await seedIssues(
+			f.workspaceId,
+			f.projectId,
+			f.userId,
+			Array.from({ length: 29 }, (_, i) => ({ title: `Fix the board filter bug ${i}`, createdAt }))
+		);
+		await env.DB.prepare(
+			"UPDATE issues SET parent_id = ? WHERE project_id = ? AND id != ? AND number % 2 = 1"
+		)
+			.bind(parent.id, f.projectId, parent.id)
+			.run();
 		const res = await SELF.fetch(`http://localhost/mcp/${f.workspaceId}`, {
 			method: "POST",
 			headers: { Authorization: `Bearer ${f.token}`, "Content-Type": "application/json" },
@@ -374,12 +380,12 @@ describe("PROJ-891: MCP tools", () => {
 
 	it("list_issues: a page over the cap is cut with truncated:true and resumes via next", async () => {
 		const pad = "y".repeat(400);
-		for (let i = 0; i < 60; i++) {
-			await seedIssue(f.workspaceId, f.projectId, f.userId, {
-				title: `${pad} ${i}`,
-				createdAt: 2_000 + i,
-			});
-		}
+		await seedIssues(
+			f.workspaceId,
+			f.projectId,
+			f.userId,
+			Array.from({ length: 60 }, (_, i) => ({ title: `${pad} ${i}`, createdAt: 2_000 + i }))
+		);
 		const seen = new Set<string>();
 		let cursor: string | undefined;
 		let truncatedPages = 0;
@@ -462,9 +468,13 @@ describe("PROJ-891: MCP tools", () => {
 	});
 	it("list_comments: a capped page resumes via `next`, so no comment is lost (PROJ-1053)", async () => {
 		const issue = await seedIssue(f.workspaceId, f.projectId, f.userId, { title: "Chatty" });
-		for (let i = 0; i < 30; i++) {
-			await tool("add_comment", { issueId: issue.id, body: `${i} ${"c".repeat(1000)}` });
-		}
+		await env.DB.batch(
+			Array.from({ length: 30 }, (_, i) =>
+				env.DB.prepare(
+					"INSERT INTO issue_comments (id, issue_id, author_id, body, created_at, updated_at) VALUES (?, ?, ?, ?, 1000, 1000)"
+				).bind(crypto.randomUUID(), issue.id, f.userId, `${i} ${"c".repeat(1000)}`)
+			)
+		);
 		const bodies: string[] = [];
 		let cursor: string | undefined;
 		for (let guard = 0; guard < 10; guard++) {

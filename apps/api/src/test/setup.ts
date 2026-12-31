@@ -1,6 +1,7 @@
 import { env } from "cloudflare:workers";
 import { beforeAll, beforeEach } from "vitest";
 import { MIGRATIONS } from "./migrations";
+import { rememberResolvedModules } from "./module-runner";
 import { resetRateLimits } from "./rate-limit-reset";
 
 // Strip line comments before splitting on ; — semicolons inside comments would
@@ -12,6 +13,8 @@ function splitStatements(sql: string): string[] {
 		.map((s) => s.trim())
 		.filter((s) => s.length > 0);
 }
+
+rememberResolvedModules();
 
 beforeAll(async () => {
 	await env.DB.batch(MIGRATIONS.flatMap(splitStatements).map((stmt) => env.DB.prepare(stmt)));

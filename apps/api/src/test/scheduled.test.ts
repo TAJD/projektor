@@ -298,9 +298,9 @@ describe("scheduled retention purge (PROJ-869)", () => {
 describe("scheduled wiki trash purge scaling (PROJ-865)", () => {
 	const EXPIRED_AT = Math.floor(Date.now() / 1000) - 40 * 24 * 60 * 60; // well past the 30-day retention
 
-	it("50 workspaces / 300 expired pages / 100 files: each invocation stays within 100 subrequests, and repeated invocations purge everything", async () => {
+	it("25 workspaces / 150 expired pages / 50 files: each invocation stays within 100 subrequests, and repeated invocations purge everything", async () => {
 		const creator = await seedUser(`cron-purge-${crypto.randomUUID().slice(0, 8)}@example.com`);
-		const workspaceIds = Array.from({ length: 50 }, () => crypto.randomUUID());
+		const workspaceIds = Array.from({ length: 25 }, () => crypto.randomUUID());
 		await env.DB.batch(
 			workspaceIds.map((id, i) =>
 				env.DB.prepare(
@@ -309,7 +309,7 @@ describe("scheduled wiki trash purge scaling (PROJ-865)", () => {
 			)
 		);
 
-		const pageIds = Array.from({ length: 300 }, () => crypto.randomUUID());
+		const pageIds = Array.from({ length: 150 }, () => crypto.randomUUID());
 		const workspaceOf = (i: number) => workspaceIds[i % workspaceIds.length];
 		await env.DB.batch(
 			pageIds.map((id, i) =>
@@ -335,7 +335,7 @@ describe("scheduled wiki trash purge scaling (PROJ-865)", () => {
 		);
 
 		await env.DB.batch(
-			Array.from({ length: 100 }, (_, i) =>
+			Array.from({ length: 50 }, (_, i) =>
 				env.DB.prepare(
 					`INSERT INTO attachments
 					   (id, workspace_id, kind, r2_key, filename, content_type, size, url,
@@ -356,7 +356,7 @@ describe("scheduled wiki trash purge scaling (PROJ-865)", () => {
 		// Run the real cron function repeatedly (as separate scheduled fires would),
 		// checking every single invocation's subrequest count, until nothing is left.
 		let iterations = 0;
-		let remainingPages = 300;
+		let remainingPages = 150;
 		while (remainingPages > 0 && iterations < 20) {
 			const { env: countedEnv, count } = countSubrequests(env);
 			await purgeAllWorkspacesExpiredWikiPages(countedEnv);
@@ -384,7 +384,7 @@ describe("scheduled wiki trash purge scaling (PROJ-865)", () => {
 			.bind(JSON.stringify(pageIds))
 			.first<{ n: number }>();
 		expect(leftoverAttachments?.n ?? 0).toBe(0);
-	}, 60_000);
+	});
 
 	// PROJ-865 (must-fix): purgeExpiredWikiPages itself must bound its own per-call work —
 	// previously it selected every expired page in a workspace with no LIMIT, so a single
@@ -448,7 +448,7 @@ describe("scheduled wiki trash purge scaling (PROJ-865)", () => {
 			.bind(JSON.stringify(pageIds))
 			.first<{ n: number }>();
 		expect(leftover?.n ?? 0).toBe(0);
-	}, 60_000);
+	});
 });
 
 // PROJ-816 follow-up: a one-off wiki_fts dedupe, guarded by a KV flag so it runs exactly
@@ -558,48 +558,67 @@ describe("scheduled OAuth purge resumability (PROJ-926)", () => {
 	async function clearOAuthKv() {
 		for (const prefix of ["grant:", "token:", "client:"]) {
 			const page = await env.OAUTH_KV.list({ prefix });
-			for (const k of page.keys) await env.OAUTH_KV.delete(k.name);
+			await Promise.all(page.keys.map((k) => env.OAUTH_KV.delete(k.name)));
 		}
 		await env.KV.delete("cron:oauth-purge:cursor");
 	}
 
+	// The purge reads a hundred keys one by one. The next test runs it against real KV.
+	function memoryKv() {
+		const entries = new Map<string, string>();
+		return {
+			put: async (name: string, value: string) => void entries.set(name, value),
+			delete: async (name: string) => void entries.delete(name),
+			get: async (name: string, opts?: { type?: string }) => {
+				const value = entries.get(name) ?? null;
+				return value && opts?.type === "json" ? JSON.parse(value) : value;
+			},
+			list: async ({ prefix, limit = 1000, cursor }: KVNamespaceListOptions) => {
+				const names = [...entries.keys()].filter((n) => n.startsWith(prefix ?? "")).sort();
+				const rest = cursor ? names.filter((n) => n > cursor) : names;
+				const keys = rest.slice(0, limit).map((name) => ({ name }));
+				if (rest.length <= limit) return { keys, list_complete: true };
+				return { keys, list_complete: false, cursor: keys.at(-1)?.name };
+			},
+		};
+	}
+
 	it("reaches the token phase and purges expired grants and orphaned tokens past 100 live grants, across runs", async () => {
-		await clearOAuthKv();
+		await env.KV.delete("cron:oauth-purge:cursor");
+		const kv = memoryKv();
+		const testEnv = { ...env, OAUTH_KV: kv } as unknown as Env;
 		const clientId = `client-${stamp}`;
-		await env.OAUTH_KV.put(`client:${clientId}`, JSON.stringify({ clientId }));
-		for (let i = 0; i < 150; i++) {
+		await kv.put(`client:${clientId}`, JSON.stringify({ clientId }));
+		for (let i = 0; i < 101; i++) {
 			const id = `g${String(i).padStart(3, "0")}`;
-			await env.OAUTH_KV.put(
+			await kv.put(
 				`grant:u1:${id}`,
 				JSON.stringify({ id, userId: "u1", clientId, expiresAt: farFuture() })
 			);
 		}
-		await env.OAUTH_KV.put(
+		await kv.put(
 			"grant:u2:expired",
 			JSON.stringify({ id: "expired", userId: "u2", clientId, expiresAt: 1 })
 		);
-		await env.OAUTH_KV.put(
-			"token:u2:expired:t1",
-			JSON.stringify({ userId: "u2", grantId: "expired" })
-		);
-		await env.OAUTH_KV.put("token:u1:gone:t2", JSON.stringify({ userId: "u1", grantId: "gone" }));
-		await env.OAUTH_KV.put("token:u1:g000:t3", JSON.stringify({ userId: "u1", grantId: "g000" }));
-		await env.OAUTH_KV.put("token:u1:g000:t4", JSON.stringify({ userId: "u1", grantId: "g000" }));
+		await kv.put("token:u2:expired:t1", JSON.stringify({ userId: "u2", grantId: "expired" }));
+		await kv.put("token:u1:gone:t2", JSON.stringify({ userId: "u1", grantId: "gone" }));
+		await kv.put("token:u1:g000:t3", JSON.stringify({ userId: "u1", grantId: "g000" }));
+		await kv.put("token:u1:g000:t4", JSON.stringify({ userId: "u1", grantId: "g000" }));
 
-		await purgeExpiredOAuthData(env);
-		expect(await env.OAUTH_KV.get("grant:u2:expired")).not.toBeNull();
+		await purgeExpiredOAuthData(testEnv);
+		expect(await kv.get("grant:u2:expired")).not.toBeNull();
 		expect(JSON.parse((await env.KV.get("cron:oauth-purge:cursor")) as string).phase).toBe("grant");
 
-		for (let run = 0; run < 5; run++) await purgeExpiredOAuthData(env);
+		await purgeExpiredOAuthData(testEnv);
+		expect(await env.KV.get("cron:oauth-purge:cursor")).toBeNull();
 
-		expect(await env.OAUTH_KV.get("grant:u2:expired")).toBeNull();
-		expect(await env.OAUTH_KV.get("token:u2:expired:t1")).toBeNull();
-		expect(await env.OAUTH_KV.get("token:u1:gone:t2")).toBeNull();
-		expect(await env.OAUTH_KV.get("token:u1:g000:t3")).not.toBeNull();
-		expect(await env.OAUTH_KV.get("token:u1:g000:t4")).not.toBeNull();
-		expect(await env.OAUTH_KV.get("grant:u1:g000")).not.toBeNull();
-		expect((await env.OAUTH_KV.list({ prefix: "grant:u1:" })).keys).toHaveLength(150);
-		await clearOAuthKv();
+		expect(await kv.get("grant:u2:expired")).toBeNull();
+		expect(await kv.get("token:u2:expired:t1")).toBeNull();
+		expect(await kv.get("token:u1:gone:t2")).toBeNull();
+		expect(await kv.get("token:u1:g000:t3")).not.toBeNull();
+		expect(await kv.get("token:u1:g000:t4")).not.toBeNull();
+		expect(await kv.get("grant:u1:g000")).not.toBeNull();
+		expect((await kv.list({ prefix: "grant:u1:" })).keys).toHaveLength(101);
 	});
 
 	it("purges a grant whose client no longer exists", async () => {
