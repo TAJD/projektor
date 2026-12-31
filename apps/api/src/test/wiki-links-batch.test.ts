@@ -12,34 +12,34 @@ describe("PROJ-858: batched slug link resolution on save", () => {
 		const { workspace, user, token } = await seedFixture({ role: "owner" });
 		const project = await seedProject(workspace.id);
 		const now = Math.floor(Date.now() / 1000);
-		const insertPage = (id: string, slug: string, title: string, deletedAt: number | null = null) =>
+		const pageInsert = (id: string, slug: string, title: string, deletedAt: number | null = null) =>
 			env.DB.prepare(
 				`INSERT INTO wiki_pages (id, workspace_id, project_id, slug, title, content, parent_id,
 				   created_by_id, updated_by_id, created_at, updated_at, deleted_at)
 				 VALUES (?, ?, ?, ?, ?, '', NULL, ?, ?, ?, ?, ?)`
-			)
-				.bind(id, workspace.id, project.id, slug, title, user.id, user.id, now, now, deletedAt)
-				.run();
+			).bind(id, workspace.id, project.id, slug, title, user.id, user.id, now, now, deletedAt);
+		const seed: D1PreparedStatement[] = [];
 
 		// 80 pages linked by their current slug.
 		const direct: string[] = [];
 		for (let i = 0; i < 80; i++) {
 			const id = crypto.randomUUID();
 			direct.push(id);
-			await insertPage(id, `direct-${i}`, `Direct ${i}`);
+			seed.push(pageInsert(id, `direct-${i}`, `Direct ${i}`));
 		}
 		// 40 pages linked by an old slug (redirect) — 5 of them trashed, so unresolved.
 		const redirected: string[] = [];
 		for (let i = 0; i < 40; i++) {
 			const id = crypto.randomUUID();
 			redirected.push(id);
-			await insertPage(id, `renamed-${i}`, `Renamed ${i}`, i < 5 ? now : null);
-			await env.DB.prepare(
-				"INSERT INTO wiki_redirects (id, workspace_id, old_slug, page_id, created_at) VALUES (?, ?, ?, ?, ?)"
-			)
-				.bind(crypto.randomUUID(), workspace.id, `old-${i}`, id, now)
-				.run();
+			seed.push(
+				pageInsert(id, `renamed-${i}`, `Renamed ${i}`, i < 5 ? now : null),
+				env.DB.prepare(
+					"INSERT INTO wiki_redirects (id, workspace_id, old_slug, page_id, created_at) VALUES (?, ?, ?, ?, ?)"
+				).bind(crypto.randomUUID(), workspace.id, `old-${i}`, id, now)
+			);
 		}
+		await env.DB.batch(seed);
 
 		const links = [
 			...Array.from({ length: 80 }, (_, i) => `[d${i}](/wiki/direct-${i})`),
