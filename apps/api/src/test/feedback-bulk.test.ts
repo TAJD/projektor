@@ -164,7 +164,7 @@ describe("POST /api/projects/:id/feedback/bulk-convert-to-issue", () => {
 			.first<{ title: string; body: string }>();
 		expect(issue!.title).toBe("2 feedback items");
 		expect(issue!.body).toContain("Love it");
-		expect(issue!.body).toContain("a@b.com");
+		expect(issue!.body).not.toContain("a@b.com");
 	});
 
 	it("rejects the whole batch (creates no issue, mutates nothing) if any row is already converted", async () => {
