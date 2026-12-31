@@ -1,4 +1,4 @@
-import { env } from "cloudflare:test";
+import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import m0106 from "../../../../packages/db/migrations/0106_feedback_follows_issue_status.sql?raw";
 import { seedIssue, seedProjectFixture, seedTaskStatus } from "./helpers";

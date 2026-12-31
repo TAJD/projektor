@@ -1641,7 +1641,7 @@ describe("IssueDetail — feedback follows a status change", () => {
 
 		const section = await screen.findByText("Feedback (1)");
 		expect(section.closest("section")?.textContent).toContain("Actioned");
-		fireEvent.click(await screen.findByRole("combobox", { name: "Change status" }));
+		fireEvent.click(await screen.findByRole("combobox", { name: /^Change status(:|$)/ }));
 		fireEvent.click(await screen.findByRole("option", { name: "Done" }));
 
 		await waitFor(() =>

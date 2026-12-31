@@ -41,9 +41,9 @@ export const feedback = {
 		"Geri bildirim kaynaklarını çalışma alanı sahipleri ve yöneticiler oluşturur ve yapılandırır.",
 	"feedback.inbox.sourcesHeading": "Kaynaklar",
 	"feedback.itemStatus.actioned": "İşlendi",
-	"feedback.itemStatus.resolved": "Çözüldü",
 	"feedback.itemStatus.declined": "Reddedildi",
 	"feedback.itemStatus.new": "Yeni",
+	"feedback.itemStatus.resolved": "Çözüldü",
 	"feedback.itemStatus.reviewed": "İncelendi",
 	"feedback.issueSection.openInbox": "Geri bildirim gelen kutusunu aç",
 	"feedback.issueSection.showingNewest":
