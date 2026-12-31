@@ -19,7 +19,7 @@
  */
 
 import { type Page } from "@playwright/test";
-import { expect, readCtx, test } from "./fixtures";
+import { expect, readCtx, test, untilLive } from "./fixtures";
 import type { E2EContext } from "./global-setup";
 
 async function openIssues(page: Page, ctx: E2EContext) {
@@ -231,5 +231,43 @@ test.describe("Mobile issue list layout (375×812)", { tag: "@mobile" }, () => {
 
 		await options.first().click();
 		await expect(listbox).toBeHidden();
+	});
+
+	test("a scrolled page stays put when the fonts finish loading (PROJ-1310, PROJ-1318)", async ({
+		page,
+		request,
+	}) => {
+		test.skip(!process.env.E2E_BASE_URL, "E2E_BASE_URL not set — skipping live deployment test");
+
+		const { grantedProjectId: projectId, grantedProjectKey: key } = readCtx();
+		for (let n = 1; n <= 6; n++) {
+			const res = await request.post("/api/issues", { data: { projectId, title: `Font ${n}` } });
+			expect(res.status()).toBe(201);
+		}
+		let release = () => {};
+		const held = new Promise<void>((resolve) => (release = resolve));
+		await page.route("**/fonts/Monaspace*", async (route) => {
+			await held;
+			await route.continue();
+		});
+		// The load event waits for the font.
+		await page.goto(`/issues?project=${key}`, { waitUntil: "commit" });
+		await untilLive(page, "IssueList");
+		await untilLive(page, "ProjectNav");
+		await expect(page.getByRole("button", { name: "More", exact: true })).toBeVisible();
+		await expect(page.locator("[data-drag-id]:visible").nth(5)).toBeVisible();
+
+		const bottom = await page.evaluate(() => {
+			scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" });
+			return scrollY;
+		});
+		expect(bottom).toBeGreaterThan(100);
+		expect(await page.evaluate(() => document.fonts.status)).toBe("loading");
+		release();
+		await page.evaluate(async () => {
+			await document.fonts.ready;
+			await new Promise((done) => requestAnimationFrame(() => setTimeout(done)));
+		});
+		expect(await page.evaluate(() => scrollY)).toBe(bottom);
 	});
 });

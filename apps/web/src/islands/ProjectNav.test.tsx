@@ -433,6 +433,32 @@ describe("ProjectNav — Priority+ overflow menu", () => {
 		expect(screen.queryByRole("menu")).toBeNull();
 	});
 
+	it("keeps tabs in the More menu when the fonts finish loading (PROJ-1318)", async () => {
+		let fontsLoaded = () => {};
+		const ready = new Promise<void>((resolve) => (fontsLoaded = resolve));
+		Object.defineProperty(document, "fonts", { configurable: true, value: { ready } });
+		window.history.pushState({}, "", "/issues?id=p1");
+		mockFetchProject(PROJECT);
+		stubNavMeasurements(340, 90);
+		render(<ProjectNav />);
+		await screen.findByRole("button", { name: /more/i });
+
+		const added: Node[] = [];
+		const observer = new MutationObserver((changes) => {
+			for (const change of changes) added.push(...Array.from(change.addedNodes));
+		});
+		observer.observe(screen.getByRole("navigation"), { childList: true });
+		stubNavMeasurements(340, 60);
+		fontsLoaded();
+		// The narrower font makes room for one more tab, and for no others.
+		await screen.findByRole("link", { name: "Wiki" });
+		observer.disconnect();
+		Reflect.deleteProperty(document, "fonts");
+
+		expect(added.map((node) => node.textContent)).toEqual(["Wiki"]);
+		expect(screen.getByRole("button", { name: /more/i })).toBeTruthy();
+	});
+
 	it("collapses into More after an in-app navigation, when the store already holds the project (PROJ-1155)", async () => {
 		const { currentProject, projectReady, projectsList } = await import("../lib/project-context");
 		currentProject.value = { ...PROJECT };
