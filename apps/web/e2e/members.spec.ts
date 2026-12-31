@@ -17,7 +17,6 @@ async function manageMember(page: Page) {
 	const name = `averyverylonginvitedmembername${Date.now()}`;
 	const email = `${name}@example.com`;
 	await page.goto("/settings/groups");
-	await page.getByRole("tab", { name: "Members" }).click();
 
 	await page.getByLabel("Email to invite").fill(email);
 	await page.getByLabel("Role for the invited person").selectOption("member");
