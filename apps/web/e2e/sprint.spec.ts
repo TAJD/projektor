@@ -177,6 +177,53 @@ test.describe("Sprint planning flow", () => {
 	});
 });
 
+// PROJ-1320: a field dropdown arriving under a pressed "New sprint" moved the button, so no
+// click fired.
+test("shows New sprint only once the field dropdowns above it are there", async ({
+	page,
+	request,
+}) => {
+	test.skip(!process.env.E2E_BASE_URL, "E2E_BASE_URL not set — skipping live deployment test");
+
+	const ctx = readCtx();
+	const label = `Team ${uniqueSprintName()}`;
+	const created = await request.post("/api/custom-fields", {
+		data: {
+			key: `team_${Date.now()}`,
+			label,
+			type: "select",
+			options: ["A"],
+			appliesTo: "sprint",
+			projectId: ctx.grantedProjectId,
+		},
+	});
+	expect(created.ok()).toBe(true);
+	const { id } = (await created.json()) as { id: string };
+
+	let release = () => {};
+	const held = new Promise<void>((resolve) => (release = resolve));
+	await page.route(/\/api\/custom-fields\?/, async (route) => {
+		await held;
+		await route.fallback();
+	});
+	// Everything else the button needs has arrived once these have.
+	const others = [/\/api\/sprints\?/, /\/projects\?writable=true/].map((url) =>
+		page.waitForResponse(url)
+	);
+	await openSprints(page, ctx, ctx.grantedProjectId);
+	for (const response of await Promise.all(others)) await response.finished();
+	await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => setTimeout(r))));
+	const button = page.getByRole("button", { name: "New sprint", exact: true });
+	await expect(button).toHaveCount(0);
+
+	release();
+	await expect(page.getByRole("combobox", { name: label, exact: true })).toBeVisible();
+	await button.click();
+	await expect(page.getByRole("dialog", { name: "New sprint" })).toBeVisible();
+
+	expect((await request.delete(`/api/custom-fields/${id}`)).ok()).toBe(true);
+});
+
 // PROJ-421: sprint list mobile layout regression coverage. SprintManager was
 // audited and found already responsive (flex-wrap throughout, no fixed
 // widths) — these tests lock that behaviour in rather than leaving it

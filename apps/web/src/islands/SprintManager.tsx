@@ -264,6 +264,7 @@ interface SprintManagerContentProps {
 	workspaceSlug?: string;
 	refetch: () => Promise<void>;
 	velocity: ReturnType<typeof useSprintVelocity>;
+	byField: ReturnType<typeof useSprintListFields<Sprint>>;
 }
 
 function SprintManagerContent({
@@ -273,11 +274,11 @@ function SprintManagerContent({
 	workspaceSlug,
 	refetch,
 	velocity,
+	byField,
 }: SprintManagerContentProps) {
 	const [creating, setCreating] = useState(false);
 	const [summary, setSummary] = useState<CompletionSummary | null>(null);
 	const isAdmin = useIsWorkspaceAdmin(workspaceSlug);
-	const byField = useSprintListFields(project.id, sprints, workspaceSlug);
 	const completedSprints = completedSprintsOf(sprints);
 	const showVelocity = shouldShowVelocity(completedSprints.length, velocity.velocityLoading);
 
@@ -360,10 +361,14 @@ export default function SprintManager({ workspaceSlug }: Props) {
 		useSprintData(workspaceSlug);
 	const velocity = useSprintVelocity(sprints, workspaceSlug);
 	const canWrite = useCanWriteProject(projectId, workspaceSlug);
+	const byField = useSprintListFields(projectId, sprints, workspaceSlug);
 
 	if (redirecting) return null;
 	if (error) return <FormError>{renderUiError(error)}</FormError>;
-	if (loading || !project) return <Loading text={t("planning.sprints.loading")} />;
+	// The field dropdowns sit above "New sprint": drawn late, they move it from under a press.
+	if (loading || !project || !byField.loaded) {
+		return <Loading text={t("planning.sprints.loading")} />;
+	}
 
 	return (
 		<SprintManagerContent
@@ -373,6 +378,7 @@ export default function SprintManager({ workspaceSlug }: Props) {
 			workspaceSlug={workspaceSlug}
 			refetch={refetch}
 			velocity={velocity}
+			byField={byField}
 		/>
 	);
 }
