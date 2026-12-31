@@ -64,6 +64,12 @@ test.describe("Settings → API Tokens page", () => {
 			.locator("tr, div.border.rounded-md")
 			.filter({ hasText: tokenName, visible: true });
 		await expect(tokenRow).toBeVisible({ timeout: 10_000 });
+		const me = await page.request.get("/auth/me");
+		const { user } = (await me.json()) as { user: { email: string } };
+		await expect(tokenRow).toContainText(user.email);
+		// Not window.innerWidth: mobile emulation widens it to fit whatever overflows.
+		const width = await page.evaluate(() => document.documentElement.scrollWidth);
+		expect(width).toBeLessThanOrEqual((page.viewportSize()?.width ?? 0) + 1);
 
 		// -----------------------------------------------------------------------
 		// Step 4: Revoke the token

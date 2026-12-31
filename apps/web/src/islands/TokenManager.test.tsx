@@ -17,6 +17,8 @@ const TOKEN = {
 	lastUsedAt: null,
 	expiresAt: null,
 	createdAt: 1000,
+	ownerName: "Ada Lovelace",
+	ownerEmail: "ada@example.com",
 };
 
 function mockFetchTokens(tokens: readonly (typeof TOKEN)[] = [TOKEN]) {
@@ -64,6 +66,13 @@ describe("TokenManager", () => {
 		// Desktop table + mobile card both render (CSS hides one per viewport;
 		// jsdom doesn't evaluate CSS, see apps/web/src/test/viewport.ts).
 		expect((await screen.findAllByText("Claude agent")).length).toBe(2);
+	});
+
+	it("shows who owns each token, in the table and the card", async () => {
+		mockFetchTokens([TOKEN]);
+		render(<TokenManager workspaceSlug="my-ws" />);
+		expect(await screen.findAllByText("Ada Lovelace")).toHaveLength(2);
+		expect(screen.getAllByText("ada@example.com")).toHaveLength(2);
 	});
 
 	it("shows empty state when no tokens exist", async () => {

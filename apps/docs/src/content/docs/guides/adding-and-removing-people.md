@@ -193,8 +193,8 @@ What you can't change:
 ## Removing someone
 
 1. **Note what they have**, if you might need it later or need to replace a token: their role,
-   groups and direct grants. In the [audit log](#check-the-result), look for tokens they
-   created. Those stop working at step 4, including ones a CI job or agent uses. Replace
+   groups and direct grants. On **Connect Agent**, look for workspace tokens with them as
+   **Owner**. Those stop working at step 4, including ones a CI job or agent uses. Replace
    them first if the removal is planned.
 2. **If they are a deployment administrator**, take them
    [off the list](#deployment-administrators).
