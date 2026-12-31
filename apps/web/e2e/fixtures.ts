@@ -49,6 +49,12 @@ export const test = base.extend<{ ctx: E2EContext }>({
 			});
 		});
 		await use(context);
+		// A route handler still running when the browser closes fails the test. After a
+		// failure, don't wait: the handler may be held for a step that was never reached.
+		const { status, expectedStatus } = test.info();
+		const behavior = status === expectedStatus ? "wait" : "ignoreErrors";
+		for (const page of context.pages()) await page.unrouteAll({ behavior });
+		await context.unrouteAll({ behavior });
 	},
 });
 

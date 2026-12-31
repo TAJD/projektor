@@ -20,10 +20,6 @@ async function showSidebar(page: Page) {
 }
 
 test.describe("Opening a page", () => {
-	test.afterEach(async ({ page }) => {
-		await page.context().unrouteAll({ behavior: "wait" });
-	});
-
 	test("a button works as soon as goto returns, however late the island scripts are", async ({
 		page,
 	}) => {
