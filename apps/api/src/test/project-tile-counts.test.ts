@@ -4,6 +4,7 @@
 import { env, SELF } from "cloudflare:test";
 import { describe, expect, it, vi } from "vitest";
 import m0066 from "../../../../packages/db/migrations/0066_repair_status_category.sql?raw";
+import { PUBLIC_VIEWER_EMAIL } from "../auth/public-viewer";
 import { listProjectsAcrossWorkspaces } from "../services/projects";
 import {
 	authHeaders,
@@ -71,7 +72,7 @@ describe("update_task_status re-syncs issues.status_category (PROJ-849)", () => 
 		}
 
 		const { results } = await env.DB.prepare(`EXPLAIN QUERY PLAN ${listSql}`)
-			.bind(user.id)
+			.bind(user.id, PUBLIC_VIEWER_EMAIL)
 			.all<{ detail: string }>();
 		expect(results.map((r) => r.detail).join("\n")).toContain("idx_issues_open_by_project");
 	});

@@ -1,6 +1,6 @@
 import { drizzle, schema } from "@projektor/db";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
-import { refusePublicCaller } from "../auth/public-viewer";
+import { PUBLIC_VIEWER_EMAIL, refusePublicCaller } from "../auth/public-viewer";
 import { IdSchema } from "../schemas/common";
 import { CreateProjectSchema, type ProjectOrderBy, UpdateProjectSchema } from "../schemas/projects";
 import {
@@ -205,12 +205,14 @@ export async function listProjectsAcrossWorkspaces(
       FROM projects p
       JOIN workspaces w         ON w.id  = p.workspace_id
       JOIN workspace_members wm ON wm.workspace_id = p.workspace_id AND wm.user_id = ?1
+      JOIN users u              ON u.id = wm.user_id
       LEFT JOIN issues i        ON i.project_id = p.id
                                AND COALESCE(NULLIF(i.status_category, ''), i.status) NOT IN ('done','cancelled')
       LEFT JOIN task_statuses ts ON ts.id = i.status_id AND ts.workspace_id = p.workspace_id
       -- PROJ-311: in each workspace the user sees all projects if owner/admin there,
       -- otherwise only projects granted to their groups or directly to the user (indexed EXISTS).
-      WHERE (wm.role IN ('owner','admin')
+      -- PROJ-1217: the anonymous viewer only ever sees granted projects, whatever its row says.
+      WHERE ((wm.role IN ('owner','admin') AND u.email <> ?2)
          OR EXISTS (
               SELECT 1 FROM user_group_members ugm
               JOIN group_project_grants gpg ON gpg.group_id = ugm.group_id
@@ -219,8 +221,8 @@ export async function listProjectsAcrossWorkspaces(
               SELECT 1 FROM project_access_grants pag
               WHERE pag.user_id = ?1 AND pag.project_id = p.id))
         ${includeArchived ? "" : "AND p.archived_at IS NULL"}
-        ${workspaceId ? "AND p.workspace_id = ?2" : ""}
-        ${idleDays === undefined ? "" : `AND w.credential_lapse_days >= ?${workspaceId ? 3 : 2}`}
+        ${workspaceId ? "AND p.workspace_id = ?3" : ""}
+        ${idleDays === undefined ? "" : `AND w.credential_lapse_days >= ?${workspaceId ? 4 : 3}`}
       GROUP BY p.id, p.name, p.key, p.slug, p.description, p.color, p.archived_at, p.created_at, p.updated_at,
                w.id, w.name, w.slug
       ORDER BY ${
@@ -231,6 +233,7 @@ export async function listProjectsAcrossWorkspaces(
 		)
 		.bind(
 			userId,
+			PUBLIC_VIEWER_EMAIL,
 			...(workspaceId ? [workspaceId] : []),
 			...(idleDays === undefined ? [] : [idleDays])
 		)

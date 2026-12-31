@@ -1,3 +1,4 @@
+import { PUBLIC_VIEWER_EMAIL } from "../auth/public-viewer";
 import { parseScopes } from "../auth/scopes";
 import { CreateUserTokenSchema, ListAllUserTokensSchema } from "../schemas/user-tokens";
 import { type Actor, tokenActivityStatement } from "./activity";
@@ -31,12 +32,14 @@ async function hashToken(token: string): Promise<string> {
 export async function getUserWorkspaces(ctx: UserCtx, onlyWorkspaceId?: string) {
 	const { results } = await ctx.db
 		.prepare(
-			`SELECT w.id, w.name, w.slug, wm.role
+			`SELECT w.id, w.name, w.slug,
+            CASE WHEN u.email = ?3 THEN 'viewer' ELSE wm.role END AS role
      FROM workspaces w
      JOIN workspace_members wm ON wm.workspace_id = w.id
+     JOIN users u ON u.id = wm.user_id
      WHERE wm.user_id = ?1 AND (?2 IS NULL OR w.id = ?2)`
 		)
-		.bind(ctx.userId, onlyWorkspaceId ?? null)
+		.bind(ctx.userId, onlyWorkspaceId ?? null, PUBLIC_VIEWER_EMAIL)
 		.all();
 	return results;
 }
