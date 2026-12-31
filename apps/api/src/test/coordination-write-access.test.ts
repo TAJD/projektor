@@ -100,7 +100,8 @@ describe.each(["REST", "MCP"] as const)("PROJ-1211: coordination writes over %s"
 			.bind(ws.workspace.id)
 			.first();
 
-	const writes = (): Array<[string, Args]> => [
+	// Writes made in the caller's own name.
+	const plain = (): Array<[string, Args]> => [
 		["post_message", { scope: `issue:${issueId}`, body: "hi" }],
 		["post_message", { scope: "project", projectId, body: "hi" }],
 		["post_message", { body: "hi" }],
@@ -109,8 +110,6 @@ describe.each(["REST", "MCP"] as const)("PROJ-1211: coordination writes over %s"
 		["start_work", { name: "x", issue: startIssueId }],
 		["claim_files", { issueId, paths: ["src/new.ts"] }],
 		["claim_files", { issueId: freeIssueId, paths: [PATH], force: true }],
-		...asSession(),
-		...control(),
 	];
 
 	// Writes made in the session's name.
@@ -136,6 +135,8 @@ describe.each(["REST", "MCP"] as const)("PROJ-1211: coordination writes over %s"
 		["release_files", { issueId }],
 		["release_files", { agentId: sessionId }],
 	];
+
+	const writes = { plain, asSession, control };
 
 	beforeEach(async () => {
 		ws = await seedWorkspaceRoles();
@@ -166,14 +167,17 @@ describe.each(["REST", "MCP"] as const)("PROJ-1211: coordination writes over %s"
 		sessionId = started.value.sessionId as string;
 	});
 
-	it("a viewer is refused on every write and changes nothing", async () => {
-		const before = await state();
-		for (const [op, args] of writes()) {
-			const { status } = await call(ws.viewer.token, op, args);
-			expect(status, `${op} ${JSON.stringify(args)}`).toBe("forbidden");
+	it.each(["plain", "asSession", "control"] as const)(
+		"a viewer is refused on every %s write and changes nothing",
+		async (group) => {
+			const before = await state();
+			for (const [op, args] of writes[group]()) {
+				const { status } = await call(ws.viewer.token, op, args);
+				expect(status, `${op} ${JSON.stringify(args)}`).toBe("forbidden");
+			}
+			expect(await state()).toEqual(before);
 		}
-		expect(await state()).toEqual(before);
-	});
+	);
 
 	it("edit access is required even for a session the viewer registered themself", async () => {
 		await env.DB.prepare("UPDATE agent_sessions SET user_id = ? WHERE id = ?")
@@ -185,12 +189,19 @@ describe.each(["REST", "MCP"] as const)("PROJ-1211: coordination writes over %s"
 		}
 	});
 
-	it("a member with edit access succeeds on every write", async () => {
-		const ok = async (op: string, args: Args) => {
-			const r = await call(ws.member.token, op, args);
-			expect(r.status, `${op} ${JSON.stringify(args)} ${JSON.stringify(r.value)}`).toBe("ok");
-		};
-		for (const [op, args] of writes().slice(0, -control().length)) await ok(op, args);
+	const ok = async (op: string, args: Args) => {
+		const r = await call(ws.member.token, op, args);
+		expect(r.status, `${op} ${JSON.stringify(args)} ${JSON.stringify(r.value)}`).toBe("ok");
+	};
+
+	it.each(["plain", "asSession"] as const)(
+		"a member with edit access succeeds on every %s write",
+		async (group) => {
+			for (const [op, args] of writes[group]()) await ok(op, args);
+		}
+	);
+
+	it("a member with edit access can control their session", async () => {
 		await ok("heartbeat_agent", { id: sessionId });
 		await ok("release_issue", { issueId });
 		await ok("release_files", { paths: [PATH] });
@@ -198,16 +209,19 @@ describe.each(["REST", "MCP"] as const)("PROJ-1211: coordination writes over %s"
 		await ok("finish_work", { sessionId, issue: issueId });
 	});
 
-	it("another member cannot act as, heartbeat, end or release the session and what it holds", async () => {
-		const before = await state();
-		for (const [op, args] of [...asSession(), ...control()]) {
-			// By issueId alone, release_files only ever takes the caller's own claims.
-			const ownOnly = op === "release_files" && "issueId" in args;
-			const { status } = await call(other, op, args);
-			expect(status, `${op} ${JSON.stringify(args)}`).toBe(ownOnly ? "ok" : "forbidden");
+	it.each(["asSession", "control"] as const)(
+		"another member is refused %s writes on the session and what it holds",
+		async (group) => {
+			const before = await state();
+			for (const [op, args] of writes[group]()) {
+				// By issueId alone, release_files only ever takes the caller's own claims.
+				const ownOnly = op === "release_files" && "issueId" in args;
+				const { status } = await call(other, op, args);
+				expect(status, `${op} ${JSON.stringify(args)}`).toBe(ownOnly ? "ok" : "forbidden");
+			}
+			expect(await state()).toEqual(before);
 		}
-		expect(await state()).toEqual(before);
-	});
+	);
 
 	it.each([
 		["heartbeat_agent", () => ({ id: sessionId })],

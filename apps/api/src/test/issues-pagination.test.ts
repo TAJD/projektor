@@ -9,25 +9,25 @@ describe("PROJ-857: issue list cursor", () => {
 		const f = await seedIssueFixture();
 		// The fixture issue plus 34 more, all stamped with the same created_at.
 		const createdAt = Math.floor(Date.now() / 1000);
-		for (let n = 2; n <= 35; n++) {
-			const [rank] = await topRanks(f.workspaceId);
-			await env.DB.prepare(
-				`INSERT INTO issues (id, workspace_id, project_id, number, title, status, priority, created_by_id, created_at, updated_at, rank)
+		const ranks = await topRanks(f.workspaceId, 34);
+		await env.DB.batch(
+			ranks.map((rank, i) =>
+				env.DB.prepare(
+					`INSERT INTO issues (id, workspace_id, project_id, number, title, status, priority, created_by_id, created_at, updated_at, rank)
 				 VALUES (?, ?, ?, ?, ?, 'todo', 'none', ?, ?, ?, ?)`
-			)
-				.bind(
+				).bind(
 					crypto.randomUUID(),
 					f.workspaceId,
 					f.projectId,
-					n,
-					`same-second ${n}`,
+					i + 2,
+					`same-second ${i + 2}`,
 					f.userId,
 					createdAt,
 					createdAt,
 					rank
 				)
-				.run();
-		}
+			)
+		);
 		await env.DB.prepare("UPDATE issues SET created_at = ? WHERE workspace_id = ?")
 			.bind(createdAt, f.workspaceId)
 			.run();

@@ -1,8 +1,8 @@
 // PROJ-1208: Cloudflare Access does not cover /api or /mcp, so authMiddleware is their only gate.
 
-import { createExecutionContext, env, SELF } from "cloudflare:test";
+import { createExecutionContext, env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { app } from "../index";
+import worker, { app } from "../index";
 import { authMiddleware } from "../middleware/auth";
 import { coreMCPTools } from "../routes/mcp";
 
@@ -39,8 +39,9 @@ function fill(path: string, value: string): string {
 }
 
 // No rate limiter binding, so a request per route or tool reaches auth instead of a 429.
+const unlimited = { ...env, RATE_LIMITER: undefined };
+
 function anonymous(path: string, init: RequestInit) {
-	const unlimited = { ...env, RATE_LIMITER: undefined };
 	return app.request(path, init, unlimited, createExecutionContext());
 }
 
@@ -108,7 +109,8 @@ describe("every route requires authentication unless listed as public", () => {
 		["POST", "/api/agents"],
 		["POST", "/mcp/x%0Ax"],
 	])("answers %s %s without credentials with 401", async (method, path) => {
-		const res = await SELF.fetch(`http://localhost${path}`, { method });
+		const request = new Request(`http://localhost${path}`, { method });
+		const res = await worker.fetch(request, unlimited, createExecutionContext());
 		expect(res.status).toBe(401);
 	});
 });

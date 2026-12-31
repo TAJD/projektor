@@ -2067,9 +2067,12 @@ describe("get_prioritized_issues MCP tool", () => {
 		// are ~100 open issues; this guards the inChunks split and that results merge across
 		// chunk boundaries. (SQLite's cap is higher, so this asserts correctness, not the cap.)
 		const COUNT = 105;
-		for (let i = 0; i < COUNT; i++) {
-			await seedIssue(workspaceId, projectId, userId, { title: `Open ${i}`, priority: "medium" });
-		}
+		await seedIssues(
+			workspaceId,
+			projectId,
+			userId,
+			Array.from({ length: COUNT }, (_, i) => ({ title: `Open ${i}`, createdAt: 1000 + i }))
+		);
 
 		const body = await callPrioritized({ limit: 100, includeNotReady: true });
 		expect(body.error).toBeUndefined();

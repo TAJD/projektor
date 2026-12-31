@@ -182,104 +182,121 @@ describe("direct project access grants", () => {
 		outsider = await addPerson("member");
 	});
 
-	it("lets the creator list, grant, change and revoke collaborators on their project", async () => {
-		await delegateCreation();
-		const project = await createProject("Granted", "GNT1");
-		const issue = await seedIssue(workspaceId, project.id, roles.owner.user.id);
-		const unrelated = await seedProject(workspaceId, "UNREL");
+	describe("collaborators on a creator's project", () => {
+		let project: { id: string };
+		let issue: { id: string };
 
-		const initial = await listAccess(project.id, memberHeaders);
-		expect(initial.res.status).toBe(200);
-		expect(initial.body.grants).toEqual([
-			expect.objectContaining({
-				userId: roles.member.user.id,
-				role: "admin",
-				email: roles.member.user.email,
-			}),
-		]);
-
-		expect((await grant(project.id, pat.id, "member")).status).toBe(200);
-		const afterGrant = await listAccess(project.id, memberHeaders);
-		expect(afterGrant.body.grants).toEqual(
-			expect.arrayContaining([
-				expect.objectContaining({ userId: pat.id, role: "member", email: pat.email }),
-				expect.objectContaining({ userId: roles.member.user.id, role: "admin" }),
-			])
-		);
-		expect(await listKeys(pat.headers)).toEqual(["GNT1"]);
-		expect((await rest("GET", `/api/projects/${unrelated.id}`, pat.headers)).status).toBe(404);
-		expect((await rest("GET", `/api/projects/${project.id}`, pat.headers)).status).toBe(200);
-		expect((await writableRoles(pat.headers)).get("GNT1")).toBe("member");
-		const workspaceProjects = await rest("GET", `/api/workspaces/${slug}/projects`, pat.headers);
-		expect(workspaceProjects.status).toBe(200);
-		expect(
-			((await workspaceProjects.json()) as Array<{ key: string }>).map((row) => row.key)
-		).toContain("GNT1");
-
-		// The hand-written visibility fragment used by search honours direct grants too.
-		const createdIssue = await rest("POST", "/api/issues", pat.headers, {
-			projectId: project.id,
-			title: "Direct Grant Searchable",
+		beforeEach(async () => {
+			await delegateCreation();
+			project = await createProject("Granted", "GNT1");
+			issue = await seedIssue(workspaceId, project.id, roles.owner.user.id);
 		});
-		expect(createdIssue.status).toBe(201);
-		const search = async (headers: Record<string, string>) => {
-			const res = await rest(
-				"GET",
-				`/api/issues/search?q=${encodeURIComponent("Direct Grant Searchable")}`,
-				headers
+
+		it("lists the creator as admin, then the people they add", async () => {
+			const initial = await listAccess(project.id, memberHeaders);
+			expect(initial.res.status).toBe(200);
+			expect(initial.body.grants).toEqual([
+				expect.objectContaining({
+					userId: roles.member.user.id,
+					role: "admin",
+					email: roles.member.user.email,
+				}),
+			]);
+
+			expect((await grant(project.id, pat.id, "member")).status).toBe(200);
+			const afterGrant = await listAccess(project.id, memberHeaders);
+			expect(afterGrant.body.grants).toEqual(
+				expect.arrayContaining([
+					expect.objectContaining({ userId: pat.id, role: "member", email: pat.email }),
+					expect.objectContaining({ userId: roles.member.user.id, role: "admin" }),
+				])
 			);
-			expect(res.status).toBe(200);
-			return (await res.json()) as Array<{ title: string }>;
-		};
-		expect((await search(pat.headers)).some((hit) => hit.title === "Direct Grant Searchable")).toBe(
-			true
-		);
-		expect(
-			(await search(outsider.headers)).some((hit) => hit.title === "Direct Grant Searchable")
-		).toBe(false);
+		});
 
-		// A project member can write inside the project but cannot change settings.
-		expect(
-			(
-				await rest("PATCH", `/api/issues/${issue.id}`, pat.headers, {
-					title: "Member edited",
-				})
-			).status
-		).toBe(200);
-		expect(
-			(await rest("PATCH", `/api/projects/${project.id}`, pat.headers, { name: "No" })).status
-		).toBe(403);
+		it("a direct member sees that project and no other", async () => {
+			const unrelated = await seedProject(workspaceId, "UNREL");
+			expect((await grant(project.id, pat.id, "member")).status).toBe(200);
+			expect(await listKeys(pat.headers)).toEqual(["GNT1"]);
+			expect((await rest("GET", `/api/projects/${unrelated.id}`, pat.headers)).status).toBe(404);
+			expect((await rest("GET", `/api/projects/${project.id}`, pat.headers)).status).toBe(200);
+			expect((await writableRoles(pat.headers)).get("GNT1")).toBe("member");
+			const workspaceProjects = await rest("GET", `/api/workspaces/${slug}/projects`, pat.headers);
+			expect(workspaceProjects.status).toBe(200);
+			expect(
+				((await workspaceProjects.json()) as Array<{ key: string }>).map((row) => row.key)
+			).toContain("GNT1");
+		});
 
-		// Changing the direct role to viewer makes writes read-only.
-		expect((await grant(project.id, pat.id, "viewer")).status).toBe(200);
-		expect((await writableRoles(pat.headers)).has("GNT1")).toBe(false);
-		expect(
-			(
-				await rest("PATCH", `/api/issues/${issue.id}`, pat.headers, {
-					title: "Viewer edit",
-				})
-			).status
-		).toBe(403);
-		expect((await rest("GET", `/api/issues/${issue.id}`, pat.headers)).status).toBe(200);
+		// Search uses its own hand-written visibility fragment.
+		it("search honours direct grants", async () => {
+			expect((await grant(project.id, pat.id, "member")).status).toBe(200);
+			const createdIssue = await rest("POST", "/api/issues", pat.headers, {
+				projectId: project.id,
+				title: "Direct Grant Searchable",
+			});
+			expect(createdIssue.status).toBe(201);
+			const search = async (headers: Record<string, string>) => {
+				const res = await rest(
+					"GET",
+					`/api/issues/search?q=${encodeURIComponent("Direct Grant Searchable")}`,
+					headers
+				);
+				expect(res.status).toBe(200);
+				return (await res.json()) as Array<{ title: string }>;
+			};
+			expect(
+				(await search(pat.headers)).some((hit) => hit.title === "Direct Grant Searchable")
+			).toBe(true);
+			expect(
+				(await search(outsider.headers)).some((hit) => hit.title === "Direct Grant Searchable")
+			).toBe(false);
+		});
 
-		// Revoking the grant hides the project again.
-		expect(
-			(await rest("DELETE", `/api/projects/${project.id}/access/${pat.id}`, memberHeaders)).status
-		).toBe(200);
-		expect((await rest("GET", `/api/projects/${project.id}`, pat.headers)).status).toBe(404);
-		expect((await rest("GET", `/api/issues/${issue.id}`, pat.headers)).status).toBe(404);
-		expect(await listKeys(pat.headers)).toEqual([]);
-		// Repeating the removal is harmless.
-		expect(
-			(await rest("DELETE", `/api/projects/${project.id}/access/${pat.id}`, memberHeaders)).status
-		).toBe(200);
+		it("a member can write inside the project but not change settings; a viewer only reads", async () => {
+			expect((await grant(project.id, pat.id, "member")).status).toBe(200);
+			expect(
+				(
+					await rest("PATCH", `/api/issues/${issue.id}`, pat.headers, {
+						title: "Member edited",
+					})
+				).status
+			).toBe(200);
+			expect(
+				(await rest("PATCH", `/api/projects/${project.id}`, pat.headers, { name: "No" })).status
+			).toBe(403);
 
-		const groups = await env.DB.prepare(
-			"SELECT COUNT(*) AS n FROM user_groups WHERE workspace_id = ?"
-		)
-			.bind(workspaceId)
-			.first<{ n: number }>();
-		expect(groups?.n).toBe(0);
+			expect((await grant(project.id, pat.id, "viewer")).status).toBe(200);
+			expect((await writableRoles(pat.headers)).has("GNT1")).toBe(false);
+			expect(
+				(
+					await rest("PATCH", `/api/issues/${issue.id}`, pat.headers, {
+						title: "Viewer edit",
+					})
+				).status
+			).toBe(403);
+			expect((await rest("GET", `/api/issues/${issue.id}`, pat.headers)).status).toBe(200);
+		});
+
+		it("revoking the grant hides the project again, and can be repeated", async () => {
+			expect((await grant(project.id, pat.id, "member")).status).toBe(200);
+			expect(
+				(await rest("DELETE", `/api/projects/${project.id}/access/${pat.id}`, memberHeaders)).status
+			).toBe(200);
+			expect((await rest("GET", `/api/projects/${project.id}`, pat.headers)).status).toBe(404);
+			expect((await rest("GET", `/api/issues/${issue.id}`, pat.headers)).status).toBe(404);
+			expect(await listKeys(pat.headers)).toEqual([]);
+			// Repeating the removal is harmless.
+			expect(
+				(await rest("DELETE", `/api/projects/${project.id}/access/${pat.id}`, memberHeaders)).status
+			).toBe(200);
+
+			const groups = await env.DB.prepare(
+				"SELECT COUNT(*) AS n FROM user_groups WHERE workspace_id = ?"
+			)
+				.bind(workspaceId)
+				.first<{ n: number }>();
+			expect(groups?.n).toBe(0);
+		});
 	});
 
 	it("manages direct grants through MCP and accepts a project key", async () => {
@@ -357,7 +374,7 @@ describe("direct project access grants", () => {
 		expect(await listKeys(authHeaders(pubToken, slug))).toContain("PUBX");
 	});
 
-	it("restricts access management to workspace owner/admin and project admins", async () => {
+	it("refuses access management to project members, project viewers and everyone without access", async () => {
 		await delegateCreation();
 		const project = await createProject("Matrix", "MATX");
 		const viewerUser = await addPerson("member");
@@ -382,8 +399,13 @@ describe("direct project access grants", () => {
 				(await rest("DELETE", `/api/projects/${project.id}/access/${pat.id}`, headers)).status
 			).toBe(404);
 		}
+	});
 
-		// Workspace admin and owner can manage direct grants regardless of who created the project.
+	it("lets a workspace admin and owner manage direct grants on a project someone else created", async () => {
+		await delegateCreation();
+		const project = await createProject("Matrix", "MATX");
+		const viewerUser = await addPerson("member");
+		const noAccess = await addPerson("member");
 		expect((await rest("GET", `/api/projects/${project.id}/access`, admin.headers)).status).toBe(
 			200
 		);
@@ -462,58 +484,72 @@ describe("direct project access grants", () => {
 		expect(crossRead.status).toBe(404);
 	});
 
-	it("uses the strongest of group grants and direct grants for the effective project role", async () => {
-		await delegateCreation();
-		const project = await createProject("Combined", "CMBD");
-		const issue = await seedIssue(workspaceId, project.id, roles.owner.user.id);
-		const unrelated = await seedProject(workspaceId, "NONE");
-		const groupId = await createGroupWithGrant("Readers", [pat.id], project.id, "viewer");
+	describe("someone with a group viewer grant", () => {
+		let project: { id: string };
+		let issue: { id: string };
+		let groupId: string;
 
-		// Group viewer: read only.
-		expect((await rest("GET", `/api/projects/${project.id}`, pat.headers)).status).toBe(200);
-		expect(
-			(await rest("PATCH", `/api/issues/${issue.id}`, pat.headers, { title: "No" })).status
-		).toBe(403);
-		expect((await rest("GET", `/api/projects/${unrelated.id}`, pat.headers)).status).toBe(404);
+		beforeEach(async () => {
+			await delegateCreation();
+			project = await createProject("Combined", "CMBD");
+			issue = await seedIssue(workspaceId, project.id, roles.owner.user.id);
+			groupId = await createGroupWithGrant("Readers", [pat.id], project.id, "viewer");
+		});
 
-		// Direct member strengthens the effective role despite the viewer group grant.
-		expect((await grant(project.id, pat.id, "member")).status).toBe(200);
-		expect(
-			(await rest("PATCH", `/api/issues/${issue.id}`, pat.headers, { title: "Yes" })).status
-		).toBe(200);
-		expect(
-			(await rest("PATCH", `/api/projects/${project.id}`, pat.headers, { name: "No" })).status
-		).toBe(403);
+		it("gets the stronger role of a direct grant", async () => {
+			const unrelated = await seedProject(workspaceId, "NONE");
+			// Group viewer: read only.
+			expect((await rest("GET", `/api/projects/${project.id}`, pat.headers)).status).toBe(200);
+			expect(
+				(await rest("PATCH", `/api/issues/${issue.id}`, pat.headers, { title: "No" })).status
+			).toBe(403);
+			expect((await rest("GET", `/api/projects/${unrelated.id}`, pat.headers)).status).toBe(404);
 
-		// Direct admin makes the user a project admin even though the group is viewer.
-		expect((await grant(project.id, pat.id, "admin")).status).toBe(200);
-		expect(
-			(await rest("PATCH", `/api/projects/${project.id}`, pat.headers, { name: "Pat Admin" }))
-				.status
-		).toBe(200);
-		expect((await rest("GET", `/api/projects/${project.id}/access`, pat.headers)).status).toBe(200);
+			// Direct member strengthens the effective role despite the viewer group grant.
+			expect((await grant(project.id, pat.id, "member")).status).toBe(200);
+			expect(
+				(await rest("PATCH", `/api/issues/${issue.id}`, pat.headers, { title: "Yes" })).status
+			).toBe(200);
+			expect(
+				(await rest("PATCH", `/api/projects/${project.id}`, pat.headers, { name: "No" })).status
+			).toBe(403);
 
-		// Removing the direct grant leaves the group's viewer role in effect.
-		expect(
-			(await rest("DELETE", `/api/projects/${project.id}/access/${pat.id}`, memberHeaders)).status
-		).toBe(200);
-		expect((await rest("GET", `/api/projects/${project.id}`, pat.headers)).status).toBe(200);
-		expect(
-			(await rest("PATCH", `/api/issues/${issue.id}`, pat.headers, { title: "No again" })).status
-		).toBe(403);
-		expect((await rest("GET", `/api/projects/${project.id}/access`, pat.headers)).status).toBe(403);
+			// Direct admin makes the user a project admin even though the group is viewer.
+			expect((await grant(project.id, pat.id, "admin")).status).toBe(200);
+			expect(
+				(await rest("PATCH", `/api/projects/${project.id}`, pat.headers, { name: "Pat Admin" }))
+					.status
+			).toBe(200);
+			expect((await rest("GET", `/api/projects/${project.id}/access`, pat.headers)).status).toBe(
+				200
+			);
+		});
 
-		// Losing the group grant as well removes access entirely.
-		expect(
-			(
-				await rest(
-					"DELETE",
-					`/api/workspaces/${slug}/groups/${groupId}/grants/${project.id}`,
-					ownerHeaders
-				)
-			).status
-		).toBe(200);
-		expect((await rest("GET", `/api/projects/${project.id}`, pat.headers)).status).toBe(404);
+		it("keeps the group's role when the direct grant goes, and nothing once both are gone", async () => {
+			expect((await grant(project.id, pat.id, "admin")).status).toBe(200);
+			expect(
+				(await rest("DELETE", `/api/projects/${project.id}/access/${pat.id}`, memberHeaders)).status
+			).toBe(200);
+			expect((await rest("GET", `/api/projects/${project.id}`, pat.headers)).status).toBe(200);
+			expect(
+				(await rest("PATCH", `/api/issues/${issue.id}`, pat.headers, { title: "No again" })).status
+			).toBe(403);
+			expect((await rest("GET", `/api/projects/${project.id}/access`, pat.headers)).status).toBe(
+				403
+			);
+
+			// Losing the group grant as well removes access entirely.
+			expect(
+				(
+					await rest(
+						"DELETE",
+						`/api/workspaces/${slug}/groups/${groupId}/grants/${project.id}`,
+						ownerHeaders
+					)
+				).status
+			).toBe(200);
+			expect((await rest("GET", `/api/projects/${project.id}`, pat.headers)).status).toBe(404);
+		});
 	});
 
 	it("clears direct grants when a member is removed and does not restore them on re-invite", async () => {

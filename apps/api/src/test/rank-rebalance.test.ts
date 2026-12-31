@@ -10,7 +10,7 @@ import {
 	runRankRebalance,
 } from "../services/rank-rebalance";
 import type { ServiceCtx } from "../services/types";
-import { seedIssue, seedProjectFixture } from "./helpers";
+import { seedIssues, seedProjectFixture } from "./helpers";
 import { insertWithoutRank } from "./rank-helpers";
 
 type Fixture = Awaited<ReturnType<typeof seedProjectFixture>>;
@@ -56,14 +56,18 @@ function longRank(bucket: number, n: number, length: number): string {
 
 /** n issues ranked in the given order with the given ranks (ascending). */
 async function seedWithRanks(f: Fixture, rankList: string[]): Promise<string[]> {
-	const ids: string[] = [];
-	for (const _ of rankList) ids.push((await seedIssue(f.workspaceId, f.projectId, f.userId)).id);
-	for (const id of ids)
-		await env.DB.prepare("UPDATE issues SET rank = ? WHERE id = ?")
-			.bind(`1|${id.replace(/-/g, "")}`, id)
-			.run();
-	for (const [i, id] of ids.entries())
-		await env.DB.prepare("UPDATE issues SET rank = ? WHERE id = ?").bind(rankList[i], id).run();
+	const createdAt = Math.floor(Date.now() / 1000);
+	const ids = await seedIssues(
+		f.workspaceId,
+		f.projectId,
+		f.userId,
+		rankList.map(() => ({ title: "Seeded issue", createdAt }))
+	);
+	const setRank = env.DB.prepare("UPDATE issues SET rank = ? WHERE id = ?");
+	await env.DB.batch([
+		...ids.map((id) => setRank.bind(`1|${id.replace(/-/g, "")}`, id)),
+		...ids.map((id, i) => setRank.bind(rankList[i], id)),
+	]);
 	return ids;
 }
 

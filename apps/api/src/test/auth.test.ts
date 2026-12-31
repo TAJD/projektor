@@ -8,8 +8,9 @@
  *  4. MCP error contract — serviceErr → JSON-RPC error codes, malformed bodies, unknown workspace
  */
 
-import { env, SELF } from "cloudflare:test";
+import { createExecutionContext, env, SELF, waitOnExecutionContext } from "cloudflare:test";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { app } from "../index";
 import { resetAuthCachesForTests, verifyJwtPayload } from "../middleware/auth";
 import {
 	authHeaders,
@@ -735,9 +736,15 @@ describe("PROJ-360: api_tokens.last_used_at write throttling", () => {
 			.bind(staleTimestamp, hash)
 			.run();
 
-		const res = await SELF.fetch("http://localhost/auth/me", {
-			headers: { Authorization: `Bearer ${fixture.token}` },
-		});
+		const ctx = createExecutionContext();
+		const res = await app.fetch(
+			new Request("http://localhost/auth/me", {
+				headers: { Authorization: `Bearer ${fixture.token}` },
+			}),
+			env,
+			ctx
+		);
+		await waitOnExecutionContext(ctx);
 		expect(res.status).toBe(200);
 
 		const row = await env.DB.prepare("SELECT last_used_at FROM api_tokens WHERE token_hash = ?")
