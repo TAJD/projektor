@@ -11,7 +11,7 @@ against an older release may rely on fields or errors that have since changed. T
 lists those changes, newest first. The REST API (`/api/*`) is not covered here: its rows
 keep the full shape.
 
-## Unreleased
+## v0.19.3
 
 - **Deployment administrators no longer own every workspace** (PROJ-1276). Their tokens and
   connected apps reach the workspaces they belong to, as before, but they aren't added to new
