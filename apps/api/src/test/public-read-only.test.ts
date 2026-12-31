@@ -208,6 +208,18 @@ describe.each(["viewer", "owner"] as const)("anonymous visitor whose row says %s
 		);
 	});
 
+	it("lists only published projects across workspaces, and reports the viewer role", async () => {
+		await seedProject(workspaceId, "HID");
+
+		const projects = (await (await anon("/api/projects")).json()) as Array<{ key: string }>;
+		expect(projects.map((p) => p.key)).toEqual(["PUB"]);
+
+		const me = (await (await anon("/auth/me")).json()) as {
+			workspaces: Array<{ slug: string; role: string }>;
+		};
+		expect(me.workspaces.find((w) => w.slug === slug)?.role).toBe("viewer");
+	});
+
 	it("can open a project page, whose view ping stays a no-op", async () => {
 		expect((await anon(`/api/projects/${projectId}/view`, { method: "POST" })).status).toBe(204);
 		const views = await env.DB.prepare("SELECT COUNT(*) AS n FROM project_views WHERE user_id = ?")
