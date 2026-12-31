@@ -90,6 +90,12 @@ function measureContentWidth(el: HTMLElement): number {
 	return Math.max(el.clientWidth - paddingX, 0);
 }
 
+// A tab in the More menu keeps its last width. Read as 0 it would seem to fit, and drawing
+// every tab again overflows a phone's screen, which moves a scrolled page.
+function measureTabs(tabs: Array<HTMLElement | null>, last: number[] | null): number[] {
+	return tabs.map((el, i) => el?.offsetWidth ?? last?.[i] ?? 0);
+}
+
 export default function ProjectNav({ workspaceSlug, pageLabel, pageLabelKey }: Props) {
 	const currentLocale = locale.value;
 	const [activePath, setActivePath] = useState("");
@@ -210,11 +216,7 @@ export default function ProjectNav({ workspaceSlug, pageLabel, pageLabelKey }: P
 	useLayoutEffect(() => {
 		if (!navKey) return;
 		if (tabRefs.current.length !== TABS.length) return;
-		// Only measure while every tab is rendered (none collapsed into the "More" menu yet) -
-		// collapsed tabs' refs go null, which would otherwise read as 0-width and make
-		// computeVisibleCount think everything fits again, re-expanding and re-collapsing forever.
-		if (tabRefs.current.some((el) => el == null)) return;
-		const widths = tabRefs.current.map((el) => el?.offsetWidth ?? 0);
+		const widths = measureTabs(tabRefs.current, tabWidths);
 		if (widths.every((w) => w === 0)) return;
 		if (tabWidths && widths.every((w, i) => w === tabWidths[i])) return;
 		setTabWidths(widths);
@@ -224,7 +226,7 @@ export default function ProjectNav({ workspaceSlug, pageLabel, pageLabelKey }: P
 		if (!navKey || typeof document === "undefined" || !document.fonts?.ready) return;
 		document.fonts.ready.then(() => {
 			if (tabRefs.current.length !== TABS.length) return;
-			setTabWidths(tabRefs.current.map((el) => el?.offsetWidth ?? 0));
+			setTabWidths((last) => measureTabs(tabRefs.current, last));
 		});
 	}, [navKey]);
 
