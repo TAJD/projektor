@@ -1,5 +1,5 @@
 import { drizzle, schema } from "@projektor/db";
-import { and, asc, count, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, asc, count, eq, inArray, isNull, or, type SQL, sql } from "drizzle-orm";
 import { IdSchema } from "../schemas/common";
 import { CreateCustomFieldDefSchema, UpdateCustomFieldDefSchema } from "../schemas/custom-fields";
 import { visibleProjectFilter, visibleProjectPredicate } from "./access";
@@ -449,13 +449,14 @@ function checkCustomFieldValues(
 	return { writes, clears };
 }
 
-export async function validateCustomFields(
+// An issue or sprint sees its own project's fields and the workspace-wide ones; the project's wins.
+async function validateFieldsFor(
 	db: D1Database,
 	workspaceId: string,
+	projectId: string | SQL,
+	appliesTo: AppliesTo,
 	customFields: Record<string, unknown>
 ): Promise<CustomFieldChanges> {
-	if (Object.keys(customFields).length === 0) return { writes: [], clears: [] };
-
 	const orm = drizzle(db, { schema });
 	const defs = await orm
 		.select()
@@ -463,28 +464,7 @@ export async function validateCustomFields(
 		.where(
 			and(
 				eq(schema.customFieldDefinitions.workspaceId, workspaceId),
-				eq(schema.customFieldDefinitions.appliesTo, "issue")
-			)
-		);
-
-	return checkCustomFieldValues(new Map(defs.map((d) => [d.key, d])), customFields);
-}
-
-// A sprint sees its own project's fields and the workspace-wide ones; the project's wins.
-export async function validateSprintFields(
-	db: D1Database,
-	workspaceId: string,
-	projectId: string,
-	customFields: Record<string, unknown>
-) {
-	const orm = drizzle(db, { schema });
-	const defs = await orm
-		.select()
-		.from(schema.customFieldDefinitions)
-		.where(
-			and(
-				eq(schema.customFieldDefinitions.workspaceId, workspaceId),
-				eq(schema.customFieldDefinitions.appliesTo, "sprint"),
+				eq(schema.customFieldDefinitions.appliesTo, appliesTo),
 				or(
 					isNull(schema.customFieldDefinitions.projectId),
 					eq(schema.customFieldDefinitions.projectId, projectId)
@@ -494,6 +474,30 @@ export async function validateSprintFields(
 	defs.sort((a, b) => Number(a.projectId !== null) - Number(b.projectId !== null));
 
 	return checkCustomFieldValues(new Map(defs.map((d) => [d.key, d])), customFields);
+}
+
+// An update passes the issue, not its project, so this can run alongside the issue read.
+export async function validateCustomFields(
+	db: D1Database,
+	workspaceId: string,
+	target: { projectId: string } | { issueId: string },
+	customFields: Record<string, unknown>
+): Promise<CustomFieldChanges> {
+	if (Object.keys(customFields).length === 0) return { writes: [], clears: [] };
+	const projectId =
+		"projectId" in target
+			? target.projectId
+			: sql`(SELECT project_id FROM issues WHERE id = ${target.issueId} AND workspace_id = ${workspaceId})`;
+	return validateFieldsFor(db, workspaceId, projectId, "issue", customFields);
+}
+
+export async function validateSprintFields(
+	db: D1Database,
+	workspaceId: string,
+	projectId: string,
+	customFields: Record<string, unknown>
+) {
+	return validateFieldsFor(db, workspaceId, projectId, "sprint", customFields);
 }
 
 // json_each keeps the bound-parameter count fixed however many fields are written.
@@ -602,19 +606,33 @@ export function buildCustomFieldUpsertStatements(
 	return statements;
 }
 
+// Removes the issue's values for every key in the update, except on the fields about to be
+// written. By key, not field: before PROJ-1291 a value could land on another project's field,
+// and a project can define a key after an issue used the workspace's.
 export function buildCustomFieldClearStatements(
 	db: D1Database,
+	workspaceId: string,
 	issueId: string,
-	clears: readonly string[]
+	keys: readonly string[],
+	writes: CustomFieldChanges["writes"]
 ): D1PreparedStatement[] {
-	if (clears.length === 0) return [];
+	if (keys.length === 0) return [];
 	return [
 		db
 			.prepare(
 				`DELETE FROM custom_field_values
-				 WHERE issue_id = ? AND field_id IN (SELECT value FROM json_each(?))`
+				 WHERE issue_id = ?1
+				   AND field_id IN (SELECT id FROM custom_field_definitions
+				     WHERE workspace_id = ?2 AND applies_to = 'issue'
+				       AND key IN (SELECT value FROM json_each(?3)))
+				   AND field_id NOT IN (SELECT value FROM json_each(?4))`
 			)
-			.bind(issueId, JSON.stringify(clears)),
+			.bind(
+				issueId,
+				workspaceId,
+				JSON.stringify(keys),
+				JSON.stringify(writes.map((w) => w.fieldId))
+			),
 	];
 }
 

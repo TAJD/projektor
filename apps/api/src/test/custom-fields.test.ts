@@ -738,3 +738,97 @@ describe("PROJ-837: custom field definitions respect project access", () => {
 		expect(scopedKeys).toEqual(["ws_field"]);
 	});
 });
+
+describe("Issue writes use the project's own field (PROJ-1291)", () => {
+	const fixture = async () => {
+		const f = await seedProjectFixture({ role: "owner" });
+		const other = await seedProject(f.workspaceId, "OTHER");
+		const headers = authHeaders(f.token, f.slug);
+		const create = (projectId: string, customFields: Record<string, unknown>) =>
+			SELF.fetch("http://localhost/api/issues", {
+				method: "POST",
+				headers,
+				body: JSON.stringify({ projectId, title: "t", customFields }),
+			});
+		const update = (id: string, customFields: Record<string, unknown>) =>
+			SELF.fetch(`http://localhost/api/issues/${id}`, {
+				method: "PATCH",
+				headers,
+				body: JSON.stringify({ customFields }),
+			});
+		const stored = async (id: string) =>
+			(
+				await env.DB.prepare(
+					"SELECT field_id, value FROM custom_field_values WHERE issue_id = ? ORDER BY value"
+				)
+					.bind(id)
+					.all<{ field_id: string; value: string }>()
+			).results.map((r) => [r.field_id, r.value]);
+		return { ...f, otherId: other.id, create, update, stored };
+	};
+
+	it("stores the value on the issue's project field, else the workspace one", async () => {
+		const f = await fixture();
+		const def = (projectId: string | null, key: string) =>
+			seedCustomFieldDef(f.workspaceId, { key, projectId });
+		const mine = await def(f.projectId, "team");
+		const shared = await def(null, "team");
+		await def(f.otherId, "team");
+		const sharedArea = await def(null, "area");
+		await def(f.otherId, "area");
+
+		const res = await f.create(f.projectId, { team: "a", area: "b" });
+		expect(res.status).toBe(201);
+		const { id } = (await res.json()) as { id: string };
+		expect(await f.stored(id)).toEqual([
+			[mine.id, "a"],
+			[sharedArea.id, "b"],
+		]);
+
+		expect((await f.update(id, { team: "c", area: "d" })).status).toBe(200);
+		expect(await f.stored(id)).toEqual([
+			[mine.id, "c"],
+			[sharedArea.id, "d"],
+		]);
+		expect(shared.id).not.toBe(mine.id);
+	});
+
+	it("treats a key only another project defines as unknown", async () => {
+		const f = await fixture();
+		await seedCustomFieldDef(f.workspaceId, { key: "theirs", projectId: f.otherId });
+		const issue = await seedIssue(f.workspaceId, f.projectId, f.userId);
+		for (const res of [
+			await f.create(f.projectId, { theirs: "x" }),
+			await f.update(issue.id, { theirs: "x" }),
+		]) {
+			expect(res.status).toBe(400);
+			expect(await res.text()).toContain("Unknown custom field key: theirs");
+		}
+		expect(await f.stored(issue.id)).toEqual([]);
+	});
+
+	it("replaces or clears a value already stored on another field with the same key", async () => {
+		const f = await fixture();
+		const theirs = await seedCustomFieldDef(f.workspaceId, { key: "team", projectId: f.otherId });
+		const shared = await seedCustomFieldDef(f.workspaceId, { key: "team" });
+		const mine = await seedCustomFieldDef(f.workspaceId, { key: "team", projectId: f.projectId });
+		const kept = await seedCustomFieldDef(f.workspaceId, { key: "area", projectId: f.otherId });
+		const issue = await seedIssue(f.workspaceId, f.projectId, f.userId);
+		const misplace = async () => {
+			await seedCustomFieldValue(issue.id, theirs.id, "old");
+			await seedCustomFieldValue(issue.id, shared.id, "older");
+		};
+		await seedCustomFieldValue(issue.id, kept.id, "z");
+		await misplace();
+
+		expect((await f.update(issue.id, { team: "new" })).status).toBe(200);
+		expect(await f.stored(issue.id)).toEqual([
+			[mine.id, "new"],
+			[kept.id, "z"],
+		]);
+
+		await misplace();
+		expect((await f.update(issue.id, { team: null })).status).toBe(200);
+		expect(await f.stored(issue.id)).toEqual([[kept.id, "z"]]);
+	});
+});
