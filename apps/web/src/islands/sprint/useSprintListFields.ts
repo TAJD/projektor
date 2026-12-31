@@ -48,6 +48,7 @@ export function useSprintListFields<T extends SprintRecord>(
 
 	return {
 		fields,
+		loaded,
 		members,
 		choices,
 		choose,
