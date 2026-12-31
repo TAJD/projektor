@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Serve the release build (production web build + bundled Worker) with `wrangler dev`
-# and a throwaway local database, as the E2E suite's target.
+# Serve the release build (production web build + bundled Worker) in Miniflare with a
+# throwaway local database, as the E2E suite's target.
 #
 #   apps/web/e2e/serve.sh <empty-or-previous-state-dir> [port]
 #
@@ -22,14 +22,6 @@ cp "$STATE/vendor/wrangler.example.toml" "$STATE/wrangler.toml"
 # A leftover web build runs `astro check` (the pre-commit hook) out of memory.
 rm -rf "$ROOT/apps/web/dist"
 
-wrangler() {
-	pnpm --dir "$ROOT/apps/api" exec wrangler "$@" --config "$STATE/wrangler.toml" --persist-to "$STATE/data"
-}
-
-CI=1 wrangler d1 migrations apply projektor --local
-wrangler dev --port "$PORT" --ip 127.0.0.1 \
-	--var ENVIRONMENT:development \
-	--var DEV_USER_EMAIL:dev@projektor.dev \
-	--var ADMIN_EMAILS:dev@projektor.dev \
-	--var BOOTSTRAP_SECRET:e2e \
-	--var RATE_LIMIT_AUTH_MAX:10000
+CI=1 pnpm --dir "$ROOT/apps/api" exec wrangler d1 migrations apply projektor --local \
+	--config "$STATE/wrangler.toml" --persist-to "$STATE/data"
+exec node "$ROOT/apps/web/e2e/serve.mjs" "$STATE" "$PORT"
