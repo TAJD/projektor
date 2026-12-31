@@ -471,3 +471,80 @@ describe("apiFetch — in-flight GET dedupe (PROJ-443)", () => {
 		});
 	});
 });
+
+describe("apiFetch — reading again after a write (PROJ-1317)", () => {
+	beforeEach(() => {
+		sessionStorage.clear();
+		__resetApiFetchStateForTests();
+	});
+
+	// GETs answer when the test says so; writes answer at once.
+	function heldGets(writeOk = true) {
+		const gets: { answer: (body: unknown) => void; fail: () => void }[] = [];
+		const fetchMock = vi.fn((_path: string, init: RequestInit) => {
+			if (init.method !== "GET") {
+				return Promise.resolve({
+					ok: writeOk,
+					status: writeOk ? 200 : 500,
+					json: async () => ({}),
+				});
+			}
+			return new Promise((resolve, reject) => {
+				gets.push({
+					answer: (body) => resolve({ ok: true, status: 200, json: async () => body }),
+					fail: () => reject(new TypeError("Failed to fetch")),
+				});
+			});
+		});
+		vi.stubGlobal("fetch", fetchMock);
+		return gets;
+	}
+
+	it("sends a new request instead of joining one sent before the write", async () => {
+		const gets = heldGets();
+		const before = apiFetch("/api/files");
+		await apiFetch("/api/files", { method: "POST" });
+		const after = apiFetch("/api/files");
+		expect(gets).toHaveLength(2);
+
+		gets[1].answer(["new"]);
+		await expect(after).resolves.toEqual(["new"]);
+		gets[0].answer([]);
+		await expect(before).resolves.toEqual(["new"]);
+	});
+
+	it("gives the first caller the newer answer when its own arrives first or fails", async () => {
+		const gets = heldGets();
+		const before = apiFetch("/api/files");
+		await apiFetch("/api/files/1", { method: "DELETE" });
+		const after = apiFetch("/api/files");
+		gets[0].fail();
+		gets[1].answer(["new"]);
+		await expect(Promise.all([before, after])).resolves.toEqual([["new"], ["new"]]);
+	});
+
+	it("does the same when the write reports an error, as it may still have been saved", async () => {
+		const gets = heldGets(false);
+		apiFetch("/api/files");
+		await expect(apiFetch("/api/files", { method: "POST" })).rejects.toThrow("500");
+		apiFetch("/api/files");
+		expect(gets).toHaveLength(2);
+	});
+
+	it("still shares requests sent after the write, and adds none nobody asked for", async () => {
+		const gets = heldGets();
+		const before = apiFetch("/api/files");
+		const other = apiFetch("/api/projects");
+		await apiFetch("/api/files", { method: "POST" });
+		apiFetch("/api/files");
+		const joined = apiFetch("/api/files");
+		expect(gets).toHaveLength(3);
+
+		gets[1].answer(["projects"]);
+		await expect(other).resolves.toEqual(["projects"]);
+		gets[2].answer(["new"]);
+		await expect(joined).resolves.toEqual(["new"]);
+		gets[0].answer([]);
+		await expect(before).resolves.toEqual(["new"]);
+	});
+});
