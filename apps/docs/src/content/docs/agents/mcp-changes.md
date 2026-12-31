@@ -26,6 +26,10 @@ keep the full shape.
   `create_issues` and `update_issue` use the project's field for a key, else the
   workspace-wide one. A key that only another project defines is now refused as unknown. A
   value stored earlier on another field stays readable until that key is next written.
+- **Feedback follows its issue** (PROJ-1177). `list_feedback` and `update_feedback_status`
+  have two more statuses. Feedback becomes `resolved` when the issue made from it is done and
+  `declined` when that issue is cancelled, and goes back to `actioned` if the issue reopens.
+  Feedback that was `actioned` on an issue already closed changes when you upgrade.
 - **Allowed origins are checked** (PROJ-1236). `create_feedback_source` and
   `update_feedback_source` refuse an `allowedOrigins` entry that isn't an `http(s)` URL, and
   save the rest as plain origins, so `https://Acme.test/` is saved as `https://acme.test`.
