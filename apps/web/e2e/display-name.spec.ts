@@ -116,6 +116,5 @@ test.describe("display-name prompt on a scrolled phone page", { tag: "@mobile" }
 		expect(box.x + box.width).toBeLessThanOrEqual(390);
 		expect(box.y + box.height).toBeLessThanOrEqual(844);
 		await expect(prompt.getByRole("button", { name: "Skip for now" })).toBeInViewport();
-		await page.unrouteAll({ behavior: "wait" });
 	});
 });

@@ -180,6 +180,9 @@ no wait of its own, except:
 - on a page held half loaded: `await untilLive(page, "AccountMenu")` waits for one island;
 - on a page from another browser context: wrap it with `await live(await context.newPage())`.
 
+At the end of a passing test the fixture waits for running `page.route` handlers, so a test
+must release any request it holds back.
+
 The test's timeout is the only limit. An island that fails to hydrate fails the wait by name.
 
 ### Specs
@@ -200,6 +203,7 @@ The test's timeout is the only limit. An island that fails to hydrate fails the 
 | `my-issues` | any | An issue assigned to the current user shows on `/my-issues`, disappears once done, and reappears with "Include done". | Marks it done through the API. |
 | `mobile-issue-list` | mobile only | At 375px: the count label does not overlap "New issue"; filters sit behind "More options" and span the row; the hamburger opens and closes the nav drawer; the New issue modal fits, shows its buttons, renders above the topbar, and its dropdowns stay open and on screen. | PROJ-397; modal tests guard CD-294. |
 | `quick-capture` | phone test mobile only; desktop tests desktop only | Phone: on a scrolled page the Quick capture box and its confirmation are fully on screen, the scroll position is unchanged after saving, and "Add details" opens the issue. Desktop: the shortcut works after a client-side navigation, Escape keeps the title, saving leaves the URL alone, and letters typed straight after the first shortcut are kept. | PROJ-1246. |
+| `route-handlers` | any | A test can end while one of its route handlers is still running. | Tests the fixture. PROJ-1319. |
 | `settings-tokens` | any | On `/settings/tokens`: create a token, see the one-time reveal and table row, revoke it. | |
 | `share` | any | A shared issue shows title, priority and project in a fresh unauthenticated context. | Share link created through the API. |
 | `sprint` | lifecycle: any. Layout test: mobile only | Create a sprint, follow "View issues", see the sprint banner, start it there, complete it on `/sprints` and see the summary. Open another from its name, edit its name and dates, and delete it. Mobile: header and cards fit without horizontal scroll. | PROJ-164, PROJ-421. |
