@@ -1335,13 +1335,13 @@ function buildActivityInsertStatement(
 	return ctx.db.prepare(query.sql).bind(...query.params);
 }
 
-async function resolveCreateIssueDeps(ctx: ServiceCtx, data: CreateIssueData) {
+async function resolveCreateIssueDeps(ctx: ServiceCtx, data: CreateIssueData, projectId: string) {
 	const [parentCheck, typeRead, statusRead, cfRead] = await Promise.allSettled([
 		data.parentId ? validateParent(ctx, data.parentId, null) : undefined,
 		resolveTypeId(ctx, data.typeId),
 		resolveStatus(ctx, data.statusId, data.status),
 		data.customFields
-			? validateCustomFields(ctx.db, ctx.workspaceId, data.customFields)
+			? validateCustomFields(ctx.db, ctx.workspaceId, { projectId }, data.customFields)
 			: { writes: [], clears: [] },
 	]);
 	settledValue(parentCheck);
@@ -1516,7 +1516,7 @@ async function prepareCreateIssue(
 		resolvedStatusCategory,
 		resolvedIsReviewStep,
 		cfWrites,
-	} = await resolveCreateIssueDeps(ctx, data);
+	} = await resolveCreateIssueDeps(ctx, data, projectId);
 
 	const id = crypto.randomUUID();
 	const nowTs = now();
@@ -2475,7 +2475,7 @@ export async function updateIssue(ctx: ServiceCtx, rawId: string, raw: unknown) 
 		// PROJ-870: custom-field writes are validated (read) before the batch; the upserts
 		// themselves are built as statements and folded into it below.
 		data.customFields && Object.keys(data.customFields).length > 0
-			? validateCustomFields(ctx.db, ctx.workspaceId, data.customFields)
+			? validateCustomFields(ctx.db, ctx.workspaceId, { issueId: id }, data.customFields)
 			: { writes: [], clears: [] },
 	]);
 	settledValue(parentCheck);
@@ -2528,7 +2528,7 @@ export async function updateIssue(ctx: ServiceCtx, rawId: string, raw: unknown) 
 		closing,
 	} = await buildUpdateSetValues(ctx, orm, data, existing, statusReads);
 
-	const { writes: cfWrites, clears: cfClears } = settledValue(customFieldsRead);
+	const { writes: cfWrites } = settledValue(customFieldsRead);
 	const attribution = await resolveActionAttribution(ctx, data.agentSessionId);
 
 	const commentId = crypto.randomUUID();
@@ -2587,7 +2587,13 @@ export async function updateIssue(ctx: ServiceCtx, rawId: string, raw: unknown) 
 	}
 
 	statements.push(
-		...buildCustomFieldClearStatements(ctx.db, id, cfClears),
+		...buildCustomFieldClearStatements(
+			ctx.db,
+			ctx.workspaceId,
+			id,
+			Object.keys(data.customFields ?? {}),
+			cfWrites
+		),
 		...buildCustomFieldUpsertStatements(ctx.db, id, cfWrites)
 	);
 

@@ -19,6 +19,10 @@ keep the full shape.
   still name any session, but only their own is recorded as the author.
 - **`update_issue` clears a custom field** (PROJ-1290). `null` or an empty string in
   `customFields` removes the value, as it does for sprints. It used to be ignored.
+- **Issue custom fields follow the issue's project** (PROJ-1291). `create_issue`,
+  `create_issues` and `update_issue` use the project's field for a key, else the
+  workspace-wide one. A key that only another project defines is now refused as unknown. A
+  value stored earlier on another field stays readable until that key is next written.
 
 ## v0.19.3
 
