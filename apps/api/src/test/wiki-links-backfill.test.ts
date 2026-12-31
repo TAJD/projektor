@@ -5,7 +5,7 @@ import { env, SELF } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { authHeaders, seedFixture } from "./helpers";
 
-async function insertPage(
+function pageInsert(
 	workspaceId: string,
 	userId: string,
 	fields: Readonly<{
@@ -19,24 +19,28 @@ async function insertPage(
 ) {
 	const id = fields.id ?? crypto.randomUUID();
 	const now = Math.floor(Date.now() / 1000);
-	await env.DB.prepare(
+	const statement = env.DB.prepare(
 		`INSERT INTO wiki_pages (id, workspace_id, project_id, slug, title, content, parent_id,
 		   created_by_id, updated_by_id, created_at, updated_at, deleted_at)
 		 VALUES (?, ?, NULL, ?, ?, ?, NULL, ?, ?, ?, ?, ?)`
-	)
-		.bind(
-			id,
-			workspaceId,
-			fields.slug,
-			fields.title,
-			fields.content ?? "",
-			userId,
-			userId,
-			now,
-			fields.updatedAt ?? now,
-			fields.deletedAt ?? null
-		)
-		.run();
+	).bind(
+		id,
+		workspaceId,
+		fields.slug,
+		fields.title,
+		fields.content ?? "",
+		userId,
+		userId,
+		now,
+		fields.updatedAt ?? now,
+		fields.deletedAt ?? null
+	);
+	return { id, statement };
+}
+
+async function insertPage(...args: Parameters<typeof pageInsert>) {
+	const { id, statement } = pageInsert(...args);
+	await statement.run();
 	return id;
 }
 
@@ -83,13 +87,17 @@ describe("PROJ-815: backfillWikiLinks batching, trash, cursor, updatedSince", ()
 
 	it("bounds D1 calls for 200 pages regardless of page count", async () => {
 		const { workspace, user, token } = await seedFixture({ role: "owner" });
-		for (let i = 0; i < 200; i++) {
-			await insertPage(workspace.id, user.id, {
-				slug: `page-${i}`,
-				title: `Page ${i}`,
-				content: i > 0 ? `[[Page ${i - 1}]]` : "",
-			});
-		}
+		await env.DB.batch(
+			Array.from(
+				{ length: 200 },
+				(_, i) =>
+					pageInsert(workspace.id, user.id, {
+						slug: `page-${i}`,
+						title: `Page ${i}`,
+						content: i > 0 ? `[[Page ${i - 1}]]` : "",
+					}).statement
+			)
+		);
 
 		const selects: string[] = [];
 		const origPrepare = env.DB.prepare.bind(env.DB);
