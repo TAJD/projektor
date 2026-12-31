@@ -110,37 +110,19 @@ wrangler d1 execute projektor --remote --command "INSERT OR IGNORE INTO deployme
 wrangler d1 execute projektor --remote --command "DELETE FROM deployment_admins WHERE email = 'you@example.com'"
 ```
 
-## How to run the member commands
+## Where to manage members
 
-The web app has no screen to invite or remove people, or to change their role. Use one of
-these, signed in as an owner:
+Open **Groups** in the sidebar, then the **Members** tab, in the workspace you want to
+change. Owners can invite, change roles and remove people there. Admins can invite a
+`member` or `viewer`.
+
+The same actions are available without the web app:
 
 - **An MCP client** [connected to the workspace](/projektor/agents/mcp-connection/):
   `list_members`, `invite_member`, `update_member_role`, `remove_member`.
-- **Your browser.** Open your instance, sign in, open the developer console and paste this.
-  Change `projektor` to the workspace slug.
+- **The REST API**, under `/api/workspaces/<slug>/members`.
 
-  ```js
-  const slug = "projektor";
-  const api = (method, path, body) =>
-    fetch(`/api/workspaces/${slug}${path}`, {
-      method,
-      headers: { "X-Workspace-Slug": slug, "Content-Type": "application/json" },
-      body: body && JSON.stringify(body),
-    }).then((r) => r.json());
-  ```
-
-  Then run what you need:
-
-  ```js
-  (await api("GET", "")).members; // each member's id, email and role
-  await api("POST", "/members", { email: "person@example.com", role: "member" });
-  await api("PATCH", "/members/USER_ID", { role: "viewer" });
-  await api("DELETE", "/members/USER_ID");
-  ```
-
-Each command acts on **one workspace**. `await (await fetch("/api/workspaces")).json()` lists
-the workspaces you belong to.
+Each action applies to **one workspace**.
 
 ## Adding someone
 
@@ -148,7 +130,8 @@ the workspaces you belong to.
    **Applications**, edit your Projektor application, and add their address to the Include
    rule of its Allow policy. Skip this if a rule already covers them, such as their email
    domain.
-2. Invite them with `invite_member`, or rely on automatic joining.
+2. On the **Members** tab, enter their address, pick a role and press **Invite**. Or rely on
+   automatic joining.
 3. Give them projects. Either add them to a group (**Groups** in the sidebar), or grant one
    project directly (open the project, then **Settings** > **Add project access**).
 4. Ask them to sign in and confirm they see the projects.
@@ -178,8 +161,8 @@ including admin on the projects they created.
 
 ## Changing a role
 
-1. Get their id with `list_members`.
-2. Run `update_member_role` with `owner`, `admin`, `member` or `viewer`.
+On the **Members** tab, pick the new role next to their name and confirm. Over MCP, run
+`update_member_role` with their id from `list_members`.
 
 Only an owner can do this. It applies from their next request, to their tokens and connected
 apps too.
@@ -202,13 +185,14 @@ What you can't change:
    whole domain, add an Exclude rule for their address, or disable them in your identity
    provider. Then end the session they already have: **Zero Trust** > **Team & Resources** >
    **Users**, select them, then **Action** > **Revoke**.
-4. **Projektor:** run `remove_member` in **every** workspace they belong to. You can't remove
-   yourself or the last owner.
+4. **Projektor:** on the **Members** tab, press **Remove** next to their name, in **every**
+   workspace they belong to. The confirmation names the workspace tokens that will stop. You
+   can't remove yourself or the last owner.
 5. **Rotate shared secrets they could have copied**: Cloudflare Access service tokens used by
    agents, workspace API tokens other people created, and feedback source tokens. Check their
    access to your Cloudflare account and deploy repository too.
 
-### What `remove_member` ends
+### What removing a member ends
 
 | | What happens |
 |---|---|
@@ -222,7 +206,7 @@ What you can't change:
 | What they wrote | Stays |
 
 If the answer says their connected apps could not be disconnected, the person is already
-removed. Run the same command again with the same id.
+removed. Press **Try removing … again**, or run `remove_member` again with the same id.
 
 ### If you do only one step
 

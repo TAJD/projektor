@@ -170,10 +170,20 @@ export const settings = {
 	"settings.limits.saveFailed": "Kaydedilemedi: {error}",
 	"settings.limits.saved": "Kaydedildi.",
 	"settings.members.addPlaceholder": "Üye ekle…",
+	"settings.members.changeRole": "Rolü değiştir",
+	"settings.members.changeRolePrompt":
+		"{name} için rol {from} yerine {to} olsun mu? Bu, token'ları ve bağlı uygulamaları için de geçerlidir.",
+	"settings.members.changeRoleTitle": "Rol değiştirilsin mi?",
 	"settings.members.column": "Üye",
 	"settings.members.groupsColumn": "Gruplar",
 	"settings.members.heading": "Üyeler",
+	"settings.members.invite": "Davet et",
+	"settings.members.inviteEmail": "Davet edilecek e-posta",
+	"settings.members.inviteHint":
+		"E-posta gönderilmez; kendiniz haber verin. Oturum açabilmeleri için Cloudflare Access'te de izinli olmaları gerekir.",
+	"settings.members.inviteRole": "Davet edilen kişinin rolü",
 	"settings.members.noMembers": "Henüz üye yok.",
+	"settings.members.ownRole": "Bu sizin kendi rolünüz. Geri değiştiremeyebilirsiniz.",
 	"settings.members.projectCreation": "Proje oluşturma",
 	"settings.members.projectCreation.allowed": "İzin verildi",
 	"settings.members.projectCreation.always": "Her zaman",
@@ -184,7 +194,24 @@ export const settings = {
 		"Bir sahip veya yönetici izin vermedikçe proje oluşturma kapalıdır.",
 	"settings.members.projectCreation.notAllowed": "İzin verilmedi",
 	"settings.members.projectCreation.revoke": "{name} için proje oluşturma iznini kaldır",
+	"settings.members.removeAlsoEnds":
+		"Bu çalışma alanına bağlı uygulamalarının bağlantısı kesilir ve oluşturdukları herkese açık paylaşım bağlantıları çalışmaz.",
+	"settings.members.removeConfirm": "Üyeyi kaldır",
+	"settings.members.removeKeeps":
+		"Tüm çalışma alanları için kişisel token'ları silinmez; Cloudflare Access'ten kaldırana kadar oturum açabilirler.",
+	"settings.members.removeNamed": "{name} adlı kişiyi çalışma alanından kaldır",
+	"settings.members.removePrompt":
+		"{name}, grupları ve doğrudan proje erişimiyle birlikte bu çalışma alanını kaybeder.",
+	"settings.members.removeTitle": "Çalışma alanından kaldırılsın mı?",
+	"settings.members.retryRemoval": "{name} adlı kişiyi kaldırmayı yeniden dene",
+	"settings.members.roleFor": "{name} için rol",
 	"settings.members.roleLabel": "Rol: {role}",
+	"settings.members.tokensLoading": "API token'ları kontrol ediliyor…",
+	"settings.members.tokensNone": "Bu çalışma alanında API token'ı yok.",
+	"settings.members.tokensStop":
+		"{count, plural, one {Şu API token'ı çalışmayı durdurur:} other {Şu # API token'ı çalışmayı durdurur:}}",
+	"settings.members.tokensUnknown":
+		"API token'ları listelenemedi. Bu çalışma alanı için oluşturdukları çalışmayı durdurur.",
 	"settings.members.workspaceRoleColumn": "Çalışma alanı rolü",
 	"settings.name": "Ad",
 	"settings.noWorkspace": "Yapılandırılmış çalışma alanı yok.",

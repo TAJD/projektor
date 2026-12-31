@@ -172,10 +172,20 @@ export const settings = {
 	"settings.limits.saved": "Saved.",
 	"settings.members.accessColumn": "Project access",
 	"settings.members.addPlaceholder": "Add a member…",
+	"settings.members.changeRole": "Change role",
+	"settings.members.changeRolePrompt":
+		"Change {name} from {from} to {to}? This also applies to their tokens and connected apps.",
+	"settings.members.changeRoleTitle": "Change role?",
 	"settings.members.column": "Member",
 	"settings.members.groupsColumn": "Groups",
 	"settings.members.heading": "Members",
+	"settings.members.invite": "Invite",
+	"settings.members.inviteEmail": "Email to invite",
+	"settings.members.inviteHint":
+		"No email is sent, so tell them yourself. To sign in, they also need to be allowed in Cloudflare Access.",
+	"settings.members.inviteRole": "Role for the invited person",
 	"settings.members.noMembers": "No members yet.",
+	"settings.members.ownRole": "This is your own role. You may not be able to change it back.",
 	"settings.members.projectCreation": "Project creation",
 	"settings.members.projectCreation.allowed": "Allowed",
 	"settings.members.projectCreation.always": "Always",
@@ -186,7 +196,24 @@ export const settings = {
 		"Project creation is off unless an owner or admin allows it.",
 	"settings.members.projectCreation.notAllowed": "Not allowed",
 	"settings.members.projectCreation.revoke": "Revoke project creation for {name}",
+	"settings.members.removeAlsoEnds":
+		"Their connected apps for this workspace are disconnected, and public share links they created stop working.",
+	"settings.members.removeConfirm": "Remove member",
+	"settings.members.removeKeeps":
+		"Their personal tokens for all workspaces are not deleted, and they can still sign in until you remove them from Cloudflare Access.",
+	"settings.members.removeNamed": "Remove {name} from the workspace",
+	"settings.members.removePrompt":
+		"{name} loses this workspace, with their groups and direct project access.",
+	"settings.members.removeTitle": "Remove from workspace?",
+	"settings.members.retryRemoval": "Try removing {name} again",
+	"settings.members.roleFor": "Role for {name}",
 	"settings.members.roleLabel": "Role: {role}",
+	"settings.members.tokensLoading": "Checking their API tokens…",
+	"settings.members.tokensNone": "They have no API tokens in this workspace.",
+	"settings.members.tokensStop":
+		"{count, plural, one {This API token stops working:} other {These # API tokens stop working:}}",
+	"settings.members.tokensUnknown":
+		"Their API tokens couldn't be listed. Any they created for this workspace stop working.",
 	"settings.members.workspaceRoleColumn": "Workspace role",
 	"settings.name": "Name",
 	"settings.noWorkspace": "No workspace configured.",
