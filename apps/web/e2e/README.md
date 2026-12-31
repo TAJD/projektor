@@ -19,7 +19,7 @@ runs them against the local stack on every pull request ([In CI](#in-ci)).
 ### Running against a local stack
 
 `e2e/serve.sh` builds the release (the production web build and the bundled Worker) and
-serves it with `wrangler dev` on one origin, with the release's `wrangler.example.toml` and
+serves it with Miniflare on one origin, with the release's `wrangler.example.toml` and
 a throwaway local database. It needs `pnpm install` and, on Windows, Git Bash. From the
 monorepo root:
 
