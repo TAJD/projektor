@@ -1,6 +1,13 @@
 import * as fs from "node:fs";
+import { Agent } from "node:http";
 import { test as base, expect, type Page } from "@playwright/test";
 import { CTX_FILE, type E2EContext } from "./global-setup";
+
+// The server closes a connection that has been idle for 5 s, and a request sent down it at
+// that moment fails with "socket hang up". Playwright's API client keeps its connections
+// open, across tests too, and has no setting for it. A "Connection: close" header is not
+// enough: Node still reuses the connection unless the server answers with the same header.
+Agent.prototype.keepSocketAlive = () => false;
 
 export function readCtx(): E2EContext {
 	if (!fs.existsSync(CTX_FILE)) {
