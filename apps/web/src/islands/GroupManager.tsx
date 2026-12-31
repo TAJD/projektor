@@ -4,6 +4,16 @@ import { apiFetch } from "../utils/api-client";
 import { resolveWorkspaceSlug } from "../utils/workspace";
 import { type MemberAccess, MemberAccessCell } from "./AccessSources";
 import type { ProjectLookup as ProjectLite } from "./board-utils";
+import {
+	type AdminMember,
+	InviteForm,
+	type MemberActions,
+	MemberFailure,
+	RemoveDialog,
+	RoleControls,
+	RoleDialog,
+	useMemberActions,
+} from "./MemberAdmin";
 import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
 import { EmptyState } from "./ui/EmptyState";
@@ -371,6 +381,7 @@ function MembersMobileCards(
 		accessByUser: Map<string, MemberAccess>;
 		currentUserId: string | null;
 		busy: boolean;
+		roleCell: (member: WsMember) => preact.ComponentChildren;
 		onToggleCreator: (userId: string, next: boolean) => void;
 		onRemoveDirect: (projectId: string, userId: string) => void;
 	}>
@@ -384,9 +395,7 @@ function MembersMobileCards(
 				>
 					<div class="font-medium text-text-base">{m.name || m.email}</div>
 					<div class="text-xs text-text-muted mb-1">{m.email}</div>
-					<div class="text-xs text-text-muted mb-2">
-						{t("settings.members.roleLabel", { role: m.role })}
-					</div>
+					<div class="text-xs text-text-muted mb-2">{props.roleCell(m)}</div>
 					<div class="text-xs text-text-muted mb-2">
 						{t("settings.members.projectCreation")}:{" "}
 						<CreatorToggle member={m} busy={props.busy} onToggle={props.onToggleCreator} />
@@ -413,6 +422,9 @@ function MembersMobileCards(
 
 function MembersOverview(
 	props: Readonly<{
+		slug: string;
+		callerRole: string;
+		admin: MemberActions;
 		members: WsMember[];
 		memberGroups: MemberGroupsRow[];
 		currentUserId: string | null;
@@ -423,9 +435,23 @@ function MembersOverview(
 ) {
 	const groupsByUser = new Map(props.memberGroups.map((r) => [r.userId, r.groups]));
 	const accessByUser = new Map(props.memberGroups.map((a) => [a.userId, a]));
+	const [roleChange, setRoleChange] = useState<{ member: AdminMember; role: string } | null>(null);
+	const [removing, setRemoving] = useState<AdminMember | null>(null);
+	const isOwner = props.callerRole === "owner";
+	const roleControls = (m: WsMember) => (
+		<RoleControls
+			member={m}
+			currentUserId={props.currentUserId}
+			busy={props.busy}
+			onPickRole={(member, role) => setRoleChange({ member, role })}
+			onPickRemove={setRemoving}
+		/>
+	);
 	return (
 		<section class={CARD}>
 			<h2 class={H2}>{t("settings.members.heading")}</h2>
+			<InviteForm callerRole={props.callerRole} busy={props.busy} onInvite={props.admin.invite} />
+			<MemberFailure actions={props.admin} members={props.members} />
 			<p class="m-0 mb-3 text-xs text-text-muted">{t("settings.members.projectCreation.hint")}</p>
 			<div class="overflow-x-auto max-sm:hidden">
 				<Table class="text-ui">
@@ -445,7 +471,7 @@ function MembersOverview(
 									<div class="font-medium text-text-base">{m.name || m.email}</div>
 									<div class="text-xs text-text-muted">{m.email}</div>
 								</TableCell>
-								<TableCell>{m.role}</TableCell>
+								<TableCell>{isOwner ? roleControls(m) : m.role}</TableCell>
 								<TableCell>
 									<CreatorToggle member={m} busy={props.busy} onToggle={props.onToggleCreator} />
 								</TableCell>
@@ -476,9 +502,35 @@ function MembersOverview(
 				accessByUser={accessByUser}
 				currentUserId={props.currentUserId}
 				busy={props.busy}
+				roleCell={(m) =>
+					isOwner ? roleControls(m) : t("settings.members.roleLabel", { role: m.role })
+				}
 				onToggleCreator={props.onToggleCreator}
 				onRemoveDirect={props.onRemoveDirect}
 			/>
+			{roleChange && (
+				<RoleDialog
+					member={roleChange.member}
+					role={roleChange.role}
+					self={roleChange.member.id === props.currentUserId}
+					onCancel={() => setRoleChange(null)}
+					onConfirm={() => {
+						setRoleChange(null);
+						void props.admin.changeRole(roleChange.member, roleChange.role);
+					}}
+				/>
+			)}
+			{removing && (
+				<RemoveDialog
+					slug={props.slug}
+					member={removing}
+					onCancel={() => setRemoving(null)}
+					onConfirm={() => {
+						setRemoving(null);
+						void props.admin.remove(removing);
+					}}
+				/>
+			)}
 		</section>
 	);
 }
@@ -1165,6 +1217,7 @@ interface BodyProps {
 	selected: string | null;
 	setSelected: (id: string | null) => void;
 	actions: ReturnType<typeof useGroupActions>;
+	admin: MemberActions;
 	refetch: () => Promise<void>;
 }
 
@@ -1216,11 +1269,14 @@ function GroupManagerBody(props: BodyProps) {
 			{isAdmin && activeTab === "members" && (
 				<div role="tabpanel" id="group-tabpanel-members" aria-labelledby="group-tab-members">
 					<MembersOverview
+						slug={props.slug}
+						callerRole={data.role}
+						admin={props.admin}
 						members={data.members}
 						memberGroups={data.memberGroups}
 						currentUserId={data.currentUserId}
 						onRemoveDirect={props.actions.removeDirectGrant}
-						busy={props.actions.busy}
+						busy={props.actions.busy || props.admin.busy}
 						onToggleCreator={props.actions.setProjectCreator}
 					/>
 				</div>
@@ -1255,6 +1311,8 @@ export default function GroupManager({ workspaceSlug }: Props) {
 		if (selected === id) setSelected(null);
 	});
 
+	const admin = useMemberActions(slug, refetch);
+
 	return (
 		<GroupManagerGuard
 			slug={slug}
@@ -1274,6 +1332,7 @@ export default function GroupManager({ workspaceSlug }: Props) {
 					selected={selected}
 					setSelected={setSelected}
 					actions={actions}
+					admin={admin}
 					refetch={refetch}
 				/>
 			)}
