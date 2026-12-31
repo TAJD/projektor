@@ -268,6 +268,16 @@ export const FK_CLEANUP_ALLOWLIST: Record<string, FkCleanupEntry> = {
 	"wiki_notifications -> users (SET NULL)": {
 		guarded: "users are never deleted: removeMember only removes the workspace membership row",
 	},
+	"wiki_blocks -> wiki_pages (CASCADE)": {
+		cleanedBy: [
+			"services/wiki.ts#purgeExpiredWikiPages",
+			"services/projects.ts#PROJECT_CLEANUP_SQL",
+			"services/workspaces.ts#WORKSPACE_CLEANUP_SQL",
+		],
+	},
+	"wiki_blocks -> workspaces (CASCADE)": {
+		cleanedBy: ["services/workspaces.ts#WORKSPACE_CLEANUP_SQL"],
+	},
 	"wiki_notifications -> workspaces (CASCADE)": {
 		cleanedBy: ["services/workspaces.ts#WORKSPACE_CLEANUP_SQL"],
 	},

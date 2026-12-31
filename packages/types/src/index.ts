@@ -15,6 +15,7 @@ export {
 	compareRanks,
 	formatRank,
 	parseRank,
+	plainKeysBetween,
 	RANK_BUCKETS,
 	rankBetween,
 	ranksBetween,

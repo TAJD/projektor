@@ -157,6 +157,15 @@ implied by the runtime:
   short keys in the next bucket, 500 rows a batch. The order stays valid after every
   batch, so it never depends on the cron finishing. See
   `apps/api/src/services/rank-rebalance.ts`.
+- **A wiki page is stored twice: as text and as blocks** (PROJ-1300). `wiki_pages.content`
+  is the page, and reading, search and export use it. Each content save also splits it into
+  top-level Markdown blocks in `wiki_blocks`, so a block keeps its id through edits and
+  moves; only the rows that changed are written, in the same guarded batch as the page. Rows
+  are passed as JSON parameters of at most 1 MB and read with `json_each`. A page has no
+  rows until its first content save after the upgrade, or if its blocks don't join back to
+  exactly its text (Windows line endings), and rows fall behind if an older version saves the
+  page after a rollback. Anything that reads them must check that they join to the page
+  text. See `apps/api/src/services/wiki-block-rows.ts`.
 - **D1 limits compound SELECT to a small number of terms.** `fetchActivityRows` in
   `apps/api/src/services/project-activity.ts` runs one query per event category and
   merges and sorts the results in JS rather than a single UNION.
