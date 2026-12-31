@@ -254,7 +254,7 @@ export function parseBlock(
 		if (token.type === "list") copyListStyle(content[0], token as Tokens.List);
 		schema.nodeFromJSON({ type: "doc", content }).check();
 		const out = serializeOne(manager, content[0], defs);
-		return sameRendering(src, out, defs)
+		return out === src || sameRendering(src, out, defs)
 			? { node: content[0], out, raw: null }
 			: raw("changes meaning", out);
 	} catch (e) {

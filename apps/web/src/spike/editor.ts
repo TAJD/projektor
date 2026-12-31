@@ -325,7 +325,13 @@ export function mountEditor(host: HTMLElement, markdown: string, pages: PageRef[
 		editorProps: { attributes: { class: "prose spike-prose", "aria-label": "Page content" } },
 	});
 	const page = new PageSource(manager, editor.schema, markdown);
-	editor.chain().setMeta("addToHistory", false).setContent(page.json, { emitUpdate: false }).run();
+	editor
+		.chain()
+		.setMeta("addToHistory", false)
+		// Otherwise the link plugin turns bare domains into links just by opening the page.
+		.setMeta("preventAutolink", true)
+		.setContent(page.json, { emitUpdate: false })
+		.run();
 	blockHandle(editor, host);
 	return { editor, page, markdown: () => page.toMarkdown(editor.state.doc) };
 }
