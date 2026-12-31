@@ -1,4 +1,4 @@
-import { env } from "cloudflare:test";
+import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 import m0091 from "../../../../packages/db/migrations/0091_sprint_number.sql?raw";
 import { seedProject, seedWorkspace } from "./helpers";

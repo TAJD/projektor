@@ -1,4 +1,4 @@
-import { env } from "cloudflare:test";
+import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ConflictError, ValidationError } from "../services/errors";
 import { createIssue, getIssue, listIssues, searchIssues, updateIssue } from "../services/issues";

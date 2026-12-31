@@ -1,4 +1,4 @@
-import { env } from "cloudflare:test";
+import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createIssue, getPrioritizedIssues, listIssues, searchIssues } from "../services/issues";
 import type { ServiceCtx } from "../services/types";

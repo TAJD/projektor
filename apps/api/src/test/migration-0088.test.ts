@@ -1,4 +1,4 @@
-import { env } from "cloudflare:test";
+import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 import m0088 from "../../../../packages/db/migrations/0088_project_tags.sql?raw";
 import { createIssue, updateIssue } from "../services/issues";

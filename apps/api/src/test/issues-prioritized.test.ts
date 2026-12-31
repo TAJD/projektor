@@ -1,7 +1,7 @@
 // PROJ-859: get_prioritized_issues ranks in SQL. Parity with the previous in-memory
 // algorithm (reimplemented below as the reference) and a bounded query count.
 
-import { env } from "cloudflare:test";
+import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { checkDefinitionOfReady } from "../services/definition-of-ready";
 import { getPrioritizedIssues } from "../services/issues";

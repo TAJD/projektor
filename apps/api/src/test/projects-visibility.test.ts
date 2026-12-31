@@ -4,7 +4,7 @@
 // agree. The public viewer is placed in a "Public viewers" group, so publishing a
 // project to anonymous visitors is one explicit grant to that group.
 
-import { env } from "cloudflare:test";
+import { env } from "cloudflare:workers";
 import type { Env } from "@projektor/types";
 import { describe, expect, it } from "vitest";
 import { updateIssue } from "../services/issues";

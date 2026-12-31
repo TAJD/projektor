@@ -1,5 +1,5 @@
 // A Cloudflare Access session for tests: a signing key the Worker trusts, and tokens signed by it.
-import { env } from "cloudflare:test";
+import { env } from "cloudflare:workers";
 import { resetAuthCachesForTests } from "../middleware/auth";
 
 const DOMAIN = "test-access.example.com";

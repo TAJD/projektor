@@ -1,4 +1,4 @@
-import { env } from "cloudflare:test";
+import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vitest";
 import { createIssue, rankIssue } from "../services/issues";
 import { rebalanceBatch } from "../services/rank-rebalance";

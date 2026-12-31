@@ -1,4 +1,4 @@
-import { env } from "cloudflare:test";
+import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 import m0086 from "../../../../packages/db/migrations/0086_wiki_project_required.sql?raw";
 import { seedMember, seedProject, seedUser, seedWorkspace } from "./helpers";
