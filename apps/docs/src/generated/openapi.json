@@ -4073,7 +4073,7 @@
 					"issue-leases"
 				],
 				"summary": "Atomically lease an issue to an agent session so the parallel fleet doesn't double-work it",
-				"description": "Atomically lease an issue to an agent session so the parallel fleet doesn't double-work it. Fails if another live session already holds it; reclaims a lease whose session stopped heartbeating. Returns {leaseId, issueRef}; verbose:true returns the lease row.",
+				"description": "Atomically lease an issue to an agent session so the parallel fleet doesn't double-work it. Fails if the issue is closed (reopen it first) or another live session already holds it; reclaims a lease whose session stopped heartbeating. Returns {leaseId, issueRef}; verbose:true returns the lease row.",
 				"parameters": [
 					{
 						"name": "issueId",

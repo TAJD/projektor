@@ -12,6 +12,7 @@ import {
 	seedProjectFixture,
 	seedToken,
 } from "./helpers";
+import { resetRateLimits } from "./rate-limit-reset";
 
 describe("Issue leases API (PROJ-184)", () => {
 	let token: string;
@@ -539,7 +540,9 @@ describe("claim_issue agent WIP limit (PROJ-253)", () => {
 				.first<{ release_reason: string }>();
 			expect(leases?.release_reason).toBe("issue_closed");
 
-			// Freed for another agent to pick up (e.g. reopened and reworked).
+			// Freed for another agent to pick up once it is reopened.
+			await resetRateLimits();
+			expect((await patchStatus(issue.id, "todo")).status).toBe(200);
 			const a2 = await registerAgent("a2");
 			expect((await claim(issue.id, a2)).status).toBe(201);
 		});
@@ -551,6 +554,8 @@ describe("claim_issue agent WIP limit (PROJ-253)", () => {
 
 			expect((await patchStatus(issue.id, "cancelled")).status).toBe(200);
 
+			await resetRateLimits();
+			expect((await patchStatus(issue.id, "todo")).status).toBe(200);
 			const a2 = await registerAgent("a2");
 			expect((await claim(issue.id, a2)).status).toBe(201);
 		});
@@ -559,9 +564,8 @@ describe("claim_issue agent WIP limit (PROJ-253)", () => {
 			const issue = await seedIssue(workspaceId, projectId, userId, { title: "Already done" });
 			expect((await patchStatus(issue.id, "done")).status).toBe(200);
 
-			// A fresh lease claimed after the issue was already closed (e.g. reopened work).
-			const a1 = await registerAgent("a1");
-			expect((await claim(issue.id, a1)).status).toBe(201);
+			// Claims refuse a closed issue (PROJ-1267), so this is one from before that rule.
+			await seedAgentLease(workspaceId, issue.id, { live: true });
 
 			const res = await SELF.fetch(`http://localhost/api/issues/${issue.id}`, {
 				method: "PATCH",

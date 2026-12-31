@@ -22,6 +22,7 @@ import { buildReleaseClaimsForAgentStatement, claimFilesResolved } from "./file-
 import {
 	buildLeaseClaimStatements,
 	buildReleaseLeasesForAgentStatement,
+	issueClosedError,
 	leaseHeldError,
 	readLeaseClaimState,
 	settleLeaseClaim,
@@ -159,6 +160,7 @@ export async function startWork(ctx: ServiceCtx, raw: unknown) {
 	const state = await readLeaseClaimState(ctx, { issueId, agentId: null, cutoff });
 	await assertProjectAccess(ctx, state.projectId, "edit", { projectLoadedFromWorkspaceRow: true });
 	if (state.holder?.live) throw leaseHeldError(state, now);
+	if (state.closed) throw issueClosedError(state.issueRef);
 
 	const sessionId = crypto.randomUUID();
 	const leaseId = crypto.randomUUID();

@@ -17,6 +17,9 @@ keep the full shape.
   `create_issue` and `update_issue` refuse another user's session with `forbidden`, and an
   unknown one with `not_found`. They used to accept it and ignore it. Owners and admins may
   still name any session, but only their own is recorded as the author.
+- **`start_work` and `claim_issue` refuse a closed issue** (PROJ-1267) with `conflict`. Set
+  its status to an open one with `update_issue` first. An agent that already holds the lease
+  can still finish or release it.
 - **`update_issue` clears a custom field** (PROJ-1290). `null` or an empty string in
   `customFields` removes the value, as it does for sprints. It used to be ignored.
 - **Issue custom fields follow the issue's project** (PROJ-1291). `create_issue`,
