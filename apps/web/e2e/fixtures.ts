@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import { Agent } from "node:http";
 import { test as base, expect, type Page } from "@playwright/test";
 import { CTX_FILE, type E2EContext } from "./global-setup";
+import { watchScroll } from "./watch-scroll";
 
 // The server closes a connection that has been idle for 5 s, and a request sent down it at
 // that moment fails with "socket hang up". Playwright's API client keeps its connections
@@ -41,6 +42,7 @@ export const test = base.extend<{ ctx: E2EContext }>({
 				headers: { ...request.headers(), "x-workspace-slug": slug },
 			});
 		});
+		await context.addInitScript(watchScroll);
 		await context.addInitScript(() => {
 			document.addEventListener("DOMContentLoaded", () => {
 				const style = document.createElement("style");

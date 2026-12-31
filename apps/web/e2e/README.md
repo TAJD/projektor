@@ -103,6 +103,10 @@ artifact `browser-tests-<project>-<attempt>`. To read a trace, download the arti
 pnpm --filter @projektor/web exec playwright show-report <artifact>/playwright-report
 ```
 
+If the page moved when it should not have, look in the trace's **Console** tab for
+`[page moved]` lines. `watch-scroll.ts` writes one each time the page scrolls or changes
+height, with the DOM changes, scroll calls and focus changes of the half second before.
+
 ---
 
 ## Environment variables
@@ -210,6 +214,7 @@ The test's timeout is the only limit. An island that fails to hydrate fails the 
 | `sprint` | lifecycle: any. Layout test: mobile only | Create a sprint, follow "View issues", see the sprint banner, start it there, complete it on `/sprints` and see the summary. Open another from its name, edit its name and dates, and delete it. Mobile: header and cards fit without horizontal scroll. | PROJ-164, PROJ-421. |
 | `sprint-fields` | any | Define a choice field in settings, set it on a new sprint and start it beside an active one, then delete both; switch active sprints by it on the board, with reload and Back; narrow the sprints page by it, with reload and Back. | PROJ-1281. Starting data is created and removed through the API (PROJ-1322). |
 | `touch-drag` | touch tests: mobile, Chromium only. Mouse tests: desktop | At 390×844 with real touch input: dragging a list or backlog row by its handle reorders it and the order survives a reload; long-pressing a row or card lifts it, selects no text and opens no menu; dragging a long-pressed row or board card reorders it, and a card can move to In Progress; a swipe that starts on a row or card scrolls and writes nothing; tapping a card opens it. At 1280px with a mouse: list, backlog and board drags, including across board columns; row text can still be selected. | PROJ-1192, PROJ-1194. Each test makes its own project. See below. |
+| `watch-scroll` | any | When the page moves, the console says by how much and what changed just before. | Tests the recorder. PROJ-1323. |
 | `wiki-flow` | create/edit: any. mobile tests: mobile only | Create a wiki page, see it in the tree and rendered, edit and save. Mobile: editor fits and has the Edit/Preview toggle. PROJ-664 (mobile only): at 375px and 390px the reader has no horizontal scroll and the h1 is visible, the action row is Edit plus a "More page actions" menu, and the "Pages" drawer opens and closes. | PROJ-423, PROJ-664. The PROJ-664 tests call `setViewportSize` themselves. |
 
 ### Notes on specific specs
