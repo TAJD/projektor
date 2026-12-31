@@ -2,7 +2,7 @@
 // save has to change.
 
 import { plainKeysBetween } from "@projektor/types";
-import { Lexer, Marked } from "marked";
+import { Lexer, Marked, type Token } from "marked";
 import { FRONTMATTER_RE } from "./wiki-frontmatter";
 
 export type Block = { type: string; markdown: string; gap: string };
@@ -13,15 +13,43 @@ export const PREFIX_TYPE = "prefix";
 
 const marked = new Marked();
 
-/** The blocks of `content`, or null if they don't join back to exactly `content`. */
+// A page with more blocks than this keeps no rows: far enough past this many, a save runs a
+// Worker out of memory. Frontmatter isn't counted.
+export const MAX_BLOCKS = 10_000;
+
+const TOO_MANY_BLOCKS = Symbol("too many blocks");
+
+/** marked's top-level block tokens, or null as soon as there are more than MAX_BLOCKS. */
+function blockTokens(markdown: string): Token[] | null {
+	const tokens: Token[] = [];
+	let blocks = 0;
+	// marked adds each token with push(), so throwing there stops it mid-page.
+	tokens.push = (...added) => {
+		if (added[0].type !== "space" && ++blocks > MAX_BLOCKS) throw TOO_MANY_BLOCKS;
+		return Array.prototype.push.apply(tokens, added);
+	};
+	try {
+		// Block tokens only: the inline pass costs most of the time and moves no boundary.
+		return new Lexer(marked.defaults).blockTokens(markdown, tokens);
+	} catch (e) {
+		if (e === TOO_MANY_BLOCKS) return null;
+		throw e;
+	}
+}
+
+/**
+ * The blocks of `content`, or null if there are too many or they don't join back to
+ * exactly `content`.
+ */
 export function splitBlocks(content: string): Block[] | null {
 	const frontmatter = FRONTMATTER_RE.exec(content)?.[0] ?? "";
 	const prefix: Block = { type: PREFIX_TYPE, markdown: frontmatter, gap: "" };
 	const blocks: Block[] = [];
 	// lex() turns CR into LF before splitting, so a page with CRs never joins back.
 	const body = content.slice(frontmatter.length).replace(/\r\n?/g, "\n");
-	// Block tokens only: the inline pass costs most of the time and moves no boundary.
-	for (const token of new Lexer(marked.defaults).blockTokens(body)) {
+	const tokens = blockTokens(body);
+	if (!tokens) return null;
+	for (const token of tokens) {
 		if (token.type === "space") {
 			(blocks.at(-1) ?? prefix).gap += token.raw;
 			continue;

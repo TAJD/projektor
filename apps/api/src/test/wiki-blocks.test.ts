@@ -18,7 +18,7 @@ import {
 	updateWikiPage,
 	verifyWikiPage,
 } from "../services/wiki";
-import { matchBlocks, splitBlocks } from "../services/wiki-blocks";
+import { MAX_BLOCKS, matchBlocks, splitBlocks } from "../services/wiki-blocks";
 import { deleteWorkspace } from "../services/workspaces";
 import { seedFixture, seedProject } from "./helpers";
 
@@ -159,6 +159,14 @@ describe("PROJ-1300: splitting a page", () => {
 		]);
 		expect(splitBlocks("\n\nText")?.[0]).toEqual({ type: "prefix", markdown: "", gap: "\n\n" });
 		expect(splitBlocks("Text")?.[0].type).toBe("paragraph");
+	});
+
+	it("keeps the rows of a page at the block limit, frontmatter and blank lines aside", () => {
+		expect(MAX_BLOCKS).toBe(10_000);
+		const atLimit = "a\n\n".repeat(MAX_BLOCKS);
+		expect(splitBlocks(atLimit)).toHaveLength(MAX_BLOCKS);
+		expect(splitBlocks(`---\na: 1\n---\n\n${atLimit}`)).toHaveLength(MAX_BLOCKS + 1);
+		expect(splitBlocks(`${atLimit}a\n`)).toBeNull();
 	});
 
 	it("handles a long run of blank lines inside a block quickly", () => {
@@ -335,6 +343,17 @@ describe("PROJ-1300: pages without usable rows", () => {
 		if (rows.length) expect(join(rows)).toBe(stored);
 		else expect(warn).toHaveBeenCalledWith("wiki page not stored as blocks", { pageId: page.id });
 		expect(JSON.stringify(warn.mock.calls)).not.toContain("Secret");
+	});
+
+	it("saves a page just over the block limit byte for byte, and drops its rows", async () => {
+		const s = await setup();
+		const page = await createPage(s, THREE);
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		const content = "a\n\n".repeat(MAX_BLOCKS + 1);
+		await updateWikiPage(s.ctx, page.slug, { content });
+		expect(await contentOf(s.ctx, page.slug)).toBe(content);
+		expect(await rowsOf(page.id)).toEqual([]);
+		expect(warn).toHaveBeenCalledWith("wiki page not stored as blocks", { pageId: page.id });
 	});
 
 	it("saves a page with Windows line endings byte for byte, with no rows", async () => {
