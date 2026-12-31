@@ -29,7 +29,7 @@ export const issueLeaseOperations = [
 		status: 201,
 		summary:
 			"Atomically lease an issue to an agent session so the parallel fleet doesn't double-work it. " +
-			"Fails if another live session already holds it; reclaims a lease whose session stopped heartbeating. " +
+			"Fails if the issue is closed (reopen it first) or another live session already holds it; reclaims a lease whose session stopped heartbeating. " +
 			"Returns {leaseId, issueRef}; verbose:true returns the lease row.",
 		input: ClaimIssueSchema.extend({ verbose }),
 		run: (ctx, { verbose: _, ...input }) => claimIssue(ctx, input),

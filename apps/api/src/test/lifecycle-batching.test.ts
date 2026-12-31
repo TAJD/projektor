@@ -7,10 +7,19 @@ import {
 	buildLeaseClaimStatements,
 	claimIssue,
 	readLeaseClaimState,
+	releaseIssue,
 	settleLeaseClaim,
 } from "../services/issue-leases";
+import { updateIssue } from "../services/issues";
 import type { ServiceCtx } from "../services/types";
-import { seedAgentLease, seedIssue, seedMember, seedProjectFixture, seedUser } from "./helpers";
+import {
+	seedAgentLease,
+	seedIssue,
+	seedMember,
+	seedProjectFixture,
+	seedTaskStatus,
+	seedUser,
+} from "./helpers";
 
 function trackD1RoundTrips() {
 	let count = 0;
@@ -326,6 +335,122 @@ describe("PROJ-1017: agent lifecycle round trips", () => {
 			/WIP limit reached \(1\); currently held: /
 		);
 		expect(await q("SELECT id FROM wip_cap_denials WHERE issue_id = ?", b.id)).toHaveLength(1);
+	});
+
+	describe("closed issues (PROJ-1267)", () => {
+		const CLOSED = /^\S+-\d+ is closed\. To work on it, reopen it first: set its status to todo/;
+
+		// An empty category is an issue with a built-in status and no status row.
+		async function setStatus(issueId: string, status: string, category: string) {
+			await env.DB.prepare("UPDATE issues SET status = ?, status_category = ? WHERE id = ?")
+				.bind(status, category, issueId)
+				.run();
+		}
+
+		it.each([
+			["done", ""],
+			["cancelled", ""],
+			["shipped", "done"],
+			["rejected", "cancelled"],
+		])(
+			"start_work and claim_issue refuse %s (category %s), leaving nothing",
+			async (status, category) => {
+				const issue = await newIssue();
+				await setStatus(issue.id, status, category);
+				const session = await registerAgent(ctx, { name: "claimer" });
+
+				await expect(
+					startWork(ctx, { issue: issue.id, name: "late", paths: ["src/a.ts"] })
+				).rejects.toMatchObject({ kind: "conflict", message: expect.stringMatching(CLOSED) });
+				await expect(
+					claimIssue(ctx, { issueId: issue.id, agentId: session.id })
+				).rejects.toMatchObject({ kind: "conflict", message: expect.stringMatching(CLOSED) });
+
+				expect(await q("SELECT id FROM agent_sessions WHERE name = 'late'")).toEqual([]);
+				for (const table of ["issue_leases", "issue_file_claims", "wip_cap_denials"]) {
+					expect(await q(`SELECT id FROM ${table} WHERE issue_id = ?`, issue.id)).toEqual([]);
+				}
+				expect(await q("SELECT id FROM agent_messages WHERE body = 'late started work'")).toEqual(
+					[]
+				);
+			}
+		);
+
+		it("both accept the issue again once it is reopened, whatever its status is called", async () => {
+			const issue = await newIssue();
+			await setStatus(issue.id, "shipped", "done");
+			const status = await seedTaskStatus(f.workspaceId, {
+				key: "rework",
+				category: "in_progress",
+			});
+			await updateIssue(ctx, issue.id, { statusId: status.id });
+			const started = await startWork(ctx, { issue: issue.id, name: "again" });
+			expect(started.lease.issueId).toBe(issue.id);
+		});
+
+		// The issue closes after the read that checks it and before the write that claims it.
+		function closeBeforeWrite(issueId: string) {
+			const batch = env.DB.batch.bind(env.DB);
+			let calls = 0;
+			vi.spyOn(env.DB, "batch").mockImplementation(async (statements) => {
+				if (++calls === 2) await setStatus(issueId, "shipped", "done");
+				return batch(statements);
+			});
+		}
+
+		it("start_work refuses an issue closed between the check and the claim", async () => {
+			const issue = await newIssue();
+			closeBeforeWrite(issue.id);
+			await expect(
+				startWork(ctx, { issue: issue.id, name: "raced", paths: ["src/a.ts"] })
+			).rejects.toMatchObject({ kind: "conflict", message: expect.stringMatching(CLOSED) });
+			vi.restoreAllMocks();
+
+			expect(await q("SELECT status FROM agent_sessions WHERE name = 'raced'")).toEqual([
+				{ status: "ended" },
+			]);
+			for (const table of ["issue_leases", "issue_file_claims", "wip_cap_denials"]) {
+				expect(await q(`SELECT id FROM ${table} WHERE issue_id = ?`, issue.id)).toEqual([]);
+			}
+			expect(await q("SELECT id FROM agent_messages WHERE body = 'raced started work'")).toEqual(
+				[]
+			);
+		});
+
+		it("claim_issue refuses an issue closed between the check and the claim", async () => {
+			const issue = await newIssue();
+			const session = await registerAgent(ctx, { name: "claimer" });
+			closeBeforeWrite(issue.id);
+			await expect(
+				claimIssue(ctx, { issueId: issue.id, agentId: session.id })
+			).rejects.toMatchObject({ kind: "conflict", message: expect.stringMatching(CLOSED) });
+			vi.restoreAllMocks();
+			for (const table of ["issue_leases", "wip_cap_denials"]) {
+				expect(await q(`SELECT id FROM ${table} WHERE issue_id = ?`, issue.id)).toEqual([]);
+			}
+		});
+
+		it("the holder of a lease on a closed issue can still release it, or finish", async () => {
+			const released = await newIssue("released");
+			const finished = await newIssue("finished");
+			const a = await startWork(ctx, { issue: released.id, name: "a" });
+			const b = await startWork(ctx, { issue: finished.id, name: "b" });
+			await setStatus(released.id, "shipped", "done");
+			await setStatus(finished.id, "shipped", "done");
+
+			await releaseIssue(ctx, { issueId: released.id, agentId: a.sessionId });
+			await finishWork(ctx, {
+				sessionId: b.sessionId,
+				issue: finished.id,
+				status: "done",
+				completionReport: { summary: "s", verification: "v" },
+			});
+			for (const { id } of [released, finished]) {
+				expect(
+					await q("SELECT id FROM issue_leases WHERE issue_id = ? AND released_at IS NULL", id)
+				).toEqual([]);
+			}
+		});
 	});
 
 	it("end_agent is one batch and releases leases and claims", async () => {

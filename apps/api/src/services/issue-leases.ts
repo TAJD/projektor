@@ -65,8 +65,13 @@ export function buildTouchAgentHeartbeatStatement(
 	return ctx.db.prepare(query.sql).bind(...query.params);
 }
 
+// The status category decides, so custom statuses count; a built-in status may have none.
+const ISSUE_CLOSED_SQL =
+	"COALESCE(NULLIF(i.status_category, ''), i.status) IN ('done', 'cancelled')";
+
 interface ClaimReadState {
 	projectId: string;
+	closed: boolean;
 	cap: number;
 	issueRef: string;
 	holder: {
@@ -99,7 +104,7 @@ export async function readLeaseClaimState(
 		ctx.db
 			.prepare(
 				`SELECT i.project_id AS project_id, p.agent_wip_limit AS cap,
-				        p.key || '-' || i.number AS ref
+				        p.key || '-' || i.number AS ref, ${ISSUE_CLOSED_SQL} AS closed
 				 FROM issues i
 				 JOIN projects p ON p.id = i.project_id AND p.workspace_id = i.workspace_id
 				 WHERE i.id = ? AND i.workspace_id = ?${issueVis.sql}`
@@ -130,7 +135,7 @@ export async function readLeaseClaimState(
 
 	const [issueRes, holderRes, sessionRes] = await ctx.db.batch(statements);
 	const issue = issueRes.results[0] as
-		| { project_id: string; cap: number | null; ref: string }
+		| { project_id: string; cap: number | null; ref: string; closed: number }
 		| undefined;
 	if (!issue) throw new NotFoundError("Issue not found");
 	const holder = holderRes.results[0] as
@@ -145,6 +150,7 @@ export async function readLeaseClaimState(
 	const session = sessionRes?.results[0] as ClaimReadState["session"] | undefined;
 	return {
 		projectId: issue.project_id,
+		closed: issue.closed === 1,
 		cap: issue.cap ?? DEFAULT_AGENT_WIP_LIMIT,
 		issueRef: issue.ref,
 		holder: holder
@@ -207,11 +213,18 @@ export function leaseHeldError(
 	);
 }
 
+export function issueClosedError(issueRef: string): ConflictError {
+	return new ConflictError(
+		`${issueRef} is closed. To work on it, reopen it first: set its status to todo with update_issue`
+	);
+}
+
 export interface LeaseClaimPlan {
 	statements: D1PreparedStatement[];
 	insertIndex: number;
 	lease: IssueLeaseRow;
 	issueId: string;
+	issueRef: string;
 	agentId: string;
 	projectId: string;
 	cap: number;
@@ -261,7 +274,7 @@ export function buildLeaseClaimStatements(
 			.prepare(
 				`INSERT OR IGNORE INTO issue_leases (id, workspace_id, issue_id, agent_session_id, claimed_at, released_at, release_reason)
 				 SELECT ?, ?, ?, ?, ?, NULL, NULL
-				 WHERE EXISTS (SELECT 1 FROM issues i WHERE i.id = ? AND i.workspace_id = ?${issueVis.sql})
+				 WHERE EXISTS (SELECT 1 FROM issues i WHERE i.id = ? AND i.workspace_id = ? AND NOT (${ISSUE_CLOSED_SQL})${issueVis.sql})
 				   AND (
 				     SELECT COUNT(*) FROM issue_leases il
 				     JOIN issues i ON i.id = il.issue_id
@@ -299,6 +312,7 @@ export function buildLeaseClaimStatements(
 			releaseReason: null,
 		},
 		issueId,
+		issueRef: state.issueRef,
 		agentId,
 		projectId: state.projectId,
 		cap: state.cap,
@@ -315,13 +329,15 @@ export async function settleLeaseClaim(
 	if (insertResult.meta.changes === 0) {
 		const { issueId, agentId, projectId, cap, cutoff, now } = plan;
 		const vis = visibleIssueClause(ctx, "i.project_id");
-		const [, active, holders] = await ctx.db.batch([
+		const [, active, holders, closed] = await ctx.db.batch([
 			ctx.db
 				.prepare(
 					`INSERT INTO wip_cap_denials (id, workspace_id, project_id, issue_id, agent_session_id, occurred_at)
 					 SELECT ?, ?, ?, ?, ?, ?
 					 WHERE NOT EXISTS (
 					   SELECT 1 FROM issue_leases WHERE workspace_id = ? AND issue_id = ? AND released_at IS NULL
+					 ) AND NOT EXISTS (
+					   SELECT 1 FROM issues i WHERE i.workspace_id = ? AND i.id = ? AND ${ISSUE_CLOSED_SQL}
 					 )`
 				)
 				.bind(
@@ -331,6 +347,8 @@ export async function settleLeaseClaim(
 					issueId,
 					agentId,
 					now,
+					ctx.workspaceId,
+					issueId,
 					ctx.workspaceId,
 					issueId
 				),
@@ -348,7 +366,13 @@ export async function settleLeaseClaim(
 					   AND i.project_id = ? AND s.status = 'active' AND s.last_heartbeat_at > ?${vis.sql}`
 				)
 				.bind(ctx.workspaceId, projectId, cutoff, ...vis.params),
+			ctx.db
+				.prepare(
+					`SELECT 1 FROM issues i WHERE i.workspace_id = ? AND i.id = ? AND ${ISSUE_CLOSED_SQL}`
+				)
+				.bind(ctx.workspaceId, issueId),
 		]);
+		if (closed.results.length > 0) throw issueClosedError(plan.issueRef);
 		if (active.results.length > 0) {
 			throw new ConflictError("Issue was just leased by another agent");
 		}
@@ -390,6 +414,7 @@ export async function claimIssue(ctx: ServiceCtx, raw: unknown) {
 		await buildTouchAgentHeartbeatStatement(ctx, agentId).run();
 		throw leaseHeldError(state, now, agentId);
 	}
+	if (state.closed) throw issueClosedError(state.issueRef);
 
 	const plan = buildLeaseClaimStatements(ctx, {
 		issueId,

@@ -39,7 +39,7 @@ running server.
 
 | Tool | Description | Kind |
 |------|-------------|------|
-| `claim_issue` | Atomically lease an issue to an agent session so the parallel fleet doesn't double-work it. Fails if another live session already holds it; reclaims a lease whose session stopped heartbeating. Returns {leaseId, issueRef}; verbose:true returns the lease row. | write |
+| `claim_issue` | Atomically lease an issue to an agent session so the parallel fleet doesn't double-work it. Fails if the issue is closed (reopen it first) or another live session already holds it; reclaims a lease whose session stopped heartbeating. Returns {leaseId, issueRef}; verbose:true returns the lease row. | write |
 | `release_issue` | Release the active lease on an issue, optionally only if held by a given agent session | destructive |
 | `list_issue_leases` | List active issue leases in the workspace, optionally filtered by issue, agent or project. Live entries only by default — a lease whose agent session has ended or stopped heartbeating is excluded; pass includeStale:true for all. Each entry carries the linked issue's ref (e.g. "PROJ-857") as issueRef, and a `live` flag (false when the holder stopped heartbeating and the lease is reclaimable — only possible with includeStale:true). Rows omit issueId; verbose:true returns the raw rows. | read-only |
 
