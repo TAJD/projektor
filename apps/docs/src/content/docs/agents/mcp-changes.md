@@ -11,6 +11,13 @@ against an older release may rely on fields or errors that have since changed. T
 lists those changes, newest first. The REST API (`/api/*`) is not covered here: its rows
 keep the full shape.
 
+## Unreleased
+
+- **`agentSessionId` must be a session you control** (PROJ-1220). `add_comment`,
+  `create_issue` and `update_issue` refuse another user's session with `forbidden`, and an
+  unknown one with `not_found`. They used to accept it and ignore it. Owners and admins may
+  still name any session, but only their own is recorded as the author.
+
 ## v0.19.3
 
 - **Deployment administrators no longer own every workspace** (PROJ-1276). Their tokens and

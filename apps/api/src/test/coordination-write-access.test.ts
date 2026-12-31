@@ -22,6 +22,7 @@ const PATH = "src/held.ts";
 const REST: Record<string, (a: Args) => [string, Args, "PATCH"?]> = {
 	create_issue: (a) => ["/api/issues", a],
 	update_issue: ({ id, ...a }) => [`/api/issues/${id}`, a, "PATCH"],
+	add_comment: ({ issueId, ...a }) => [`/api/issues/${issueId}/comments`, a],
 	post_message: (a) => ["/api/agent-messages", a],
 	register_agent: (a) => ["/api/agents", a],
 	start_work: (a) => ["/api/agents/start-work", a],
@@ -91,7 +92,10 @@ describe.each(["REST", "MCP"] as const)("PROJ-1211: coordination writes over %s"
 			   (SELECT COUNT(*) FROM agent_sessions WHERE workspace_id = ?1 AND status = 'active') AS active,
 			   (SELECT COUNT(*) FROM issue_leases WHERE workspace_id = ?1 AND released_at IS NULL) AS leases,
 			   (SELECT group_concat(issue_id || path) FROM issue_file_claims
-			     WHERE workspace_id = ?1 AND released_at IS NULL) AS claims`
+			     WHERE workspace_id = ?1 AND released_at IS NULL) AS claims,
+			   (SELECT COUNT(*) FROM issue_comments c JOIN issues i ON i.id = c.issue_id
+			     WHERE i.workspace_id = ?1) AS comments,
+			   (SELECT group_concat(title) FROM issues WHERE workspace_id = ?1) AS issues`
 		)
 			.bind(ws.workspace.id)
 			.first();
@@ -114,6 +118,13 @@ describe.each(["REST", "MCP"] as const)("PROJ-1211: coordination writes over %s"
 		["post_message", { body: "hi", agentId: sessionId }],
 		["claim_issue", { issueId: freeIssueId, agentId: sessionId }],
 		["claim_files", { issueId, paths: ["src/named.ts"], agentId: sessionId }],
+		...issueWrites(),
+	];
+
+	const issueWrites = (): Array<[string, Args]> => [
+		["add_comment", { issueId, body: "hi", agentSessionId: sessionId }],
+		["create_issue", { projectId, title: "t", agentSessionId: sessionId }],
+		["update_issue", { id: issueId, title: "renamed", agentSessionId: sessionId }],
 	];
 
 	const control = (): Array<[string, Args]> => [
@@ -208,6 +219,13 @@ describe.each(["REST", "MCP"] as const)("PROJ-1211: coordination writes over %s"
 		expect((await call(admin, op, args())).status).toBe("ok");
 	});
 
+	it("a workspace admin can write issues and comments with another user's session", async () => {
+		for (const [op, args] of issueWrites()) {
+			const { status, value } = await call(admin, op, args);
+			expect(status, `${op} ${JSON.stringify(value)}`).toBe("ok");
+		}
+	});
+
 	it("the same user controls the session with another of their tokens", async () => {
 		const second = await seedToken(ws.workspace.id, ws.member.user.id);
 		for (const op of ["heartbeat_agent", "end_agent"]) {
@@ -215,7 +233,7 @@ describe.each(["REST", "MCP"] as const)("PROJ-1211: coordination writes over %s"
 		}
 	});
 
-	it("only the session's user can move its heartbeat through update_issue or create_issue", async () => {
+	it("update_issue and create_issue move the heartbeat of the caller's session", async () => {
 		const stale = Math.floor(Date.now() / 1000) - 60;
 		const heartbeatAfter = async (token: string, op: string, args: Args) => {
 			await env.DB.prepare("UPDATE agent_sessions SET last_heartbeat_at = ? WHERE id = ?")
@@ -234,7 +252,6 @@ describe.each(["REST", "MCP"] as const)("PROJ-1211: coordination writes over %s"
 			["update_issue", { id: issueId, priority: "high" }],
 			["create_issue", { projectId, title: "t" }],
 		] as const) {
-			expect(await heartbeatAfter(other, op, args), op).toBe(stale);
 			expect(await heartbeatAfter(ws.member.token, op, args), op).toBeGreaterThan(stale);
 		}
 	});

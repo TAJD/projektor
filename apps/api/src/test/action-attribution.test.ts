@@ -370,12 +370,13 @@ describe("Action attribution for comments and activity", () => {
 		await seedMember(workspaceId, bob.id, "member");
 		await seedGroupGrant(workspaceId, bob.id, projectId, "member");
 		const bobToken = await seedToken(workspaceId, bob.id);
-		await SELF.fetch(`http://localhost/api/issues/${issueId}/comments`, {
+		const spoof = await SELF.fetch(`http://localhost/api/issues/${issueId}/comments`, {
 			method: "POST",
 			headers: authHeaders(bobToken, slug),
 			body: JSON.stringify({ body: "cross-user spoof", agentSessionId: leaseSessId }),
 		});
-		// 3. Legacy session without user_id or credential_id — rejected even for workspace owner
+		expect(spoof.status).toBe(403);
+		// 3. Legacy session without user_id or credential_id — never named, even for workspace owner
 		const legacySessionId = crypto.randomUUID();
 		const now = Math.floor(Date.now() / 1000);
 		await env.DB.prepare(
@@ -429,12 +430,6 @@ describe("Action attribution for comments and activity", () => {
 		).toEqual([
 			{
 				body: "no session",
-				author_kind: "agent",
-				agent_name: undefined,
-				agent_session_id: undefined,
-			},
-			{
-				body: "cross-user spoof",
 				author_kind: "agent",
 				agent_name: undefined,
 				agent_session_id: undefined,
