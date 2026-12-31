@@ -413,12 +413,17 @@ function assertValidCustomFieldValue(key: string, value: string, def: CustomFiel
 
 type CustomFieldDefRecord = typeof schema.customFieldDefinitions.$inferSelect;
 
-// Shared by issue and sprint writes. null or "" lands in `clears`, which issue writes ignore.
+export interface CustomFieldChanges {
+	writes: Array<{ fieldId: string; value: string }>;
+	clears: string[];
+}
+
+// Shared by issue and sprint writes. null or "" lands in `clears`.
 function checkCustomFieldValues(
 	defsByKey: ReadonlyMap<string, CustomFieldDefRecord>,
 	customFields: Record<string, unknown>
-) {
-	const writes: Array<{ fieldId: string; value: string }> = [];
+): CustomFieldChanges {
+	const writes: CustomFieldChanges["writes"] = [];
 	const clears: string[] = [];
 
 	for (const [key, rawValue] of Object.entries(customFields)) {
@@ -448,8 +453,8 @@ export async function validateCustomFields(
 	db: D1Database,
 	workspaceId: string,
 	customFields: Record<string, unknown>
-): Promise<Array<{ fieldId: string; value: string }>> {
-	if (Object.keys(customFields).length === 0) return [];
+): Promise<CustomFieldChanges> {
+	if (Object.keys(customFields).length === 0) return { writes: [], clears: [] };
 
 	const orm = drizzle(db, { schema });
 	const defs = await orm
@@ -462,7 +467,7 @@ export async function validateCustomFields(
 			)
 		);
 
-	return checkCustomFieldValues(new Map(defs.map((d) => [d.key, d])), customFields).writes;
+	return checkCustomFieldValues(new Map(defs.map((d) => [d.key, d])), customFields);
 }
 
 // A sprint sees its own project's fields and the workspace-wide ones; the project's wins.
@@ -495,7 +500,7 @@ export async function validateSprintFields(
 export function buildSprintFieldStatements(
 	db: D1Database,
 	sprintId: string,
-	{ writes, clears }: Awaited<ReturnType<typeof validateSprintFields>>
+	{ writes, clears }: CustomFieldChanges
 ): D1PreparedStatement[] {
 	const statements: D1PreparedStatement[] = [];
 	if (clears.length > 0) {
@@ -595,6 +600,22 @@ export function buildCustomFieldUpsertStatements(
 		statements.push(db.prepare(query.sql).bind(...query.params));
 	}
 	return statements;
+}
+
+export function buildCustomFieldClearStatements(
+	db: D1Database,
+	issueId: string,
+	clears: readonly string[]
+): D1PreparedStatement[] {
+	if (clears.length === 0) return [];
+	return [
+		db
+			.prepare(
+				`DELETE FROM custom_field_values
+				 WHERE issue_id = ? AND field_id IN (SELECT value FROM json_each(?))`
+			)
+			.bind(issueId, JSON.stringify(clears)),
+	];
 }
 
 export async function batchLoadCustomFields(

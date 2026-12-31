@@ -414,6 +414,48 @@ describe("Custom Fields — resolved on read", () => {
 		expect(issue.customFields.find((f) => f.key === "sp")?.value).toBe("13");
 	});
 
+	it.each(["REST", "MCP"] as const)(
+		"null or an empty string clears a value over %s and leaves the others (PROJ-1290)",
+		async (transport) => {
+			await seedCustomFieldDef(workspaceId, { key: "sp", type: "number" });
+			await seedCustomFieldDef(workspaceId, { key: "note", type: "text" });
+			await seedCustomFieldDef(workspaceId, { key: "owner", type: "text" });
+			const issue = await seedIssue(workspaceId, projectId, userId);
+			const update = async (customFields: Record<string, unknown>) => {
+				const res = await (transport === "REST"
+					? SELF.fetch(`http://localhost/api/issues/${issue.id}`, {
+							method: "PATCH",
+							headers: authHeaders(token, slug),
+							body: JSON.stringify({ customFields }),
+						})
+					: SELF.fetch(`http://localhost/mcp/${workspaceId}`, {
+							method: "POST",
+							headers: authHeaders(token, slug),
+							body: JSON.stringify({
+								jsonrpc: "2.0",
+								id: 1,
+								method: "tools/call",
+								params: { name: "update_issue", arguments: { id: issue.id, customFields } },
+							}),
+						}));
+				expect(res.status).toBe(200);
+				expect(await res.text()).not.toContain("isError");
+			};
+			const stored = async () => {
+				const res = await SELF.fetch(`http://localhost/api/issues/${issue.id}`, {
+					headers: authHeaders(token, slug),
+				});
+				const body = (await res.json()) as { customFields: Array<{ key: string; value: string }> };
+				return body.customFields.map((f) => `${f.key}=${f.value}`).sort();
+			};
+
+			await update({ sp: 5, note: "n", owner: "o" });
+			expect(await stored()).toEqual(["note=n", "owner=o", "sp=5"]);
+			await update({ sp: null, note: "" });
+			expect(await stored()).toEqual(["owner=o"]);
+		}
+	);
+
 	it("issue with no custom field values returns empty customFields array", async () => {
 		await seedCustomFieldDef(workspaceId, { key: "sp", label: "SP", type: "number" });
 		const issue = await seedIssue(workspaceId, projectId, userId);

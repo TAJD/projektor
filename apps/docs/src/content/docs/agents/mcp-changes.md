@@ -17,6 +17,8 @@ keep the full shape.
   `create_issue` and `update_issue` refuse another user's session with `forbidden`, and an
   unknown one with `not_found`. They used to accept it and ignore it. Owners and admins may
   still name any session, but only their own is recorded as the author.
+- **`update_issue` clears a custom field** (PROJ-1290). `null` or an empty string in
+  `customFields` removes the value, as it does for sprints. It used to be ignored.
 
 ## v0.19.3
 
