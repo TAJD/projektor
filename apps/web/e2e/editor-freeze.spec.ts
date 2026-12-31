@@ -9,7 +9,7 @@
  */
 
 import { type Page } from "@playwright/test";
-import { expect, readCtx, test, waitForHydration } from "./fixtures";
+import { expect, readCtx, test } from "./fixtures";
 
 const TEXT = Array.from({ length: 30 }, (_, i) => `b${i}-word`).join(" ");
 
@@ -37,7 +37,6 @@ test.describe("Editor freeze regression", { tag: "@desktop" }, () => {
 
 	test("wiki page editor keeps every keystroke of fast typing", async ({ page }) => {
 		await page.goto(`/wiki?projectId=${readCtx().grantedProjectId}`);
-		await waitForHydration(page, "WikiPage");
 
 		await page.getByRole("button", { name: "New page", exact: true }).click();
 		await page.locator("#create-title").fill(`E2E Freeze Test Wiki Page ${Date.now()}`);

@@ -5,7 +5,7 @@
  */
 
 import type { APIRequestContext, Page } from "@playwright/test";
-import { expect, readCtx, test, waitForHydration } from "./fixtures";
+import { expect, readCtx, test } from "./fixtures";
 
 async function inviteWithDirectGrant(request: APIRequestContext) {
 	const ctx = readCtx();
@@ -36,7 +36,6 @@ async function expectNoSidewaysScroll(page: Page) {
 
 async function removeFromMembersTab(page: Page, name: string) {
 	await page.goto("/settings/groups");
-	await waitForHydration(page, "GroupManager");
 	await page.getByRole("tab", { name: "Members" }).click();
 
 	const remove = page.getByRole("button", {

@@ -16,7 +16,7 @@
  */
 
 import { type Page } from "@playwright/test";
-import { expect, readCtx, test, waitForHydration } from "./fixtures";
+import { expect, readCtx, test } from "./fixtures";
 import type { E2EContext } from "./global-setup";
 
 function uniqueSprintName(): string {
@@ -32,7 +32,6 @@ function uniqueSprintName(): string {
  */
 async function openSprints(page: Page, ctx: E2EContext, projectId: string) {
 	await page.goto(`/sprints?projectId=${encodeURIComponent(projectId)}`);
-	await waitForHydration(page, "SprintManager");
 }
 
 function sprintRow(page: Page, name: string) {
@@ -167,7 +166,6 @@ test.describe("Sprint planning flow", () => {
 		const dates = sprintRow(page, renamed).getByTestId("sprint-dates");
 		await expect(dates).toContainText("Dec 30, 2026");
 		await page.reload();
-		await waitForHydration(page, "SprintManager");
 		await expect(dates).toContainText("Dec 30, 2026");
 
 		await sprintRow(page, renamed).getByRole("button", { name: `Delete sprint ${renamed}` }).click();

@@ -3,7 +3,7 @@
  */
 
 import type { Page } from "@playwright/test";
-import { expect, test, waitForHydration } from "./fixtures";
+import { expect, test, untilLive } from "./fixtures";
 
 const box = (page: Page) => page.getByRole("dialog", { name: "Quick capture" });
 
@@ -13,7 +13,6 @@ const savedToast = (page: Page) =>
 
 async function openHelp(page: Page) {
 	await page.goto("/help");
-	await waitForHydration(page, "QuickCapture");
 }
 
 async function saveAndOpen(page: Page, title: string) {
@@ -66,7 +65,7 @@ test.describe("Quick capture", () => {
 		// A client-side navigation replaces <body> and remounts the island.
 		await page.getByRole("link", { name: "My Issues", exact: true }).click();
 		await expect(page).toHaveURL(/my-issues/);
-		await waitForHydration(page, "QuickCapture");
+		await untilLive(page);
 
 		await page.keyboard.press("Alt+Shift+N");
 		await expect(box(page)).toHaveCount(1);
