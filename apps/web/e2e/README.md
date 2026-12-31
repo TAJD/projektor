@@ -19,7 +19,7 @@ runs them against the local stack on every pull request ([In CI](#in-ci)).
 ### Running against a local stack
 
 `e2e/serve.sh` builds the release (the production web build and the bundled Worker) and
-serves it with `wrangler dev` on one origin, with the release's `wrangler.example.toml` and
+serves it with Miniflare on one origin, with the release's `wrangler.example.toml` and
 a throwaway local database. It needs `pnpm install` and, on Windows, Git Bash. From the
 monorepo root:
 
@@ -203,10 +203,12 @@ The test's timeout is the only limit. An island that fails to hydrate fails the 
 | `my-issues` | any | An issue assigned to the current user shows on `/my-issues`, disappears once done, and reappears with "Include done". | Marks it done through the API. |
 | `mobile-issue-list` | mobile only | At 375px: the count label does not overlap "New issue"; filters sit behind "More options" and span the row; the hamburger opens and closes the nav drawer; the New issue modal fits, shows its buttons, renders above the topbar, and its dropdowns stay open and on screen. | PROJ-397; modal tests guard CD-294. |
 | `quick-capture` | phone test mobile only; desktop tests desktop only | Phone: on a scrolled page the Quick capture box and its confirmation are fully on screen, the scroll position is unchanged after saving, and "Add details" opens the issue. Desktop: the shortcut works after a client-side navigation, Escape keeps the title, saving leaves the URL alone, and letters typed straight after the first shortcut are kept. | PROJ-1246. |
+| `request-connection` | desktop only | The `request` fixture opens a new connection for each request. | Tests the fixture. PROJ-1307. |
 | `route-handlers` | any | A test can end while one of its route handlers is still running. | Tests the fixture. PROJ-1319. |
 | `settings-tokens` | any | On `/settings/tokens`: create a token, see the one-time reveal and table row, revoke it. | |
 | `share` | any | A shared issue shows title, priority and project in a fresh unauthenticated context. | Share link created through the API. |
 | `sprint` | lifecycle: any. Layout test: mobile only | Create a sprint, follow "View issues", see the sprint banner, start it there, complete it on `/sprints` and see the summary. Open another from its name, edit its name and dates, and delete it. Mobile: header and cards fit without horizontal scroll. | PROJ-164, PROJ-421. |
+| `sprint-fields` | any | Define a choice field in settings, set it on a new sprint and start it beside an active one, then delete both; switch active sprints by it on the board, with reload and Back; narrow the sprints page by it, with reload and Back. | PROJ-1281. Starting data is created and removed through the API (PROJ-1322). |
 | `touch-drag` | touch tests: mobile, Chromium only. Mouse tests: desktop | At 390×844 with real touch input: dragging a list or backlog row by its handle reorders it and the order survives a reload; long-pressing a row or card lifts it, selects no text and opens no menu; dragging a long-pressed row or board card reorders it, and a card can move to In Progress; a swipe that starts on a row or card scrolls and writes nothing; tapping a card opens it. At 1280px with a mouse: list, backlog and board drags, including across board columns; row text can still be selected. | PROJ-1192, PROJ-1194. Each test makes its own project. See below. |
 | `wiki-flow` | create/edit: any. mobile tests: mobile only | Create a wiki page, see it in the tree and rendered, edit and save. Mobile: editor fits and has the Edit/Preview toggle. PROJ-664 (mobile only): at 375px and 390px the reader has no horizontal scroll and the h1 is visible, the action row is Edit plus a "More page actions" menu, and the "Pages" drawer opens and closes. | PROJ-423, PROJ-664. The PROJ-664 tests call `setViewportSize` themselves. |
 
