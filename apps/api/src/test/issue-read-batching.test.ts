@@ -13,7 +13,7 @@
 //   custom-field and agent-session reads now run concurrently, and the 1-3 KV deletes at
 //   the end are gone.
 
-import { env } from "cloudflare:test";
+import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createLink } from "../services/issue-links";
 import { getIssue, updateIssue } from "../services/issues";

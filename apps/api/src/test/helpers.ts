@@ -1,4 +1,4 @@
-import { env, SELF } from "cloudflare:test";
+import { env } from "cloudflare:workers";
 import { ranksBetween } from "@projektor/types";
 
 export type JsonRpcResult<T = unknown> = { jsonrpc: "2.0"; id: unknown; result: T };
@@ -168,6 +168,7 @@ export async function postAsHuman(
 	slug: string,
 	payload: unknown
 ): Promise<Response> {
+	const { SELF } = await import("cloudflare:test");
 	env.DEV_USER_EMAIL = email;
 	try {
 		return await SELF.fetch(`http://localhost${path}`, {

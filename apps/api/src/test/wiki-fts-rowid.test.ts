@@ -2,7 +2,7 @@
 // deletes its FTS row by rowid (a direct lookup) rather than scanning the UNINDEXED
 // page_id column across every tenant's pages.
 
-import { env } from "cloudflare:test";
+import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import type { ServiceCtx } from "../services/types";
 import { createWikiPage, updateWikiPage } from "../services/wiki";

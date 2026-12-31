@@ -2,7 +2,7 @@
 // project grant is refused, except for operations that return only per-item or no-op
 // results listed in VIEWER_ACCEPTED / VIEWER_ITEMIZED.
 
-import { env } from "cloudflare:test";
+import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { ALL_OPERATIONS } from "../openapi";

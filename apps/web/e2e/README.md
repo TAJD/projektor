@@ -172,9 +172,15 @@ through the app's own skips that rewrite. It also hides the Astro dev toolbar, w
 intercepts taps under `astro dev`.
 
 Islands are server-rendered, so a button can be visible before its click handler exists.
-Wait for hydration, not visibility, before interacting with an island:
-`waitForHydration(page, "WikiPage")` waits until that island's `<astro-island>` loses its
-`ssr` attribute.
+`page.goto`, `reload`, `goBack` and `goForward` therefore return only once every island is
+hydrated, unless the call passes `waitUntil: "domcontentloaded"` or `"commit"`. A test needs
+no wait of its own, except:
+
+- after following a link inside the app: `await untilLive(page)`;
+- on a page held half loaded: `await untilLive(page, "AccountMenu")` waits for one island;
+- on a page from another browser context: wrap it with `await live(await context.newPage())`.
+
+The test's timeout is the only limit. An island that fails to hydrate fails the wait by name.
 
 ### Specs
 
@@ -187,6 +193,7 @@ Wait for hydration, not visibility, before interacting with an island:
 | `epics` | main test: any. Two mobile tests: mobile only | Create an epic, see it in the table, filter it out with priority "urgent", clear the filter. Mobile: list shows cards not the table; epic detail has no horizontal scroll. | PROJ-422 for the mobile tests. |
 | `groups-flow` | any | `/settings/groups` renders. | PROJ-313. The groups API and access rules are covered in `apps/api/src/test`. |
 | `i18n` | any | Switching to Turkish in place keeps unsaved search text, survives a reload, keeps the Astro shell and Preact islands in the same language, creates an issue and a comment in Turkish, and switches back to English without changing user content. A second browser context keeps its English preference in the same workspace. | Uses the language row in the Account menu. |
+| `live-page` | any | Opening a page, going Back and following a link return only once the islands work, with their scripts delayed; a failed island is reported by name. | Tests the fixture. PROJ-1314. |
 | `issue-attachments` | any; layout test mobile only | On an issue: upload a file, see it after reload, delete it; a file added while the first list is still loading appears; a `.exe` is rejected with an alert; files do not appear on other issues; a wiki page can be linked, followed and unlinked (the page survives); URLs can be added with or without a label and malformed ones are rejected. Mobile: attach controls are full width with 44px touch targets. | PROJ-405 to 408. Creates issues and wiki pages through the API. |
 | `link-cards` | any | A bare issue URL renders as a card with ref and title; a wiki URL with `#fragment` names the section; pasting an issue URL into the comment editor offers Card / Link, and Link inserts `[title](url)` and posts an inline link. | PROJ-1036/1037. Internal links only. Sets `X-Workspace-Slug` on the page. |
 | `mermaid` | any | On the public share page a valid mermaid block renders as SVG and re-renders when `data-theme` becomes dark; a broken block keeps its source and shows "Diagram failed to render". | PROJ-883. Real mermaid, not mocked. Uses an unauthenticated browser context. |

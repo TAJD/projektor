@@ -1,4 +1,4 @@
-import { env } from "cloudflare:test";
+import { env } from "cloudflare:workers";
 import { beforeAll, beforeEach } from "vitest";
 import { MIGRATIONS } from "./migrations";
 import { resetRateLimits } from "./rate-limit-reset";

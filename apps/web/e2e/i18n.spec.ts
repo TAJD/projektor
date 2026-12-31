@@ -9,7 +9,7 @@
  * are catalog values.
  */
 import { type Page } from "@playwright/test";
-import { expect, readCtx, test, waitForHydration } from "./fixtures";
+import { expect, live, readCtx, test, untilLive } from "./fixtures";
 
 function trackHydrationErrors(page: Page): string[] {
 	const errors: string[] = [];
@@ -23,7 +23,7 @@ function trackHydrationErrors(page: Page): string[] {
 }
 
 async function waitForApp(page: Page) {
-	await waitForHydration(page, "AccountMenu");
+	await untilLive(page);
 	await expect(page.locator("html")).not.toHaveAttribute("data-i18n-pending");
 }
 
@@ -44,7 +44,6 @@ async function selectLanguage(page: Page, code: "en" | "tr") {
 
 async function openIssues(page: Page) {
 	await page.goto(`/issues?project=${readCtx().grantedProjectKey}`);
-	await waitForHydration(page, "IssueList");
 	await waitForApp(page);
 }
 
@@ -97,25 +96,11 @@ function visibleSnapshot(page: Page): Promise<{ text: string; labels: string[] }
 	});
 }
 
-async function waitForAllIslandsHydrated(page: Page, component: string) {
-	await expect
-		.poll(() =>
-			page
-				.locator(`astro-island[component-url*="${component}"]`)
-				.evaluateAll(
-					(islands) =>
-						islands.length > 0 &&
-						islands.every((island) => !island.hasAttribute("ssr"))
-				)
-		)
-		.toBe(true);
-}
-
 async function expectLocalizedShellWithoutEnglishLoadingLeak(page: Page) {
 	await expect(page.locator("html")).not.toHaveAttribute("data-i18n-pending");
 	await expect(page.locator("h1")).toHaveText("Projeler");
-	await waitForAllIslandsHydrated(page, "AccountMenu");
-	await waitForAllIslandsHydrated(page, "GlossaryHelp");
+	await untilLive(page, "AccountMenu");
+	await untilLive(page, "GlossaryHelp");
 	await expect(page.locator(".account-menu-trigger")).toBeVisible();
 	await expect(page.locator(".account-menu-trigger")).toHaveAttribute("aria-label", /^Hesap/);
 	await expect(page.locator('astro-island[component-url*="ProjectList"]').first()).toHaveAttribute(
@@ -140,9 +125,7 @@ async function expectLocalizedShellWithoutEnglishLoadingLeak(page: Page) {
 }
 
 async function expectLoadedPageLocalized(page: Page) {
-	await waitForAllIslandsHydrated(page, "ProjectList");
-	await waitForAllIslandsHydrated(page, "AccountMenu");
-	await waitForAllIslandsHydrated(page, "GlossaryHelp");
+	await untilLive(page);
 	await expect(page.locator("h1")).toHaveText("Projeler");
 	const snapshot = await visibleSnapshot(page);
 	expect(snapshot.text).not.toContain("Loading projects");
@@ -256,7 +239,6 @@ test.describe("Web i18n", () => {
 		const issueLink = page.getByRole("link", { name: issueTitle }).first();
 		await expect(issueLink).toBeVisible({ timeout: 20_000 });
 		await issueLink.click();
-		await waitForHydration(page, "IssueDetail");
 		await waitForApp(page);
 		await expect(page.locator("main h1")).toContainText(issueTitle);
 
@@ -272,7 +254,6 @@ test.describe("Web i18n", () => {
 		await expect(postedComment).toBeVisible({ timeout: 20_000 });
 
 		await page.reload();
-		await waitForHydration(page, "IssueDetail");
 		await waitForApp(page);
 		await expect(page.locator("html")).toHaveAttribute("lang", "tr");
 		await expect(page.locator("main h1")).toContainText(issueTitle);
@@ -325,9 +306,8 @@ test.describe("Web i18n", () => {
 				headers: { ...request.headers(), "x-workspace-slug": ctx.workspaceSlug },
 			});
 		});
-		const otherPage = await other.newPage();
+		const otherPage = await live(await other.newPage());
 		await otherPage.goto(`/issues?project=${ctx.grantedProjectKey}`);
-		await waitForHydration(otherPage, "IssueList");
 		await waitForApp(otherPage);
 		await expect(otherPage.locator("html")).toHaveAttribute("lang", "en");
 		await expect(otherPage.getByRole("link", { name: "My Issues" }).first()).toBeVisible();
@@ -357,7 +337,6 @@ test.describe("Web i18n", () => {
 		await expect(section).toContainText("Enter tuşuna basın.");
 		await expect(section).not.toContainText("To save a thought");
 
-		await waitForAllIslandsHydrated(page, "QuickCapture");
 		const trigger = page.getByRole("button", { name: "Hızlı yakalama" });
 		await expect(trigger).toBeVisible();
 		await expect(trigger).toHaveAttribute("title", /^Hızlı yakalama \(/);
@@ -388,7 +367,7 @@ test.describe("Web i18n — hydration boundaries", { tag: "@desktop" }, () => {
 		await expectLocalizedShellWithoutEnglishLoadingLeak(page);
 
 		projectList.release();
-		await waitForHydration(page, "ProjectList");
+		await untilLive(page);
 		await expect(page.getByText("E2E Project").first()).toBeVisible();
 		await expectLoadedPageLocalized(page);
 		await expect(page.getByText("Loading projects…")).toHaveCount(0);
@@ -415,7 +394,6 @@ test.describe("Web i18n — hydration boundaries", { tag: "@desktop" }, () => {
 	}) => {
 		await stubTurkishPreference(page);
 		await page.goto(`/issues?project=${readCtx().grantedProjectKey}`);
-		await waitForHydration(page, "IssueList");
 		await waitForApp(page);
 
 		const projectList = await holdProjectListChunk(page);
@@ -425,7 +403,7 @@ test.describe("Web i18n — hydration boundaries", { tag: "@desktop" }, () => {
 		await expectLocalizedShellWithoutEnglishLoadingLeak(page);
 
 		projectList.release();
-		await waitForHydration(page, "ProjectList");
+		await untilLive(page);
 		await expect(page.getByText("E2E Project").first()).toBeVisible();
 		await expectLoadedPageLocalized(page);
 	});
@@ -435,7 +413,6 @@ test.describe("Web i18n — hydration boundaries", { tag: "@desktop" }, () => {
 	}) => {
 		await stubTurkishPreference(page);
 		await page.goto(`/issues?project=${readCtx().grantedProjectKey}`);
-		await waitForHydration(page, "IssueList");
 		await waitForApp(page);
 
 		await abortProjectListChunk(page);
@@ -447,7 +424,6 @@ test.describe("Web i18n — hydration boundaries", { tag: "@desktop" }, () => {
 	test("ClientRouter: a normally loaded ProjectList appears in Turkish", async ({ page }) => {
 		await stubTurkishPreference(page);
 		await page.goto(`/issues?project=${readCtx().grantedProjectKey}`);
-		await waitForHydration(page, "IssueList");
 		await waitForApp(page);
 
 		await clickHomeFromSidebar(page);

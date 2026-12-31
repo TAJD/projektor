@@ -22,6 +22,9 @@ export const test = base.extend<{ ctx: E2EContext }>({
 	extraHTTPHeaders: async ({ extraHTTPHeaders }, use) => {
 		await use({ ...extraHTTPHeaders, "X-Workspace-Slug": readCtx().workspaceSlug });
 	},
+	page: async ({ page }, use) => {
+		await use(await live(page));
+	},
 	context: async ({ context }, use) => {
 		const slug = readCtx().workspaceSlug;
 		await context.route(/\/api\//, (route) => {
@@ -42,8 +45,122 @@ export const test = base.extend<{ ctx: E2EContext }>({
 	},
 });
 
-export async function waitForHydration(page: Page, component: string) {
-	await expect(page.locator(`astro-island[component-url*="${component}"]`).first()).not.toHaveAttribute("ssr");
+// `source` holds the URL of the component at fault: Astro names it for a script that
+// failed to load, and a render error has it in its stack.
+type Fault = { source: string; message: string };
+type LiveWindow = Window & { e2eSwapping?: boolean; e2eFaults?: Fault[] };
+
+// Runs in every document before the app's own scripts. The document listeners capture,
+// so that they run before the ones in waitInPage that read what they record.
+function watchPage() {
+	const page = window as LiveWindow;
+	page.e2eFaults = [];
+	let shown = new URL(location.href);
+	document.addEventListener("astro:before-preparation", () => {
+		page.e2eSwapping = true;
+		page.e2eFaults = [];
+	}, true);
+	document.addEventListener("astro:page-load", () => {
+		page.e2eSwapping = false;
+		shown = new URL(location.href);
+	}, true);
+	// Back and Forward return before the router has fetched the page it will swap in.
+	addEventListener("popstate", (event) => {
+		const router = document.querySelector('[name="astro-view-transitions-enabled"]');
+		const hashOnly =
+			location.pathname === shown.pathname &&
+			location.search === shown.search &&
+			Boolean(location.hash || shown.hash);
+		if (router && event.state !== null && !hashOnly) page.e2eSwapping = true;
+	});
+	// A render error's stack is deep, and the component's frame is near the bottom.
+	Error.stackTraceLimit = 50;
+	document.addEventListener("astro:hydration-error", (event) => {
+		const { componentUrl, error } = (event as CustomEvent).detail;
+		const message = `${componentUrl} failed to hydrate: ${error}`;
+		page.e2eFaults?.push({ source: componentUrl, message });
+	}, true);
+	// Astro reports only a script that fails to load. A component that throws while
+	// rendering is an unhandled rejection.
+	addEventListener("unhandledrejection", (event) => {
+		const source = String(event.reason?.stack);
+		page.e2eFaults?.push({ source, message: String(event.reason) });
+	});
+}
+
+function waitInPage(component: string | undefined) {
+	const page = window as LiveWindow;
+	const selector = component ? `astro-island[component-url*="${component}"]` : "astro-island";
+	const events = ["astro:hydrate", "astro:hydration-error", "astro:page-load", "DOMContentLoaded"];
+	return new Promise<void>((resolve, reject) => {
+		const check = () => {
+			const islands = Array.from(document.querySelectorAll(selector));
+			const dead = islands.filter((island) => island.hasAttribute("ssr"));
+			const names = dead.map((island) => island.getAttribute("component-url"));
+			// Anything else that goes wrong on the page is not a reason to stop waiting.
+			const faults = (page.e2eFaults ?? []).filter((fault) =>
+				names.some((name) => name && fault.source.includes(name))
+			);
+			const loaded = component
+				? islands.length > 0
+				: document.readyState === "complete" && !page.e2eSwapping;
+			if (dead.length && faults.length) {
+				stop();
+				const why = faults.map((fault) => fault.message).join("; ");
+				reject(new Error(`Islands not live: ${names.join(", ")}. ${why}`));
+			} else if (loaded && !dead.length) {
+				stop();
+				// Preact runs effects a frame after it renders.
+				requestAnimationFrame(() => setTimeout(resolve));
+			}
+		};
+		// A rejection is recorded by the listener added first, so look again after it.
+		const later = () => queueMicrotask(check);
+		const stop = () => {
+			for (const name of events) document.removeEventListener(name, check, true);
+			removeEventListener("load", check);
+			removeEventListener("unhandledrejection", later);
+		};
+		// Capture, because astro:hydrate does not bubble.
+		for (const name of events) document.addEventListener(name, check, true);
+		addEventListener("load", check);
+		addEventListener("unhandledrejection", later);
+		check();
+	});
+}
+
+/**
+ * Waits until the islands can be used: after opening a page, or after following a link
+ * inside the app. With `component`, waits for that island alone, for a page held half
+ * loaded. The test's own timeout is the only limit.
+ */
+export async function untilLive(page: Page, component?: string): Promise<void> {
+	try {
+		await page.evaluate(waitInPage, component);
+	} catch (error) {
+		// The app redirected while we were waiting.
+		if (!String(error).includes("Execution context was destroyed")) throw error;
+		await page.waitForLoadState();
+		await untilLive(page, component);
+	}
+}
+
+/** Makes `goto`, `reload`, `goBack` and `goForward` return only once the page is live. */
+export async function live(page: Page): Promise<Page> {
+	await page.addInitScript(watchPage);
+	for (const name of ["goto", "reload", "goBack", "goForward"] as const) {
+		const open = page[name].bind(page) as (...args: unknown[]) => Promise<unknown>;
+		Object.assign(page, {
+			[name]: async (...args: unknown[]) => {
+				const response = await open(...args);
+				const options = args[name === "goto" ? 1 : 0] as { waitUntil?: string } | undefined;
+				const early = ["domcontentloaded", "commit"].includes(options?.waitUntil ?? "");
+				if (!early) await untilLive(page);
+				return response;
+			},
+		});
+	}
+	return page;
 }
 
 export { expect };

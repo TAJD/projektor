@@ -1,4 +1,4 @@
-import { env } from "cloudflare:test";
+import { env } from "cloudflare:workers";
 import type { Env } from "@projektor/types";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {

@@ -11,7 +11,7 @@
  * DEV_USER_EMAIL set for the server-side auth bypass).
  */
 
-import { expect, readCtx, test } from "./fixtures";
+import { expect, live, readCtx, test } from "./fixtures";
 
 const ISSUE_TITLE = "E2E share view test issue";
 
@@ -44,7 +44,7 @@ test.describe("Public share view", () => {
 		// Fresh, unauthenticated context — no CF Access / bearer headers from
 		// playwright.config.ts should be required for this public route.
 		const publicContext = await page.context().browser()?.newContext();
-		const publicPage = await publicContext?.newPage();
+		const publicPage = publicContext && (await live(await publicContext.newPage()));
 		if (!publicPage) throw new Error("failed to create an unauthenticated browser context");
 
 		try {

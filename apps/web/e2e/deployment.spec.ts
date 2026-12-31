@@ -5,7 +5,7 @@
  */
 
 import type { APIRequestContext, Page } from "@playwright/test";
-import { expect, test, waitForHydration } from "./fixtures";
+import { expect, test } from "./fixtures";
 
 const unique = (name: string) => `${name}-${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
 
@@ -17,7 +17,6 @@ async function expectNoSidewaysScroll(page: Page) {
 
 async function openPage(page: Page) {
 	await page.goto("/settings/deployment");
-	await waitForHydration(page, "DeploymentSettings");
 	await expect(page.getByRole("heading", { name: "Administrators" })).toBeVisible();
 }
 

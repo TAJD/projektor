@@ -1,4 +1,4 @@
-import { env } from "cloudflare:test";
+import { env } from "cloudflare:workers";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { createLinks } from "../services/issue-links";
 import { resolveIssueIdParam, resolveVisibleIssueIdParam } from "../services/issue-ref";

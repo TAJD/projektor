@@ -6,7 +6,7 @@
  * Target: E2E_BASE_URL pointing at a dev deployment.
  */
 
-import { expect, readCtx, test } from "./fixtures";
+import { expect, live, readCtx, test } from "./fixtures";
 
 const GOOD = "```mermaid\ngraph TD\n    A[Start] --> B[End]\n```";
 const BROKEN = "```mermaid\ngraph TD\n    A --> --> B\n```";
@@ -36,7 +36,7 @@ test.describe("Mermaid rendering", () => {
 		const { token } = (await shareRes.json()) as { token: string };
 
 		const publicContext = await page.context().browser()?.newContext({ colorScheme: "light" });
-		const publicPage = await publicContext?.newPage();
+		const publicPage = publicContext && (await live(await publicContext.newPage()));
 		if (!publicPage) throw new Error("failed to create an unauthenticated browser context");
 
 		try {

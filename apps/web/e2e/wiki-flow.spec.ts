@@ -13,7 +13,7 @@
  */
 
 import { type Locator, type Page } from "@playwright/test";
-import { expect, readCtx, test, waitForHydration } from "./fixtures";
+import { expect, readCtx, test } from "./fixtures";
 import type { E2EContext } from "./global-setup";
 
 const INITIAL_CONTENT = "Hello from E2E wiki test";
@@ -21,7 +21,6 @@ const UPDATED_CONTENT = "Updated by E2E wiki test";
 
 async function openWiki(page: Page, ctx: E2EContext) {
 	await page.goto(`/wiki?projectId=${ctx.grantedProjectId}`);
-	await waitForHydration(page, "WikiPage");
 }
 
 async function revealPageTree(page: Page) {
