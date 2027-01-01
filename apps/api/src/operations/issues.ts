@@ -374,8 +374,8 @@ export const issueOperations = [
 		restAliases: { q: "query" },
 		mcpDefaults: { labelsMode: "all" },
 		summary:
-			"Search issues by keyword in title or body, or by exact label text (an issue whose label " +
-			"equals the whole query is a hit, listed first; case-insensitive for ASCII only). Pass `labels` to narrow keyword hits to " +
+			"Search issues by keyword in title or body, or by exact label text. An issue whose label " +
+			"equals the whole query is listed first (case-insensitive for ASCII only). Pass `labels` to narrow keyword hits to " +
 			"issues carrying those labels. To list every issue with a label — with pagination — use " +
 			"list_issues with `labels` instead; search returns at most 50.",
 		input: SearchIssuesInputSchema.extend({
@@ -386,6 +386,10 @@ export const issueOperations = [
 			labels: LabelsFilter(""),
 			labelsMode: LabelsMode,
 			limit: d(SearchIssuesInputSchema.shape.limit, "Max 50"),
+			titlePrefix: d(
+				SearchIssuesInputSchema.shape.titlePrefix,
+				"Titles only, last word as a prefix; no label hits"
+			),
 			...Shape,
 			view: d(
 				ShapeOptsSchema.shape.view,

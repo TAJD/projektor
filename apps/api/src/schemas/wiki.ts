@@ -143,6 +143,7 @@ export const WikiTreeInputSchema = z.object({
 
 export const SearchWikiInputSchema = z.object({
 	query: z.string(),
+	titlePrefix: BooleanQueryParam.optional(),
 	limit: z.coerce.number().int().min(1).max(50).optional().default(10),
 	offset: z.coerce.number().int().min(0).optional().default(0),
 	projectId: z.string().uuid().optional(),

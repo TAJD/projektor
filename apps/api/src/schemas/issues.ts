@@ -291,6 +291,7 @@ export const SearchIssuesInputSchema = z
 		labelsMode: LabelsModeSchema.optional(),
 		limit: z.number().int().min(1).max(50).optional().default(20),
 		includeBody: BooleanQueryParam.optional(),
+		titlePrefix: BooleanQueryParam.optional(),
 	})
 	.strict();
 

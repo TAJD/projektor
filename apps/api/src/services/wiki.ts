@@ -611,9 +611,10 @@ function decodeJsonArrayColumn(value: unknown): string[] {
 export async function searchWiki(ctx: ServiceCtx, input: unknown) {
 	const parsed = SearchWikiInputSchema.safeParse(input);
 	if (!parsed.success) throw new ValidationError(parsed.error.flatten());
-	const { query, limit, offset, projectId, updatedSince, type, status, tags } = parsed.data;
+	const { query, titlePrefix, limit, offset, projectId, updatedSince, type, status, tags } =
+		parsed.data;
 
-	const ftsQuery = sanitizeFtsQuery(query);
+	const ftsQuery = sanitizeFtsQuery(query, { titlePrefix });
 	if (!ftsQuery) return [];
 
 	if (projectId) {

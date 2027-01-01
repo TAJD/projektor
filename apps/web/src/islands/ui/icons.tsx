@@ -23,6 +23,9 @@ export const ArrowDownIcon = outlineIcon("M19.5 13.5 12 21m0 0-7.5-7.5M12 21V3")
 export const ArrowLeftIcon = outlineIcon("M10.5 19.5 3 12m0 0 7.5-7.5M3 12h18");
 export const ArrowRightIcon = outlineIcon("M13.5 4.5 21 12m0 0-7.5 7.5M21 12H3");
 export const ArrowUpIcon = outlineIcon("M4.5 10.5 12 3m0 0 7.5 7.5M12 3v18");
+export const SearchIcon = outlineIcon(
+	"m21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607Z"
+);
 export const Bars3Icon = outlineIcon("M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5");
 export const BookOpenIcon = outlineIcon(
 	"M12 6.042A8.967 8.967 0 0 0 6 3.75c-1.052 0-2.062.18-3 .512v14.25A8.987 8.987 0 0 1 6 18c2.305 0 4.408.867 6 2.292m0-14.25a8.966 8.966 0 0 1 6-2.292c1.052 0 2.062.18 3 .512v14.25A8.987 8.987 0 0 0 18 18a8.967 8.967 0 0 0-6 2.292m0-14.25v14.25"

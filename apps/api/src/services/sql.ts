@@ -16,8 +16,8 @@ const D1_BOUND_PARAM_LIMIT = 100;
 const HAS_WORD_CHAR = /[\p{L}\p{N}_]/u;
 const HAS_CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
 
-export function sanitizeFtsQuery(q: string): string {
-	return q
+export function sanitizeFtsQuery(q: string, opts: { titlePrefix?: boolean } = {}): string {
+	const phrases = q
 		.trim()
 		.split(/\s+/)
 		.filter((t) => HAS_WORD_CHAR.test(t))
@@ -26,6 +26,8 @@ export function sanitizeFtsQuery(q: string): string {
 			return HAS_CJK.test(t) ? `${phrase} *` : phrase;
 		})
 		.join(" ");
+	if (!opts.titlePrefix || !phrases) return phrases;
+	return `title : (${phrases}${phrases.endsWith("*") ? "" : " *"})`;
 }
 
 // Conservative chunk size: leaves ~10 parameters of headroom for the other predicates in
