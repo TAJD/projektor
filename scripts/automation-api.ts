@@ -59,7 +59,7 @@ export async function checkRuns(sha: string): Promise<Check[]> {
   return checks.map((c) => ({ ...c, app: c.app.slug }));
 }
 
-async function projektor<T>(path: string, body?: unknown): Promise<T> {
+async function projektor<T>(path: string, body?: object): Promise<T> {
   const { PROJEKTOR_URL: url, PROJEKTOR_WORKSPACE: workspace, PROJEKTOR_TOKEN: token } = env;
   if (!url || !workspace || !token) {
     throw new Error(
