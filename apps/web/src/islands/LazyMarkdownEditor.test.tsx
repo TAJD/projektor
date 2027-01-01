@@ -12,7 +12,8 @@ describe("LazyMarkdownEditor (PROJ-431)", () => {
 	it("does not import MarkdownEditor statically at any call site", () => {
 		for (const f of [
 			"IssueDetailParts.tsx",
-			"WikiPage.tsx",
+			join("wiki", "Article.tsx"),
+			join("wiki", "CreateForm.tsx"),
 			join("issue-list", "CreateIssueModal.tsx"),
 		]) {
 			const source = readFileSync(join(__dirname, f), "utf-8");

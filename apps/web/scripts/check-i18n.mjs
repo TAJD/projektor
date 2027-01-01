@@ -84,7 +84,7 @@ function areaForFile(filePath) {
 	if (file.includes("/quick-capture/")) return "quickCapture";
 	if (/IssueDetail(?:Parts)?\.tsx$/.test(file)) return "issueDetail";
 	if (/IssueFeedbackSection|Feedback|feedback-format|NewSourceModal/.test(file)) return "feedback";
-	if (file.includes("WikiPage")) return "wiki";
+	if (file.includes("WikiPage") || file.includes("/islands/wiki/")) return "wiki";
 	if (
 		/GroupManager|TokenManager|ResourceLimits|ConnectorManager|ConnectAgentGuide|ProjectTagSettings/.test(
 			file
