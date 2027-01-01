@@ -257,6 +257,14 @@ export const PatchWikiPageInputSchema = z.discriminatedUnion("op", [
 		values: WikiFrontmatterPatchValuesSchema,
 		...PatchBaseFields,
 	}),
+	z.object({
+		op: z.literal("set_tasks"),
+		tasks: z
+			.array(z.object({ line: z.number().int().positive(), checked: z.boolean() }))
+			.min(1)
+			.max(500),
+		...PatchBaseFields,
+	}),
 ]);
 
 export type PatchWikiPageInput = z.infer<typeof PatchWikiPageInputSchema>;

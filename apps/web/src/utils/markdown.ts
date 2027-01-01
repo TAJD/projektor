@@ -17,6 +17,10 @@ const renderer = new marked.Renderer();
 const defaultTable = renderer.table.bind(renderer);
 renderer.table = (token: Tokens.Table) => `<div class="table-scroll">${defaultTable(token)}</div>`;
 
+// A label, so that the wiki can give an enabled box a larger target than it looks.
+renderer.checkbox = ({ checked }: Tokens.Checkbox) =>
+	`<label class="task-hit"><input class="task-box" ${checked ? 'checked="" ' : ""}disabled="" type="checkbox"></label> `;
+
 interface BlockType {
 	name: "diagram" | "linkCard" | "callout";
 	/** The token's plain-text form, or null when it is not this block. */

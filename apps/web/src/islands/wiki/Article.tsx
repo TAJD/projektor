@@ -176,6 +176,7 @@ export function PageArticle({ page }: { page: WikiPageData }) {
 		toc,
 		activeHeadingId,
 		latestRevision,
+		tickError,
 	} = wiki;
 	const { setContentRef } = pageData;
 	// PROJ-860: memoise the rendered-content vnode itself, keyed on the already-memoised
@@ -189,7 +190,7 @@ export function PageArticle({ page }: { page: WikiPageData }) {
 		() => (
 			<div
 				ref={setContentRef}
-				class="prose prose-sm max-w-none"
+				class="wiki-page-body prose prose-sm max-w-none"
 				dangerouslySetInnerHTML={{ __html: renderedHtml }}
 			/>
 		),
@@ -214,6 +215,9 @@ export function PageArticle({ page }: { page: WikiPageData }) {
 					</div>
 				) : (
 					articleContent
+				)}
+				{tickError && !editState.editing && (
+					<FormError class="sticky bottom-0 bg-bg py-2">{renderUiError(tickError)}</FormError>
 				)}
 
 				<RevisionsHistory

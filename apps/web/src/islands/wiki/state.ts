@@ -22,6 +22,7 @@ import {
 	useWikiPageMeta,
 	useWikiUrlState,
 } from "./usePageData";
+import { useWikiTicks } from "./useTicks";
 import {
 	useWikiFilters,
 	useWikiScope,
@@ -223,10 +224,21 @@ export function useWikiPageState(
 		pageData.page?.title,
 		pageData.page?.links
 	);
+	const ticks = useWikiTicks({
+		workspaceSlug,
+		page: pageData.page,
+		renderedHtml,
+		contentRef: pageData.contentRef,
+		contentMountToken: pageData.contentMountToken,
+		latestRevisionId: pageData.revisionsLoaded ? (pageData.revisions[0]?.id ?? null) : undefined,
+		setPage: pageData.setPage,
+		fetchRevisions: pageData.fetchRevisions,
+		onLost: (left) => setUndoToast({ message: t("wiki.ticksLost", { title: left.title }) }),
+	});
 	const { toc, setToc, activeHeadingId } = useTableOfContents(
 		pageData.page,
 		pageData.contentRef,
-		renderedHtml,
+		ticks.html,
 		pageData.contentMountToken,
 		workspaceSlug
 	);
@@ -265,7 +277,10 @@ export function useWikiPageState(
 		setSlug,
 		setCreating: createForm.setCreating,
 		setEditing: editState.setEditing,
-		leaveEdit: editState.leaveNow,
+		leaveEdit: () => {
+			void ticks.flush();
+			editState.leaveNow();
+		},
 		setPage: pageData.setPage,
 		setError: pageData.setError,
 		setToc,
@@ -281,7 +296,14 @@ export function useWikiPageState(
 
 	function startEdit() {
 		move.cancelMove();
-		editState.startEdit();
+		const opened = pageData.page;
+		const path = window.location.pathname;
+		// The editor has to start from a page that has the ticks in it.
+		if (!ticks.busy()) editState.startEdit();
+		else
+			void ticks.flush().then((fresh) => {
+				if (window.location.pathname === path) editState.startEdit(fresh ?? opened ?? undefined);
+			});
 	}
 
 	return {
@@ -301,7 +323,8 @@ export function useWikiPageState(
 		searchResults,
 		searchLoading,
 		pageData,
-		renderedHtml,
+		renderedHtml: ticks.html,
+		tickError: ticks.error,
 		toc,
 		activeHeadingId,
 		attach,

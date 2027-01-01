@@ -110,6 +110,12 @@ export const wiki = {
 	"wiki.template": "Şablon",
 	"wiki.templateSeedNote": 'Oluştururken içerik "{title}" şablonundan doldurulacak.',
 	"wiki.thisProject": "bu proje",
+	"wiki.tickConflict": "Sayfa değiştiği için işaretiniz kaydedilmedi. Sayfa yeniden yüklendi.",
+	"wiki.tickFailed": "İşaretiniz kaydedilmedi: {error}",
+	"wiki.tickOffline": "Bağlantı olmadığı için işaretiniz kaydedilmedi.",
+	"wiki.ticksLost": '"{title}" sayfasındaki işaretleriniz kaydedilmedi.',
+	"wiki.tickUnmatched":
+		"Bu kutu bir satırla eşleştirilemediği için değiştirilmedi. Düzenle'yi kullanın.",
 	"wiki.titleRequired": "Başlık gerekli.",
 	"wiki.typeFilter.adr": "ADR",
 	"wiki.typeFilter.all": "Tüm türler",

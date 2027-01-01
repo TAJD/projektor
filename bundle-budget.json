@@ -69,6 +69,7 @@
     "project-color.js": 446,
     "project-context.js": 1061,
     "project-tags.js": 450,
+    "project-write.js": 331,
     "ProjectLanding.js": 4691,
     "ProjectList.js": 2394,
     "ProjectNav.js": 2608,
@@ -93,7 +94,7 @@
     "TokenManager.js": 4907,
     "urls.js": 94,
     "view.astro_astro_type_script_index_0_lang.js": 65,
-    "WikiPage.js": 19804,
+    "WikiPage.js": 21228,
     "workspace-role.js": 291
   },
   "lazy": {
