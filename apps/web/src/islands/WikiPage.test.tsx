@@ -163,6 +163,7 @@ async function movePageToOther(fetchMock: ReturnType<typeof mockFetchMovePage>) 
 }
 
 beforeEach(() => {
+	localStorage.clear();
 	history.replaceState(null, "", "/");
 	__resetProjectStoreForTests();
 	currentProject.value = { id: "p1", key: "PROJ", name: "Projektor", slug: null, color: null };
@@ -795,7 +796,12 @@ describe("WikiPage — project scope control (PROJ-352, PROJ-742)", () => {
 // PROJ-495: mock fetch backing a fake server-side wiki_drafts row — GET/PUT/DELETE
 // .../wiki/:slug/draft, plus the usual tree/revisions/page fixtures. `draftCalls`
 // records every draft PUT body for assertions.
-function mockFetchWikiWithDraft(initialDraft: ServerDraft | null = null) {
+/** An edit that Done has something to publish from. */
+function typeTitle(value = "My Page Edited") {
+	fireEvent.input(screen.getByLabelText("Page title"), { target: { value } });
+}
+
+function mockFetchWikiWithDraft(initialDraft: ServerDraft | null = null, page = PAGE) {
 	let draft = initialDraft;
 	const draftPutCalls: ServerDraft[] = [];
 	const fetchMock = vi.fn().mockImplementation((url: string, init?: RequestInit) => {
@@ -824,16 +830,16 @@ function mockFetchWikiWithDraft(initialDraft: ServerDraft | null = null) {
 			return Promise.resolve({ ok: true, json: () => Promise.resolve([]) });
 		}
 		if (init?.method === "PUT") {
-			return Promise.resolve({ ok: true, json: () => Promise.resolve({ ...PAGE }) });
+			return Promise.resolve({ ok: true, json: () => Promise.resolve({ ...page }) });
 		}
-		return Promise.resolve({ ok: true, json: () => Promise.resolve(PAGE) });
+		return Promise.resolve({ ok: true, json: () => Promise.resolve(page) });
 	});
 	vi.stubGlobal("fetch", fetchMock);
 	return { fetchMock, draftPutCalls };
 }
 
-async function startEditingWithTitleInput(): Promise<HTMLInputElement> {
-	mockFetchWikiWithDraft();
+async function startEditingWithTitleInput(page = PAGE): Promise<HTMLInputElement> {
+	mockFetchWikiWithDraft(null, page);
 	render(<WikiPage slug="my-page" />);
 	await screen.findByText("My Page");
 	fireEvent.click(screen.getByRole("button", { name: "Edit" }));
@@ -879,7 +885,7 @@ describe("server-side draft autosave (PROJ-495)", () => {
 		fireEvent.input(titleInput, { target: { value: "My Page Edited" } });
 		await vi.advanceTimersByTimeAsync(1000);
 
-		fireEvent.click(screen.getByRole("button", { name: "Save" }));
+		fireEvent.click(screen.getByRole("button", { name: "Done" }));
 		await vi.advanceTimersByTimeAsync(0);
 
 		const fetchMock = vi.mocked(fetch);
@@ -892,12 +898,12 @@ describe("server-side draft autosave (PROJ-495)", () => {
 		});
 	});
 
-	it("does not discard the draft when editing is cancelled", async () => {
-		const titleInput = await startEditingWithTitleInput();
+	it("does not discard the draft when a page marked current is closed", async () => {
+		const titleInput = await startEditingWithTitleInput({ ...PAGE, status: "current" });
 		fireEvent.input(titleInput, { target: { value: "My Page Edited" } });
 		await vi.advanceTimersByTimeAsync(1000);
 
-		fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+		fireEvent.click(screen.getByRole("button", { name: "Close" }));
 		await vi.advanceTimersByTimeAsync(0);
 
 		const fetchMock = vi.mocked(fetch);
@@ -946,7 +952,7 @@ describe("draft autosave only writes real changes (PROJ-799)", () => {
 
 	it("opening edit and cancelling without changes writes no draft", async () => {
 		await startEditingWithTitleInput();
-		fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+		fireEvent.click(screen.getByRole("button", { name: "Done" }));
 		await vi.advanceTimersByTimeAsync(2000);
 		const fetchMock = vi.mocked(fetch);
 		expect(fetchMock.mock.calls.filter(isDraftCall("PUT"))).toEqual([]);
@@ -984,7 +990,7 @@ describe("draft autosave only writes real changes (PROJ-799)", () => {
 		const titleInput = screen.getByLabelText("Page title") as HTMLInputElement;
 		fireEvent.input(titleInput, { target: { value: "Would clobber another device" } });
 		await vi.advanceTimersByTimeAsync(3000);
-		fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+		fireEvent.click(screen.getByRole("button", { name: "New page" }));
 		await vi.advanceTimersByTimeAsync(0);
 		expect(fetchMock.mock.calls.filter(isDraftCall("PUT"))).toEqual([]);
 	});
@@ -1037,7 +1043,7 @@ describe("draft autosave only writes real changes (PROJ-799)", () => {
 		fireEvent.input(titleInput, { target: { value: "My Page Edited" } });
 		await vi.advanceTimersByTimeAsync(500);
 
-		fireEvent.click(screen.getByRole("button", { name: "Save" }));
+		fireEvent.click(screen.getByRole("button", { name: "Done" }));
 		await vi.advanceTimersByTimeAsync(3000);
 		expect(fetchMock.mock.calls.filter(isDraftCall("PUT"))).toEqual([]);
 
@@ -1077,7 +1083,7 @@ describe("leaving mid-edit keeps the last keystrokes (PROJ-800)", () => {
 		expect(fetchMock.mock.calls.filter(isDraftCall("PUT"))).toHaveLength(1);
 	});
 
-	it("prompts before unload only while there are unsaved changes", async () => {
+	it("prompts before unload only while changes aren't kept anywhere", async () => {
 		const titleInput = await startEditingWithTitleInput();
 		const fire = () => {
 			const e = new Event("beforeunload", { cancelable: true });
@@ -1086,13 +1092,20 @@ describe("leaving mid-edit keeps the last keystrokes (PROJ-800)", () => {
 		};
 		expect(fire()).toBe(false);
 
-		fireEvent.input(titleInput, { target: { value: "Unsaved" } });
+		fireEvent.input(titleInput, { target: { value: "Kept in this browser" } });
+		await vi.advanceTimersByTimeAsync(0);
+		expect(fire()).toBe(false);
+
+		const full = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+			throw new Error("QuotaExceededError");
+		});
+		fireEvent.input(titleInput, { target: { value: "No room for this" } });
 		await vi.advanceTimersByTimeAsync(0);
 		expect(fire()).toBe(true);
 
-		fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-		await vi.advanceTimersByTimeAsync(0);
+		await vi.advanceTimersByTimeAsync(1500);
 		expect(fire()).toBe(false);
+		full.mockRestore();
 	});
 });
 
@@ -1199,7 +1212,8 @@ describe("optimistic locking (PROJ-507)", () => {
 		await screen.findByText("My Page");
 
 		fireEvent.click(screen.getByRole("button", { name: "Edit" }));
-		fireEvent.click(screen.getByRole("button", { name: "Save" }));
+		typeTitle();
+		fireEvent.click(screen.getByRole("button", { name: "Done" }));
 
 		await waitFor(() => {
 			const putCall = fetchMock.mock.calls.find(([, init]) => init?.method === "PUT");
@@ -1227,7 +1241,8 @@ describe("optimistic locking (PROJ-507)", () => {
 		await screen.findByText("My Page");
 
 		fireEvent.click(screen.getByRole("button", { name: "Edit" }));
-		fireEvent.click(screen.getByRole("button", { name: "Save" }));
+		typeTitle();
+		fireEvent.click(screen.getByRole("button", { name: "Done" }));
 
 		await waitFor(() => {
 			const putCall = fetchMock.mock.calls.find(([, init]) => init?.method === "PUT");
@@ -1243,11 +1258,12 @@ describe("optimistic locking (PROJ-507)", () => {
 		await screen.findByText("My Page");
 
 		fireEvent.click(screen.getByRole("button", { name: "Edit" }));
-		fireEvent.click(screen.getByRole("button", { name: "Save" }));
+		typeTitle();
+		fireEvent.click(screen.getByRole("button", { name: "Done" }));
 
 		expect(await screen.findByText(/changed by someone else/i)).toBeTruthy();
 		// Still in edit mode — the save was rejected, not applied.
-		expect(screen.getByRole("button", { name: "Save" })).toBeTruthy();
+		expect(screen.getByRole("button", { name: "Done" })).toBeTruthy();
 	});
 
 	it("asks for a merge (PROJ-1333), and shows the parts both changed when there can't be one", async () => {
@@ -1264,7 +1280,8 @@ describe("optimistic locking (PROJ-507)", () => {
 		render(<WikiPage slug="my-page" />);
 		await screen.findByText("My Page");
 		fireEvent.click(screen.getByRole("button", { name: "Edit" }));
-		fireEvent.click(screen.getByRole("button", { name: "Save" }));
+		fireEvent.input(screen.getByLabelText("Page content"), { target: { value: "Mine." } });
+		fireEvent.click(screen.getByRole("button", { name: "Done" }));
 
 		expect(await screen.findByText("Their part.")).toBeTruthy();
 		expect(screen.getByText("You both changed these parts:")).toBeTruthy();
@@ -1298,7 +1315,8 @@ describe("optimistic locking (PROJ-507)", () => {
 		await screen.findByText("My Page");
 
 		fireEvent.click(screen.getByRole("button", { name: "Edit" }));
-		fireEvent.click(screen.getByRole("button", { name: "Save" }));
+		typeTitle();
+		fireEvent.click(screen.getByRole("button", { name: "Done" }));
 
 		expect(await screen.findByText(/Save failed/i)).toBeTruthy();
 		expect(screen.queryByText(/changed by someone else/i)).toBeNull();
@@ -1326,7 +1344,8 @@ describe("optimistic locking (PROJ-507)", () => {
 		await screen.findByText("My Page");
 
 		fireEvent.click(screen.getByRole("button", { name: "Edit" }));
-		fireEvent.click(screen.getByRole("button", { name: "Save" }));
+		typeTitle();
+		fireEvent.click(screen.getByRole("button", { name: "Done" }));
 
 		await waitFor(() => {
 			const putCall = fetchMock.mock.calls.find(([, init]) => init?.method === "PUT");
@@ -1357,7 +1376,8 @@ describe("optimistic locking (PROJ-507)", () => {
 		});
 
 		fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
-		fireEvent.click(screen.getByRole("button", { name: "Save" }));
+		typeTitle();
+		fireEvent.click(screen.getByRole("button", { name: "Done" }));
 
 		await waitFor(() => {
 			const puts = fetchMock.mock.calls.filter(([, init]) => init?.method === "PUT");
@@ -2092,7 +2112,7 @@ describe("WikiPage — PROJ-808 Restore disabled while editing", () => {
 		expect(fetchMock.mock.calls.some(([, init]) => init?.method === "PUT")).toBe(false);
 	});
 
-	it("re-enables Restore once editing is cancelled", async () => {
+	it("re-enables Restore once editing is finished", async () => {
 		const fetchMock = mockFetchWithRevisionForEditing();
 		vi.stubGlobal("fetch", fetchMock);
 		render(<WikiPage slug="my-page" />);
@@ -2104,7 +2124,7 @@ describe("WikiPage — PROJ-808 Restore disabled while editing", () => {
 		const restoreButtonWhileEditing = await screen.findByRole("button", { name: "Restore" });
 		expect(restoreButtonWhileEditing.hasAttribute("disabled")).toBe(true);
 
-		fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+		fireEvent.click(screen.getByRole("button", { name: "Done" }));
 
 		const restoreButtonAfterCancel = await screen.findByRole("button", { name: "Restore" });
 		expect(restoreButtonAfterCancel.hasAttribute("disabled")).toBe(false);
@@ -2331,11 +2351,11 @@ describe("WikiPage — mobile drawer + action overflow (PROJ-664)", () => {
 	});
 });
 
-describe("PROJ-796: Cancel with an unresolved restore banner keeps the draft", () => {
+describe("PROJ-796: leaving with an unresolved restore banner keeps the draft", () => {
 	beforeEach(() => vi.useFakeTimers());
 	afterEach(() => vi.useRealTimers());
 
-	it("Edit → banner → Cancel writes no draft", async () => {
+	it("Edit → banner → Done writes no draft", async () => {
 		const { draftPutCalls } = mockFetchWikiWithDraft({
 			title: "From my laptop",
 			content: "Unsaved work",
@@ -2348,7 +2368,7 @@ describe("PROJ-796: Cancel with an unresolved restore banner keeps the draft", (
 		await vi.advanceTimersByTimeAsync(0);
 		await screen.findByText(/Restore unsaved draft from/i);
 
-		fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+		fireEvent.click(screen.getByRole("button", { name: "Done" }));
 		await vi.advanceTimersByTimeAsync(2000);
 
 		expect(draftPutCalls).toEqual([]);
@@ -2400,7 +2420,8 @@ describe("PROJ-797: drafts and 409s are always recoverable", () => {
 		render(<WikiPage slug="my-page" />);
 		await screen.findByText("My Page");
 		fireEvent.click(screen.getByRole("button", { name: "Edit" }));
-		fireEvent.click(screen.getByRole("button", { name: "Save" }));
+		typeTitle();
+		fireEvent.click(screen.getByRole("button", { name: "Done" }));
 
 		fireEvent.click(await screen.findByRole("button", { name: "Overwrite with mine" }));
 
@@ -2513,7 +2534,8 @@ describe("out-of-order page/revision responses (PROJ-801)", () => {
 
 		// And B's save carries B's revision, not A's — no false 409.
 		fireEvent.click(screen.getByRole("button", { name: "Edit" }));
-		fireEvent.click(screen.getByRole("button", { name: "Save" }));
+		typeTitle();
+		fireEvent.click(screen.getByRole("button", { name: "Done" }));
 		await waitFor(() => {
 			const putCall = fetchMock.mock.calls.find(([, init]) => init?.method === "PUT");
 			expect(putCall).toBeTruthy();
@@ -2699,13 +2721,13 @@ describe("WikiPage — PROJ-803 post-render effects survive remounts", () => {
 		});
 	}
 
-	it("re-applies heading ids and mermaid after Cancel edit remounts the content div", async () => {
+	it("re-applies heading ids and mermaid after Done remounts the content div", async () => {
 		const before = await renderAndSettle();
 
-		// Editing swaps the rendered-content div for MarkdownEditor; Cancel brings back a
+		// Editing swaps the rendered-content div for the editor; Done brings back a
 		// fresh node even though page.content never changed.
 		fireEvent.click(screen.getByRole("button", { name: "Edit" }));
-		fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+		fireEvent.click(screen.getByRole("button", { name: "Done" }));
 
 		await expectPostRenderWorkApplied(before);
 	});
@@ -2813,11 +2835,11 @@ describe("WikiPage — PROJ-802 hash link scroll on load/nav/back-forward", () =
 		});
 		const scrollsAfterLoad = scrollIntoView.mock.calls.length;
 
-		// Edit → Cancel remounts the content and rebuilds the TOC (PROJ-803) without any
-		// navigation having happened. The user is working with the Edit/Cancel buttons;
+		// Edit → Done remounts the content and rebuilds the TOC (PROJ-803) without any
+		// navigation having happened. The user is working with the Edit/Done buttons;
 		// yanking them back to #usage (and moving focus there) is the bug.
 		fireEvent.click(screen.getByRole("button", { name: "Edit" }));
-		fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+		fireEvent.click(screen.getByRole("button", { name: "Done" }));
 		const editButton = screen.getByRole("button", { name: "Edit" });
 		editButton.focus();
 		// Wait until the rebuilt content has its ids again, i.e. the TOC rebuild happened.

@@ -17,4 +17,6 @@ export const ACCESS_GUARD_ALLOWLIST: Record<string, string> = {
 		"PROJ-928: same as issue-leases:buildReleaseLeaseForClosedIssueStatement — internal cleanup called from updateIssue post-guard; workspace-scoped write, returns no issue data.",
 	"wiki-block-rows:buildWikiBlockStatements":
 		"PROJ-1300: internal statement builder for createWikiPage, updateWikiPage and patchWikiPageOnce, each after its own requireWikiWrite on the page; workspace-scoped, returns no page data to the caller.",
+	"wiki-drafts:buildClearPublishedDraftStatement":
+		"PROJ-1334: internal statement builder for updateWikiPage, after its requireWikiWrite on the page; deletes only the caller's own draft, returns no page data.",
 };

@@ -32,7 +32,7 @@ test("edits to different blocks are both kept, and a clash names the block", asy
 		await page.keyboard.press("End");
 		await page.keyboard.type(typed);
 	};
-	const save = page.getByRole("button", { name: "Save", exact: true });
+	const save = page.getByRole("button", { name: "Done", exact: true });
 	const shown = page.locator(".prose").last();
 
 	await edit("Second part.", " Mine.");

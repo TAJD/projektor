@@ -90,14 +90,14 @@ beforeEach(() => {
 });
 
 describe.each([
-	["wiki page", renderWikiPage],
-	["comment", renderComment],
-])("closing the %s editor", (_name, renderIt) => {
+	["wiki page", renderWikiPage, "Done"],
+	["comment", renderComment, "Cancel"],
+])("closing the %s editor", (_name, renderIt, close) => {
 	it("before it has loaded keeps it out of the rendered text", async () => {
 		renderIt();
 		await screen.findByText("Saved text.");
 		fireEvent.click(await screen.findByRole("button", { name: /^Edit/ }));
-		fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+		fireEvent.click(screen.getByRole("button", { name: close }));
 		await finishLoadingEditor();
 
 		expect(screen.getByText("Saved text.")).toBeTruthy();
@@ -110,7 +110,7 @@ describe.each([
 		fireEvent.click(await screen.findByRole("button", { name: /^Edit/ }));
 		await finishLoadingEditor();
 		expect(screen.getByTestId("loaded-editor")).toBeTruthy();
-		fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+		fireEvent.click(screen.getByRole("button", { name: close }));
 
 		expect(screen.getByText("Saved text.")).toBeTruthy();
 		expect(unmounted).toHaveBeenCalledTimes(1);

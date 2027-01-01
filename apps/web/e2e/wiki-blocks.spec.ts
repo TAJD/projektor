@@ -46,7 +46,7 @@ test("saving changes only the block that was edited", async ({ page, request }) 
 	await blocks.getByText("the shears.").click();
 	await page.keyboard.press("End");
 	await page.keyboard.type(" Twice.");
-	await page.getByRole("button", { name: "Save", exact: true }).click();
+	await page.getByRole("button", { name: "Done", exact: true }).click();
 	await expect(blocks).toBeHidden();
 	expect(await wiki.content()).toBe(CONTENT.replace("shears.", "shears. Twice."));
 });
@@ -60,7 +60,7 @@ test("opening a page to edit and leaving writes nothing", async ({ page, request
 	});
 	const blocks = await edit(page, wiki.slug);
 	await blocks.getByText("the shears.").click();
-	await page.getByRole("button", { name: "Cancel", exact: true }).click();
+	await page.getByRole("button", { name: "Done", exact: true }).click();
 	await expect(blocks).toBeHidden();
 	// Leaving is what sends an unsaved draft.
 	await page.goto("/wiki");
@@ -77,7 +77,7 @@ test("someone else saving first is reported and the text is kept", async ({ page
 	await page.keyboard.press("End");
 	await page.keyboard.type(" Mine.");
 	expect((await wiki.save(CONTENT.replace("the shears.", "the shears. Theirs."))).ok()).toBe(true);
-	await page.getByRole("button", { name: "Save", exact: true }).click();
+	await page.getByRole("button", { name: "Done", exact: true }).click();
 	await expect(page.getByRole("button", { name: "Overwrite with mine" })).toBeVisible();
 	await expect(blocks).toContainText("the shears. Mine.");
 });
@@ -111,6 +111,6 @@ test("the editor fits the screen and [[ offers the wiki's pages", async ({ page,
 		() => document.documentElement.scrollWidth - window.innerWidth,
 	);
 	expect(overflow).toBeLessThanOrEqual(0);
-	await page.getByRole("button", { name: "Save", exact: true }).click();
+	await page.getByRole("button", { name: "Done", exact: true }).click();
 	await expect(page.locator(`.prose a[href*="${target.slug}"]`)).toBeVisible();
 });

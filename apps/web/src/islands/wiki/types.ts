@@ -108,8 +108,8 @@ export interface WikiRevision {
 // Undo action wired to the existing trash-undelete endpoint.
 export interface UndoToast {
 	message: string;
-	/** The undo itself. Only a rejection here is reported as "Undo failed". */
-	undo: () => Promise<string>;
+	/** The undo itself. Only a rejection here is reported as "Undo failed". Without it, the toast only informs. */
+	undo?: () => Promise<string>;
 	/**
 	 * Best-effort follow-up once `undo` has succeeded (refresh the tree, go back to the
 	 * page), given what `undo` resolved to. Its failures are swallowed: the page is

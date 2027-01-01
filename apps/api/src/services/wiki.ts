@@ -38,7 +38,7 @@ import {
 import { inChunks, sanitizeFtsQuery } from "./sql";
 import type { ServiceCtx } from "./types";
 import { buildWikiBlockStatements } from "./wiki-block-rows";
-import { deleteWikiDraftsForPages } from "./wiki-drafts";
+import { buildClearPublishedDraftStatement, deleteWikiDraftsForPages } from "./wiki-drafts";
 import { computeFreshness } from "./wiki-freshness";
 import {
 	parseWikiFrontmatter,
@@ -1992,6 +1992,9 @@ export async function updateWikiPage(ctx: ServiceCtx, idOrSlug: string, input: u
 	);
 	if (content !== undefined) {
 		statements.push(...(await buildWikiBlockStatements(ctx, page.id, content, now)));
+	}
+	if (parsed.data.content !== undefined) {
+		statements.push(buildClearPublishedDraftStatement(ctx, page.id, parsed.data.content, title));
 	}
 
 	// PROJ-814: a title and/or slug change can make this page newly match (or stop

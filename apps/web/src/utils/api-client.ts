@@ -121,6 +121,8 @@ type ApiFetchOpts = {
 	headers?: Record<string, string>;
 	on401?: "reload" | "throw";
 	retryDeleteOnNetworkError?: boolean;
+	/** Lets the request outlive the page. Browsers refuse bodies over 64 KB. */
+	keepalive?: boolean;
 };
 
 export async function apiFetch<T = unknown>(path: string, opts: ApiFetchOpts = {}): Promise<T> {
@@ -178,6 +180,7 @@ function buildRequestInit(method: string, opts: ApiFetchOpts, isFormData: boolea
 	return {
 		method,
 		credentials: "include",
+		...(opts.keepalive ? { keepalive: true } : {}),
 		headers: {
 			...buildHeaders(opts.workspaceSlug, opts.headers),
 			...(opts.body && !isFormData ? { "Content-Type": "application/json" } : {}),
