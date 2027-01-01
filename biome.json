@@ -10,6 +10,7 @@
 			"apps/api/src/**",
 			"apps/web/src/**",
 			"!apps/web/src/pages/**/*.astro",
+			"!apps/web/src/test-pages",
 			"!apps/web/src/layouts",
 			"!apps/web/src/styles/global.css",
 			"packages/**"

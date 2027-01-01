@@ -2,8 +2,9 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
+import { en as editorEn } from "../block-editor/messages";
 import { messageParameterNames } from "./format";
-import { en, type MessageKey } from "./messages/en";
+import { en } from "./messages/en";
 
 const SRC = join(__dirname, "..");
 
@@ -19,12 +20,12 @@ function walk(dir: string, out: string[]): void {
 	}
 }
 
-function hasKey(key: string): key is MessageKey {
-	return Object.hasOwn(en, key);
-}
+// The block editor's messages travel with it, outside the global catalogs.
+const catalogFor = (file: string): Record<string, string> =>
+	file.startsWith("block-editor/") ? editorEn : en;
 
 function checkKey(errors: string[], file: string, key: string): boolean {
-	if (hasKey(key)) return true;
+	if (Object.hasOwn(catalogFor(file), key)) return true;
 	errors.push(`${file}: unknown message key "${key}"`);
 	return false;
 }
@@ -55,7 +56,7 @@ function scanTs(file: string, source: string, errors: string[]): void {
 				if (ts.isStringLiteral(first) || ts.isNoSubstitutionTemplateLiteral(first)) {
 					const key = first.text;
 					if (checkKey(errors, `${file}:${line(node)}`, key)) {
-						const placeholders = messageParameterNames(en[key as MessageKey]);
+						const placeholders = messageParameterNames(catalogFor(file)[key]);
 						if (placeholders.length > 0) {
 							const params = node.arguments[1];
 							if (!params) {

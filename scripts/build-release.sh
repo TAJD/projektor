@@ -16,6 +16,10 @@
 set -euo pipefail
 
 VERSION="${1:?usage: build-release.sh <version> (e.g. v1.2.0)}"
+if [[ -n "${BLOCK_EDITOR_TEST_PAGE:-}" && "$VERSION" != *-e2e ]]; then
+  echo "ERROR: BLOCK_EDITOR_TEST_PAGE is set; only a -e2e build may hold the test page" >&2
+  exit 1
+fi
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
