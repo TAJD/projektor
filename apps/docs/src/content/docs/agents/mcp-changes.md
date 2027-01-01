@@ -11,7 +11,7 @@ against an older release may rely on fields or errors that have since changed. T
 lists those changes, newest first. The REST API (`/api/*`) is not covered here: its rows
 keep the full shape.
 
-## Unreleased
+## v0.19.5
 
 - **`search_issues` and `search_wiki` take `titlePrefix`** (PROJ-1286). `true` matches titles
   only, with the last word as a prefix, so half a word finds a hit; `search_issues` then
