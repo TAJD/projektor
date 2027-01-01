@@ -11,7 +11,7 @@ against an older release may rely on fields or errors that have since changed. T
 lists those changes, newest first. The REST API (`/api/*`) is not covered here: its rows
 keep the full shape.
 
-## Unreleased
+## v0.19.4
 
 - **`agentSessionId` must be a session you control** (PROJ-1220). `add_comment`,
   `create_issue` and `update_issue` refuse another user's session with `forbidden`, and an
