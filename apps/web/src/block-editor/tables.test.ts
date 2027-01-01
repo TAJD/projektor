@@ -1,5 +1,6 @@
 import type { Editor } from "@tiptap/core";
 import { describe, expect, test } from "vitest";
+import { renderMd } from "../utils/markdown";
 import { openDocument } from "./document";
 
 /** Deliberately uneven, so that a rewritten row shows. */
@@ -157,5 +158,50 @@ describe("a table", () => {
 		expect(table.child(1).child(1).attrs.align).toBe("right");
 		expect(markdown().split("\n")[1]).toBe("| --- | ---: |");
 		editor.destroy();
+	});
+});
+
+describe("code with a backslash before a pipe", () => {
+	test.each([
+		'grep "a\\|b"',
+		"a\\\\\\|b",
+		" \\| *x* _y_ `z` <b> &amp; [[Home]] [l](/x) ",
+		"curl http://x.y www.x.y me@x.y \\|",
+	])("is read back as typed, in a table that stays visual: %s", (code) => {
+		const first = open("| h |\n|---|\n| x |");
+		caret(first.editor, 1, 0);
+		const { from } = first.editor.state.selection;
+		first.editor.commands.insertContentAt(
+			{ from: from - 1, to: from },
+			{ type: "text", text: code, marks: [{ type: "code" }] }
+		);
+		const saved = first.markdown();
+
+		const page = document.createElement("div");
+		page.innerHTML = renderMd(saved);
+		expect(page.querySelector("td code")?.textContent).toBe(code);
+		expect(page.querySelector("td a")).toBeNull();
+
+		const again = open(saved);
+		expect(again.kinds()).toEqual(["table"]);
+		const text = again.editor.state.doc.child(0).child(1).child(0).child(0).child(0);
+		expect([text.text, text.marks.map((m) => m.type.name)]).toEqual([code, ["code"]]);
+		caret(again.editor, 0, 0);
+		again.editor.commands.insertContent("!");
+		expect(again.markdown().split("\n")[2]).toBe(saved.split("\n")[2]);
+	});
+
+	test("keeps links and bold, and backticks stay where they can hold it", () => {
+		const first = open("| h |\n|---|\n| [`ab`](/x) **`cd`** `e\\\\\\|f` |");
+		for (const word of ["cd", "ab"]) {
+			let at = 0;
+			first.editor.state.doc.descendants((node, pos) => {
+				if (node.text === word) at = pos + 1;
+			});
+			first.editor.commands.insertContentAt(at, "\\|");
+		}
+		const saved = first.markdown().split("\n")[2];
+		expect(saved).toBe("| [<code>a\\\\\\|b</code>](/x) **<code>c\\\\\\|d</code>** `e\\\\\\|f` |");
+		expect(open(first.markdown()).kinds()).toEqual(["table"]);
 	});
 });

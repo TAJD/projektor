@@ -1,3 +1,4 @@
+import { Extension } from "@tiptap/core";
 import { Table, TableCell, TableHeader, TableRow } from "@tiptap/extension-table";
 import { type EditorState, Plugin, type Transaction } from "@tiptap/pm/state";
 
@@ -29,7 +30,32 @@ const Row = TableRow.extend({
 
 const cell = { content: "paragraph" };
 
+const ENTITIES: Record<string, string> = { lt: "<", gt: ">", amp: "&", quot: '"' };
+
+/** `<code>` in a cell, read with Markdown's escapes, as the reader's renderer does. */
+const HtmlCode = Extension.create({
+	name: "htmlCode",
+	markdownTokenName: "htmlCode",
+	markdownTokenizer: {
+		name: "htmlCode",
+		level: "inline",
+		start: (src: string) => src.indexOf("<code>"),
+		tokenize: (src: string) => {
+			const m = /^<code>([^<]*)<\/code>/.exec(src);
+			if (!m) return undefined;
+			const text = m[1].replace(
+				/\\([!-/:-@[-`{-~])|&(lt|gt|amp|quot);/g,
+				(_all, char, entity) => char ?? ENTITIES[entity]
+			);
+			return { type: "htmlCode", raw: m[0], text };
+		},
+	},
+	parseMarkdown: (token, helpers) =>
+		helpers.applyMark("code", [{ type: "text", text: token.text }]),
+});
+
 export const tableExtensions = () => [
+	HtmlCode,
 	// Its own group: Markdown has no tables inside a quote or list that we can keep row by row.
 	Table.extend({
 		group: "table",

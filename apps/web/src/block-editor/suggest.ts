@@ -178,6 +178,8 @@ export const suggestionMenus = (
 ) =>
 	Extension.create({
 		name: "blockEditorMenus",
+		// An open menu takes its keys before the table or any other keymap does.
+		priority: 200,
 		addProseMirrorPlugins() {
 			const shared = {
 				editor: this.editor,

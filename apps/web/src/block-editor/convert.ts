@@ -102,7 +102,7 @@ function needsMarkdown(tokens: Token[], src: string): boolean {
 	let found = false;
 	lexer.walkTokens(tokens, (t) => {
 		// Rewriting would drop HTML, including comments nobody sees. A cell's <br> is kept.
-		if (t.type === "html" && !(table && /^<br\s*\/?>$/i.test(t.raw))) found = true;
+		if (t.type === "html" && !(table && /^<(br\s*\/?|\/?code)>$/i.test(t.raw))) found = true;
 		if (t.type === "table" && t !== table) found = true;
 		if (t.type === "code" && t.lang?.startsWith("mermaid")) found = true;
 	});

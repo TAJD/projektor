@@ -28,7 +28,7 @@ type TestWindow = Window & {
 	attacked?: boolean;
 };
 
-async function openEditor(page: Page, markdown: string) {
+async function openEditor(page: Page, markdown: string, pages = PAGES) {
 	await page.addInitScript(
 		(input) => {
 			const own = window as unknown as TestWindow;
@@ -38,7 +38,7 @@ async function openEditor(page: Page, markdown: string) {
 				own.cspViolations.push(`${event.violatedDirective} ${event.blockedURI}`);
 			});
 		},
-		{ markdown, pages: PAGES },
+		{ markdown, pages },
 	);
 	await page.goto("/block-editor-test/");
 	const content = page.getByRole("textbox", { name: "Page content" });
@@ -304,6 +304,50 @@ test("edits a table, adds rows and gets around it by keyboard alone", async ({ p
 	expect(await focusInEditor(page)).toBe(false);
 	expect(await violations(page)).toEqual([]);
 });
+
+const LINKS = [
+	{ title: "Depth chart", slug: "depth-chart" },
+	{ title: "Deploy log", slug: "deploy-log" },
+];
+
+for (const [row, cell, awayKey] of [
+	["header", "columnheader", "ArrowUp"],
+	["last", "cell", "ArrowDown"],
+] as const) {
+	test(`an open page menu gets the keys before the table, in the ${row} row`, async ({ page }) => {
+		const content = await openEditor(page, "Above.\n\n| h |\n|---|\n| x |\n\nBelow.", LINKS);
+		const text = row === "header" ? "h" : "x";
+		const menu = page.getByRole("listbox");
+		const selected = menu.getByRole("option", { selected: true });
+		const ask = async () => {
+			await page.keyboard.type(" [[dep");
+			await expect(selected).toContainText("Depth chart");
+		};
+		await content.getByRole(cell, { name: text }).click();
+		await page.keyboard.press("End");
+
+		await ask();
+		// With two choices, either arrow moves to the other one.
+		await page.keyboard.press(awayKey);
+		await expect(selected).toContainText("Deploy log");
+		await page.keyboard.press("Enter");
+		await expect(menu).toBeHidden();
+
+		await ask();
+		await page.keyboard.press("Tab");
+		await expect(menu).toBeHidden();
+
+		await ask();
+		await page.keyboard.press("Escape");
+		await expect(menu).toBeHidden();
+		await page.keyboard.type("!");
+
+		const filled = `${text} [[Deploy log]] [[Depth chart]] [[dep!`;
+		expect(await markdownOf(page)).toBe(
+			`Above.\n\n| ${row === "header" ? filled : "h"} |\n|---|\n| ${row === "last" ? filled : "x"} |\n\nBelow.`,
+		);
+	});
+}
 
 const WIDE = [
 	`| ${Array.from({ length: 8 }, (_, i) => `Heading ${i + 1}`).join(" | ")} |`,

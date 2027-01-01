@@ -95,6 +95,10 @@
 	border-left-color: var(--accent);
 	font-weight: 600;
 }
+/* Inside the item: the menu scrolls, so it would cut off a ring drawn outside. */
+.be-menu-item:focus-visible {
+	outline-offset: -2px;
+}
 .be-menu-hint {
 	color: var(--text-muted);
 	font-size: 0.75rem;

@@ -3,6 +3,32 @@ import type { Node as PMNode } from "@tiptap/pm/model";
 
 export type Inline = (content: JSONContent[]) => string;
 
+// A table drops one backslash before a pipe, even in code, so backticks can't hold an odd number.
+const ODD_PIPE = /(?<!\\)(?:\\\\)*\\\|/;
+
+/** Code as `<code>`, where Markdown escapes work. Web and email addresses are kept from linking. */
+function htmlCode(text: string, inline: Inline) {
+	// The serializer trims a paragraph, but spaces inside code are part of it.
+	const [, lead, body, tail] = /^(\s*)([\s\S]*?)(\s*)$/.exec(text) as RegExpExecArray;
+	const escaped = inline([{ type: "text", text: body }])
+		.replace(/:\/\//g, "\\://")
+		.replace(/(www)\./gi, "$1\\.")
+		.replace(/@/g, "\\@")
+		.replace(/</g, "&lt;");
+	return `<code>${lead}${escaped}${tail}</code>`;
+}
+
+function written(content: JSONContent[], inline: Inline): string {
+	const held: string[] = [];
+	const nodes = content.map((node) => {
+		const marks = node.marks?.filter((m) => m.type !== "code");
+		if (!node.marks?.some((m) => m.type === "code") || !ODD_PIPE.test(node.text ?? "")) return node;
+		const at = held.push(htmlCode(node.text as string, inline)) - 1;
+		return { ...node, text: `\uE000${at}\uE000`, marks };
+	});
+	return inline(nodes).replace(/\uE000(\d+)\uE000/g, (_all, at) => held[Number(at)]);
+}
+
 /** One cell's text. A line break is `<br>`, and every pipe is escaped. */
 function cell(node: JSONContent, inline: Inline): string {
 	const lines: JSONContent[][] = [[]];
@@ -11,7 +37,7 @@ function cell(node: JSONContent, inline: Inline): string {
 		else lines.at(-1)?.push(child);
 	}
 	return lines
-		.map((line) => (line.length ? inline(line) : ""))
+		.map((line) => (line.length ? written(line, inline) : ""))
 		.join("<br>")
 		.replace(/(?<!\\)((?:\\\\)*)\|/g, "$1\\|");
 }
