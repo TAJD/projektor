@@ -1,0 +1,232 @@
+.be {
+	position: relative;
+}
+.be-head {
+	position: sticky;
+	top: var(--topbar-height);
+	z-index: 40;
+	background: var(--bg);
+	/* As the app's top bar, which slides away on scrolling down. */
+	transition: top 0.2s ease;
+}
+:root:has(.app-topbar.topbar-hidden) .be-head {
+	top: 0;
+}
+.be-toolbar {
+	position: relative;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.25rem;
+	padding: 0.25rem 0;
+	border-bottom: 1px solid var(--border);
+}
+.be-button {
+	min-width: 2.75rem;
+	min-height: 2.75rem;
+	padding: 0 0.75rem;
+	color: var(--text);
+	border-radius: var(--radius-sm);
+	cursor: pointer;
+	touch-action: manipulation;
+}
+.be-button:hover,
+.be-button[aria-pressed="true"],
+.be-button[aria-expanded="true"] {
+	background: var(--surface);
+}
+.be-button[aria-pressed="true"] {
+	border-bottom: 2px solid var(--accent);
+}
+.be-button[aria-disabled="true"] {
+	color: var(--text-muted);
+	cursor: default;
+}
+.be-bold {
+	font-weight: 700;
+}
+.be-italic {
+	font-style: italic;
+}
+.be-code {
+	font-family: var(--font-family-mono);
+}
+.be-menu {
+	/* Out of the flow from the start, and the offset parent of its items. */
+	position: absolute;
+	z-index: 50;
+	background: var(--bg);
+	border: 1px solid var(--border);
+	border-radius: var(--radius-sm);
+	box-shadow: var(--elevation-md);
+	max-height: 20rem;
+	overflow-y: auto;
+	min-width: 12rem;
+	max-width: min(20rem, calc(100vw - 1rem));
+}
+.be-block-menu {
+	position: absolute;
+	top: 100%;
+	left: 0;
+}
+.be-menu[hidden],
+.be-link-form[hidden] {
+	display: none;
+}
+.be-menu-item {
+	display: block;
+	width: 100%;
+	min-height: 2.75rem;
+	padding: 0.5rem 0.75rem;
+	text-align: left;
+	color: var(--text);
+	border-left: 4px solid transparent;
+	overflow-wrap: anywhere;
+	cursor: pointer;
+}
+.be-menu-item:hover {
+	background: var(--surface);
+}
+/* A bar and weight as well as a tint, so it doesn't rest on colour. */
+.be-menu-item[aria-selected="true"],
+.be-menu-item:focus-visible {
+	background: color-mix(in oklab, var(--accent) 18%, var(--bg));
+	border-left-color: var(--accent);
+	font-weight: 600;
+}
+.be-menu-hint {
+	color: var(--text-muted);
+	font-size: 0.75rem;
+}
+.be-menu-empty {
+	padding: 0.75rem;
+	color: var(--text-muted);
+}
+.be-link-form {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-end;
+	gap: 0.5rem;
+	padding: 0.5rem 0;
+}
+.be-link-label {
+	display: flex;
+	flex: 1 1 14rem;
+	flex-direction: column;
+	font-size: 0.875rem;
+}
+.be-link-input,
+.be-source {
+	width: 100%;
+	/* Smaller than 16px makes iOS zoom on focus. */
+	font-size: 1rem;
+	background: var(--bg);
+	color: var(--text);
+	border: 1px solid var(--border);
+	border-radius: var(--radius-sm);
+}
+.be-link-input {
+	min-height: 2.75rem;
+	padding: 0 0.5rem;
+}
+.be-link-error {
+	flex-basis: 100%;
+	margin: 0;
+	color: var(--danger-text);
+}
+.be-link-error:empty {
+	display: none;
+}
+.be-content {
+	max-width: none;
+	min-height: 12rem;
+	padding: 0.5rem 0;
+	overflow-wrap: anywhere;
+}
+/* The caret shows where focus is; a ring round the whole page only gets in the way. */
+.be-content:focus-visible {
+	outline: none;
+}
+.be-content > *,
+.be-source {
+	scroll-margin-top: calc(var(--topbar-height) + 4rem);
+}
+.be-content p.is-empty.is-editor-empty::before {
+	content: attr(data-placeholder);
+	color: var(--text-muted);
+	float: left;
+	height: 0;
+	pointer-events: none;
+}
+.be-content ul[data-type="taskList"] {
+	list-style: none;
+	padding-left: 0;
+}
+.be-content ul[data-type="taskList"] li {
+	display: flex;
+	align-items: flex-start;
+	gap: 0.25rem;
+}
+.be-content ul[data-type="taskList"] li > label {
+	display: flex;
+	flex-shrink: 0;
+	align-items: center;
+	justify-content: center;
+	width: 2.75rem;
+	height: 2.75rem;
+	margin-block: -0.5rem;
+	cursor: pointer;
+}
+.be-content ul[data-type="taskList"] li > div {
+	flex: 1;
+	min-width: 0;
+}
+.be-content ul[data-type="taskList"] p {
+	margin: 0.25rem 0;
+}
+.be-content .ProseMirror-selectednode,
+.be-content .be-target {
+	outline: 2px solid var(--accent);
+	outline-offset: 2px;
+}
+.be-wikilink {
+	color: var(--accent);
+	text-decoration: underline;
+}
+.be-raw {
+	margin: 1em 0;
+	padding: 0.5rem;
+	border: 1px dashed var(--border);
+	border-radius: var(--radius-sm);
+}
+.be-raw > .be-button {
+	border: 1px solid var(--border);
+	font-size: 0.875rem;
+}
+.be-raw-body {
+	overflow-x: auto;
+}
+.be-raw-body > :first-child {
+	margin-top: 0;
+}
+.be-source {
+	padding: 0.5rem;
+	font-family: var(--font-family-mono);
+	resize: none;
+}
+.be-keys {
+	color: var(--text-muted);
+	font-size: 0.75rem;
+}
+@media (pointer: coarse) {
+	.be-keys {
+		display: none;
+	}
+}
+.be-live {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}

@@ -4,6 +4,7 @@ import tailwindcss from '@tailwindcss/vite';
 import VitePWA from '@vite-pwa/astro';
 import { spaFallbackPage } from '@projektor/types';
 import { lazyOnlyChunkNames } from './scripts/lazy-only-chunks.mjs';
+import { testPages } from './scripts/test-pages.mjs';
 
 const devApiOrigin = process.env.PROJEKTOR_DEV_API ?? 'http://localhost:8787';
 
@@ -55,6 +56,7 @@ export default defineConfig({
   },
   integrations: [
     preact(),
+    testPages(),
     VitePWA({
       registerType: 'autoUpdate',
       manifest: false,

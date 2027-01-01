@@ -1,0 +1,45 @@
+---
+// Only in the browser-test build: see astro.config.mjs.
+import Base from "../layouts/Base.astro";
+---
+<Base title="Block editor test page">
+  <div id="block-editor" data-testid="block-editor-host" style="padding: 0 1rem"></div>
+  <script>
+    type Input = { markdown: string; pages: { title: string; slug: string }[] };
+    type TestWindow = Window & {
+      blockEditorInput?: Input;
+      blockEditor?: import('../block-editor').BlockEditor;
+      blockEditorOpenMs?: number;
+      blockEditorChanges?: number;
+    };
+    const page = window as TestWindow;
+
+    async function open() {
+      const host = document.getElementById('block-editor');
+      if (!host) return;
+      const input = page.blockEditorInput ?? { markdown: '', pages: [] };
+      try {
+        const { createBlockEditor } = await import('../block-editor');
+        const started = performance.now();
+        page.blockEditorChanges = 0;
+        page.blockEditor = createBlockEditor(host, {
+          ...input,
+          onChange: () => page.blockEditorChanges!++,
+        });
+        // Two frames on, the blocks have been laid out and painted.
+        requestAnimationFrame(() =>
+          requestAnimationFrame(() => {
+            page.blockEditorOpenMs = performance.now() - started;
+          })
+        );
+      } catch (error) {
+        const alert = document.createElement('p');
+        alert.setAttribute('role', 'alert');
+        alert.textContent = String(error);
+        host.replaceChildren(alert);
+      }
+    }
+
+    void open();
+  </script>
+</Base>
