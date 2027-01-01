@@ -10,6 +10,7 @@ import {
 	ListStaleWikiPagesInputSchema,
 	ListWikiTemplatesInputSchema,
 	ListWikiTrashInputSchema,
+	MAX_PAGE_CONTENT,
 	type PatchWikiPageInput,
 	PatchWikiPageInputSchema,
 	SearchWikiInputSchema,
@@ -61,6 +62,7 @@ import {
 	type WikiBacklink,
 } from "./wiki-links";
 import { idFirst, idOrSlugMatch, isIdShapedSlug, WIKI_MAX_NESTING_DEPTH } from "./wiki-lookup";
+import { mergeBlocks } from "./wiki-merge";
 import {
 	deleteWikiWatchersForPages,
 	notifyCascadeDescendantWatchers,
@@ -1654,6 +1656,25 @@ async function assertNoUpdateConflict(
 	}
 }
 
+/** `content` with what was saved since `baseRevisionId` kept, or undefined if nothing was. */
+async function mergeWithCurrent(
+	db: D1Database,
+	page: Awaited<ReturnType<typeof resolvePageByIdOrSlug>>,
+	baseRevisionId: string | null,
+	content: string
+): Promise<string | undefined> {
+	const currentRevisionId = await getLatestRevisionId(db, page.id);
+	if (currentRevisionId === baseRevisionId) return undefined;
+	const base = await resolveBaseContent(db, page.id, baseRevisionId, page.content);
+	const merge = mergeBlocks(base, content, page.content);
+	if (merge && "content" in merge && merge.content.length <= MAX_PAGE_CONTENT) return merge.content;
+	throw new ConflictError("Wiki page has been modified since baseRevisionId; rebase and retry", {
+		currentRevisionId,
+		...(merge && "clashes" in merge ? { clashes: merge.clashes } : {}),
+		diff: buildUnifiedDiff(base, page.content),
+	});
+}
+
 // PROJ-486/PROJ-520: FTS is only reindexed when title or content actually changed — a
 // parentId/slug-only update leaves the FTS mirror row untouched, matching the old
 // reindexWikiFts's early-return. PROJ-485: outgoing links are derived purely from
@@ -1875,9 +1896,14 @@ function buildMoveDescendantsStatement(
 export async function updateWikiPage(ctx: ServiceCtx, idOrSlug: string, input: unknown) {
 	const parsed = UpdatePageSchema.safeParse(input);
 	if (!parsed.success) throw new ValidationError(parsed.error.flatten());
-	const { title, content, slug, baseRevisionId, summary } = parsed.data;
+	const { title, slug, baseRevisionId, summary } = parsed.data;
 	const page = await resolvePageByIdOrSlug(ctx.db, idOrSlug, ctx.workspaceId);
 	await requireWikiWrite(ctx, page.projectId);
+	const mergedContent =
+		parsed.data.merge && parsed.data.content !== undefined && baseRevisionId !== undefined
+			? await mergeWithCurrent(ctx.db, page, baseRevisionId, parsed.data.content)
+			: undefined;
+	const content = mergedContent ?? parsed.data.content;
 	const now = Math.floor(Date.now() / 1000);
 	const orm = drizzle(ctx.db, { schema });
 
@@ -1898,7 +1924,7 @@ export async function updateWikiPage(ctx: ServiceCtx, idOrSlug: string, input: u
 					: undefined;
 	const finalProjectId = move ? move.projectId : page.projectId;
 
-	await assertNoUpdateConflict(ctx.db, page, baseRevisionId);
+	if (mergedContent === undefined) await assertNoUpdateConflict(ctx.db, page, baseRevisionId);
 
 	if (
 		!move &&
@@ -2014,6 +2040,7 @@ export async function updateWikiPage(ctx: ServiceCtx, idOrSlug: string, input: u
 		ok: true,
 		url: wikiPagePath(slug ?? page.slug),
 		revisionId: currentRevisionId,
+		...(mergedContent !== undefined ? { merged: true } : {}),
 		...(move ? { projectId: move.projectId, movedPageCount: move.descendantCount + 1 } : {}),
 	};
 }

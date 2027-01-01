@@ -4,6 +4,7 @@ export const wiki = {
 	"wiki.attachments":
 		"{count, plural, =0 {Attachments} one {Attachments (#)} other {Attachments (#)}}",
 	"wiki.blockEditorFailed": "The block editor couldn't open, so this is the Markdown editor.",
+	"wiki.bothChanged": "You both changed these parts:",
 	"wiki.childPage": "Child page",
 	"wiki.chooseFile": "Choose file",
 	"wiki.chooseProjectFirst": "Choose a project for this page first.",

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { messageRef, t, type UiError } from "../../i18n";
-import { apiFetch } from "../../utils/api-client";
+import { ApiError, apiFetch } from "../../utils/api-client";
 import type { ServerDraft, WikiPageData } from "./types";
 
 // PROJ-495 (R13): server-side per-user draft autosave, replacing the PROJ-227
@@ -167,7 +167,13 @@ async function saveWikiPageEdit(
 	await apiFetch(`/api/wiki/${encodeURIComponent(page.slug)}`, {
 		method: "PUT",
 		workspaceSlug,
-		body: { title: editTitle, content: editContent, baseRevisionId },
+		body: {
+			// Sent only if changed here, or it would undo someone else's rename.
+			...(editTitle !== page.title ? { title: editTitle } : {}),
+			content: editContent,
+			baseRevisionId,
+			merge: true,
+		},
 	});
 	try {
 		await apiFetch(`/api/wiki/${encodeURIComponent(page.slug)}/draft`, {
@@ -188,6 +194,12 @@ async function saveWikiPageEdit(
 // part of it, and slugs like "proj-409-notes" would otherwise read as conflicts.
 function isWikiSaveConflict(e: unknown): boolean {
 	return String(e).endsWith("failed: 409");
+}
+
+/** The start of each block that someone else changed too. */
+function clashingBlocks(e: unknown): string[] {
+	const body = e instanceof ApiError ? (e.body as { clashes?: { text: string }[] } | null) : null;
+	return (body?.clashes ?? []).map((c) => c.text);
 }
 
 function wikiSaveErrorMessage(e: unknown): UiError {
@@ -211,6 +223,7 @@ export function useWikiEditing(
 	const [saveError, setSaveError] = useState<UiError | null>(null);
 	// PROJ-797: the last save hit a 409 (someone else saved first).
 	const [conflict, setConflict] = useState(false);
+	const [clashes, setClashes] = useState<string[]>([]);
 	const [draftBanner, setDraftBanner] = useState<ServerDraft | null>(null);
 	// PROJ-507: the revision id of the content the user actually started editing,
 	// frozen at startEdit() time — sent back as baseRevisionId so the server can
@@ -348,6 +361,7 @@ export function useWikiEditing(
 		} catch (e) {
 			setSaveError(wikiSaveErrorMessage(e));
 			setConflict(isWikiSaveConflict(e));
+			setClashes(clashingBlocks(e));
 		} finally {
 			setSaving(false);
 		}
@@ -382,6 +396,7 @@ export function useWikiEditing(
 		saving,
 		saveError,
 		overwriteWithMine: conflict ? overwriteWithMine : null,
+		clashes: conflict ? clashes : [],
 		draftBanner,
 		draftWarning: editing && draftStatus === "failed" ? t("wiki.draftCheckFailed") : null,
 		flushDraftNow,

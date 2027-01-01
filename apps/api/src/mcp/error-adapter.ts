@@ -22,7 +22,7 @@ function summarizeDetails(details: Record<string, unknown>): string {
 	const summary = Object.entries(details)
 		.map(([key, value]) => {
 			const rendered = Array.isArray(value)
-				? value.join(", ")
+				? value.map((v) => (typeof v === "object" ? JSON.stringify(v) : v)).join(", ")
 				: typeof value === "string"
 					? value
 					: JSON.stringify(value);
