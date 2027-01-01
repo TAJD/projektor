@@ -118,6 +118,7 @@ const LINE_START =
 
 type Render = (node: JSONContent, ...rest: unknown[]) => string;
 const renderParagraph = Paragraph.config.renderMarkdown as unknown as Render;
+const renderImage = Image.config.renderMarkdown as unknown as Render;
 const renderHeading = Heading.config.renderMarkdown as unknown as Render;
 
 const SafeParagraph = Paragraph.extend({
@@ -128,6 +129,13 @@ const SafeParagraph = Paragraph.extend({
 		return text
 			.replace(LINE_START, (_, syntax) => (syntax ? `\\${syntax}` : ""))
 			.replace(/^(\d{1,9})([.)])(?=[ \t]|$)/gm, "$1\\$2");
+	},
+});
+
+const SafeImage = Image.extend({
+	renderMarkdown: (node, ...rest) => {
+		const alt = String(node.attrs?.alt ?? "").replace(/[[\]]/g, "\\$&");
+		return renderImage({ ...node, attrs: { ...node.attrs, alt } }, ...rest);
 	},
 });
 
@@ -195,7 +203,7 @@ export function contentExtensions(
 		SoftBreak,
 		SafeParagraph,
 		SafeHeading,
-		Image.configure({ inline: true }),
+		SafeImage.configure({ inline: true }),
 		Code.extend({ excludes: "" }),
 		TaskList,
 		TaskItem.configure({

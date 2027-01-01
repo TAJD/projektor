@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "preact/hooks";
 import { messageRef, renderUiError, t, type UiError } from "../../i18n";
-import { apiFetch } from "../../utils/api-client";
+import { ApiError, ApiOfflineError, apiFetch } from "../../utils/api-client";
 import { usePublicViewer } from "../../utils/public-viewer";
 import { formatBytes } from "../issue-detail-helpers";
 import { Badge } from "../ui/Badge";
@@ -245,28 +245,28 @@ export function useWikiAttachments(workspaceSlug: string | undefined, page: Wiki
 		await fetchAttachments(page.id);
 	}
 
-	// PROJ-494: paste/drag-drop image upload, passed to MarkdownEditor as onImageFile.
-	// Reuses the same upload endpoint as the "Attach file" form above — an inline image is
-	// just an attachment that also gets a markdown ref auto-inserted. Returns a URL carrying
-	// `?workspace=` so the <img> tag rendering it (a plain browser subresource load, no
-	// custom headers) can still resolve the workspace — see middleware/workspace.ts.
-	async function uploadInlineImage(file: File): Promise<string | null> {
-		if (!page) return null;
+	// PROJ-494: files added while editing the page. The same endpoint as the "Attach file"
+	// form above: an inline file is an attachment that the text also links to. Returns a URL
+	// carrying `?workspace=` so the <img> tag rendering it (a plain browser subresource load,
+	// no custom headers) can still resolve the workspace — see middleware/workspace.ts.
+	async function uploadInlineFile(file: File): Promise<string> {
+		if (!page) throw new Error("No page is open");
+		const form = new FormData();
+		form.append("file", file);
+		form.append("entityType", "wiki_page");
+		form.append("entityId", page.id);
 		try {
-			const form = new FormData();
-			form.append("file", file);
-			form.append("entityType", "wiki_page");
-			form.append("entityId", page.id);
 			const result = await apiFetch<{ id: string }>("/api/files", {
 				workspaceSlug,
 				method: "POST",
 				body: form,
 			});
-			await fetchAttachments(page.id);
+			void fetchAttachments(page.id);
 			const qs = workspaceSlug ? `?workspace=${encodeURIComponent(workspaceSlug)}` : "";
 			return `/api/files/${result.id}${qs}`;
-		} catch {
-			return null;
+		} catch (e) {
+			if (e instanceof ApiOfflineError) throw new Error(t("shell.offline"));
+			throw e instanceof ApiError ? new Error(e.detail) : e;
 		}
 	}
 
@@ -281,6 +281,6 @@ export function useWikiAttachments(workspaceSlug: string | undefined, page: Wiki
 		uploadAttachment,
 		cancelUpload,
 		deleteAttachment,
-		uploadInlineImage,
+		uploadInlineFile,
 	};
 }

@@ -39,9 +39,10 @@ const BLOCKS: [EditorMessageKey, (chain: Chain) => Chain, number?][] = [
 	),
 ];
 
-function blockItems(query: string): MenuItem[] {
+function blockItems(query: string, pickFile?: () => void): MenuItem[] {
 	const wanted = localeLower(query);
-	return BLOCKS.flatMap(([key, apply, level]) => {
+	const blocks: typeof BLOCKS = pickFile ? [...BLOCKS, ["editor.file", (c) => c]] : BLOCKS;
+	return blocks.flatMap(([key, apply, level]) => {
 		const label = t(key, { level: level ?? 0 });
 		// The English name finds the block in any language.
 		const english = en[key].toLowerCase();
@@ -49,8 +50,10 @@ function blockItems(query: string): MenuItem[] {
 		return [
 			{
 				label,
-				run: (editor: Editor, range: Range) =>
-					apply(editor.chain().focus().deleteRange(range)).run(),
+				run: (editor: Editor, range: Range) => {
+					apply(editor.chain().focus().deleteRange(range)).run();
+					if (key === "editor.file") pickFile?.();
+				},
 			},
 		];
 	});
@@ -180,7 +183,8 @@ export const suggestionMenus = (
 	pages: PageRef[],
 	copy: Copy,
 	container: HTMLElement,
-	headBottom: () => number
+	headBottom: () => number,
+	pickFile?: () => void
 ) =>
 	Extension.create({
 		name: "blockEditorMenus",
@@ -201,7 +205,7 @@ export const suggestionMenus = (
 					...shared,
 					pluginKey: new PluginKey("slash"),
 					char: "/",
-					items: ({ query }) => blockItems(query),
+					items: ({ query }) => blockItems(query, pickFile),
 					// A cell holds text only, so there is no block to insert.
 					allow: ({ editor }) => shared.allow({ editor }) && !inCell(editor.state.selection.$from),
 					render: () => popup("editor.blockMenu", copy),

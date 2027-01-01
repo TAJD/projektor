@@ -1,4 +1,5 @@
 import type { Editor } from "@tiptap/core";
+import { altForm } from "./alt-form";
 import { blockMenu, tableMenu } from "./block-menu";
 import { button, type Copy, el, focusText } from "./dom";
 import { linkForm } from "./link-form";
@@ -38,21 +39,25 @@ export function toolbar(editor: Editor, copy: Copy, announce: (message: string) 
 
 	const table = tableMenu(editor, copy, announce);
 
-	const buttons = [...marks.map((m) => m.node), linkButton, blocks.trigger, table.trigger];
-	// The table button is last, so the others keep their places when it goes.
+	const alt = altForm(editor, copy);
+
+	// The last two come and go, so the others keep their places.
+	const buttons = [
+		...marks.map((m) => m.node),
+		linkButton,
+		blocks.trigger,
+		table.trigger,
+		alt.trigger,
+	];
 	const shown = () => buttons.filter((node) => !node.hidden);
 	// One tab stop; the arrow keys move within it.
 	let current = 0;
 	const rove = (to: number) => {
 		current = (to + shown().length) % shown().length;
-		buttons.forEach((node, i) => {
-			node.tabIndex = i === current ? 0 : -1;
-		});
+		for (const node of buttons) node.tabIndex = node === shown()[current] ? 0 : -1;
 	};
 	rove(0);
-	buttons.forEach((node, i) => {
-		node.addEventListener("focus", () => rove(i));
-	});
+	for (const node of buttons) node.addEventListener("focus", () => rove(shown().indexOf(node)));
 	bar.addEventListener("keydown", (event) => {
 		if (!buttons.includes(event.target as HTMLButtonElement)) return;
 		const to = {
@@ -63,7 +68,7 @@ export function toolbar(editor: Editor, copy: Copy, announce: (message: string) 
 		}[event.key];
 		if (to !== undefined) {
 			rove(to);
-			buttons[current].focus();
+			shown()[current].focus();
 		} else if (event.key === "Escape") focusText(editor);
 		else return;
 		event.preventDefault();
@@ -79,19 +84,19 @@ export function toolbar(editor: Editor, copy: Copy, announce: (message: string) 
 		}
 		linkButton.setAttribute("aria-pressed", String(editor.isActive("link")));
 		linkButton.setAttribute("aria-disabled", String(!inText || inCode));
+		const stop = shown()[current];
 		table.trigger.hidden = !inCell(editor.state.selection.$from);
-		if (table.trigger.hidden) {
-			table.close(false);
-			if (buttons[current] === table.trigger) rove(0);
-		}
+		if (table.trigger.hidden) table.close(false);
+		alt.refresh();
+		rove(Math.max(0, shown().indexOf(stop)));
 	};
 	editor.on("transaction", refresh);
 	refresh();
 
 	return {
 		bar,
-		linkForm: link.form,
-		focus: () => buttons[current].focus(),
+		forms: [link.form, alt.form],
+		focus: () => shown()[current].focus(),
 		destroy: () => {
 			blocks.destroy();
 			table.destroy();

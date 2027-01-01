@@ -12,13 +12,16 @@ import { suggestionMenus } from "./suggest";
 import { tableControls } from "./table-editing";
 import { fitTables } from "./table-paste";
 import { toolbar } from "./toolbar";
+import { type Upload, uploads } from "./uploads";
 
-export type { PageRef };
+export type { PageRef, Upload };
 
 export interface BlockEditorOptions {
 	markdown: string;
 	/** Pages offered after "[[" and linked in Markdown blocks. */
 	pages: PageRef[];
+	/** Stores pasted, dropped and chosen files. Without it, files are turned away. */
+	upload?: Upload;
 	/** Called with the new Markdown after each change. */
 	onChange?: (markdown: string) => void;
 }
@@ -30,15 +33,15 @@ export interface BlockEditor {
 
 let instances = 0;
 
-/** Mounts the editor into an empty element. It makes no requests. */
+/** Mounts the editor into an empty element. Its only requests are the `upload` it is given. */
 export function createBlockEditor(
 	host: HTMLElement,
-	{ markdown, pages, onChange }: BlockEditorOptions
+	{ markdown, pages, upload, onChange }: BlockEditorOptions
 ): BlockEditor {
 	const root = el("div", "be");
 	const surface = el("div", "be-surface");
 	const hint = el("p", "be-keys", { id: `be-keys-${++instances}` });
-	// The toolbar and link form stay in view together.
+	// The toolbar, its forms and any notices stay in view together.
 	const head = el("div", "be-head");
 	const live = el("div", "be-live", { role: "status", "aria-live": "polite" });
 	const copy = createCopy();
@@ -61,6 +64,7 @@ export function createBlockEditor(
 		right: 0,
 	};
 	let tabLeaves = false;
+	const files = uploads(upload, copy, announce);
 
 	const doc = openDocument(markdown, {
 		element: surface,
@@ -69,7 +73,8 @@ export function createBlockEditor(
 			checkboxLabel: (task) => t("editor.task", { task: task.textContent }),
 		},
 		extra: [
-			suggestionMenus(pages, copy, root, () => head.getBoundingClientRect().bottom),
+			files.extension,
+			suggestionMenus(pages, copy, root, () => head.getBoundingClientRect().bottom, files.pick),
 			blockKeys({ announce, focusToolbar: () => tools?.focus() }),
 			tableControls(announce),
 			// Last in line, so that it only sees an Escape that no menu took.
@@ -117,8 +122,8 @@ export function createBlockEditor(
 	tools = toolbar(editor, copy, announce);
 	const style = el("style");
 	style.textContent = styles;
-	head.append(tools.bar, tools.linkForm);
-	root.append(style, head, surface, hint, live);
+	head.append(tools.bar, ...tools.forms, files.notices);
+	root.append(style, head, surface, hint, live, files.input);
 	host.replaceChildren(root);
 
 	let last = doc.markdown();

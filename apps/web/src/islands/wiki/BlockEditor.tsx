@@ -1,11 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import type { BlockEditor as Editor, PageRef } from "../../block-editor";
+import type { BlockEditor as Editor, PageRef, Upload } from "../../block-editor";
 import { t } from "../../i18n";
 
 interface Props {
 	value: string;
 	onChange: (markdown: string) => void;
 	pages: readonly PageRef[];
+	upload?: Upload;
 	onFail: () => void;
 }
 
@@ -45,6 +46,7 @@ export function BlockEditor(props: Props) {
 						editor = createBlockEditor(element, {
 							markdown: held.current,
 							pages: pages.current,
+							upload: latest.current.upload,
 							onChange: (markdown) => {
 								held.current = markdown;
 								latest.current.onChange(markdown);
