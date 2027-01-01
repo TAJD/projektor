@@ -227,7 +227,10 @@ export function PageArticle({ page }: { page: WikiPageData }) {
 						workspaceSlug={workspaceSlug}
 						pageId={page.id}
 						pageSlug={page.slug}
-						onNavigate={wiki.navigateTo}
+						onNavigate={(slug) => {
+							wiki.navigateTo(slug);
+							window.scrollTo(0, 0);
+						}}
 					/>
 				)}
 

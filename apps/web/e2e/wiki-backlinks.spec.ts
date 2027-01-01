@@ -19,8 +19,9 @@ test("a linking page is listed and opens when pressed", async ({ page, request }
 	};
 	const targetTitle = `E2E linked ${stamp}`;
 	const sourceTitle = `E2E linking ${stamp} ${"with-a-long-unbroken-word".repeat(4)}`;
-	const target = await create(targetTitle, "The page linked to.");
-	const source = await create(sourceTitle, `Read [[${targetTitle}]] first.`);
+	const long = "\n\nA paragraph.".repeat(60);
+	const target = await create(targetTitle, `The page linked to.${long}`);
+	const source = await create(sourceTitle, `Read [[${targetTitle}]] first.${long}`);
 
 	await page.goto(`/wiki/${target.slug}`);
 	await expect(page.getByRole("heading", { name: "Linked from" })).toBeVisible();
@@ -40,4 +41,5 @@ test("a linking page is listed and opens when pressed", async ({ page, request }
 	await expect(page).toHaveURL(`/wiki/${source.slug}`);
 	await expect(page.getByRole("heading", { level: 1, name: sourceTitle })).toBeVisible();
 	expect(await page.evaluate(() => "stayed" in window)).toBe(true);
+	expect(await page.evaluate(() => window.scrollY)).toBe(0);
 });
