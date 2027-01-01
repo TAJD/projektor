@@ -80,23 +80,24 @@ export function useWikiEditing(
 	// immediately with the published content; the restore banner appears once the
 	// fetch resolves, matching the R10 diff/choice pattern of offering rather than
 	// silently applying.
-	async function startEdit() {
-		if (!page) return;
+	/** `from` is newer than `page` when something was saved on the way here. */
+	async function startEdit(from = page) {
+		if (!from) return;
 		setSaveError(null);
 		setDraftBanner(null);
 		setDraftStatus("loading");
 		begin();
 		// PROJ-809: prefer the revision read together with this content; the separately
 		// fetched revisions list can already include a save that the content predates.
-		setBaseRevisionId(page.revisionId !== undefined ? page.revisionId : latestRevisionId);
-		setEditTitle(page.title);
-		setEditContent(page.content);
+		setBaseRevisionId(from.revisionId !== undefined ? from.revisionId : latestRevisionId);
+		setEditTitle(from.title);
+		setEditContent(from.content);
 		setEditing(true);
-		const local = loadLocalEdit(workspaceSlug, page);
+		const local = loadLocalEdit(workspaceSlug, from);
 		let draft = local;
 		try {
 			const onServer = await apiFetch<ServerDraft | null>(
-				`/api/wiki/${encodeURIComponent(page.slug)}/draft`,
+				`/api/wiki/${encodeURIComponent(from.slug)}/draft`,
 				{ workspaceSlug }
 			);
 			serverHasDraft.current = !!onServer;
@@ -111,13 +112,13 @@ export function useWikiEditing(
 		// of timestamp order — a publish by someone else after the last autosave
 		// used to hide the user's draft silently. The banner notes when the page
 		// has changed since the draft was started.
-		if (draft && (draft.content !== page.content || draft.title !== page.title)) {
+		if (draft && (draft.content !== from.content || draft.title !== from.title)) {
 			const pageChangedSince =
-				page.revisionId !== undefined
-					? draft.baseRevisionId !== page.revisionId
-					: draft.updatedAt <= page.updated_at;
+				from.revisionId !== undefined
+					? draft.baseRevisionId !== from.revisionId
+					: draft.updatedAt <= from.updated_at;
 			setDraftBanner({ ...draft, pageChangedSince });
-		} else if (local) clearLocalEdit(workspaceSlug, page);
+		} else if (local) clearLocalEdit(workspaceSlug, from);
 	}
 
 	function restoreDraft() {

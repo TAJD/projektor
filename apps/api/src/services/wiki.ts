@@ -2409,9 +2409,77 @@ async function resolveSectionPatchContent(
 	return applySectionOp(currentContent, currentSection, data);
 }
 
+// The `[ ]` or `[x]` of a task item, also when nested, numbered or quoted.
+const TASK_RE =
+	/^((?:[ \t]*(?:>|(?:[-*+]|\d{1,9}[.)])[ \t]))*[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+\[)([ xX])(?=\](?:\s|$))/;
+// Unlike FENCE_RE, also a fence inside a list item or quote.
+const ANY_FENCE_RE = /^[ \t>]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)?(`{3,}(?=[^`]*$)|~{3,})/;
+
+/** The indexes of the lines that are task items, not code or frontmatter. */
+function taskLineIndexes(lines: readonly string[]): Set<number> {
+	const found = new Set<number>();
+	let fence: string | null = null;
+	let inFrontmatter = FRONTMATTER_DELIM_RE.test(lines[0]);
+	lines.forEach((line, idx) => {
+		if (inFrontmatter) {
+			if (idx > 0 && FRONTMATTER_DELIM_RE.test(line)) inFrontmatter = false;
+			return;
+		}
+		const marker = ANY_FENCE_RE.exec(line)?.[1];
+		if (fence !== null) {
+			if (marker?.startsWith(fence) && line.trimEnd().endsWith(marker)) fence = null;
+		} else if (marker) fence = marker;
+		else if (TASK_RE.test(line)) found.add(idx);
+	});
+	return found;
+}
+
+function withoutTaskStates(content: string, upTo: number): string {
+	const lines = content.split("\n");
+	const tasks = taskLineIndexes(lines);
+	return lines
+		.slice(0, upTo)
+		.map((line, idx) => (tasks.has(idx) ? line.replace(TASK_RE, "$1 ") : line))
+		.join("\n");
+}
+
+// PROJ-1335: a line number only names the same item while everything down to it is as
+// the caller saw it. Ticks by others don't count as a change.
+async function resolveTaskPatchContent(
+	ctx: ServiceCtx,
+	page: Awaited<ReturnType<typeof resolvePageByIdOrSlug>>,
+	data: Extract<PatchWikiPageInput, { op: "set_tasks" }>
+): Promise<{ content: string; currentRevisionId: string | null }> {
+	const currentRevisionId = await getLatestRevisionId(ctx.db, page.id);
+	if (currentRevisionId !== data.baseRevisionId) {
+		const base = await resolveBaseContent(ctx.db, page.id, data.baseRevisionId, page.content);
+		const last = data.tasks.reduce((max, t) => Math.max(max, t.line), 0);
+		if (withoutTaskStates(base, last) !== withoutTaskStates(page.content, last)) {
+			throw new ConflictError(
+				"The page changed at or above a ticked line since baseRevisionId; rebase and retry",
+				{ currentRevisionId, diff: buildUnifiedDiff(base, page.content) }
+			);
+		}
+	}
+	const lines = page.content.split("\n");
+	const tasks = taskLineIndexes(lines);
+	for (const { line, checked } of data.tasks) {
+		if (!tasks.has(line - 1)) {
+			throw new ValidationError({
+				formErrors: [],
+				fieldErrors: { tasks: [`Line ${line} is not a task item`] },
+			});
+		}
+		lines[line - 1] = lines[line - 1].replace(TASK_RE, (all, before: string, state: string) =>
+			(state !== " ") === checked ? all : `${before}${checked ? "x" : " "}`
+		);
+	}
+	return { content: lines.join("\n"), currentRevisionId };
+}
+
 // PROJ-810: append and set_frontmatter are recomputed from whatever the page holds
 // now, so when a concurrent write wins the guard they simply re-read and re-apply
-// (bounded). Section edits carry a caller-visible base, so they return the 409.
+// (bounded), as ticks do. Section edits carry a caller-visible base, so they return the 409.
 const PATCH_RETRIES = 3;
 
 const PATCH_OPS = [
@@ -2420,6 +2488,7 @@ const PATCH_OPS = [
 	"insert_after_heading",
 	"append_to_page",
 	"set_frontmatter",
+	"set_tasks",
 ];
 
 function normalizePatchInput(input: unknown): unknown {
@@ -2443,9 +2512,9 @@ function patchValidationIssues(input: unknown, error: ZodError): ZodFlattenOutpu
 	}
 	if (knownOp) return issues;
 	issues.fieldErrors.op = [`op must be one of: ${PATCH_OPS.join(", ")}`];
-	if (body.op !== "set_frontmatter" && body.text === undefined) {
+	if (body.op !== "set_frontmatter" && body.op !== "set_tasks" && body.text === undefined) {
 		issues.fieldErrors.text = [
-			"text is required (alias: content) for every op except set_frontmatter",
+			"text is required (alias: content) for every op except set_frontmatter and set_tasks",
 		];
 	}
 	return issues;
@@ -2456,7 +2525,8 @@ export async function patchWikiPage(ctx: ServiceCtx, idOrSlug: string, input: un
 	const parsed = PatchWikiPageInputSchema.safeParse(normalized);
 	if (!parsed.success) throw new ValidationError(patchValidationIssues(normalized, parsed.error));
 	const data = parsed.data;
-	const retryable = data.op === "append_to_page" || data.op === "set_frontmatter";
+	const retryable =
+		data.op === "append_to_page" || data.op === "set_frontmatter" || data.op === "set_tasks";
 
 	for (let attempt = 0; ; attempt++) {
 		const page = await resolvePageByIdOrSlug(ctx.db, idOrSlug, ctx.workspaceId);
@@ -2484,6 +2554,12 @@ async function patchWikiPageOnce(
 	} else if (data.op === "set_frontmatter") {
 		await assertRevisionBelongsToPage(ctx.db, page.id, data.baseRevisionId);
 		newContent = setWikiFrontmatterFields(currentContent, data.values);
+	} else if (data.op === "set_tasks") {
+		const ticked = await resolveTaskPatchContent(ctx, page, data);
+		if (ticked.content === currentContent) {
+			return { ok: true, url: wikiPagePath(page.slug), revisionId: ticked.currentRevisionId };
+		}
+		newContent = ticked.content;
 	} else {
 		newContent = await resolveSectionPatchContent(ctx, page, currentContent, data);
 	}
