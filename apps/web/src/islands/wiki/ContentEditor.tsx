@@ -1,12 +1,16 @@
 import { useState } from "preact/hooks";
 import { t } from "../../i18n";
 import MarkdownEditor from "../LazyMarkdownEditor";
-import type { Props as MarkdownEditorProps } from "../MarkdownEditor";
 import { Button } from "../ui/Button";
 import { BlockEditor } from "./BlockEditor";
 import { useWiki } from "./context";
 
-type Props = Pick<MarkdownEditorProps, "value" | "onChange" | "minHeight" | "onImageFile">;
+interface Props {
+	value: string;
+	onChange: (value: string) => void;
+	minHeight?: string;
+	onImageFile?: (file: File) => Promise<string | null>;
+}
 
 /** A page's text, edited as blocks or as plain Markdown. Both hold the same `value`. */
 export function ContentEditor({ value, onChange, minHeight, onImageFile }: Props) {
