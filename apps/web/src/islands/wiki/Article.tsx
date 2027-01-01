@@ -3,11 +3,11 @@ import { renderUiError, t } from "../../i18n";
 import { formatDateTime } from "../../lib/date";
 import { formatUnixDate } from "../../utils/date-input";
 import { usePublicViewer } from "../../utils/public-viewer";
-import MarkdownEditor from "../LazyMarkdownEditor";
 import { Button } from "../ui/Button";
 import { FormError } from "../ui/FormError";
 import { ArticleHeader, DraftRestoreBanner, PageBreadcrumbs } from "./ArticleHeader";
 import { AttachmentsPanel } from "./Attachments";
+import { ContentEditor } from "./ContentEditor";
 import { useWiki } from "./context";
 import { WikiMetadataCard } from "./MetadataCard";
 import { MovePageForm, MoveToProjectForm } from "./MoveForms";
@@ -185,7 +185,7 @@ export function PageArticle({ page }: { page: WikiPageData }) {
 					// The key keeps Preact from reusing this div for the rendered article, which
 					// would drop the editor without unmounting it (PROJ-1280).
 					<div key="editor" class="mb-3">
-						<MarkdownEditor
+						<ContentEditor
 							value={editState.editContent}
 							onChange={editState.setEditContent}
 							minHeight="320px"

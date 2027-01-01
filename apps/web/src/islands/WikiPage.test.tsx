@@ -15,6 +15,20 @@ import WikiPage from "./WikiPage";
 import { assignHeadingIds } from "./wiki/TableOfContents";
 import type { ServerDraft, WikiPageData } from "./wiki/types";
 
+// A plain text box in its place: ContentEditor.test.tsx covers the real one.
+vi.mock("./wiki/BlockEditor", async () => {
+	const { h } = await import("preact");
+	return {
+		BlockEditor: (props: { value: string; onChange: (v: string) => void }) =>
+			h("textarea", {
+				"data-block-editor": "",
+				"aria-label": "Page content",
+				value: props.value,
+				onInput: (e: Event) => props.onChange((e.target as HTMLTextAreaElement).value),
+			}),
+	};
+});
+
 vi.mock("./LazyMarkdownEditor", async () => {
 	const { h } = await import("preact");
 	return {
@@ -2136,6 +2150,7 @@ describe("WikiPage — inline images & attachment badges (PROJ-494)", () => {
 		await screen.findByText("My Page");
 
 		fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+		fireEvent.click(await screen.findByRole("button", { name: "Edit as Markdown" }));
 		const content = await screen.findByLabelText("Markdown editor");
 
 		const file = new File(["fake"], "pasted.png", { type: "image/png" });

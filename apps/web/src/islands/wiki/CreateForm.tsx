@@ -2,13 +2,13 @@ import { useEffect, useState } from "preact/hooks";
 import { messageRef, renderUiError, t, type UiError } from "../../i18n";
 import { slugify } from "../../lib/slugify";
 import { apiFetch } from "../../utils/api-client";
-import MarkdownEditor from "../LazyMarkdownEditor";
 import { Button } from "../ui/Button";
 import { Field } from "../ui/Field";
 import { FormError } from "../ui/FormError";
 import { Input } from "../ui/Input";
 import type { SelectOption } from "../ui/Select";
 import Select from "../ui/Select";
+import { ContentEditor } from "./ContentEditor";
 import { useWiki } from "./context";
 import type { TemplateOption } from "./types";
 import { wikiScopeParams } from "./useTreeSearchFilters";
@@ -90,7 +90,7 @@ export function CreatePageForm() {
 					</p>
 				) : (
 					<Field label={t("wiki.field.content")}>
-						<MarkdownEditor
+						<ContentEditor
 							value={createForm.createContent}
 							onChange={createForm.setCreateContent}
 							minHeight="280px"

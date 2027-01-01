@@ -24,7 +24,7 @@ export const wiki = {
 		"Başka bir cihazdaki kaydedilmemiş taslak denetlenemedi; bu düzenleme için otomatik kaydetme kapalı. Bitirdiğinizde kaydedin.",
 	"wiki.draftPageChanged":
 		"Taslak başlatıldığından beri sayfa kaydedildi — kaydetmek üzerine yazmadan önce sorar.",
-	"wiki.field.content": "İçerik (Markdown)",
+	"wiki.field.content": "İçerik",
 	"wiki.field.slug": "Slug",
 	"wiki.field.title": "Başlık",
 	"wiki.filterByStatus": "Wiki sayfalarını duruma göre filtrele",

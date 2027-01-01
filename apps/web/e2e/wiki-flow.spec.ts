@@ -41,12 +41,12 @@ async function startNewPage(page: Page, newPageBtn: Locator) {
 	}
 	// Both load after the form and push "Create page" down.
 	await expect(page.getByText("Template", { exact: true })).toBeVisible();
-	await expect(page.locator(".cm-content").first()).toBeVisible();
+	await expect(page.getByRole("textbox", { name: "Page content" })).toBeVisible();
 }
 
-/** Type into the CodeMirror editor. Clicks to focus, then types via keyboard. */
+/** Replaces the page's text in the block editor. */
 async function typeInEditor(page: Page, text: string) {
-	const editor = page.locator(".cm-content").first();
+	const editor = page.getByRole("textbox", { name: "Page content" });
 	await editor.click();
 	// Select all existing content and replace it.
 	await editor.fill(text);
@@ -79,7 +79,7 @@ test.describe("Wiki create and edit flow", () => {
 		const titleInput = page.locator("#create-title");
 		await titleInput.fill(wikiTitle);
 
-		// Fill in content via the CodeMirror editor.
+		// Fill in content via the block editor.
 		await typeInEditor(page, INITIAL_CONTENT);
 
 		// Submit.
@@ -112,8 +112,7 @@ test.describe("Wiki create and edit flow", () => {
 		// -----------------------------------------------------------------------
 		await page.locator("button", { hasText: "Edit" }).click();
 
-		// The editor should appear (CodeMirror replaces the prose div).
-		await expect(page.locator(".cm-content").first()).toBeVisible({ timeout: 5_000 });
+		await expect(page.getByRole("textbox", { name: "Page content" })).toBeVisible();
 
 		// Replace the body content.
 		await typeInEditor(page, UPDATED_CONTENT);
@@ -153,12 +152,14 @@ test.describe("Wiki editor — mobile layout (375×812)", () => {
 		await startNewPage(page, newPageBtn);
 
 		await expect(page.locator("#create-title")).toBeVisible({ timeout: 5_000 });
+		await typeInEditor(page, INITIAL_CONTENT);
+		await page.getByRole("button", { name: "Edit as Markdown" }).click();
+		await expect(page.locator(".cm-content")).toHaveText(INITIAL_CONTENT);
 
 		// The mobile Edit/Preview toggle only renders below 640px.
 		const previewToggle = page.locator("button", { hasText: "Preview" });
 		await expect(previewToggle).toBeVisible({ timeout: 5_000 });
 
-		await typeInEditor(page, INITIAL_CONTENT);
 		await previewToggle.click();
 		await expect(page.locator(".prose")).toContainText(INITIAL_CONTENT, { timeout: 5_000 });
 

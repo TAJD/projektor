@@ -3,6 +3,7 @@ export const wiki = {
 	"wiki.attachFile": "Attach file",
 	"wiki.attachments":
 		"{count, plural, =0 {Attachments} one {Attachments (#)} other {Attachments (#)}}",
+	"wiki.blockEditorFailed": "The block editor couldn't open, so this is the Markdown editor.",
 	"wiki.childPage": "Child page",
 	"wiki.chooseFile": "Choose file",
 	"wiki.chooseProjectFirst": "Choose a project for this page first.",
@@ -24,7 +25,9 @@ export const wiki = {
 		"Couldn't check for an unsaved draft from another device, so autosave is off for this edit. Save when you're done.",
 	"wiki.draftPageChanged":
 		"The page has been saved since this draft was started — saving it will ask before overwriting.",
-	"wiki.field.content": "Content (Markdown)",
+	"wiki.editAsBlocks": "Edit as blocks",
+	"wiki.editAsMarkdown": "Edit as Markdown",
+	"wiki.field.content": "Content",
 	"wiki.field.slug": "Slug",
 	"wiki.field.title": "Title",
 	"wiki.filterByStatus": "Filter wiki pages by status",

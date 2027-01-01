@@ -42,8 +42,8 @@ describe("browser-test pages", () => {
 	it("are found in a built site", () => {
 		const page = site({ "block-editor-test/index.html": "<p></p>" });
 		expect(findTestPages(page)).toHaveLength(1);
-		const chunk = site({ "_astro/index.abc.js": 'e("div","be-toolbar")' });
-		expect(findTestPages(chunk)).toEqual([expect.stringContaining('"be-toolbar"')]);
+		const chunk = site({ "_astro/index.abc.js": 't("block-editor-host")' });
+		expect(findTestPages(chunk)).toEqual([expect.stringContaining('"block-editor-host"')]);
 		expect(findTestPages(site({ "index.html": "<p>home</p>" }))).toEqual([]);
 	});
 
@@ -51,7 +51,5 @@ describe("browser-test pages", () => {
 	it("are recognised by strings the sources hold", () => {
 		const read = (file: string) => readFileSync(join(__dirname, "..", file), "utf8");
 		expect(read("test-pages/block-editor.astro")).toContain("block-editor-host");
-		expect(read("block-editor/toolbar.ts")).toContain("be-toolbar");
-		expect(read("block-editor/messages.ts")).toContain("editor.blockActions");
 	});
 });
