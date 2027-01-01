@@ -809,23 +809,26 @@ input[type="checkbox"] {
 	accent-color: var(--accent);
 }
 
-/* A 44px target around a 16px box that takes no extra room (PROJ-1335). */
-.prose .task-hit:has(> :enabled) {
+/* A 44px target around a 16px box that takes no extra room (PROJ-1335). Sized before the
+   box is enabled, so the page doesn't move when it is. */
+.wiki-page-body .task-hit {
 	position: relative;
 	display: inline-flex;
 	padding: 0.875rem 0.25rem 0.875rem 1.5rem;
 	margin: -0.875rem -0.25rem -0.875rem -1.5rem;
 	vertical-align: middle;
+}
+.wiki-page-body .task-hit:has(> :enabled) {
 	cursor: pointer;
 }
-.prose .task-hit > :enabled {
+.wiki-page-body .task-hit > :enabled {
 	position: relative;
 	z-index: 1;
 }
 /* On touch, keeps one item's target clear of the next one's. */
 @media (pointer: coarse), (max-width: 640px) {
-	.prose li:has(> .task-hit > :enabled),
-	.prose li:has(> p > .task-hit > :enabled) {
+	.wiki-page-body li:has(> .task-hit),
+	.wiki-page-body li:has(> p > .task-hit) {
 		padding-block: 0.625rem;
 	}
 }

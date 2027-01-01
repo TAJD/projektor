@@ -190,7 +190,7 @@ export function PageArticle({ page }: { page: WikiPageData }) {
 		() => (
 			<div
 				ref={setContentRef}
-				class="prose prose-sm max-w-none"
+				class="wiki-page-body prose prose-sm max-w-none"
 				dangerouslySetInnerHTML={{ __html: renderedHtml }}
 			/>
 		),

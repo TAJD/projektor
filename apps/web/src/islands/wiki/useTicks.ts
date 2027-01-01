@@ -2,8 +2,9 @@ import type { RefObject } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { messageRef, type UiError } from "../../i18n";
 import { ApiError, ApiOfflineError, apiFetch } from "../../utils/api-client";
-import { usePublicViewer } from "../../utils/public-viewer";
+import { useCanWriteProject } from "../../utils/project-write";
 import { findTaskLine, setTask } from "../../utils/tasks";
+import { useIsWorkspaceAdmin } from "../../utils/workspace-role";
 import type { WikiPageData } from "./types";
 
 const SEND_DELAY_MS = 1500;
@@ -47,7 +48,10 @@ function failureOf(e: unknown): UiError {
 /** Ticking a page's checklists while reading it. */
 export function useWikiTicks(options: Options) {
 	const { workspaceSlug, page, renderedHtml, contentRef, contentMountToken } = options;
-	const editable = !usePublicViewer(workspaceSlug);
+	const canWriteProject = useCanWriteProject(page?.project_id, workspaceSlug);
+	// A page with no project is writable by workspace admins only.
+	const isAdmin = useIsWorkspaceAdmin(workspaceSlug);
+	const editable = page?.project_id ? canWriteProject : !!page && isAdmin === true;
 	// The page is only replaced when something other than a tick changes, so that ticking
 	// keeps focus, drawn diagrams and the scroll position.
 	const shape = renderedHtml.replace(BOX_RE, (box) => box.replace(' checked=""', ""));

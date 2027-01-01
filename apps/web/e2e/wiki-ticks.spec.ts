@@ -9,7 +9,10 @@ test.beforeEach(async ({ context }) => {
 	await context.addInitScript((workspace) => {
 		const send = window.fetch;
 		window.fetch = (input, init = {}) =>
-			send(input, { ...init, headers: { ...init.headers, "X-Workspace-Slug": workspace } });
+			send(String(input).replace(/\/api\/workspaces\/[^/?#]+/, `/api/workspaces/${workspace}`), {
+				...init,
+				headers: { ...init.headers, "X-Workspace-Slug": workspace },
+			});
 	}, readCtx().workspaceSlug);
 });
 
@@ -89,6 +92,29 @@ test("each box has a 44px target that ticks it", async ({ page, request }) => {
 	await page.mouse.click(areas[1].x + 4, areas[1].y + 4);
 	await expect(targets.nth(1).getByRole("checkbox")).toBeChecked();
 	await expect(targets.nth(0).getByRole("checkbox")).not.toBeChecked();
+});
+
+test("boxes becoming usable doesn't move the page", async ({ page, request }) => {
+	const wiki = await createPage(request);
+	await page.setViewportSize({ width: 390, height: 844 });
+	let answer = () => {};
+	const held = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	await page.route(/projects\?writable=true/, async (route) => {
+		await held;
+		await route.continue();
+	});
+	await page.goto(`/wiki/${wiki.slug}`);
+	await expect(page.locator(".prose pre.mermaid > svg")).toBeVisible();
+	const box = page.locator(".prose").getByRole("checkbox").first();
+	// The list above the diagram: the diagram's own height settles on its own time.
+	const list = page.locator(".prose > ul");
+	await expect(box).toBeDisabled();
+	const before = await list.boundingBox();
+	answer();
+	await expect(box).toBeEnabled();
+	expect(await list.boundingBox()).toEqual(before);
 });
 
 test("leaving for another part of the app sends the ticks", async ({ page, request }) => {

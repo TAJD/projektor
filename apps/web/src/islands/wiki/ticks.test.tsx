@@ -1,7 +1,6 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/preact";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { __resetApiFetchStateForTests } from "../../utils/api-client";
-import { PUBLIC_VIEWER_EMAIL } from "../../utils/public-viewer";
 import { findTaskLine, setTask } from "../../utils/tasks";
 import WikiPage from "../WikiPage";
 
@@ -24,7 +23,8 @@ interface Sent {
 	keepalive?: boolean;
 }
 
-function server(email = "dev@projektor.dev") {
+/** `writable` and `role` are what the API says about the person reading. */
+function server({ writable = ["p1"], role = "member", projectId = "p1" as string | null } = {}) {
 	let revision = 1;
 	const page = {
 		id: "w1",
@@ -34,12 +34,15 @@ function server(email = "dev@projektor.dev") {
 		revisionId: "r1",
 		parent_id: null,
 		updated_at: 1000,
+		project_id: projectId,
 		tags: [],
 		owners: [],
 	};
 	const state = {
 		page,
 		sent: [] as Sent[],
+		/** How often the write permission was asked for. */
+		asked: 0,
 		fail: null as number | "offline" | null,
 		/** Holds the next write back until called. */
 		hold: null as Promise<void> | null,
@@ -57,7 +60,14 @@ function server(email = "dev@projektor.dev") {
 		vi.fn(async (url: string, init: RequestInit = {}) => {
 			const { method = "GET" } = init;
 			if (url.includes("/revisions") || url.includes("/tree")) return json([]);
-			if (url.includes("/auth/me")) return json({ user: { email } });
+			if (url.includes("writable=true")) {
+				state.asked++;
+				return json(writable.map((id) => ({ id })));
+			}
+			// Without a project to see, the page says access is pending instead.
+			if (url.startsWith("/api/projects"))
+				return json([{ id: "p1", name: "One", slug: "one", key: "ONE" }]);
+			if (/\/api\/workspaces\/[^/?]+$/.test(url)) return json({ currentUserRole: role });
 			if (url.startsWith("/api/wiki/other"))
 				return json({ ...page, id: "w2", slug: "other", title: "Other", content: "Other." });
 			if (!url.startsWith("/api/wiki/my-page")) return json([]);
@@ -95,7 +105,7 @@ const leave = async () => {
 };
 
 async function open() {
-	render(<WikiPage slug="my-page" />);
+	render(<WikiPage slug="my-page" workspaceSlug="ws" />);
 	await wait(100);
 }
 
@@ -126,10 +136,26 @@ describe("checklist boxes on a wiki page", () => {
 		]);
 	});
 
-	it("are disabled for a visitor who can't edit", async () => {
-		server(PUBLIC_VIEWER_EMAIL);
+	// The API's writable list is empty for the anonymous public viewer too.
+	it.each([
+		["a member who can only read the project", { writable: ["p2"] }],
+		["the public viewer", { writable: [], role: "viewer" }],
+		["a member, on a page with no project", { projectId: null }],
+	])("are disabled for %s, and nothing is sent", async (_who, as) => {
+		const s = server(as);
 		await open();
 		expect(boxes().map((b) => b.disabled)).toEqual([true, true, true, true]);
+		// Not fireEvent, which toggles a disabled box where a browser doesn't.
+		boxes()[0].click();
+		await wait(2000);
+		expect(ticked()[0]).toBe(false);
+		expect(s.sent).toEqual([]);
+	});
+
+	it("are enabled for an admin on a page with no project", async () => {
+		server({ writable: [], role: "admin", projectId: null });
+		await open();
+		expect(boxes().map((b) => b.disabled)).toEqual([false, false, false, false]);
 	});
 
 	it("sends a burst once, without redrawing the page", async () => {
@@ -156,6 +182,8 @@ describe("checklist boxes on a wiki page", () => {
 		]);
 		expect(boxes().every((b, i) => b === drawn[i])).toBe(true);
 		expect(ticked()).toEqual([false, true, false, true]);
+
+		expect(s.asked).toBe(1);
 
 		await press("Edit");
 		expect(screen.getByLabelText<HTMLTextAreaElement>("text").value).toBe(s.page.content);
