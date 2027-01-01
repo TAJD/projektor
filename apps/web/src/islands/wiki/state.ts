@@ -289,6 +289,7 @@ export function useWikiPageState(
 		slug,
 		projectId,
 		pageTree,
+		wikiPages,
 		treeLoading,
 		filters,
 		stale,

@@ -21,6 +21,14 @@ vi.mock("./MarkdownEditor", async () => {
 	};
 });
 
+// The wiki page's editor, which is not a component (PROJ-1330).
+vi.mock("../block-editor", () => ({
+	createBlockEditor: (host: HTMLElement) => {
+		host.innerHTML = '<div data-testid="loaded-editor"></div>';
+		return { markdown: () => "", destroy: unmounted };
+	},
+}));
+
 const PAGE = {
 	id: "w1",
 	slug: "my-page",
@@ -61,7 +69,7 @@ function renderComment() {
 /** Runs the editor's dynamic import, and the render it causes, to completion. */
 async function finishLoadingEditor() {
 	await act(async () => {
-		await import("./MarkdownEditor");
+		await Promise.all([import("./MarkdownEditor"), import("../block-editor")]);
 		await new Promise((resolve) => setTimeout(resolve, 0));
 	});
 }

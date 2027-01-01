@@ -40,12 +40,20 @@ test.describe("Editor freeze regression", { tag: "@desktop" }, () => {
 
 		await page.getByRole("button", { name: "New page", exact: true }).click();
 		await page.locator("#create-title").fill(`E2E Freeze Test Wiki Page ${Date.now()}`);
+		await page.getByRole("button", { name: "Edit as Markdown" }).click();
 		await page.locator(".cm-content").first().click();
 		// The create form's editor hung the tab on its first keystroke (PROJ-312).
 		await page.keyboard.type("seed");
 		await page.locator("button", { hasText: "Create page" }).click();
 
-		await page.locator("button", { hasText: "Edit" }).click();
+		await page.getByRole("button", { name: "Edit", exact: true }).click();
+		const blocks = page.getByRole("textbox", { name: "Page content" });
+		await blocks.click();
+		await page.keyboard.press("Control+a");
+		await page.keyboard.type(TEXT);
+		await expect(blocks).toHaveText(TEXT);
+
+		await page.getByRole("button", { name: "Edit as Markdown" }).click();
 		await typeAndCheck(page);
 	});
 
