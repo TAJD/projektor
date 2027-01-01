@@ -67,6 +67,7 @@ test.describe("Settings → API Tokens page", () => {
 		const me = await page.request.get("/auth/me");
 		const { user } = (await me.json()) as { user: { email: string } };
 		await expect(tokenRow).toContainText(user.email);
+		await expect(tokenRow).toContainText("Read + Write");
 		// Not window.innerWidth: mobile emulation widens it to fit whatever overflows.
 		const width = await page.evaluate(() => document.documentElement.scrollWidth);
 		expect(width).toBeLessThanOrEqual((page.viewportSize()?.width ?? 0) + 1);

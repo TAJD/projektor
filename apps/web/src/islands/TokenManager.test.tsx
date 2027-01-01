@@ -13,7 +13,7 @@ import TokenManager, { validateExpiryDays } from "./TokenManager";
 const TOKEN = {
 	id: "t1",
 	name: "Claude agent",
-	scopes: '["read","write"]',
+	scopes: ["read", "write"],
 	lastUsedAt: null,
 	expiresAt: null,
 	createdAt: 1000,
@@ -53,11 +53,22 @@ describe("TokenManager", () => {
 		expect(screen.getByText(/Loading tokens/i)).toBeTruthy();
 	});
 
-	it("renders token names and scope after fetch resolves", async () => {
+	it("renders token names after fetch resolves", async () => {
 		mockFetchTokens([TOKEN]);
 		render(<TokenManager workspaceSlug="my-ws" />);
 		expect(await screen.findAllByText("Claude agent")).not.toHaveLength(0);
-		expect(screen.getAllByText("Read + Write").length).toBeGreaterThan(0);
+	});
+
+	it("shows each token's scope, in the table and the card (PROJ-1324)", async () => {
+		mockFetchTokens([
+			TOKEN,
+			{ ...TOKEN, id: "t2", scopes: ["read"] },
+			{ ...TOKEN, id: "t3", scopes: ["*"] },
+		]);
+		render(<TokenManager workspaceSlug="my-ws" />);
+		for (const scope of ["Read + Write", "Read-only", "Full access (*)"]) {
+			expect(await screen.findAllByText(scope)).toHaveLength(2);
+		}
 	});
 
 	it("renders a mobile-card fallback alongside the desktop table", async () => {

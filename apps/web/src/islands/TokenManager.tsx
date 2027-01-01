@@ -19,7 +19,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRow } fro
 interface ApiToken {
 	id: string;
 	name: string;
-	scopes: string; // raw JSON string e.g. '["read","write"]'
+	scopes: string[];
 	lastUsedAt: number | null;
 	expiresAt: number | null;
 	/** When it stops working unless its owner signs in first; null if nothing lapses. */
@@ -52,21 +52,9 @@ const MCP_COMMAND_CLASS =
 	"font-mono text-xs px-3 py-2 bg-bg border border-border rounded-sm text-text-muted break-all " +
 	"whitespace-pre-wrap leading-[1.6]";
 
-function parseScopes(raw: string): string[] {
-	try {
-		return JSON.parse(raw) as string[];
-	} catch {
-		return [];
-	}
-}
-
 function formatDate(ts: number | null): string {
 	if (ts === null) return t("settings.tokens.never");
 	return formatUnixDate(ts);
-}
-
-function formatScopes(raw: string): string {
-	return formatScopeList(parseScopes(raw));
 }
 
 export function formatScopeList(scopes: string[]): string {
@@ -499,7 +487,7 @@ function TokenTableRow({ tok, onSelectRevoke }: TokenTableRowProps) {
 			<TableCell class="[overflow-wrap:anywhere]">
 				<TokenOwner name={tok.ownerName} email={tok.ownerEmail} />
 			</TableCell>
-			<TableCell muted>{formatScopes(tok.scopes)}</TableCell>
+			<TableCell muted>{formatScopeList(tok.scopes)}</TableCell>
 			<TableCell muted>{formatDate(tok.createdAt)}</TableCell>
 			<TableCell class={`text-ui ${pastClass(tok.expiresAt, "text-text-muted")}`}>
 				{formatExpiry(tok.expiresAt)}
@@ -537,7 +525,7 @@ function TokenMobileCards({ tokens, onSelectRevoke }: TokenTableProps) {
 							<TokenOwner name={tok.ownerName} email={tok.ownerEmail} />
 						</dd>
 						<dt class="font-semibold">{t("settings.scope.label")}</dt>
-						<dd class="m-0">{formatScopes(tok.scopes)}</dd>
+						<dd class="m-0">{formatScopeList(tok.scopes)}</dd>
 						<dt class="font-semibold">{t("settings.column.created")}</dt>
 						<dd class="m-0">{formatDate(tok.createdAt)}</dd>
 						<dt class="font-semibold">{t("settings.column.expires")}</dt>
