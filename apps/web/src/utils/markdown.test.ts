@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { renderMd, stripFrontmatter, stripLeadingTitle } from "./markdown";
+import { renderMd, renderMdWithWikilinks, stripFrontmatter, stripLeadingTitle } from "./markdown";
 
 // PROJ-488 (R6): frontmatter is metadata, not prose — the rendered view drops it.
 describe("stripFrontmatter", () => {
@@ -375,5 +375,32 @@ describe("renderMd — blocks it does not know (PROJ-1303)", () => {
 		const div = parse('<https://example.com/"onmouseover="alert(1)>');
 		expect(div.querySelector("[data-link-card]")).not.toBeNull();
 		expect(div.querySelector("[onmouseover]")).toBeNull();
+	});
+});
+
+describe("renderMdWithWikilinks", () => {
+	const pages = [{ title: "New title", slug: "page-1" }];
+	const links = [{ text: "Old title", slug: "page-1" }];
+	const parse = (md: string) => {
+		const div = document.createElement("div");
+		div.innerHTML = renderMdWithWikilinks(md, pages, links);
+		return div;
+	};
+
+	it.each([
+		["[[Old title]]", "Old title"],
+		["[[old TITLE|the page]]", "the page"],
+		["[[New title]]", "New title"],
+	])("opens the page for %s", (md, label) => {
+		const a = parse(md).querySelector("a");
+		expect(a?.getAttribute("href")).toBe("/wiki/page-1");
+		expect(a?.textContent).toBe(label);
+	});
+
+	it("offers to create a page no link leads to", () => {
+		const div = parse("[[Nowhere]]");
+		expect(div.querySelector(".wiki-link-broken a")?.getAttribute("href")).toBe(
+			"?createTitle=Nowhere"
+		);
 	});
 });

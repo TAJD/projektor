@@ -295,6 +295,16 @@ export const FK_CLEANUP_ALLOWLIST: Record<string, FkCleanupEntry> = {
 	"wiki_redirects -> workspaces (CASCADE)": {
 		cleanedBy: ["services/workspaces.ts#WORKSPACE_CLEANUP_SQL"],
 	},
+	"wiki_title_aliases -> wiki_pages (CASCADE)": {
+		cleanedBy: [
+			"services/wiki.ts#purgeExpiredWikiPages",
+			"services/projects.ts#PROJECT_CLEANUP_SQL",
+			"services/workspaces.ts#WORKSPACE_CLEANUP_SQL",
+		],
+	},
+	"wiki_title_aliases -> workspaces (CASCADE)": {
+		cleanedBy: ["services/workspaces.ts#WORKSPACE_CLEANUP_SQL"],
+	},
 	"wiki_revisions -> wiki_pages (CASCADE)": {
 		cleanedBy: [
 			"services/wiki.ts#purgeExpiredWikiPages",

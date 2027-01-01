@@ -8,7 +8,7 @@ import { workspaceScopeNoIndex } from "./issue-ref";
 import { getIssue } from "./issues";
 import { getSprint } from "./sprints";
 import type { ServiceCtx } from "./types";
-import { getWikiPage } from "./wiki";
+import { readWikiPage } from "./wiki";
 
 /**
  * PROJ-1036: the metadata a link preview card renders. One shape for every kind so the
@@ -214,7 +214,7 @@ async function wikiPreview(
 	slug: string,
 	fragment: string
 ): Promise<LinkPreview> {
-	const page = await getWikiPage(ctx, slug);
+	const page = await readWikiPage(ctx, slug);
 	return {
 		...emptyPreview(url),
 		kind: "wiki",

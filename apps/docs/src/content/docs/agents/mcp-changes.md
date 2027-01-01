@@ -33,6 +33,10 @@ keep the full shape.
 - **Allowed origins are checked** (PROJ-1236). `create_feedback_source` and
   `update_feedback_source` refuse an `allowedOrigins` entry that isn't an `http(s)` URL, and
   save the rest as plain origins, so `https://Acme.test/` is saved as `https://acme.test`.
+- **`[[Old title]]` links survive a rename** (PROJ-1284). After `update_wiki_page` changes a
+  title, `get_backlinks` still lists pages that link by the old title, and
+  `list_broken_wiki_links` doesn't. Another page that takes the old title takes those links
+  over. Upgrading also reconnects links broken by earlier renames that page history shows.
 
 ## v0.19.3
 

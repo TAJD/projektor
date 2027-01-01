@@ -205,25 +205,25 @@ export function stripFrontmatter(markdown: string): string {
 	return markdown.replace(FRONTMATTER_RE, "");
 }
 
-// PROJ-519 (accepted gap, see PROJ-482 PRD "Known gaps"): resolves by matching the
-// literal `[[Title]]` text against the *current* titles of the client-fetched page
-// list — not by id, even though the source-of-truth link graph (wiki_links,
-// get_backlinks, R3) is id-backed and survives renames. The raw markdown only ever
-// stores the title text typed at authoring time, never a page id, so matching an old
-// [[Title]] against a renamed page's *current* title would need the server to expose
-// this page's resolved wiki_links targets (id -> current slug/title) for the client to
-// consult instead of doing its own title lookup — real new API surface, not a rename
-// here. Net effect: renaming a page breaks its *rendered* backlinks (shown as broken,
-// with a create-page affordance) even though get_backlinks still correctly reports the
-// relationship by id. Deferred rather than fixed given this is a medium-priority item
-// in an otherwise-low-priority backlog.
+export interface WikiPageLink {
+	text: string;
+	slug: string;
+}
+
+// `links` is where the server says a saved page's links lead, which also covers titles the
+// target no longer has (PROJ-1284). Text not in it, such as an unsaved edit, is matched
+// against the current titles in `pages`.
 function resolveWikilinks(
 	markdown: string,
-	pages: ReadonlyArray<{ title: string; slug: string }>
+	pages: ReadonlyArray<{ title: string; slug: string }>,
+	links: readonly WikiPageLink[]
 ): string {
 	// PROJ-818: same fold as the API (services/wiki-links.ts#foldWikiTitle).
 	const fold = (t: string) => t.normalize("NFC").toLowerCase();
-	const titleMap = new Map(pages.map((p) => [fold(p.title), p.slug]));
+	const titleMap = new Map([
+		...pages.map((p) => [fold(p.title), p.slug] as const),
+		...links.map((l) => [fold(l.text), l.slug] as const),
+	]);
 	return markdown.replace(
 		/\[\[([^\]|]+?)(?:\|([^\]]+?))?\]\]/g,
 		(_, rawTitle: string, rawLabel: string | undefined) => {
@@ -241,17 +241,18 @@ function resolveWikilinks(
 
 /**
  * Like renderMd, but resolves [[Page Title]] and [[Page Title|label]] wikilinks
- * against the provided page list before rendering.
+ * against the page's own links and the provided page list before rendering.
  *
  * Found links become standard wiki navigation links. Broken links (no matching page)
  * render as a muted span with a "+" affordance to create the missing page.
  */
 export function renderMdWithWikilinks(
 	markdown: string,
-	pages: ReadonlyArray<{ title: string; slug: string }>
+	pages: ReadonlyArray<{ title: string; slug: string }>,
+	links: readonly WikiPageLink[] = []
 ): string {
 	if (typeof window === "undefined") return "";
-	const resolved = resolveWikilinks(markdown, pages);
+	const resolved = resolveWikilinks(markdown, pages, links);
 	return DOMPurify.sanitize(marked.parse(resolved, { renderer }) as string, {
 		USE_PROFILES: { html: true },
 	});

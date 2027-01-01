@@ -608,7 +608,9 @@ export const wikiOperations = [
 			ETag: `"${(page as { revisionId?: string | null }).revisionId ?? "none"}"`,
 		}),
 		mcpResult: (result, { maxChars: max, cursor, section }) => {
-			const page = result as { content?: string | null } & Record<string, unknown>;
+			const { links: _links, ...page } = result as {
+				content?: string | null;
+			} & Record<string, unknown>;
 			const full = page.content ?? "";
 			const outline = outlineOf(full);
 			const { content: _full, ...rest } = page;

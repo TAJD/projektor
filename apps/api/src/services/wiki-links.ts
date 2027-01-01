@@ -9,7 +9,7 @@
 // `backlinksForResolvedPage` after resolving. listBrokenWikiLinks/backfillWikiLinks
 // don't need a single resolved page so they're self-contained here.
 import { drizzle, schema } from "@projektor/db";
-import { and, asc, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, or, type SQL, sql } from "drizzle-orm";
 // PROJ-496 (R14): a trashed page is treated as gone for link resolution purposes — see
 // resolveTitleTargets/resolveSlugTargets/backlinksForResolvedPage/listBrokenWikiLinks
 // below for the `isNull(schema.wikiPages.deletedAt)` filters this adds.
@@ -129,18 +129,23 @@ export async function healTitleFolds(ctx: ServiceCtx): Promise<number> {
 // picks whichever row the query happens to return first — an arbitrary but stable-ish
 // match, not a documented/guaranteed one. Undocumented behavior, not a bug: titles were
 // never meant to be a stable identifier, slugs are.
+//
+// PROJ-1284: a title no live page has now falls back to the page that last had it.
+// `visible` limits both steps to pages the reader can see.
 async function resolveTitleTargets(
 	orm: Orm,
 	workspaceId: string,
-	titles: readonly string[]
-): Promise<Map<string, string>> {
-	const byLower = new Map<string, string>();
+	titles: readonly string[],
+	visible?: SQL
+): Promise<Map<string, TitleMatch>> {
+	const byLower = new Map<string, TitleMatch>();
 	if (titles.length === 0) return byLower;
 	const lowered = [...new Set(titles.map((t) => foldWikiTitle(t)))];
 	const wanted = new Set(lowered);
 	const cols = {
 		id: schema.wikiPages.id,
 		title: schema.wikiPages.title,
+		slug: schema.wikiPages.slug,
 		createdAt: schema.wikiPages.createdAt,
 	};
 	const rows = await inChunks(lowered, (chunk) =>
@@ -151,7 +156,8 @@ async function resolveTitleTargets(
 				and(
 					eq(schema.wikiPages.workspaceId, workspaceId),
 					inArray(schema.wikiPages.titleFold, chunk),
-					isNull(schema.wikiPages.deletedAt)
+					isNull(schema.wikiPages.deletedAt),
+					visible
 				)
 			)
 	);
@@ -167,7 +173,8 @@ async function resolveTitleTargets(
 					and(
 						eq(schema.wikiPages.workspaceId, workspaceId),
 						isNull(schema.wikiPages.titleFold),
-						isNull(schema.wikiPages.deletedAt)
+						isNull(schema.wikiPages.deletedAt),
+						visible
 					)
 				);
 	const candidates = [...rows, ...unhealed.filter((r) => wanted.has(foldWikiTitle(r.title)))].sort(
@@ -177,9 +184,58 @@ async function resolveTitleTargets(
 	// set-based lifecycle statements use, so both paths agree.
 	for (const row of candidates) {
 		const key = foldWikiTitle(row.title);
-		if (!byLower.has(key)) byLower.set(key, row.id);
+		if (!byLower.has(key)) byLower.set(key, row);
 	}
+	const former = await inChunks(
+		lowered.filter((t) => !byLower.has(t)),
+		(chunk) =>
+			orm
+				.select({ ...cols, fold: schema.wikiTitleAliases.titleFold })
+				.from(schema.wikiTitleAliases)
+				.innerJoin(schema.wikiPages, eq(schema.wikiPages.id, schema.wikiTitleAliases.pageId))
+				.where(
+					and(
+						eq(schema.wikiTitleAliases.workspaceId, workspaceId),
+						inArray(schema.wikiTitleAliases.titleFold, chunk),
+						isNull(schema.wikiPages.deletedAt),
+						visible
+					)
+				)
+	);
+	for (const row of former) byLower.set(row.fold, row);
 	return byLower;
+}
+
+export interface WikiPageLink {
+	text: string;
+	pageId: string;
+	slug: string;
+	title: string;
+}
+
+/**
+ * PROJ-1284: where each [[Title]] in `content` leads for this reader. Titles that lead
+ * nowhere, or to a page the reader can't see, are left out alike.
+ */
+export async function resolveContentTitleLinks(
+	ctx: ServiceCtx,
+	content: string
+): Promise<WikiPageLink[]> {
+	const byFold = new Map<string, string>();
+	for (const t of parseWikiLinkTargets(content).filter(isTitleTarget)) {
+		const fold = foldWikiTitle(t.title);
+		if (!byFold.has(fold)) byFold.set(fold, t.title);
+	}
+	const matches = await resolveTitleTargets(
+		drizzle(ctx.db, { schema }),
+		ctx.workspaceId,
+		[...byFold.values()],
+		visibleProjectPredicate(ctx, schema.wikiPages.projectId)
+	);
+	return [...byFold].flatMap(([fold, text]) => {
+		const page = matches.get(fold);
+		return page ? [{ text, pageId: page.id, slug: page.slug, title: page.title }] : [];
+	});
 }
 
 // PROJ-858: all slug targets resolve in a fixed number of queries — one slug IN (…),
@@ -252,6 +308,8 @@ async function resolveSlugTargets(
 	return bySlug;
 }
 
+type TitleMatch = { id: string; title: string; slug: string };
+
 type ResolvedLink = {
 	targetPageId: string | null;
 	targetTitle: string;
@@ -273,7 +331,7 @@ function isSlugTarget(t: ParsedLinkTarget): t is Extract<ParsedLinkTarget, { kin
 // pair per page.
 function resolveTargetsFromMaps(
 	targets: readonly ParsedLinkTarget[],
-	titleMatches: ReadonlyMap<string, string>,
+	titleMatches: ReadonlyMap<string, TitleMatch>,
 	slugMatches: ReadonlyMap<string, { id: string; title: string }>
 ): ResolvedLink[] {
 	// Dedupe by resolved page id (or the raw unresolved key) so a page linking to the
@@ -281,7 +339,7 @@ function resolveTargetsFromMaps(
 	const resolved = new Map<string, ResolvedLink>();
 	for (const t of targets) {
 		if (isTitleTarget(t)) {
-			const targetPageId = titleMatches.get(foldWikiTitle(t.title)) ?? null;
+			const targetPageId = titleMatches.get(foldWikiTitle(t.title))?.id ?? null;
 			const key = targetPageId ?? `title:${foldWikiTitle(t.title)}`;
 			if (!resolved.has(key))
 				resolved.set(key, {
@@ -604,15 +662,20 @@ export function buildResolveIncomingLinksStatement(
 	// Each link matches the way it was written: [[Title]] links by folded title, URL links
 	// by slug. Legacy rows (target_kind NULL, pre-0063) keep the old either-way match.
 	// A link whose target is in the trash is claimable too (PROJ-814 review: trash no
-	// longer clears links, so restore stays lossless).
+	// longer clears links, so restore stays lossless). So is one that leads to a page that
+	// only used to have the title, and one waiting on a title this page used to have.
 	return ctx.db
 		.prepare(
 			`UPDATE wiki_links SET target_page_id = ?1
 			 WHERE workspace_id = ?2
 			   AND (target_page_id IS NULL OR target_page_id IN (
-			     SELECT id FROM wiki_pages WHERE workspace_id = ?2 AND deleted_at IS NOT NULL))
+			     SELECT id FROM wiki_pages WHERE workspace_id = ?2 AND deleted_at IS NOT NULL)
+			     OR (target_kind = 'title' AND target_fold = ?3 AND target_page_id IN (
+			       SELECT id FROM wiki_pages WHERE workspace_id = ?2 AND title_fold <> ?3)))
 			   AND (
 			     (target_kind = 'title' AND target_fold = ?3)
+			     OR (target_kind = 'title' AND target_fold IN (
+			       SELECT title_fold FROM wiki_title_aliases WHERE workspace_id = ?2 AND page_id = ?1))
 			     OR (target_kind = 'slug' AND target_text = ?4)
 			     OR (target_kind IS NULL AND (target_fold = ?3 OR target_title = ?4))
 			   )`
@@ -620,43 +683,53 @@ export function buildResolveIncomingLinksStatement(
 		.bind(page.id, ctx.workspaceId, foldWikiTitle(page.title), page.slug);
 }
 
-// PROJ-814: on rename (title and/or slug), links that had resolved to this page BY ITS
-// OLD title/slug become unresolved again if their raw target text no longer matches the
-// NEW title/slug — e.g. a link's raw text is still "[[OldName]]"; once this page is no
-// longer named that, a different (or no) page should be able to claim that text. Disjoint
-// from buildResolveIncomingLinksStatement (that one only touches target_page_id IS NULL,
-// this one only touches target_page_id = page.id), so the two can run in either order in
-// the same batch.
-export function buildUnresolveStaleIncomingLinksStatement(
+// PROJ-1284: on rename, [[Old title]] links go to the oldest other live page with that
+// title, and otherwise stay with this page, which now only used to have it. Run after
+// buildTitleAliasStatement, in the same batch. URL/slug links and legacy rows
+// (target_kind NULL) keep pointing at the page.
+export function buildRepointOldTitleLinksStatement(
 	ctx: ServiceCtx,
-	page: Readonly<{ id: string; title: string; slug: string }>,
-	old: Readonly<{ title: string; slug: string }>
+	before: Readonly<{ id: string; title: string }>
 ): D1PreparedStatement {
-	// Only [[Title]] links move: a URL/slug link keeps pointing at the page through a
-	// title change, and through a slug change too (the old slug becomes a redirect).
-	// Legacy rows (target_kind NULL) are left alone, as before PROJ-814. A title link
-	// that no longer matches is re-pointed to the oldest other live page with that
-	// title, else unresolved.
 	return ctx.db
 		.prepare(
-			`UPDATE wiki_links SET target_page_id = (${repointSubquery("?1")})
+			`UPDATE wiki_links SET target_page_id = ${repointTarget("?1")}
 			 WHERE workspace_id = ?1 AND target_page_id = ?2
-			   AND target_kind = 'title' AND target_fold = ?3 AND target_fold <> ?4`
+			   AND target_kind = 'title' AND target_fold = ?3`
 		)
-		.bind(ctx.workspaceId, page.id, foldWikiTitle(old.title), foldWikiTitle(page.title));
+		.bind(ctx.workspaceId, before.id, foldWikiTitle(before.title));
 }
 
-// The oldest live page in the workspace that a wiki_links row (the UPDATE's own row)
-// would resolve to — shared by rename and purge re-pointing so duplicates resolve the
-// same way resolveTitleTargets does (created_at, then id).
-function repointSubquery(workspaceParam: string): string {
-	return `SELECT p.id FROM wiki_pages p
-		WHERE p.workspace_id = ${workspaceParam} AND p.deleted_at IS NULL
+export function buildTitleAliasStatement(
+	ctx: ServiceCtx,
+	before: Readonly<{ id: string; title: string }>,
+	now: number
+): D1PreparedStatement {
+	return ctx.db
+		.prepare(
+			`INSERT INTO wiki_title_aliases (workspace_id, title_fold, page_id, created_at)
+			 VALUES (?, ?, ?, ?)
+			 ON CONFLICT (workspace_id, title_fold)
+			 DO UPDATE SET page_id = excluded.page_id, created_at = excluded.created_at`
+		)
+		.bind(ctx.workspaceId, foldWikiTitle(before.title), before.id, now);
+}
+
+// The live page a wiki_links row (the UPDATE's own row) would resolve to: the oldest with
+// that title or slug, else the one that last had the title — the same order as
+// resolveTitleTargets (created_at, then id). Shared by rename, purge and project delete;
+// `onlyPages` narrows the candidates `p`.
+export function repointTarget(workspaceParam: string, onlyPages = "1"): string {
+	return `COALESCE((SELECT p.id FROM wiki_pages p
+		WHERE p.workspace_id = ${workspaceParam} AND p.deleted_at IS NULL AND ${onlyPages}
 		  AND (
 		    (COALESCE(wiki_links.target_kind, 'title') = 'title' AND p.title_fold = wiki_links.target_fold)
 		    OR (wiki_links.target_kind = 'slug' AND p.slug = wiki_links.target_text)
 		  )
-		ORDER BY p.created_at, p.id LIMIT 1`;
+		ORDER BY p.created_at, p.id LIMIT 1),
+		(SELECT p.id FROM wiki_title_aliases a JOIN wiki_pages p ON p.id = a.page_id
+		WHERE a.workspace_id = ${workspaceParam} AND a.title_fold = wiki_links.target_fold
+		  AND wiki_links.target_kind = 'title' AND p.deleted_at IS NULL AND ${onlyPages}))`;
 }
 
 /**
@@ -669,7 +742,7 @@ export async function repointIncomingLinks(ctx: ServiceCtx, pageIds: string[]): 
 		const placeholders = chunk.map((_, i) => `?${i + 2}`).join(",");
 		await ctx.db
 			.prepare(
-				`UPDATE wiki_links SET target_page_id = (${repointSubquery("?1")})
+				`UPDATE wiki_links SET target_page_id = ${repointTarget("?1")}
 				 WHERE workspace_id = ?1 AND target_page_id IN (${placeholders})`
 			)
 			.bind(ctx.workspaceId, ...chunk)

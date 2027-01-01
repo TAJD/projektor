@@ -1,5 +1,12 @@
 import { sql } from "drizzle-orm";
-import { index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+import {
+	index,
+	integer,
+	primaryKey,
+	sqliteTable,
+	text,
+	uniqueIndex,
+} from "drizzle-orm/sqlite-core";
 import { users, workspaces } from "./core";
 import { projects } from "./issues";
 
@@ -161,6 +168,26 @@ export const wikiRedirects = sqliteTable(
 			t.oldSlug
 		),
 		pageIdIdx: index("wiki_redirects_page_id_idx").on(t.pageId),
+	})
+);
+
+// PROJ-1284: titles a page used to have, so [[Old title]] still finds it after a rename.
+export const wikiTitleAliases = sqliteTable(
+	"wiki_title_aliases",
+	{
+		workspaceId: text("workspace_id")
+			.notNull()
+			.references(() => workspaces.id, { onDelete: "cascade" }),
+		// foldWikiTitle(old title).
+		titleFold: text("title_fold").notNull(),
+		pageId: text("page_id")
+			.notNull()
+			.references(() => wikiPages.id, { onDelete: "cascade" }),
+		createdAt: integer("created_at").notNull(),
+	},
+	(t) => ({
+		pk: primaryKey({ columns: [t.workspaceId, t.titleFold] }),
+		pageIdIdx: index("wiki_title_aliases_page_id_idx").on(t.pageId),
 	})
 );
 

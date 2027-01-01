@@ -217,7 +217,12 @@ export function useWikiPageState(
 
 	useLegacyQuerySlugRedirect(pageData.page?.slug, slug);
 	useWikiPageMeta(pageData.page);
-	const renderedHtml = useRenderedPageHtml(pageData.page?.content, wikiPages, pageData.page?.title);
+	const renderedHtml = useRenderedPageHtml(
+		pageData.page?.content,
+		wikiPages,
+		pageData.page?.title,
+		pageData.page?.links
+	);
 	const { toc, setToc, activeHeadingId } = useTableOfContents(
 		pageData.page,
 		pageData.contentRef,
