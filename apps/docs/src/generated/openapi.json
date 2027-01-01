@@ -5874,7 +5874,7 @@
 										"maxLength": 500
 									},
 									"allowedOrigins": {
-										"description": "Origins allowed to submit from a browser, matched exactly; omit for no restriction",
+										"description": "Origins allowed to submit from a browser, as http(s) URLs (stored as scheme, host and port); omit for no restriction",
 										"maxItems": 50,
 										"type": "array",
 										"items": {

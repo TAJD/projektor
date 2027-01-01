@@ -1,7 +1,7 @@
 import { useState } from "preact/hooks";
 import { t } from "../i18n";
 import { formatDate } from "../lib/date";
-import { apiFetch } from "../utils/api-client";
+import { ApiError, apiFetch } from "../utils/api-client";
 import FeedbackSetupSnippet from "./FeedbackSetupSnippet";
 import { Button } from "./ui/Button";
 import { ConfirmDialog } from "./ui/ConfirmDialog";
@@ -235,7 +235,7 @@ export default function FeedbackSourceSettings({
 		try {
 			await fn();
 		} catch (e) {
-			setError(String(e));
+			setError(e instanceof ApiError ? e.detail : String(e));
 		}
 	}
 
@@ -303,7 +303,11 @@ export default function FeedbackSourceSettings({
 			{revoked ? (
 				<ReadOnlyDetails source={source} />
 			) : (
-				<DetailsForm key={source.id} source={source} onSave={save} />
+				<DetailsForm
+					key={`${source.id} ${source.allowedOrigins?.join() ?? ""}`}
+					source={source}
+					onSave={save}
+				/>
 			)}
 
 			<div class={SECTION}>

@@ -112,8 +112,9 @@ header is not on the list, including \`Origin: null\`, is refused with \`403\` a
 stored. Earlier releases stored such feedback anyway, so add every site that uses the
 source before upgrading.
 
-- Entries are matched exactly against the browser's \`Origin\`: scheme, host and any
-  non-default port, with no path or trailing slash.
+- Each entry must be an \`http(s)\` URL. It is saved as an origin: scheme, host and any
+  non-default port, without a path or trailing slash. That must equal the browser's
+  \`Origin\`.
 - A request with no \`Origin\` header, such as a server-to-server call, is accepted.
 - A source with no list (or an empty one) accepts every origin.
 

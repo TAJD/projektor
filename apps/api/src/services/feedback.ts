@@ -1,6 +1,7 @@
 import {
 	BulkFeedbackIdsSchema,
 	ConvertFeedbackSchema,
+	canonicalOrigin,
 	ListFeedbackSchema,
 	SubmitFeedbackSchema,
 	UpdateFeedbackSchema,
@@ -51,11 +52,16 @@ async function resolveFeedbackSource(db: D1Database, tokenHash: string): Promise
 	return source;
 }
 
+// Entries saved before PROJ-1236 may not be canonical.
+function listsOrigin(allowed: string[], requestOrigin: string): boolean {
+	return allowed.some((entry) => canonicalOrigin(entry) === requestOrigin);
+}
+
 // A request with no Origin is a server-side caller; an empty list restricts nothing.
 function assertOriginAllowed(source: SubmitSourceRow, requestOrigin: string | null): void {
 	const allowed = parseAllowedOrigins(source.allowed_origins);
 	if (!allowed?.length || requestOrigin === null) return;
-	if (requestOrigin === "null" || !allowed.includes(requestOrigin)) {
+	if (requestOrigin === "null" || !listsOrigin(allowed, requestOrigin)) {
 		throw new ForbiddenError("Origin not allowed");
 	}
 }
@@ -102,7 +108,7 @@ function resolveCorsAllowOrigin(
 	requestOrigin: string | null
 ): string | null {
 	const allowed = parseAllowedOrigins(source.allowed_origins);
-	return allowed && requestOrigin && allowed.includes(requestOrigin) ? requestOrigin : null;
+	return allowed && requestOrigin && listsOrigin(allowed, requestOrigin) ? requestOrigin : null;
 }
 
 export async function submitFeedback(

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "preact/hooks";
 import { t } from "../i18n";
-import { apiFetch } from "../utils/api-client";
+import { ApiError, apiFetch } from "../utils/api-client";
 import FeedbackSetupSnippet from "./FeedbackSetupSnippet";
 import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
@@ -161,7 +161,7 @@ export default function NewSourceModal({
 			setNewToken(result.token);
 			onCreated();
 		} catch (e) {
-			setError(String(e));
+			setError(e instanceof ApiError ? e.detail : String(e));
 		} finally {
 			setCreating(false);
 		}

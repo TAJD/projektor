@@ -27,7 +27,26 @@ export const SubmitFeedbackSchema = z
 		{ message: "rating must be -1 or 1 for thumbs, or an integer 1-5 for five_star" }
 	);
 
-const AllowedOrigins = z.array(z.string().max(2000)).max(50);
+/** The origin a browser would send for `entry`, or null when it isn't an http(s) URL. */
+export function canonicalOrigin(entry: string): string | null {
+	try {
+		const url = new URL(entry);
+		return /^https?:$/.test(url.protocol) ? url.origin : null;
+	} catch {
+		return null;
+	}
+}
+
+const AllowedOrigins = z
+	.array(
+		z
+			.string()
+			.max(2000)
+			.refine((entry) => canonicalOrigin(entry) !== null, {
+				message: "Enter each origin as a full http(s) URL, e.g. https://app.example.com",
+			})
+	)
+	.max(50);
 
 export const CreateFeedbackSourceSchema = z.object({
 	projectId: z
@@ -38,7 +57,7 @@ export const CreateFeedbackSourceSchema = z.object({
 	description: z.string().max(500).optional(),
 	allowedOrigins: AllowedOrigins.optional().meta({
 		description:
-			"Origins allowed to submit from a browser, matched exactly; omit for no restriction",
+			"Origins allowed to submit from a browser, as http(s) URLs (stored as scheme, host and port); omit for no restriction",
 	}),
 });
 

@@ -1,5 +1,6 @@
 import {
 	CreateFeedbackSourceSchema,
+	canonicalOrigin,
 	GetFeedbackSourceSchema,
 	ListFeedbackSourcesServiceSchema,
 	RevokeFeedbackSourceSchema,
@@ -29,6 +30,11 @@ export interface FeedbackSourceView {
 
 export interface FeedbackSourceDetailView extends FeedbackSourceView {
 	projectId: string;
+}
+
+function encodeAllowedOrigins(entries: string[] | null | undefined): string | null {
+	if (!entries?.length) return null;
+	return JSON.stringify([...new Set(entries.map(canonicalOrigin))]);
 }
 
 /**
@@ -146,7 +152,7 @@ export async function createFeedbackSource(
 			projectId,
 			name,
 			description ?? null,
-			allowedOrigins ? JSON.stringify(allowedOrigins) : null,
+			encodeAllowedOrigins(allowedOrigins),
 			ctx.userId,
 			now
 		)
@@ -259,7 +265,7 @@ export async function updateFeedbackSource(ctx: ServiceCtx, input: unknown): Pro
 	}
 	if (allowedOrigins !== undefined) {
 		sets.push("allowed_origins = ?");
-		binds.push(allowedOrigins && allowedOrigins.length > 0 ? JSON.stringify(allowedOrigins) : null);
+		binds.push(encodeAllowedOrigins(allowedOrigins));
 	}
 	binds.push(sourceId, ctx.workspaceId);
 
