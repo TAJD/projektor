@@ -1,15 +1,23 @@
 .be {
 	position: relative;
 }
-.be-toolbar {
+.be-head {
 	position: sticky;
 	top: var(--topbar-height);
 	z-index: 40;
+	background: var(--bg);
+	/* As the app's top bar, which slides away on scrolling down. */
+	transition: top 0.2s ease;
+}
+:root:has(.app-topbar.topbar-hidden) .be-head {
+	top: 0;
+}
+.be-toolbar {
+	position: relative;
 	display: flex;
 	flex-wrap: wrap;
 	gap: 0.25rem;
 	padding: 0.25rem 0;
-	background: var(--bg);
 	border-bottom: 1px solid var(--border);
 }
 .be-button {
@@ -43,6 +51,8 @@
 	font-family: var(--font-family-mono);
 }
 .be-menu {
+	/* Out of the flow from the start, and the offset parent of its items. */
+	position: absolute;
 	z-index: 50;
 	background: var(--bg);
 	border: 1px solid var(--border);
@@ -69,13 +79,19 @@
 	padding: 0.5rem 0.75rem;
 	text-align: left;
 	color: var(--text);
+	border-left: 4px solid transparent;
 	overflow-wrap: anywhere;
 	cursor: pointer;
 }
-.be-menu-item[aria-selected="true"],
-.be-menu-item:hover,
-.be-menu-item:focus-visible {
+.be-menu-item:hover {
 	background: var(--surface);
+}
+/* A bar and weight as well as a tint, so it doesn't rest on colour. */
+.be-menu-item[aria-selected="true"],
+.be-menu-item:focus-visible {
+	background: color-mix(in oklab, var(--accent) 18%, var(--bg));
+	border-left-color: var(--accent);
+	font-weight: 600;
 }
 .be-menu-hint {
 	color: var(--text-muted);
@@ -126,7 +142,12 @@
 	padding: 0.5rem 0;
 	overflow-wrap: anywhere;
 }
-.be-content > * {
+/* The caret shows where focus is; a ring round the whole page only gets in the way. */
+.be-content:focus-visible {
+	outline: none;
+}
+.be-content > *,
+.be-source {
 	scroll-margin-top: calc(var(--topbar-height) + 4rem);
 }
 .be-content p.is-empty.is-editor-empty::before {

@@ -494,3 +494,98 @@ test("makes no requests, from opening to closing", async () => {
 	expect(request).not.toHaveBeenCalled();
 	request.mockRestore();
 });
+
+describe("pasted plain text", () => {
+	/** A real paste event carrying only text/plain; Shift held makes it Ctrl+Shift+V. */
+	function paste(content: HTMLElement, text: string, { shift = false } = {}) {
+		if (shift) key(content, "V", { ctrlKey: true, shiftKey: true });
+		const event = new Event("paste", { bubbles: true, cancelable: true });
+		Object.defineProperty(event, "clipboardData", {
+			value: { getData: (type: string) => (type === "text/plain" ? text : "") },
+		});
+		content.dispatchEvent(event);
+	}
+
+	const PLAN = "## Plan\n\n- one\n- two\n\n| a | b |\n|---|---|\n| 1 | 2 |";
+
+	test("is read as Markdown, with tables as Markdown blocks", () => {
+		const { content, markdown } = open("");
+		paste(content, PLAN);
+		expect(markdown()).toBe(PLAN);
+		expect(content.querySelector("h2")?.textContent).toBe("Plan");
+		expect(content.querySelectorAll("li:not(.be-raw li)")).toHaveLength(2);
+		expect(content.querySelector(".be-raw table")).not.toBeNull();
+	});
+
+	test("reads Windows line endings, HTML and frontmatter without losing any", () => {
+		const { content, markdown } = open("");
+		paste(content, "---\r\nt: 1\r\n---\r\n\r\n<details>x</details>\r\n\r\ntext\r\n");
+		expect(markdown()).toBe("---\nt: 1\n---\n\n<details>x</details>\n\ntext");
+		expect(content.querySelectorAll(".be-raw")).toHaveLength(2);
+	});
+
+	test.each([
+		["bold words", "**very** good", "see **very** goodhere"],
+		["a word with its spaces", " big ", "see  big here"],
+		["a heading marker", "## no", "see ## nohere"],
+		["a table row", "| a | b |", "see | a | b |here"],
+	])("keeps one line inside a paragraph: %s", (_name, text, expected) => {
+		const { editor, content, markdown } = open("see here");
+		editor.commands.setTextSelection(5);
+		paste(content, text);
+		expect(markdown()).toBe(expected);
+		expect(editor.state.doc.childCount).toBe(1);
+	});
+
+	test("splits the paragraph it lands in only as far as needed", () => {
+		const { editor, content, markdown } = open("see here");
+		editor.commands.setTextSelection(5);
+		paste(content, "this\n\n- one\n\nand");
+		expect(markdown()).toBe("see this\n\n- one\n\nandhere");
+	});
+
+	test.each([
+		["in the middle", 5, "see\n\n## A\n\n- b\n\nhere"],
+		["at the start", 1, "## A\n\n- b\n\nsee here"],
+		["at the end", 9, "see here\n\n## A\n\n- b"],
+	])("keeps headings and lists whole %s of a paragraph", (_where, at, expected) => {
+		const { editor, content, markdown } = open("see here");
+		editor.commands.setTextSelection(at);
+		paste(content, "## A\n\n- b");
+		expect(markdown()).toBe(expected);
+	});
+
+	test("stays literal in a code block and in inline code", () => {
+		const block = open("```\nx\n```");
+		block.editor.commands.setTextSelection(2);
+		paste(block.content, "## a\n- b");
+		expect(block.markdown()).toBe("```\nx## a\n- b\n```");
+		mounted?.destroy();
+
+		const inline = open("`ab`");
+		inline.editor.commands.setTextSelection(2);
+		paste(inline.content, "**");
+		expect(inline.markdown()).toBe("`a**b`");
+	});
+
+	test("one undo removes the paste and nothing typed before it", async () => {
+		const { editor, content, markdown } = open("start");
+		editor.commands.focus("end");
+		editor.commands.insertContent(" typed");
+		paste(content, "\n\n## Plan\n\n- **one**");
+		await Promise.resolve();
+		editor.commands.insertContent("!");
+		editor.commands.undo();
+		expect(markdown()).toContain("## Plan");
+		editor.commands.undo();
+		expect(markdown()).toBe("start typed");
+	});
+
+	test("with Ctrl+Shift+V is literal text", () => {
+		const { content, markdown } = open("");
+		paste(content, "## Plan **x**", { shift: true });
+		expect(content.querySelector("h2, strong")).toBeNull();
+		expect(content.textContent).toBe("## Plan **x**");
+		expect(markdown()).toMatch(/^\\## Plan/);
+	});
+});

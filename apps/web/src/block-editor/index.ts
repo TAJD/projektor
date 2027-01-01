@@ -36,6 +36,8 @@ export function createBlockEditor(
 	const root = el("div", "be");
 	const surface = el("div", "be-surface");
 	const hint = el("p", "be-keys", { id: `be-keys-${++instances}` });
+	// The toolbar and link form stay in view together.
+	const head = el("div", "be-head");
 	const live = el("div", "be-live", { role: "status", "aria-live": "polite" });
 	const copy = createCopy();
 	// Emptied first, so that saying the same thing twice is heard twice.
@@ -46,6 +48,16 @@ export function createBlockEditor(
 		});
 	};
 	let tools: ReturnType<typeof toolbar> | undefined;
+	// Room above the caret for the toolbar and the app's top bar, which returns on scrolling up.
+	const clearance = {
+		get top() {
+			const topbar = document.getElementById("app-topbar");
+			return (topbar?.offsetHeight ?? 0) + head.offsetHeight + 8;
+		},
+		bottom: 8,
+		left: 0,
+		right: 0,
+	};
 	let tabLeaves = false;
 
 	const doc = openDocument(markdown, {
@@ -55,7 +67,7 @@ export function createBlockEditor(
 			checkboxLabel: (task) => t("editor.task", { task: task.textContent }),
 		},
 		extra: [
-			suggestionMenus(pages, copy, root),
+			suggestionMenus(pages, copy, root, () => head.getBoundingClientRect().bottom),
 			blockKeys({ announce, focusToolbar: () => tools?.focus() }),
 			// Last in line, so that it only sees an Escape that no menu took.
 			Extension.create({
@@ -78,6 +90,8 @@ export function createBlockEditor(
 				"aria-multiline": "true",
 				"aria-describedby": hint.id,
 			},
+			scrollMargin: clearance,
+			scrollThreshold: clearance,
 			transformPastedHTML: (html) => DOMPurify.sanitize(html, { USE_PROFILES: { html: true } }),
 			// True here stops the list keymaps without cancelling the browser's own Tab.
 			handleDOMEvents: {
@@ -99,7 +113,8 @@ export function createBlockEditor(
 	tools = toolbar(editor, copy, announce);
 	const style = el("style");
 	style.textContent = styles;
-	root.append(style, tools.bar, tools.linkForm, surface, hint, live);
+	head.append(tools.bar, tools.linkForm);
+	root.append(style, head, surface, hint, live);
 	host.replaceChildren(root);
 
 	let last = doc.markdown();

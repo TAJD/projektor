@@ -171,6 +171,96 @@ test("pasted rich text keeps its formatting and loses anything that runs", async
 	expect(await page.evaluate(() => (window as unknown as TestWindow).attacked)).toBeUndefined();
 });
 
+/** A paste with only text/plain on the clipboard, into the focused text. */
+const pasteText = (page: Page, text: string) =>
+	page.evaluate((text) => {
+		const data = new DataTransfer();
+		data.setData("text/plain", text);
+		document.activeElement?.dispatchEvent(
+			new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }),
+		);
+	}, text);
+
+const PLAN = "## Plan\n\n- one\n- two\n\n| a | b |\n|---|---|\n| 1 | 2 |";
+
+test("reads pasted plain Markdown as Markdown, and Ctrl+Shift+V as text", async ({ page }) => {
+	const content = await openEditor(page, "");
+	await content.focus();
+	await pasteText(page, PLAN);
+	await expect(content.getByRole("heading", { name: "Plan" })).toBeVisible();
+	await expect(content.getByRole("table")).toBeVisible();
+	expect(await markdownOf(page)).toBe(PLAN);
+	await page.keyboard.press("ControlOrMeta+z");
+	expect(await markdownOf(page)).toBe("");
+
+	// Shift is still down when the browser delivers the paste.
+	await page.keyboard.down("Shift");
+	await pasteText(page, "## Plan");
+	await page.keyboard.up("Shift");
+	await expect(content.getByRole("heading")).toHaveCount(0);
+	await expect(content).toContainText("## Plan");
+});
+
+/** Where the top bar, the toolbar and the caret's line are on screen. */
+const positions = (page: Page) =>
+	page.evaluate(() => {
+		const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
+		const range = window.getSelection()?.rangeCount ? window.getSelection()!.getRangeAt(0) : null;
+		const node = range?.startContainer;
+		const line = (node instanceof Element ? node : node?.parentElement)?.getBoundingClientRect();
+		return {
+			topbar: box(".app-topbar").bottom,
+			toolbar: box(".be-toolbar").top,
+			toolbarBottom: box(".be-toolbar").bottom,
+			line: line ? { top: line.top, bottom: line.bottom } : null,
+			menu: document.querySelector(".be-menu[role=listbox]")?.getBoundingClientRect().toJSON(),
+		};
+	});
+
+const LONG = Array.from({ length: 60 }, (_, i) => `Row ${i + 1} of the bed.`).join("\n\n");
+
+test("the toolbar takes the top bar's place when it hides", async ({ page }) => {
+	await openEditor(page, LONG);
+	await page.mouse.move(100, 300);
+	await page.evaluate(() => window.scrollTo(0, 600));
+	// The bar slides; wait for both to arrive.
+	await expect.poll(async () => (await positions(page)).toolbar).toBe(0);
+	await page.evaluate(() => window.scrollTo(0, 500));
+	await expect.poll(async () => (await positions(page)).topbar).toBe(60);
+	await expect.poll(async () => (await positions(page)).toolbar).toBe(60);
+});
+
+test.describe("the line being typed on a 390px screen @mobile", () => {
+	test.use({ viewport: { width: 390, height: 844 } });
+
+	test("stays below the toolbar, clear of the / menu", async ({ page }) => {
+		const content = await openEditor(page, LONG);
+		// Scrolled so that the tapped paragraph is just under the toolbar's place.
+		await content.getByText("Row 20 of the bed.").evaluate((node) => {
+			window.scrollTo(0, window.scrollY + node.getBoundingClientRect().top - 10);
+		});
+		await expect.poll(async () => (await positions(page)).toolbar).toBe(0);
+		await content.focus();
+		await content.getByText("Row 20 of the bed.").evaluate((node) => {
+			window.getSelection()?.collapse(node.firstChild, 0);
+		});
+		await page.keyboard.press("End");
+		await page.keyboard.press("Enter");
+		await page.keyboard.type("/");
+		expect(await markdownOf(page)).toContain("Row 20 of the bed.\n\n/\n\nRow 21");
+		await expect(page.getByRole("listbox", { name: "Insert a block" })).toBeVisible();
+		await expect
+			.poll(async () => {
+				const at = await positions(page);
+				const line = at.line!;
+				const covered = at.menu.top < line.bottom - 1 && at.menu.bottom > line.top + 1;
+				return line.top >= at.toolbarBottom - 1 && !covered && at.menu.top >= at.toolbarBottom - 1;
+			})
+			.toBe(true);
+		expect(await layoutFaults(page)).toEqual([]);
+	});
+});
+
 test.describe("by touch on a phone @mobile", () => {
 	test("rearranges and formats with taps, with controls and menus on screen", async ({
 		page,

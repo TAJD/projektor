@@ -66,6 +66,15 @@ function pageItems(pages: PageRef[], query: string): MenuItem[] {
 		}));
 }
 
+/** Scrolls the menu alone: scrollIntoView would also move the page, even before it is placed. */
+function scrollWithin(menu: HTMLElement, item: Element | undefined) {
+	// Nothing to show while the list is still loading.
+	if (!(item instanceof HTMLElement)) return;
+	const below = item.offsetTop + item.offsetHeight - menu.clientHeight;
+	if (item.offsetTop < menu.scrollTop) menu.scrollTop = item.offsetTop;
+	else if (below > menu.scrollTop) menu.scrollTop = below;
+}
+
 let menus = 0;
 
 /** The popup for "/" and "[[". The caret stays in the text; the menu follows it. */
@@ -103,7 +112,7 @@ function popup(name: EditorMessageKey, copy: Copy) {
 			return;
 		}
 		dom.setAttribute("aria-activedescendant", `${id}-${active}`);
-		box.children[active]?.scrollIntoView?.({ block: "nearest" });
+		scrollWithin(box, box.children[active]);
 	};
 
 	return {
@@ -146,24 +155,33 @@ function popup(name: EditorMessageKey, copy: Copy) {
 	};
 }
 
-const onScreen = [
-	shift({ padding: 8 }),
-	size({
-		padding: 8,
-		apply: ({ availableHeight, elements }) => {
-			elements.floating.style.maxHeight = `${Math.max(132, Math.min(320, availableHeight))}px`;
-		},
-	}),
-];
+/** Keeps the menu on screen and clear of the toolbar, whose lower edge is `top`. */
+const onScreen = (top: () => number) => {
+	const padding = () => ({ padding: { top: Math.max(8, top()), right: 8, bottom: 8, left: 8 } });
+	return [
+		shift(padding),
+		size(() => ({
+			...padding(),
+			apply: ({ availableHeight, elements }) => {
+				elements.floating.style.maxHeight = `${Math.max(132, Math.min(320, availableHeight))}px`;
+			},
+		})),
+	];
+};
 
-export const suggestionMenus = (pages: PageRef[], copy: Copy, container: HTMLElement) =>
+export const suggestionMenus = (
+	pages: PageRef[],
+	copy: Copy,
+	container: HTMLElement,
+	headBottom: () => number
+) =>
 	Extension.create({
 		name: "blockEditorMenus",
 		addProseMirrorPlugins() {
 			const shared = {
 				editor: this.editor,
 				container,
-				floatingUi: { middleware: onScreen },
+				floatingUi: { middleware: onScreen(headBottom) },
 				command: ({ editor, range, props }: { editor: Editor; range: Range; props: MenuItem }) =>
 					props.run(editor, range),
 				allow: ({ editor }: { editor: Editor }) =>

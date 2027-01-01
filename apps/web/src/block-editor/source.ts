@@ -18,16 +18,23 @@ export class PageSource {
 		private markdown: string
 	) {
 		this.source = splitBlocks(markdown.replace(/\r\n?/g, "\n"));
-		this.defs = this.source.blocks
-			.filter((b) => /^ {0,3}\[[^\]]+\]:/.test(b.src))
-			.map((b) => b.src)
-			.join("\n");
+		this.defs = definitions(this.source.blocks);
 		const content = this.source.blocks.map((b, sid) => {
 			const node = parseBlock(this.manager, schema, b.src, this.defs);
 			return { ...node, attrs: { ...node.attrs, sid } };
 		});
 		this.originals = content.map((n) => schema.nodeFromJSON(n));
 		this.json = { type: "doc", content: content.length ? content : [{ type: "paragraph" }] };
+	}
+
+	/** Pasted Markdown as blocks, split and checked as a page is on opening. */
+	blocksFrom(schema: Schema, markdown: string): PMNode[] {
+		const { prefix, blocks } = splitBlocks(markdown.replace(/\r\n?/g, "\n"));
+		const defs = `${this.defs}\n${definitions(blocks)}`.trim();
+		const content = blocks.map((b) => parseBlock(this.manager, schema, b.src, defs));
+		// Frontmatter only means something at the top of a page; keep it as it was.
+		if (prefix.trim()) content.unshift({ type: "rawBlock", attrs: { src: prefix.trim() } });
+		return content.map((n) => schema.nodeFromJSON(n));
 	}
 
 	/** The original text while nothing differs; otherwise LF, rewriting only changed blocks. */
@@ -68,6 +75,12 @@ export class PageSource {
 		return text;
 	}
 }
+
+const definitions = (blocks: SourceDoc["blocks"]) =>
+	blocks
+		.filter((b) => /^ {0,3}\[[^\]]+\]:/.test(b.src))
+		.map((b) => b.src)
+		.join("\n");
 
 function staysApart(a: string, gap: string, b: string): boolean {
 	if (gap.includes("\n\n")) return true;
