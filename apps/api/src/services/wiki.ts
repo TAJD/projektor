@@ -48,14 +48,16 @@ import {
 } from "./wiki-frontmatter";
 import {
 	backlinksForResolvedPage,
+	buildRepointOldTitleLinksStatement,
 	buildResolveIncomingLinksStatement,
-	buildUnresolveStaleIncomingLinksStatement,
+	buildTitleAliasStatement,
 	buildWikiLinksReindexStatements,
 	countBacklinkSources,
 	deleteWikiLinksForPages,
 	ensureTitleFoldsHealed,
 	foldWikiTitle,
 	repointIncomingLinks,
+	resolveContentTitleLinks,
 	type WikiBacklink,
 } from "./wiki-links";
 import { idFirst, idOrSlugMatch, isIdShapedSlug, WIKI_MAX_NESTING_DEPTH } from "./wiki-lookup";
@@ -862,6 +864,12 @@ export async function getWikiPage(ctx: ServiceCtx, slugOrId: string) {
 			status: page.status,
 		}),
 	};
+}
+
+/** getWikiPage plus where its [[Title]] links lead, for showing the page (PROJ-1284). */
+export async function getWikiPageWithLinks(ctx: ServiceCtx, slugOrId: string) {
+	const page = await getWikiPage(ctx, slugOrId);
+	return { ...page, links: await resolveContentTitleLinks(ctx, page.content) };
 }
 
 // PROJ-485: "what links here" — pages that link to `slugOrId` via a resolved wiki_links
@@ -1973,15 +1981,16 @@ export async function updateWikiPage(ctx: ServiceCtx, idOrSlug: string, input: u
 	);
 	if (titleChanged || isRename) {
 		await ensureTitleFoldsHealed(ctx);
+		if (titleChanged && foldWikiTitle(title) !== foldWikiTitle(page.title)) {
+			statements.push(
+				buildTitleAliasStatement(ctx, page, now),
+				buildRepointOldTitleLinksStatement(ctx, page)
+			);
+		}
 		const finalTitle = title ?? page.title;
 		const finalSlug = slug ?? page.slug;
 		statements.push(
-			buildResolveIncomingLinksStatement(ctx, { id: page.id, title: finalTitle, slug: finalSlug }),
-			buildUnresolveStaleIncomingLinksStatement(
-				ctx,
-				{ id: page.id, title: finalTitle, slug: finalSlug },
-				{ title: page.title, slug: page.slug }
-			)
+			buildResolveIncomingLinksStatement(ctx, { id: page.id, title: finalTitle, slug: finalSlug })
 		);
 	}
 
@@ -3348,6 +3357,14 @@ export async function purgeExpiredWikiPages(
 				and(
 					eq(schema.wikiRedirects.workspaceId, ctx.workspaceId),
 					inArray(schema.wikiRedirects.pageId, chunk)
+				)
+			);
+		await orm
+			.delete(schema.wikiTitleAliases)
+			.where(
+				and(
+					eq(schema.wikiTitleAliases.workspaceId, ctx.workspaceId),
+					inArray(schema.wikiTitleAliases.pageId, chunk)
 				)
 			);
 		return [];

@@ -5,7 +5,15 @@ import { env, SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import type { ServiceCtx } from "../services/types";
 import { purgeExpiredWikiPages } from "../services/wiki";
-import { authHeaders, seedFixture, seedProject } from "./helpers";
+import {
+	authHeaders,
+	seedFixture,
+	seedGroupGrant,
+	seedMember,
+	seedProject,
+	seedToken,
+	seedUser,
+} from "./helpers";
 import { resetRateLimits } from "./rate-limit-reset";
 
 // PROJ-238: the test env's RATE_LIMIT_API_MAX is 5 req/window, and each test below fires
@@ -25,11 +33,22 @@ async function projectFor(slug: string): Promise<string> {
 	return existing?.id ?? (await seedProject(ws?.id as string)).id;
 }
 
-async function createPage(token: string, slug: string, title: string, content = "") {
+async function createPage(
+	token: string,
+	slug: string,
+	title: string,
+	content = "",
+	pageSlug?: string
+) {
 	const res = await fetchFresh("http://localhost/api/wiki", {
 		method: "POST",
 		headers: authHeaders(token, slug),
-		body: JSON.stringify({ title, content, projectId: await projectFor(slug) }),
+		body: JSON.stringify({
+			title,
+			content,
+			slug: pageSlug,
+			projectId: await projectFor(slug),
+		}),
 	});
 	expect(res.status).toBe(201);
 	return res.json() as Promise<{ id: string; slug: string }>;
@@ -82,6 +101,17 @@ async function backlinks(token: string, wsSlug: string, pageSlug: string) {
 	return res.json() as Promise<Array<{ pageId: string; slug: string }>>;
 }
 
+async function pageLinks(token: string, wsSlug: string, pageSlug: string) {
+	const res = await fetchFresh(`http://localhost/api/wiki/${pageSlug}`, {
+		headers: authHeaders(token, wsSlug),
+	});
+	expect(res.status).toBe(200);
+	const page = (await res.json()) as {
+		links: Array<{ text: string; pageId: string; slug: string; title: string }>;
+	};
+	return page.links;
+}
+
 describe("PROJ-814: lifecycle events re-resolve other pages' wiki links", () => {
 	it("create: an unresolved link resolves once the matching page is created", async () => {
 		const { workspace, token } = await seedFixture({ role: "owner" });
@@ -100,35 +130,90 @@ describe("PROJ-814: lifecycle events re-resolve other pages' wiki links", () => 
 		expect(back.some((b) => b.pageId === linker.id)).toBe(true);
 	});
 
-	it("rename: a link to the old title/slug unresolves, and a rename onto the raw text resolves it", async () => {
+	it("rename: a link to the old title keeps its page until another page takes that title", async () => {
 		const { workspace, token } = await seedFixture({ role: "owner" });
 		const target = await createPage(token, workspace.slug, "Foo");
-		const linker = await createPage(token, workspace.slug, "Linker2", "See [[Foo]].");
+		const linker = await createPage(
+			token,
+			workspace.slug,
+			"Linker2",
+			"See [[Foo]] and [[foo|it]]."
+		);
+		const pointsAt = async (page: { id: string; slug: string }) => {
+			expect(await pageLinks(token, workspace.slug, linker.slug)).toMatchObject([
+				{ text: "Foo", pageId: page.id, slug: page.slug },
+			]);
+			const back = await backlinks(token, workspace.slug, page.slug);
+			expect(back.map((b) => b.pageId)).toEqual([linker.id]);
+		};
 
-		// Sanity: resolved at creation time (existing per-page resolution).
-		expect(
-			(await backlinks(token, workspace.slug, target.slug)).some((b) => b.pageId === linker.id)
-		).toBe(true);
-
-		// Rename the target away from "Foo" — the link's raw text no longer matches it.
 		await updatePage(token, workspace.slug, target.slug, { title: "Bar" });
+		await pointsAt(target);
+		await updatePage(token, workspace.slug, target.slug, { title: "Baz" });
+		await updatePage(token, workspace.slug, linker.slug, { content: "Still [[Foo]]." });
+		await pointsAt(target);
+		expect(await brokenLinks(token, workspace.slug)).toEqual([]);
 
-		let broken = await brokenLinks(token, workspace.slug);
-		expect(broken.some((l) => l.sourcePageId === linker.id && l.targetTitle === "Foo")).toBe(true);
-		// slug is unchanged (only the title was renamed) — target.slug still resolves the page.
-		expect(
-			(await backlinks(token, workspace.slug, target.slug)).some((b) => b.pageId === linker.id)
-		).toBe(false);
-
-		// Rename a THIRD, unrelated page onto "Foo" — it should claim the now-broken link.
 		const claimant = await createPage(token, workspace.slug, "Unrelated");
 		await updatePage(token, workspace.slug, claimant.slug, { title: "Foo" });
+		await pointsAt(claimant);
+		expect(await backlinks(token, workspace.slug, target.slug)).toEqual([]);
 
-		broken = await brokenLinks(token, workspace.slug);
-		expect(broken.some((l) => l.sourcePageId === linker.id)).toBe(false);
-		expect(
-			(await backlinks(token, workspace.slug, claimant.slug)).some((b) => b.pageId === linker.id)
-		).toBe(true);
+		await updatePage(token, workspace.slug, claimant.slug, { title: "Qux" });
+		await pointsAt(claimant);
+
+		const created = await createPage(token, workspace.slug, "Foo", "", "foo-again");
+		await pointsAt(created);
+	});
+
+	it("purge: a link goes back to the page that used to have the title", async () => {
+		const { workspace, token, user } = await seedFixture({ role: "owner" });
+		const first = await createPage(token, workspace.slug, "Plan");
+		const linker = await createPage(token, workspace.slug, "Linker", "See [[Plan]].");
+		await updatePage(token, workspace.slug, first.slug, { title: "Old plan" });
+		const second = await createPage(token, workspace.slug, "Plan", "", "plan-again");
+		await deletePage(token, workspace.slug, second.slug);
+		await env.DB.prepare("UPDATE wiki_pages SET deleted_at = 1 WHERE id = ?").bind(second.id).run();
+		await purgeExpiredWikiPages({
+			db: env.DB,
+			kv: env.KV,
+			r2: env.R2,
+			workspaceId: workspace.id,
+			userId: user.id,
+			role: "owner",
+		});
+
+		const back = await backlinks(token, workspace.slug, first.slug);
+		expect(back.map((b) => b.pageId)).toEqual([linker.id]);
+	});
+
+	it("a link to a page the reader can't see looks the same as a missing page", async () => {
+		const owner = await seedFixture({ role: "owner" });
+		const hidden = await seedProject(owner.workspace.id, "HID");
+		const open = await seedProject(owner.workspace.id, "OPEN");
+		const reader = await seedUser("reader@example.com");
+		await seedMember(owner.workspace.id, reader.id);
+		await seedGroupGrant(owner.workspace.id, reader.id, open.id);
+		const member = await seedToken(owner.workspace.id, reader.id);
+		const make = async (title: string, projectId: string, content = "") => {
+			const res = await fetchFresh("http://localhost/api/wiki", {
+				method: "POST",
+				headers: authHeaders(owner.token, owner.workspace.slug),
+				body: JSON.stringify({ title, content, projectId }),
+			});
+			expect(res.status).toBe(201);
+			return res.json() as Promise<{ id: string; slug: string }>;
+		};
+		await make("Secret", hidden.id);
+		await make("Former", hidden.id).then((p) =>
+			updatePage(owner.token, owner.workspace.slug, p.slug, { title: "Renamed secret" })
+		);
+		const linker = await make("Linker", open.id, "[[Secret]] [[Former]] [[Missing]] [[Linker]]");
+
+		const texts = async (token: string) =>
+			(await pageLinks(token, owner.workspace.slug, linker.slug)).map((l) => l.text);
+		expect(await texts(owner.token)).toEqual(["Secret", "Former", "Linker"]);
+		expect(await texts(member)).toEqual(["Linker"]);
 	});
 
 	it("restore: a link waiting on a trashed page resolves once it's restored", async () => {
@@ -205,15 +290,14 @@ describe("PROJ-814: lifecycle events re-resolve other pages' wiki links", () => 
 		expect(byTitle).toEqual({ Twin: second.id, Lonely: null });
 	});
 
-	it("rename: a URL/slug link keeps its target when the title changes", async () => {
+	it("rename: URL and title links both keep their target when the title changes", async () => {
 		const { workspace, token } = await seedFixture({ role: "owner" });
 		const target = await createPage(token, workspace.slug, "Foo");
 		const byUrl = await createPage(token, workspace.slug, "ByUrl", `[x](/wiki/${target.slug})`);
 		const byTitle = await createPage(token, workspace.slug, "ByTitle", "[[Foo]]");
 		await updatePage(token, workspace.slug, target.slug, { title: "Bar" });
-		// The URL link still points at the page; the [[Foo]] title link no longer matches.
 		expect(await targetOf(byUrl.id)).toBe(target.id);
-		expect(await targetOf(byTitle.id)).toBeNull();
+		expect(await targetOf(byTitle.id)).toBe(target.id);
 	});
 });
 

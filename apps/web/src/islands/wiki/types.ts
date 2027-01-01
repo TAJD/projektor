@@ -1,4 +1,5 @@
 import type { UiError } from "../../i18n";
+import type { WikiPageLink } from "../../utils/markdown";
 import type { useConfirm } from "../ui/useConfirm";
 
 // PROJ-491 (R9): the create-form's template picker draws from list_wiki_templates.
@@ -35,6 +36,8 @@ export interface WikiPageData {
 	slug: string;
 	title: string;
 	content: string;
+	// Where the page's [[Title]] links lead (undefined from older servers).
+	links?: WikiPageLink[];
 	// PROJ-809: revision pointer for exactly this content (undefined from older servers).
 	revisionId?: string | null;
 	parent_id: string | null;

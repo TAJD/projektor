@@ -3,7 +3,12 @@ import { setDocumentMetaText, setDocumentTitle } from "../../i18n";
 import { safeDecodeURIComponent } from "../../lib/urls";
 import { apiFetch } from "../../utils/api-client";
 import { getBrandName } from "../../utils/brand";
-import { renderMdWithWikilinks, stripFrontmatter, stripLeadingTitle } from "../../utils/markdown";
+import {
+	renderMdWithWikilinks,
+	stripFrontmatter,
+	stripLeadingTitle,
+	type WikiPageLink,
+} from "../../utils/markdown";
 import type { WikiPageData, WikiRevision } from "./types";
 
 // PROJ-487: /wiki/:slug is now the canonical path. `slugProp` covers the astro
@@ -248,7 +253,8 @@ export function useWikiPageMeta(page: WikiPageData | null) {
 export function useRenderedPageHtml(
 	content: string | undefined,
 	wikiPages: ReadonlyArray<{ title: string; slug: string }>,
-	title?: string
+	title?: string,
+	links?: readonly WikiPageLink[]
 ): string {
 	const titleMapKey = useMemo(
 		() =>
@@ -260,13 +266,17 @@ export function useRenderedPageHtml(
 	);
 	const pagesRef = useRef(wikiPages);
 	pagesRef.current = wikiPages;
+	const linksKey = JSON.stringify(links?.map((l) => [l.text, l.slug]));
+	const linksRef = useRef(links);
+	linksRef.current = links;
 	// titleMapKey stands in for wikiPages as the dependency (see above); the ref only
 	// carries the matching array into the parse.
 	return useMemo(() => {
 		if (content === undefined) return "";
 		return renderMdWithWikilinks(
 			stripLeadingTitle(stripFrontmatter(content), title),
-			pagesRef.current
+			pagesRef.current,
+			linksRef.current
 		);
-	}, [content, titleMapKey, title]);
+	}, [content, titleMapKey, linksKey, title]);
 }

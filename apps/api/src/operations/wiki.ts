@@ -603,12 +603,14 @@ export const wikiOperations = [
 				description: "Return only this section (a heading's text or slug, from `outline`)",
 			}),
 		}),
-		run: (ctx, { slug }) => wikiService.getWikiPage(ctx, slug),
+		run: (ctx, { slug }) => wikiService.getWikiPageWithLinks(ctx, slug),
 		headers: (page) => ({
 			ETag: `"${(page as { revisionId?: string | null }).revisionId ?? "none"}"`,
 		}),
 		mcpResult: (result, { maxChars: max, cursor, section }) => {
-			const page = result as { content?: string | null } & Record<string, unknown>;
+			const { links: _links, ...page } = result as {
+				content?: string | null;
+			} & Record<string, unknown>;
 			const full = page.content ?? "";
 			const outline = outlineOf(full);
 			const { content: _full, ...rest } = page;

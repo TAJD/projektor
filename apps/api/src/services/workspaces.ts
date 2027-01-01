@@ -602,6 +602,7 @@ const WORKSPACE_CLEANUP_SQL: readonly string[] = [
 	"DELETE FROM wiki_watchers WHERE workspace_id = ?1",
 	"DELETE FROM wiki_notifications WHERE workspace_id = ?1",
 	"DELETE FROM wiki_redirects WHERE workspace_id = ?1",
+	"DELETE FROM wiki_title_aliases WHERE workspace_id = ?1",
 	"DELETE FROM wiki_links WHERE workspace_id = ?1",
 	"DELETE FROM attachments WHERE workspace_id = ?1",
 	"DELETE FROM wiki_pages WHERE workspace_id = ?1",

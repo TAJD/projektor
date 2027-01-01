@@ -16,6 +16,7 @@ import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from ".
 import { revalidateRealtimeAccess } from "./realtime";
 import type { ServiceCtx } from "./types";
 import { defaultWikiTemplateStatements } from "./wiki";
+import { repointTarget } from "./wiki-links";
 
 const WS_META_TTL = 60;
 const WS_META_LOCAL_TTL_MS = 5000;
@@ -514,15 +515,11 @@ const PROJECT_CLEANUP_SQL: readonly string[] = [
 	`DELETE FROM wiki_watchers WHERE page_id IN (${PAGES_OF_PROJECT})`,
 	`DELETE FROM wiki_notifications WHERE page_id IN (${PAGES_OF_PROJECT})`,
 	`DELETE FROM wiki_redirects WHERE page_id IN (${PAGES_OF_PROJECT})`,
+	`DELETE FROM wiki_title_aliases WHERE page_id IN (${PAGES_OF_PROJECT})`,
 	`DELETE FROM wiki_links WHERE source_page_id IN (${PAGES_OF_PROJECT})`,
 	// Links from other projects into this one: re-point to another live page they still
 	// match (outside this project), else unresolve — same rule as a wiki purge (PROJ-814).
-	`UPDATE wiki_links SET target_page_id = (
-	   SELECT p.id FROM wiki_pages p
-	   WHERE p.workspace_id = ?2 AND p.deleted_at IS NULL AND (p.project_id IS NULL OR p.project_id <> ?1)
-	     AND ((COALESCE(wiki_links.target_kind, 'title') = 'title' AND p.title_fold = wiki_links.target_fold)
-	       OR (wiki_links.target_kind = 'slug' AND p.slug = wiki_links.target_text))
-	   ORDER BY p.created_at, p.id LIMIT 1)
+	`UPDATE wiki_links SET target_page_id = ${repointTarget("?2", "(p.project_id IS NULL OR p.project_id <> ?1)")}
 	 WHERE workspace_id = ?2 AND target_page_id IN (${PAGES_OF_PROJECT})`,
 	`DELETE FROM attachments WHERE workspace_id = ?2 AND entity_type = 'wiki_page' AND entity_id IN (${PAGES_OF_PROJECT})`,
 	// wiki_ref attachments elsewhere pointing at this project's pages (the FK column).
