@@ -71,7 +71,9 @@ export function runTableAction(editor: Editor, action: TableAction, announce: An
 		alignRight: () => align(editor, "right"),
 	}[action];
 	run();
-	editor.commands.focus();
+	// Not commands.focus(): that waits a frame, and a key pressed meanwhile is lost.
+	editor.view.focus();
+	editor.commands.scrollIntoView();
 	announce(t(DONE[action]));
 }
 

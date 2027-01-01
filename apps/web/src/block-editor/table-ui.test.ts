@@ -151,6 +151,14 @@ describe("the table menu", () => {
 		t.button("Table actions").click();
 		expect(t.button("Delete column").getAttribute("aria-disabled")).toBe("true");
 	});
+
+	test("gives the text its focus back at once, so the next key isn't lost", () => {
+		const t = open("| a |\n|---|\n| b |");
+		t.caretAfter("b");
+		t.button("Table actions").click();
+		t.button("Add row below").click();
+		expect(document.activeElement).toBe(t.content);
+	});
 });
 
 describe("pasting", () => {
