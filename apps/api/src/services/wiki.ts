@@ -818,7 +818,7 @@ async function resolveWikiPageByRedirect(
 		.get();
 }
 
-export async function getWikiPage(ctx: ServiceCtx, slugOrId: string) {
+export async function readWikiPage(ctx: ServiceCtx, slugOrId: string) {
 	const orm = drizzle(ctx.db, { schema });
 	const direct = await orm
 		.select({
@@ -866,9 +866,9 @@ export async function getWikiPage(ctx: ServiceCtx, slugOrId: string) {
 	};
 }
 
-/** getWikiPage plus where its [[Title]] links lead, for showing the page (PROJ-1284). */
-export async function getWikiPageWithLinks(ctx: ServiceCtx, slugOrId: string) {
-	const page = await getWikiPage(ctx, slugOrId);
+/** readWikiPage plus where its [[Title]] links lead, for showing the page (PROJ-1284). */
+export async function getWikiPage(ctx: ServiceCtx, slugOrId: string) {
+	const page = await readWikiPage(ctx, slugOrId);
 	return { ...page, links: await resolveContentTitleLinks(ctx, page.content) };
 }
 

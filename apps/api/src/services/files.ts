@@ -235,9 +235,9 @@ export async function createLinkAttachment(
 	await assertEntityWritable(ctx, data.entityType, entityId, "new");
 
 	if (data.kind === "wiki_ref") {
-		// PROJ-311: getWikiPage enforces project-grant visibility, not just existence —
+		// PROJ-311: readWikiPage enforces project-grant visibility, not just existence —
 		// a page in a project the caller can't see 404s the same as a nonexistent one.
-		await wikiService.getWikiPage(ctx, data.wikiPageId);
+		await wikiService.readWikiPage(ctx, data.wikiPageId);
 	}
 
 	const id = crypto.randomUUID();

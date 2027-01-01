@@ -603,7 +603,7 @@ export const wikiOperations = [
 				description: "Return only this section (a heading's text or slug, from `outline`)",
 			}),
 		}),
-		run: (ctx, { slug }) => wikiService.getWikiPageWithLinks(ctx, slug),
+		run: (ctx, { slug }) => wikiService.getWikiPage(ctx, slug),
 		headers: (page) => ({
 			ETag: `"${(page as { revisionId?: string | null }).revisionId ?? "none"}"`,
 		}),

@@ -1,7 +1,7 @@
 import { assertProjectAccess, usersWithProjectReadAccess } from "./access";
 import { NotFoundError } from "./errors";
 import type { ServiceCtx } from "./types";
-import { getWikiPage, requireWikiWrite } from "./wiki";
+import { readWikiPage, requireWikiWrite } from "./wiki";
 import {
 	getWorkspaceBrandForShare,
 	getWorkspaceBrandLogoR2Key,
@@ -226,7 +226,7 @@ export async function getWikiShareStatus(
 	ctx: ServiceCtx,
 	slugOrId: string
 ): Promise<{ expiresAt: number | null }> {
-	const page = await getWikiPage(ctx, slugOrId);
+	const page = await readWikiPage(ctx, slugOrId);
 	await requireWikiWrite(ctx, page.project_id);
 	const rows = await liveWikiTokens(ctx.db, "st.wiki_page_id = ? AND st.workspace_id = ?", [
 		page.id,
@@ -279,7 +279,7 @@ export async function shareWikiPage(
 	ctx: ServiceCtx,
 	slugOrId: string
 ): Promise<{ token: string; url: string; expiresAt: number }> {
-	const page = await getWikiPage(ctx, slugOrId);
+	const page = await readWikiPage(ctx, slugOrId);
 	await requireWikiWrite(ctx, page.project_id);
 
 	const now = Math.floor(Date.now() / 1000);
@@ -296,7 +296,7 @@ export async function shareWikiPage(
 }
 
 export async function unshareWikiPage(ctx: ServiceCtx, slugOrId: string): Promise<{ ok: true }> {
-	const page = await getWikiPage(ctx, slugOrId);
+	const page = await readWikiPage(ctx, slugOrId);
 	await requireWikiWrite(ctx, page.project_id);
 
 	await ctx.db
