@@ -8,12 +8,20 @@ export interface Advisory {
   severity: string;
 }
 
-/** The high and critical advisories in `pnpm audit --json` output. Throws on anything else. */
-export function readAudit(output: string): Advisory[] {
+interface RawAdvisory {
+  github_advisory_id: string;
+  module_name: string;
+  severity: string;
+  patched_versions?: string;
+  findings?: { version: string; paths: string[] }[];
+}
+
+/** Every advisory in `pnpm audit --json` output. Throws on anything else. */
+export function parseAudit(output: string): RawAdvisory[] {
   const unreadable = (why: string) => new Error(`pnpm audit output could not be read: ${why}`);
   let audit: {
     error?: { code?: string };
-    advisories?: Record<string, { github_advisory_id?: string; module_name: string; severity?: string }>;
+    advisories?: Record<string, Partial<RawAdvisory>>;
     metadata?: { totalDependencies?: number };
   };
   try {
@@ -25,13 +33,17 @@ export function readAudit(output: string): Advisory[] {
   if (!audit?.advisories || !audit.metadata?.totalDependencies) {
     throw unreadable('no advisories or no dependencies');
   }
-  return Object.values(audit.advisories).flatMap((a) => {
+  return Object.values(audit.advisories).map((a) => {
     if (!a.github_advisory_id || !a.severity) throw unreadable('advisory without id or severity');
-    return a.severity === 'high' || a.severity === 'critical'
-      ? [{ id: a.github_advisory_id, module: a.module_name, severity: a.severity }]
-      : [];
+    return a as RawAdvisory;
   });
 }
+
+/** The high and critical advisories in `pnpm audit --json` output. Throws on anything else. */
+export const readAudit = (output: string): Advisory[] =>
+  parseAudit(output)
+    .filter((a) => a.severity === 'high' || a.severity === 'critical')
+    .map((a) => ({ id: a.github_advisory_id, module: a.module_name, severity: a.severity }));
 
 /**
  * The lockfile without the docs site, which a release does not pack (scripts/build-release.sh).

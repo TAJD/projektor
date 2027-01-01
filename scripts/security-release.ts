@@ -5,7 +5,7 @@
 //
 // `due` changes nothing and, unless DRY_RUN is exactly "false", asks for no release PR.
 // BASE_REF and HEAD_REF compare two other refs, in a dry run only.
-// `merge` waits for the release PR's checks, then merges it or files a ticket.
+// `merge` waits for the checks of a PR this workflow opened, then merges it or files a ticket.
 
 import { execFileSync, spawnSync } from 'node:child_process';
 import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -107,7 +107,7 @@ async function waitAndMerge(number: string, sha: string): Promise<string[]> {
         method: 'PUT',
         body: { sha, merge_method: 'squash' },
       });
-      report(`Merged release PR #${number} at ${sha}.`);
+      report(`Merged PR #${number} at ${sha}.`);
       return [];
     }
     if (Date.now() > deadline) {
@@ -118,8 +118,8 @@ async function waitAndMerge(number: string, sha: string): Promise<string[]> {
 }
 
 async function merge() {
-  const { RELEASE_PR: number, RELEASE_SHA: sha } = env;
-  if (!number || !sha) throw new Error('RELEASE_PR and RELEASE_SHA must be set');
+  const { PR_KIND: kind, PR_NUMBER: number, PR_SHA: sha } = env;
+  if (!kind || !number || !sha) throw new Error('PR_KIND, PR_NUMBER and PR_SHA must be set');
   if (dryRun) throw new Error('merge does not run as a dry run');
 
   // An error must reach the ticket too: the open PR stops later runs from trying again.
@@ -130,16 +130,16 @@ async function merge() {
   const why = reasons.join('; ');
   const pr = await github<{ html_url: string; labels: { name: string }[] }>(`/pulls/${number}`);
   if (pr.labels.some((l) => l.name === MARKER)) {
-    return report(`Release PR #${number} is stuck, already ticketed: ${why}`);
+    return report(`${kind} PR #${number} is stuck, already ticketed: ${why}`);
   }
-  const ref = await fileTicket(`Security release PR #${number} is stuck`, [
+  const ref = await fileTicket(`${kind} PR #${number} is stuck`, [
     `Pull request: ${pr.html_url}`,
     '',
     'Why it was not merged:',
     ...reasons.map((r) => `- ${r}`),
   ]);
   await github(`/issues/${number}/labels`, { method: 'POST', body: { labels: [MARKER] } });
-  report(`Release PR #${number} is stuck, filed ${ref}: ${why}`);
+  report(`${kind} PR #${number} is stuck, filed ${ref}: ${why}`);
 }
 
 const command = { due, merge }[process.argv[2] as 'due' | 'merge'];
