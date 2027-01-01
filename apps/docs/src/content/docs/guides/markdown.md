@@ -7,7 +7,8 @@ page shows them the same way.
 
 - A line holding only a web address becomes a link card for signed-in readers.
 - A code block marked `mermaid` is drawn as a diagram.
-- On wiki pages, `[[Page title]]` or `[[Page title|link text]]` links to another page.
+- On wiki pages, `[[Page title]]` or `[[Page title|link text]]` links to another page. The page
+  linked to lists it under "Linked from".
 - `- [ ] text` is a checklist item. If you can edit a wiki page, you can tick its boxes while
   reading it; ticks are saved together after a short pause.
 

@@ -7,6 +7,7 @@ import { Button } from "../ui/Button";
 import { FormError } from "../ui/FormError";
 import { ArticleHeader, DraftRestoreBanner, PageBreadcrumbs } from "./ArticleHeader";
 import { AttachmentsPanel } from "./Attachments";
+import { Backlinks } from "./Backlinks";
 import { ContentEditor } from "./ContentEditor";
 import { useWiki } from "./context";
 import { WikiMetadataCard } from "./MetadataCard";
@@ -218,6 +219,19 @@ export function PageArticle({ page }: { page: WikiPageData }) {
 				)}
 				{tickError && !editState.editing && (
 					<FormError class="sticky bottom-0 bg-bg py-2">{renderUiError(tickError)}</FormError>
+				)}
+
+				{!editState.editing && (
+					<Backlinks
+						key={page.id}
+						workspaceSlug={workspaceSlug}
+						pageId={page.id}
+						pageSlug={page.slug}
+						onNavigate={(slug) => {
+							wiki.navigateTo(slug);
+							window.scrollTo(0, 0);
+						}}
+					/>
 				)}
 
 				<RevisionsHistory
