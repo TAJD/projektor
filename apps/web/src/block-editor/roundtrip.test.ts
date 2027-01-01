@@ -2,7 +2,7 @@ import type { Editor } from "@tiptap/core";
 import { describe, expect, test } from "vitest";
 import { type BlockAction, blockStart, runBlockAction } from "./block-actions";
 import { joinBlocks, splitBlocks } from "./blocks";
-import { chunks, documents } from "./corpus.fixtures";
+import { documents, editable } from "./corpus.fixtures";
 import { openDocument } from "./document";
 
 const lf = (md: string) => md.replace(/\r\n?/g, "\n");
@@ -53,12 +53,10 @@ describe.each(documents)("%s", (_, md) => {
 /** Runs one change on each block in turn, checking the others and then the undo. */
 function forEachBlock(
 	md: string,
-	from: number,
-	to: number,
 	change: (editor: Editor, index: number, markdown: () => string) => string[] | null
 ) {
 	const doc = openDocument(md);
-	for (let i = from; i < to; i++) {
+	for (let i = 0; i < blocksOf(md).length; i++) {
 		const expected = change(doc.editor, i, doc.markdown);
 		if (!expected) continue;
 		expectInOrder(doc.markdown(), expected);
@@ -82,13 +80,13 @@ const action = (md: string, kind: BlockAction) => (editor: Editor, i: number) =>
 	return expected;
 };
 
-describe.each(chunks)("$name, blocks from $from", ({ md, from, to }) => {
+describe.each(editable)("changing one block: %s", (_, md) => {
 	test.each(["up", "down", "duplicate", "delete"] as const)("%s leaves the text alone", (kind) => {
-		forEachBlock(md, from, to, action(md, kind));
+		forEachBlock(md, action(md, kind));
 	});
 
 	test("editing leaves the other blocks alone", () => {
-		forEachBlock(md, from, to, (editor, i) => {
+		forEachBlock(md, (editor, i) => {
 			const at = textStart(editor, i);
 			const node = editor.state.doc.child(i);
 			if (node.type.name === "rawBlock") {
@@ -103,7 +101,7 @@ describe.each(chunks)("$name, blocks from $from", ({ md, from, to }) => {
 	});
 
 	test("splitting a block, then joining it again, leaves the others alone", () => {
-		forEachBlock(md, from, to, (editor, i, markdown) => {
+		forEachBlock(md, (editor, i, markdown) => {
 			const at = textStart(editor, i);
 			if (
 				at === null ||
@@ -122,7 +120,7 @@ describe.each(chunks)("$name, blocks from $from", ({ md, from, to }) => {
 	});
 
 	test("merging two blocks leaves the others alone", () => {
-		forEachBlock(md, from, to, (editor, i) => {
+		forEachBlock(md, (editor, i) => {
 			const { doc } = editor.state;
 			if (i === 0 || !doc.child(i).isTextblock || !doc.child(i - 1).isTextblock) return null;
 			editor.commands.setTextSelection(blockStart(editor, i) + 1);

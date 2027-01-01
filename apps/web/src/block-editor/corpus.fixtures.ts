@@ -1,7 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { splitBlocks } from "./blocks";
 
 const AWKWARD: Record<string, string> = {
 	"frontmatter, leading blank lines, no final newline":
@@ -42,17 +41,28 @@ const tracked = execFileSync("git", ["ls-files", "*.md", "*.mdx"], { cwd: root }
 	.split("\n")
 	.map((file): [string, string] => [file, readFileSync(resolve(root, file), "utf8")]);
 
-export const documents: [string, string][] = [...Object.entries(AWKWARD), ...tracked];
+const KINDS: Record<string, string> = {
+	heading: "## Heading with `code`",
+	paragraph: "Some **bold** text,\nand a [link](/x).",
+	bullets: "- one\n- two\n  - nested",
+	numbers: "3. three\n4. four",
+	tasks: "- [ ] open\n- [x] done",
+	quote: "> quoted\n> text",
+	code: "```js\nconst a = 1;\n\nb();\n```",
+	table: "|a|b|\n|---|:-:|\n|1|2|",
+	rule: "***",
+	HTML: "<details>x</details>",
+};
 
-const CHUNK = 20;
+/** Between them, these put every kind of block before and after every kind. */
+const NEIGHBOURS = Object.entries(KINDS).map(([name, src]): [string, string] => [
+	`${name} beside every kind`,
+	`${Object.values(KINDS)
+		.flatMap((other) => [src, other])
+		.join("\n\n")}\n`,
+]);
 
-/** Every document in runs of blocks small enough for one test each. */
-export const chunks = documents.flatMap(([name, md]) => {
-	const count = splitBlocks(md.replace(/\r\n?/g, "\n")).blocks.length;
-	return Array.from({ length: Math.ceil(count / CHUNK) }, (_, i) => ({
-		name,
-		md,
-		from: i * CHUNK,
-		to: Math.min(count, (i + 1) * CHUNK),
-	}));
-});
+/** Small enough to try every change on every block. */
+export const editable: [string, string][] = [...Object.entries(AWKWARD), ...NEIGHBOURS];
+
+export const documents: [string, string][] = [...editable, ...tracked];
