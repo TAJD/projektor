@@ -20,6 +20,13 @@ compatibility_flags = [
   "cache_option_enabled",
 ]
 
+# Run the Worker next to its database: each request makes several database calls, so the
+# distance to D1 matters more than the distance to the browser. Smart Placement only picks
+# from places the Worker has already run, so if your traffic all arrives in one city it may
+# never move. To choose the place yourself, find where D1 runs (`wrangler d1 info <name>`)
+# and use the nearest cloud region instead of `mode`, e.g. for a database in western Europe:
+#   region = "azure:westeurope"
+# Check it with the `Cf-Placement` response header on an /api/ request.
 [placement]
 mode = "smart"
 
