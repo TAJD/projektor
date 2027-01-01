@@ -58,14 +58,14 @@ vi.mock("./LazyMarkdownEditor", async () => {
 // PROJ-860/PROJ-803: real marked/DOMPurify rendering (so headings, mermaid placeholders
 // etc. still show up in the DOM) wrapped in spies — `renderMdWithWikilinks`'s call count
 // is how PROJ-860's "typing in sidebar search causes 0 markdown parses" is asserted, and
-// `renderMermaidDiagrams` is mocked outright (PROJ-803's brief) since it dynamically
+// `drawBlocks` is mocked outright (PROJ-803's brief) since it dynamically
 // imports the real `mermaid` package, which isn't worth exercising here.
 vi.mock("../utils/markdown", async (importOriginal) => {
 	const actual = await importOriginal<typeof import("../utils/markdown")>();
 	return {
 		...actual,
 		renderMdWithWikilinks: vi.fn(actual.renderMdWithWikilinks),
-		renderMermaidDiagrams: vi.fn().mockResolvedValue(undefined),
+		drawBlocks: vi.fn().mockResolvedValue([]),
 	};
 });
 
@@ -168,7 +168,7 @@ beforeEach(() => {
 	__resetProjectStoreForTests();
 	currentProject.value = { id: "p1", key: "PROJ", name: "Projektor", slug: null, color: null };
 	vi.mocked(markdownUtils.renderMdWithWikilinks).mockClear();
-	vi.mocked(markdownUtils.renderMermaidDiagrams).mockClear();
+	vi.mocked(markdownUtils.drawBlocks).mockClear();
 });
 
 afterEach(() => {
@@ -2598,7 +2598,7 @@ describe("WikiPage — PROJ-860 memoised markdown rendering", () => {
 			})
 		);
 		const renderMd = vi.mocked(markdownUtils.renderMdWithWikilinks);
-		const mermaid = vi.mocked(markdownUtils.renderMermaidDiagrams);
+		const mermaid = vi.mocked(markdownUtils.drawBlocks);
 
 		render(<WikiPage slug="my-page" />);
 		await screen.findByRole("heading", { name: "My Page" });
@@ -2645,7 +2645,7 @@ describe("WikiPage — PROJ-803 post-render effects survive remounts", () => {
 		verified_at: 1_000_000,
 		freshness: { state: "stale", staleSince: 1_000_000 + 30 * 86400 },
 	};
-	const mermaid = vi.mocked(markdownUtils.renderMermaidDiagrams);
+	const mermaid = vi.mocked(markdownUtils.drawBlocks);
 
 	beforeEach(() => {
 		vi.stubGlobal(

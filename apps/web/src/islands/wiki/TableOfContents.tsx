@@ -2,7 +2,7 @@ import type { RefObject } from "preact";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { safeDecodeURIComponent } from "../../lib/urls";
 import { hydrateLinkCards } from "../../utils/link-cards";
-import { renderMermaidDiagrams } from "../../utils/markdown";
+import { drawBlocks } from "../../utils/markdown";
 import type { TocItem, WikiPageData } from "./types";
 
 // PROJ-804: pure and exported so it's unit-testable without mounting WikiPage. Turns
@@ -121,11 +121,11 @@ export function useTableOfContents(
 		);
 	}, [renderedHtml, contentMountToken]);
 
-	// Hydrate ```mermaid code blocks into rendered diagrams
+	// Hydrate diagrams, code blocks and link cards
 	useEffect(() => {
 		const container = contentRef.current;
 		if (!container || !page) return;
-		void renderMermaidDiagrams(container);
+		void drawBlocks(container);
 		void hydrateLinkCards(container, workspaceSlug);
 	}, [renderedHtml, contentMountToken, workspaceSlug]);
 

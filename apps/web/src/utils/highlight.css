@@ -1,0 +1,34 @@
+/* Loaded with the highlighter, by highlight.ts. */
+/* Mixed toward the code's own text colour, which keeps each readable on --code-bg. */
+.prose :where(.code-block) .hljs-comment,
+.prose :where(.code-block) .hljs-quote {
+	color: color-mix(in oklab, var(--code-color) 72%, var(--code-bg));
+	font-style: italic;
+}
+.prose :where(.code-block) :is(.hljs-keyword, .hljs-selector-tag, .hljs-doctag, .hljs-type) {
+	color: color-mix(in oklab, var(--epic-text) 70%, var(--code-color));
+}
+.prose :where(.code-block) :is(.hljs-string, .hljs-regexp, .hljs-addition) {
+	color: color-mix(in oklab, var(--success-text) 65%, var(--code-color));
+}
+.prose
+	:where(.code-block)
+	:is(.hljs-number, .hljs-literal, .hljs-symbol, .hljs-built_in, .hljs-meta) {
+	color: color-mix(in oklab, var(--priority-high-text) 70%, var(--code-color));
+}
+.prose
+	:where(.code-block)
+	:is(
+		.hljs-title,
+		.hljs-section,
+		.hljs-attr,
+		.hljs-attribute,
+		.hljs-name,
+		.hljs-selector-class,
+		.hljs-selector-id
+	) {
+	color: color-mix(in oklab, var(--priority-medium-text) 75%, var(--code-color));
+}
+.prose :where(.code-block) .hljs-deletion {
+	color: color-mix(in oklab, var(--danger-text) 75%, var(--code-color));
+}

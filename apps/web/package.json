@@ -38,6 +38,7 @@
 		"@tiptap/suggestion": "^3.35.4",
 		"astro": "~7.4.7",
 		"dompurify": "^3.5.2",
+		"highlight.js": "11.13.0",
 		"marked": "^18.0.9",
 		"mermaid": "^11.16.1",
 		"preact": "^10.29.8",

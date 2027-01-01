@@ -1,6 +1,7 @@
 import DOMPurify from "dompurify";
 import { marked, type Tokens } from "marked";
 import type { EditorMessageKey } from "../block-editor/messages";
+import { drawCodeBlocks } from "./code-blocks";
 
 function escapeHtml(s: string): string {
 	return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -18,7 +19,7 @@ const defaultTable = renderer.table.bind(renderer);
 renderer.table = (token: Tokens.Table) => `<div class="table-scroll">${defaultTable(token)}</div>`;
 
 interface BlockType {
-	name: "diagram" | "linkCard" | "callout";
+	name: "diagram" | "linkCard" | "callout" | "code";
 	/** The token's plain-text form, or null when it is not this block. */
 	match: (token: Tokens.Generic) => string | null;
 	/** What the sanitized page holds, readable before or without `draw`. */
@@ -49,6 +50,12 @@ const BLOCKS: BlockType[] = [
 		match: (token) =>
 			token.type === "blockquote" ? (CALLOUT.exec(token.text)?.[1].toLowerCase() ?? null) : null,
 		html: (kind, plain) => calloutHtml(kind as CalloutKind, plain()),
+	},
+	{
+		name: "code",
+		match: (token) => (token.type === "code" ? token.text : null),
+		html: (_, plain) => plain(),
+		draw: drawCodeBlocks,
 	},
 ];
 
@@ -236,6 +243,11 @@ export interface WikiPageLink {
 	slug: string;
 }
 
+// Code comes first, so that a [[ ]] inside it, such as a shell test, is left as written:
+// a fence, also in a list or quote, then a code span, then the link itself.
+const CODE_OR_WIKILINK =
+	/(^(?:[ \t>]|[-*+] |\d+[.)] )*(`{3,}|~{3,})[\s\S]*?(?:^[ \t>]*\2|(?![\s\S])))|(`+)(?:(?!\n[ \t]*\n)[\s\S])*?\3(?!`)|\[\[([^\]|]+?)(?:\|([^\]]+?))?\]\]/gm;
+
 // `links` is where the server says a saved page's links lead, which also covers titles the
 // target no longer has (PROJ-1284). Text not in it, such as an unsaved edit, is matched
 // against the current titles in `pages`.
@@ -251,8 +263,9 @@ function resolveWikilinks(
 		...links.map((l) => [fold(l.text), l.slug] as const),
 	]);
 	return markdown.replace(
-		/\[\[([^\]|]+?)(?:\|([^\]]+?))?\]\]/g,
-		(_, rawTitle: string, rawLabel: string | undefined) => {
+		CODE_OR_WIKILINK,
+		(match, _block, _fence, _ticks, rawTitle?: string, rawLabel?: string) => {
+			if (rawTitle === undefined) return match;
 			const title = rawTitle.trim();
 			const displayText = rawLabel?.trim() ?? title;
 			const slug = titleMap.get(fold(title));

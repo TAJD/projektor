@@ -129,18 +129,21 @@ function ShareBanner({ expiresAt }: { expiresAt: number }) {
 function ShareBody({ body, emptyText }: { body: string | null; emptyText: string }) {
 	const bodyRef = useRef<HTMLDivElement>(null);
 
+	// A language change rewrites callout labels, which replaces everything drawn in here.
+	const html = body ? renderMd(body) : "";
+
 	useEffect(() => {
 		const container = bodyRef.current;
 		if (!container) return;
 		void drawBlocks(container);
-	}, [body]);
+	}, [html]);
 
 	if (!body) return <p class="text-text-muted italic mb-6">{emptyText}</p>;
 	return (
 		<div
 			ref={bodyRef}
 			class="prose mb-6 min-w-0 break-words"
-			dangerouslySetInnerHTML={{ __html: renderMd(body) }}
+			dangerouslySetInnerHTML={{ __html: html }}
 		/>
 	);
 }

@@ -38,16 +38,37 @@ function textStart(editor: Editor, index: number): number | null {
 	return found;
 }
 
+const PIECE = 8_000;
+
+/** Opening a long page is too much work for one test, so it is cut between blocks. */
+function pieces(md: string): string[] {
+	if (md.length <= PIECE) return [md];
+	const text = lf(md);
+	const out = [""];
+	let from = 0;
+	for (const src of blocksOf(text)) {
+		const end = text.indexOf(src, from) + src.length;
+		if (out[out.length - 1].length + end - from > PIECE) out.push("");
+		out[out.length - 1] += text.slice(from, end);
+		from = end;
+	}
+	out[out.length - 1] += text.slice(from);
+	return out.filter(Boolean);
+}
+
 describe.each(documents)("%s", (_, md) => {
 	test("splits into blocks that join back to the same text", () => {
 		expect(joinBlocks(splitBlocks(lf(md)))).toBe(lf(md));
 	});
 
-	test("opens and closes unchanged", () => {
-		const doc = openDocument(md);
-		expect(doc.markdown()).toBe(md);
-		doc.editor.destroy();
-	});
+	test.each(pieces(md).map((piece, i) => [i + 1, piece] as const))(
+		"opens and closes part %i unchanged",
+		(_part, piece) => {
+			const doc = openDocument(piece);
+			expect(doc.markdown()).toBe(piece);
+			doc.editor.destroy();
+		}
+	);
 });
 
 /** Runs one change on each block in turn, checking the others and then the undo. */
