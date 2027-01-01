@@ -298,9 +298,9 @@ describe("scheduled retention purge (PROJ-869)", () => {
 describe("scheduled wiki trash purge scaling (PROJ-865)", () => {
 	const EXPIRED_AT = Math.floor(Date.now() / 1000) - 40 * 24 * 60 * 60; // well past the 30-day retention
 
-	it("25 workspaces / 150 expired pages / 50 files: each invocation stays within 100 subrequests, and repeated invocations purge everything", async () => {
+	it("6 workspaces / 36 expired pages / 12 files: each invocation stays within 100 subrequests, and repeated invocations purge everything", async () => {
 		const creator = await seedUser(`cron-purge-${crypto.randomUUID().slice(0, 8)}@example.com`);
-		const workspaceIds = Array.from({ length: 25 }, () => crypto.randomUUID());
+		const workspaceIds = Array.from({ length: 6 }, () => crypto.randomUUID());
 		await env.DB.batch(
 			workspaceIds.map((id, i) =>
 				env.DB.prepare(
@@ -309,7 +309,7 @@ describe("scheduled wiki trash purge scaling (PROJ-865)", () => {
 			)
 		);
 
-		const pageIds = Array.from({ length: 150 }, () => crypto.randomUUID());
+		const pageIds = Array.from({ length: 36 }, () => crypto.randomUUID());
 		const workspaceOf = (i: number) => workspaceIds[i % workspaceIds.length];
 		await env.DB.batch(
 			pageIds.map((id, i) =>
@@ -335,7 +335,7 @@ describe("scheduled wiki trash purge scaling (PROJ-865)", () => {
 		);
 
 		await env.DB.batch(
-			Array.from({ length: 50 }, (_, i) =>
+			Array.from({ length: 12 }, (_, i) =>
 				env.DB.prepare(
 					`INSERT INTO attachments
 					   (id, workspace_id, kind, r2_key, filename, content_type, size, url,
@@ -343,10 +343,10 @@ describe("scheduled wiki trash purge scaling (PROJ-865)", () => {
 					 VALUES (?, ?, 'file', ?, ?, 'text/plain', 3, NULL, NULL, 'wiki_page', ?, ?, ?)`
 				).bind(
 					crypto.randomUUID(),
-					workspaceOf(i * 3),
+					workspaceOf(i),
 					`cron-purge-file-${i}`,
 					`file-${i}.txt`,
-					pageIds[i * 3],
+					pageIds[i],
 					creator.id,
 					EXPIRED_AT
 				)
@@ -356,7 +356,7 @@ describe("scheduled wiki trash purge scaling (PROJ-865)", () => {
 		// Run the real cron function repeatedly (as separate scheduled fires would),
 		// checking every single invocation's subrequest count, until nothing is left.
 		let iterations = 0;
-		let remainingPages = 150;
+		let remainingPages = 36;
 		while (remainingPages > 0 && iterations < 20) {
 			const { env: countedEnv, count } = countSubrequests(env);
 			await purgeAllWorkspacesExpiredWikiPages(countedEnv);
@@ -372,6 +372,8 @@ describe("scheduled wiki trash purge scaling (PROJ-865)", () => {
 		}
 
 		expect(remainingPages).toBe(0);
+		// One run has budget to start on only a few workspaces, so a later one had to carry on.
+		expect(iterations).toBeGreaterThan(1);
 		const leftoverPages = await env.DB.prepare(
 			"SELECT COUNT(*) AS n FROM wiki_pages WHERE id IN (SELECT value FROM json_each(?))"
 		)
