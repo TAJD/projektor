@@ -189,7 +189,7 @@ export function PageArticle({ page }: { page: WikiPageData }) {
 							value={editState.editContent}
 							onChange={editState.setEditContent}
 							minHeight="320px"
-							onImageFile={attach.uploadInlineImage}
+							upload={attach.uploadInlineFile}
 						/>
 					</div>
 				) : (

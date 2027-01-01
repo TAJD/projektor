@@ -1,4 +1,5 @@
 import { useState } from "preact/hooks";
+import type { Upload } from "../../block-editor";
 import { t } from "../../i18n";
 import MarkdownEditor from "../LazyMarkdownEditor";
 import { Button } from "../ui/Button";
@@ -9,11 +10,12 @@ interface Props {
 	value: string;
 	onChange: (value: string) => void;
 	minHeight?: string;
-	onImageFile?: (file: File) => Promise<string | null>;
+	/** Stores a file added while editing. A new page has nowhere to keep one yet. */
+	upload?: Upload;
 }
 
 /** A page's text, edited as blocks or as plain Markdown. Both hold the same `value`. */
-export function ContentEditor({ value, onChange, minHeight, onImageFile }: Props) {
+export function ContentEditor({ value, onChange, minHeight, upload }: Props) {
 	const { wikiPages } = useWiki();
 	const [mode, setMode] = useState<"blocks" | "markdown" | "failed">("blocks");
 	return (
@@ -39,6 +41,7 @@ export function ContentEditor({ value, onChange, minHeight, onImageFile }: Props
 					value={value}
 					onChange={onChange}
 					pages={wikiPages}
+					upload={upload}
 					onFail={() => setMode("failed")}
 				/>
 			) : (
@@ -48,7 +51,7 @@ export function ContentEditor({ value, onChange, minHeight, onImageFile }: Props
 						value={value}
 						onChange={onChange}
 						minHeight={minHeight}
-						onImageFile={onImageFile}
+						onImageFile={upload && ((file) => upload(file).catch(() => null))}
 					/>
 				</div>
 			)}
