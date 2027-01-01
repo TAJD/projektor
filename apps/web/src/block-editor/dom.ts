@@ -1,4 +1,5 @@
 import { effect } from "@preact/signals";
+import type { Editor } from "@tiptap/core";
 import { locale } from "../i18n/runtime";
 
 export function el<K extends keyof HTMLElementTagNameMap>(
@@ -18,6 +19,12 @@ export function button(className: string, onPress: (event: MouseEvent) => void):
 	node.addEventListener("mousedown", (event) => event.preventDefault());
 	node.addEventListener("click", onPress);
 	return node;
+}
+
+/** Not commands.focus(): that waits a frame, and a key pressed meanwhile is lost. */
+export function focusText(editor: Editor) {
+	editor.view.focus();
+	editor.commands.scrollIntoView();
 }
 
 /** Copy that is rewritten in place when the interface language changes. */

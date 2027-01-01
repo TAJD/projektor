@@ -3,6 +3,7 @@ import type { Node as PMNode, ResolvedPos } from "@tiptap/pm/model";
 import { Plugin, Selection } from "@tiptap/pm/state";
 import { selectedRect } from "@tiptap/pm/tables";
 import type { EditorView } from "@tiptap/pm/view";
+import { focusText } from "./dom";
 import { type EditorMessageKey, t } from "./messages";
 
 type Announce = (message: string) => void;
@@ -71,9 +72,7 @@ export function runTableAction(editor: Editor, action: TableAction, announce: An
 		alignRight: () => align(editor, "right"),
 	}[action];
 	run();
-	// Not commands.focus(): that waits a frame, and a key pressed meanwhile is lost.
-	editor.view.focus();
-	editor.commands.scrollIntoView();
+	focusText(editor);
 	announce(t(DONE[action]));
 }
 

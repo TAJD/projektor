@@ -1,6 +1,6 @@
 import type { Editor } from "@tiptap/core";
 import { blockMenu, tableMenu } from "./block-menu";
-import { button, type Copy, el } from "./dom";
+import { button, type Copy, el, focusText } from "./dom";
 import { linkForm } from "./link-form";
 import { type EditorMessageKey, t } from "./messages";
 import { inCell } from "./table-editing";
@@ -17,8 +17,9 @@ export function toolbar(editor: Editor, copy: Copy, announce: (message: string) 
 
 	const marks = MARKS.map(([mark, face, name]) => {
 		const node = button(`be-button be-${mark}`, () => {
-			if (node.getAttribute("aria-disabled") !== "true")
-				editor.chain().focus().toggleMark(mark).run();
+			if (node.getAttribute("aria-disabled") === "true") return;
+			focusText(editor);
+			editor.commands.toggleMark(mark);
 		});
 		node.textContent = face;
 		copy.bind(() => node.setAttribute("aria-label", t(name)));
@@ -63,7 +64,7 @@ export function toolbar(editor: Editor, copy: Copy, announce: (message: string) 
 		if (to !== undefined) {
 			rove(to);
 			buttons[current].focus();
-		} else if (event.key === "Escape") editor.commands.focus();
+		} else if (event.key === "Escape") focusText(editor);
 		else return;
 		event.preventDefault();
 	});
