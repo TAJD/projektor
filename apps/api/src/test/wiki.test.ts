@@ -6231,6 +6231,29 @@ describe("Wiki server-side drafts (PROJ-495)", () => {
 		expect(await getRes.json()).toBeNull();
 	});
 
+	it("PROJ-1334: publishing clears a draft that is now on the page, and no other", async () => {
+		const page = await createPage("draft-cleared", "Draft Cleared", "v0");
+		const draftUrl = `http://localhost/api/wiki/${page.slug}/draft`;
+		const write = async (url: string, body: unknown) => {
+			const init = { method: "PUT", headers: authHeaders(token, slug), body: JSON.stringify(body) };
+			expect((await req(url, init)).status).toBe(200);
+		};
+		const draft = async () => (await req(draftUrl, { headers: authHeaders(token, slug) })).json();
+		const publish = (body: unknown) => write(`http://localhost/api/wiki/${page.slug}`, body);
+
+		await write(draftUrl, { title: "Renamed", content: "v1", baseRevisionId: null });
+		await publish({ content: "something else" });
+		expect(await draft()).toMatchObject({ content: "v1" });
+		await publish({ title: "Another name", content: "v1" });
+		expect(await draft()).toMatchObject({ title: "Renamed" });
+		await publish({ title: "Renamed", content: "v1" });
+		expect(await draft()).toBeNull();
+
+		await write(draftUrl, { title: "Renamed", content: "v2", baseRevisionId: null });
+		await publish({ content: "v2" });
+		expect(await draft()).toBeNull();
+	});
+
 	it("drafts are per-user — one user's draft is invisible to another", async () => {
 		const page = await createPage("draft-per-user", "Draft Per User", "content");
 		const other = await seedUser(`other-${crypto.randomUUID().slice(0, 8)}@example.com`);

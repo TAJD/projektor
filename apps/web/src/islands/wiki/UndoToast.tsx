@@ -51,6 +51,7 @@ function UndoToastBar({ toast, onDismiss }: { toast: UndoToast; onDismiss: () =>
 	const current = toast;
 
 	async function handleUndo() {
+		if (!current.undo) return;
 		setUndoing(true);
 		setUndoError(null);
 		let result: string;
@@ -85,7 +86,7 @@ function UndoToastBar({ toast, onDismiss }: { toast: UndoToast; onDismiss: () =>
 			}}
 		>
 			<span>{renderUiError(undoError) ?? current.message}</span>
-			{!undoError && (
+			{current.undo && !undoError && (
 				<Button variant="outline" size="sm" onClick={handleUndo} disabled={undoing}>
 					{undoing ? t("wiki.undoing") : t("wiki.undo")}
 				</Button>

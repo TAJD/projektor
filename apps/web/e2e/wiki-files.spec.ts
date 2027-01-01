@@ -56,7 +56,7 @@ test("an image picked from the / menu is stored, described and shown", async ({ 
 	);
 	expect(overflow).toBeLessThanOrEqual(0);
 
-	await page.getByRole("button", { name: "Save", exact: true }).click();
+	await page.getByRole("button", { name: "Done", exact: true }).click();
 	const shown = page.locator(".prose").getByRole("img", { name: "A very small dot" });
 	await expect(shown).toBeVisible();
 	expect(await shown.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(1);

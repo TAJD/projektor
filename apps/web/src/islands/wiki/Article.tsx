@@ -12,6 +12,7 @@ import { useWiki } from "./context";
 import { WikiMetadataCard } from "./MetadataCard";
 import { MovePageForm, MoveToProjectForm } from "./MoveForms";
 import { RevisionsHistory } from "./Revisions";
+import { SaveStatus } from "./SaveStatus";
 import { TocList } from "./TableOfContents";
 import type { WikiPageData } from "./types";
 
@@ -55,6 +56,9 @@ function PageArticleMeta({ page }: { page: WikiPageData }) {
 				saving={editState.saving}
 				onSave={editState.save}
 				onCancelEdit={editState.cancelEdit}
+				unpublished={editState.unpublished}
+				needsPublishing={editState.needsPublishing}
+				onDiscardChanges={editState.discardChanges}
 				onStartEdit={wiki.startEdit}
 				onStartCreateChild={wiki.startCreate}
 				onStartMove={move.startMove}
@@ -206,6 +210,7 @@ export function PageArticle({ page }: { page: WikiPageData }) {
 							minHeight="320px"
 							upload={attach.uploadInlineFile}
 						/>
+						<SaveStatus state={editState.saveState} needsPublishing={editState.needsPublishing} />
 					</div>
 				) : (
 					articleContent

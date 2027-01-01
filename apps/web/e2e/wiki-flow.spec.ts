@@ -117,8 +117,8 @@ test.describe("Wiki create and edit flow", () => {
 		// Replace the body content.
 		await typeInEditor(page, UPDATED_CONTENT);
 
-		// Save.
-		await page.locator("button", { hasText: "Save" }).click();
+		// Finish.
+		await page.locator("button", { hasText: /^Done$/ }).click();
 
 		// -----------------------------------------------------------------------
 		// Step 5: Verify the updated content

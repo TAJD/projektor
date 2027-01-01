@@ -43,7 +43,7 @@ function createWikiActions(
 		setSlug: (s: string) => void;
 		setCreating: (v: boolean) => void;
 		setEditing: (v: boolean) => void;
-		flushDraftNow: () => void;
+		leaveEdit: () => void;
 		setPage: (p: WikiPageData | null) => void;
 		setError: (e: string | null) => void;
 		setToc: (t: TocItem[]) => void;
@@ -74,11 +74,11 @@ function createWikiActions(
 		setActionError,
 	} = args;
 
-	// PROJ-800: flush the pending draft explicitly before clearing page state. Leaving
-	// edit mode and setPage(null) land in one render, so the autosave hook's leave-flush
-	// would otherwise see no page and drop the last second of typing.
+	// PROJ-800: save the edit explicitly before clearing page state. Leaving edit mode and
+	// setPage(null) land in one render, so the autosave hook would otherwise see no page and
+	// drop the last second of typing.
 	function showSlug(s: string) {
-		args.flushDraftNow();
+		args.leaveEdit();
 		setCreating(false);
 		setEditing(false);
 		setPage(null);
@@ -237,7 +237,10 @@ export function useWikiPageState(
 		pageData.page,
 		pageData.fetchPage,
 		pageData.fetchRevisions,
-		pageData.revisionsLoaded ? (pageData.revisions[0]?.id ?? null) : undefined
+		pageData.revisionsLoaded ? (pageData.revisions[0]?.id ?? null) : undefined,
+		pageData.setPage,
+		(left) => setUndoToast({ message: t("wiki.leftUnpublished", { title: left.title }) }),
+		ask
 	);
 	const createForm = useCreatePageForm(workspaceSlug, projectId, fetchTree);
 	const wikiTemplates = useWikiTemplates(workspaceSlug, createForm.creating, projectId);
@@ -262,7 +265,7 @@ export function useWikiPageState(
 		setSlug,
 		setCreating: createForm.setCreating,
 		setEditing: editState.setEditing,
-		flushDraftNow: editState.flushDraftNow,
+		leaveEdit: editState.leaveNow,
 		setPage: pageData.setPage,
 		setError: pageData.setError,
 		setToc,

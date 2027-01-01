@@ -22,8 +22,12 @@ export const wiki = {
 	"wiki.deletePageTitle": "Delete page?",
 	"wiki.diffVsCurrent": "Diff vs current",
 	"wiki.discard": "Discard",
+	"wiki.discardChanges": "Discard changes",
+	"wiki.discardChangesMessage": "The page goes back to what others see now. This can't be undone.",
+	"wiki.discardChangesTitle": "Discard your changes?",
+	"wiki.doneEditing": "Done",
 	"wiki.draftCheckFailed":
-		"Couldn't check for an unsaved draft from another device, so autosave is off for this edit. Save when you're done.",
+		"Couldn't check for an unsaved draft from another device, so autosave is off for this edit. It's saved when you finish.",
 	"wiki.draftPageChanged":
 		"The page has been saved since this draft was started — saving it will ask before overwriting.",
 	"wiki.editAsBlocks": "Edit as blocks",
@@ -44,6 +48,8 @@ export const wiki = {
 	"wiki.inPage": "In page",
 	"wiki.lastEditedBy": "Last edited by",
 	"wiki.lastUpdated": "Last updated {date}",
+	"wiki.leftUnpublished":
+		"Others can't see your last changes to \"{title}\" yet. They're kept as a draft: open the page and choose Edit to finish.",
 	"wiki.loadFailed": "Failed to load page: {error}",
 	"wiki.loadProjectsFailed": "Couldn't load projects: {error}",
 	"wiki.loadingDiff": "Loading diff…",
@@ -81,6 +87,7 @@ export const wiki = {
 	"wiki.pagesButton": "Pages",
 	"wiki.pagesSidebar": "Wiki pages",
 	"wiki.projectScope": "Wiki project scope",
+	"wiki.publish": "Publish",
 	"wiki.restore": "Restore",
 	"wiki.restoreConflict":
 		"This page was changed by someone else since you loaded it. Reload the page before restoring.",
@@ -95,6 +102,16 @@ export const wiki = {
 	"wiki.saveConflict":
 		"This page was changed by someone else since you started editing. Overwrite it with your version, or copy your text and reload to merge by hand.",
 	"wiki.saveFailed": "Save failed: {error}",
+	"wiki.saveState.changedByOther":
+		"Saved as a draft. Someone else has changed this page too. Choose Done to combine your changes with theirs.",
+	"wiki.saveState.draft": "Saved as a draft. Others see it when you pause or finish.",
+	"wiki.saveState.draftToPublish": "Saved as a draft. Others see it when you choose Publish.",
+	"wiki.saveState.failed": "Kept as a draft, but it couldn't be shown to others: {error}",
+	"wiki.saveState.offline": "No connection. Your text is kept in this browser.",
+	"wiki.saveState.signedOut":
+		"You're signed out. Your text is kept in this browser. Reload the page to sign in, then choose Edit.",
+	"wiki.saveState.unsaved": "Not saved yet.",
+	"wiki.saveState.visible": "Visible to others",
 	"wiki.scope": "Scope",
 	"wiki.searchLabel": "Search wiki pages",
 	"wiki.searchPlaceholder": "Search pages…",

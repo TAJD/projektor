@@ -59,7 +59,10 @@ export function createBlockEditor(
 			const topbar = document.getElementById("app-topbar");
 			return (topbar?.offsetHeight ?? 0) + head.offsetHeight + 8;
 		},
-		bottom: 8,
+		// The host page's status line sticks to the bottom of the view.
+		get bottom() {
+			return (document.getElementById("wiki-save-status")?.offsetHeight ?? 0) + 8;
+		},
 		left: 0,
 		right: 0,
 	};

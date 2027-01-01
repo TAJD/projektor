@@ -1,200 +1,9 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useState } from "preact/hooks";
 import { messageRef, t, type UiError } from "../../i18n";
 import { ApiError, apiFetch } from "../../utils/api-client";
-import type { ServerDraft, WikiPageData } from "./types";
-
-// PROJ-495 (R13): server-side per-user draft autosave, replacing the PROJ-227
-// localStorage version so an in-progress edit survives a device switch, not just a
-// same-browser crash. Same ~1s debounce cadence as before; debouncing stays entirely
-// client-side (no server-side throttling) so this is just a plain PUT on a timer.
-//
-// PROJ-799: a draft is only written when the edit actually differs from the
-// published page (so opening and cancelling never leaves a spurious "Restore unsaved
-// draft?" behind), and reverting to the published text deletes the draft this
-// session wrote. Autosave is paused while a save is in flight, and stays off until
-// the existing server draft has been checked — if that check fails, autosave is
-// disabled for the session rather than risk overwriting a draft from another device.
-export type DraftStatus = "loading" | "ready" | "failed";
-
-interface UseServerDraftAutosaveOptions {
-	workspaceSlug: string | undefined;
-	editing: boolean;
-	editTitle: string;
-	editContent: string;
-	page: WikiPageData | null;
-	draftBanner: ServerDraft | null;
-	baseRevisionId: string | null | undefined;
-	saving: boolean;
-	draftStatus: DraftStatus;
-}
-
-export function differsFromPublished(
-	page: Readonly<{ title: string; content: string }>,
-	title: string,
-	content: string
-): boolean {
-	return title !== page.title || content !== page.content;
-}
-
-function useServerDraftAutosave(options: UseServerDraftAutosaveOptions) {
-	const {
-		workspaceSlug,
-		editing,
-		editTitle,
-		editContent,
-		page,
-		draftBanner,
-		baseRevisionId,
-		saving,
-		draftStatus,
-	} = options;
-	// Latest edit state for the flush-on-leave effect below, since its cleanup
-	// closure would otherwise only see the values from when `editing` last changed.
-	const latestDraftStateRef = useRef(options);
-	latestDraftStateRef.current = options;
-
-	// save() clears the draft itself right before leaving edit mode; set this to
-	// suppress the flush below so it doesn't resurrect the just-cleared draft.
-	const skipLeaveFlushRef = useRef(false);
-	// PROJ-799: whether a server draft for this page is known to exist (this session
-	// wrote one, or the user restored the one found on open). Only then does reverting
-	// to the published text issue a DELETE — never for a draft this session hasn't seen.
-	const serverHasDraftRef = useRef(false);
-
-	function persistDraft(
-		p: WikiPageData,
-		title: string,
-		content: string,
-		base: string | null | undefined
-	) {
-		const path = `/api/wiki/${encodeURIComponent(p.slug)}/draft`;
-		// Best-effort: a failed autosave shouldn't interrupt editing or surface an
-		// error — the explicit Save button remains the source of truth.
-		if (differsFromPublished(p, title, content)) {
-			serverHasDraftRef.current = true;
-			apiFetch(path, {
-				method: "PUT",
-				workspaceSlug,
-				body: { title, content, baseRevisionId: base ?? null },
-			}).catch(() => {});
-		} else if (serverHasDraftRef.current) {
-			serverHasDraftRef.current = false;
-			apiFetch(path, { method: "DELETE", workspaceSlug }).catch(() => {});
-		}
-	}
-
-	function mayWrite(s: UseServerDraftAutosaveOptions): s is UseServerDraftAutosaveOptions & {
-		page: WikiPageData;
-	} {
-		return !!s.page && !s.draftBanner && !s.saving && s.draftStatus === "ready";
-	}
-
-	useEffect(() => {
-		const s = latestDraftStateRef.current;
-		if (!editing || !mayWrite(s)) return;
-		const timer = setTimeout(() => {
-			persistDraft(s.page, editTitle, editContent, baseRevisionId);
-		}, 1000);
-		return () => clearTimeout(timer);
-	}, [editing, editTitle, editContent, page, draftBanner, baseRevisionId, saving, draftStatus]);
-
-	// Flush any not-yet-debounced edits when leaving edit mode via navigation (not
-	// just Save/Cancel), so a quick click-away doesn't drop the last <1s of
-	// keystrokes from the safety-net draft.
-	useEffect(() => {
-		const wasEditing = editing;
-		return () => {
-			if (!wasEditing) return;
-			if (skipLeaveFlushRef.current) {
-				skipLeaveFlushRef.current = false;
-				return;
-			}
-			const s = latestDraftStateRef.current;
-			if (!mayWrite(s)) return;
-			persistDraft(s.page, s.editTitle, s.editContent, s.baseRevisionId);
-		};
-	}, [editing]);
-
-	// PROJ-800: an explicit flush for callers about to clear page state in the same
-	// batch as leaving edit mode (navigation). By the time the leave-flush cleanup
-	// above runs, the ref already holds `page: null`, so it can't write — flush here
-	// first, then suppress that now-redundant cleanup.
-	function flushDraftNow() {
-		const s = latestDraftStateRef.current;
-		if (!s.editing) return;
-		skipLeaveFlushRef.current = true;
-		if (!mayWrite(s)) return;
-		persistDraft(s.page, s.editTitle, s.editContent, s.baseRevisionId);
-	}
-
-	return { skipLeaveFlushRef, serverHasDraftRef, flushDraftNow };
-}
-
-// PROJ-800: closing or reloading the tab mid-edit asks first when there are unsaved
-// changes — a debounced draft can't be flushed from an unloading page reliably.
-function useUnsavedChangesGuard(
-	editing: boolean,
-	page: WikiPageData | null,
-	editTitle: string,
-	editContent: string
-) {
-	const dirty = editing && !!page && differsFromPublished(page, editTitle, editContent);
-	useEffect(() => {
-		if (!dirty) return;
-		const onBeforeUnload = (e: BeforeUnloadEvent) => {
-			e.preventDefault();
-			// Legacy browsers only show the prompt when returnValue is set.
-			e.returnValue = "";
-		};
-		window.addEventListener("beforeunload", onBeforeUnload);
-		return () => window.removeEventListener("beforeunload", onBeforeUnload);
-	}, [dirty]);
-}
-
-async function saveWikiPageEdit(
-	params: Readonly<{
-		workspaceSlug: string | undefined;
-		page: WikiPageData;
-		editTitle: string;
-		editContent: string;
-		baseRevisionId: string | null | undefined;
-		fetchPage: (s: string) => Promise<void>;
-		fetchRevisions: (s: string) => Promise<void>;
-	}>
-): Promise<void> {
-	const { workspaceSlug, page, editTitle, editContent, baseRevisionId, fetchPage, fetchRevisions } =
-		params;
-	await apiFetch(`/api/wiki/${encodeURIComponent(page.slug)}`, {
-		method: "PUT",
-		workspaceSlug,
-		body: {
-			// Sent only if changed here, or it would undo someone else's rename.
-			...(editTitle !== page.title ? { title: editTitle } : {}),
-			content: editContent,
-			baseRevisionId,
-			merge: true,
-		},
-	});
-	try {
-		await apiFetch(`/api/wiki/${encodeURIComponent(page.slug)}/draft`, {
-			method: "DELETE",
-			workspaceSlug,
-		});
-	} catch {
-		// non-fatal
-	}
-	await fetchPage(page.slug);
-	await fetchRevisions(page.slug);
-}
-
-// PROJ-507: a 409 means someone else saved this page after we loaded it (PROJ-484's
-// optimistic lock rejected our stale baseRevisionId) — surface that distinctly rather
-// than the generic failure message, so the user knows to reload instead of retrying the
-// same save. Match the tail of apiFetch's message, not a bare "409" — the request path is
-// part of it, and slugs like "proj-409-notes" would otherwise read as conflicts.
-function isWikiSaveConflict(e: unknown): boolean {
-	return String(e).endsWith("failed: 409");
-}
+import { clearLocalEdit, loadLocalEdit } from "./local-edit";
+import type { Ask, ServerDraft, WikiPageData } from "./types";
+import { type DraftStatus, isConflict, needsPublishing, useAutosave } from "./useAutosave";
 
 /** The start of each block that someone else changed too. */
 function clashingBlocks(e: unknown): string[] {
@@ -203,7 +12,7 @@ function clashingBlocks(e: unknown): string[] {
 }
 
 function wikiSaveErrorMessage(e: unknown): UiError {
-	if (isWikiSaveConflict(e)) {
+	if (isConflict(e)) {
 		return messageRef("wiki.saveConflict");
 	}
 	return messageRef("wiki.saveFailed", { error: String(e) });
@@ -214,7 +23,10 @@ export function useWikiEditing(
 	page: WikiPageData | null,
 	fetchPage: (s: string) => Promise<void>,
 	fetchRevisions: (s: string) => Promise<void>,
-	latestRevisionId: string | null | undefined
+	latestRevisionId: string | null | undefined,
+	setPage: (update: (page: WikiPageData | null) => WikiPageData | null) => void,
+	onLeftUnpublished: (page: WikiPageData) => void,
+	ask: Ask
 ) {
 	const [editing, setEditing] = useState(false);
 	const [editTitle, setEditTitle] = useState("");
@@ -242,18 +54,25 @@ export function useWikiEditing(
 
 	const [draftStatus, setDraftStatus] = useState<DraftStatus>("loading");
 
-	const { skipLeaveFlushRef, serverHasDraftRef, flushDraftNow } = useServerDraftAutosave({
+	const { state, serverHasDraft, skipLeave, begin, leaveNow, publishNow } = useAutosave({
 		workspaceSlug,
-		editing,
-		editTitle,
-		editContent,
-		page,
-		draftBanner,
-		baseRevisionId,
-		saving,
-		draftStatus,
+		edit: {
+			editing,
+			editTitle,
+			editContent,
+			page,
+			draftBanner,
+			baseRevisionId,
+			saving,
+			draftStatus,
+		},
+		onPublished: (next) => {
+			setPage((current) => (current?.id === next.id ? next : current));
+			if (editing) setBaseRevisionId(next.revisionId);
+			fetchRevisions(next.slug);
+		},
+		onLeftUnpublished,
 	});
-	useUnsavedChangesGuard(editing, page, editTitle, editContent);
 
 	// PROJ-495: draft is fetched from the server (not just a local check) so it
 	// restores across devices, not only after a same-browser crash. Editing opens
@@ -265,38 +84,39 @@ export function useWikiEditing(
 		setSaveError(null);
 		setDraftBanner(null);
 		setDraftStatus("loading");
-		serverHasDraftRef.current = false;
+		begin();
 		// PROJ-809: prefer the revision read together with this content; the separately
 		// fetched revisions list can already include a save that the content predates.
 		setBaseRevisionId(page.revisionId !== undefined ? page.revisionId : latestRevisionId);
 		setEditTitle(page.title);
 		setEditContent(page.content);
 		setEditing(true);
+		const local = loadLocalEdit(workspaceSlug, page);
+		let draft = local;
 		try {
-			const draft = await apiFetch<ServerDraft | null>(
+			const onServer = await apiFetch<ServerDraft | null>(
 				`/api/wiki/${encodeURIComponent(page.slug)}/draft`,
 				{ workspaceSlug }
 			);
-			// PROJ-797: offer any draft that differs from what's published, regardless
-			// of timestamp order — a publish by someone else after the last autosave
-			// used to hide the user's draft silently. The banner notes when the page
-			// has changed since the draft was started.
-			if (draft && (draft.content !== page.content || draft.title !== page.title)) {
-				const pageChangedSince =
-					page.revisionId !== undefined
-						? draft.baseRevisionId !== page.revisionId
-						: draft.updatedAt <= page.updated_at;
-				setDraftBanner({ ...draft, pageChangedSince });
-			}
-			// A draft identical to the published page is still a row we may delete if
-			// the user types and then reverts.
-			serverHasDraftRef.current = !!draft;
+			serverHasDraft.current = !!onServer;
+			if (onServer && (!local || onServer.updatedAt > local.updatedAt)) draft = onServer;
 			setDraftStatus("ready");
 		} catch {
 			// PROJ-799: we can't tell whether a draft from another device exists, so
 			// autosaving now could silently overwrite it. Keep editing, but don't autosave.
 			setDraftStatus("failed");
 		}
+		// PROJ-797: offer any draft that differs from what's published, regardless
+		// of timestamp order — a publish by someone else after the last autosave
+		// used to hide the user's draft silently. The banner notes when the page
+		// has changed since the draft was started.
+		if (draft && (draft.content !== page.content || draft.title !== page.title)) {
+			const pageChangedSince =
+				page.revisionId !== undefined
+					? draft.baseRevisionId !== page.revisionId
+					: draft.updatedAt <= page.updated_at;
+			setDraftBanner({ ...draft, pageChangedSince });
+		} else if (local) clearLocalEdit(workspaceSlug, page);
 	}
 
 	function restoreDraft() {
@@ -305,7 +125,7 @@ export function useWikiEditing(
 		setEditContent(draftBanner.content);
 		setBaseRevisionId(draftBanner.baseRevisionId);
 		setDraftBanner(null);
-		serverHasDraftRef.current = true;
+		serverHasDraft.current = true;
 	}
 
 	async function discardDraft() {
@@ -313,7 +133,8 @@ export function useWikiEditing(
 		setEditTitle(page.title);
 		setEditContent(page.content);
 		setDraftBanner(null);
-		serverHasDraftRef.current = false;
+		serverHasDraft.current = false;
+		clearLocalEdit(workspaceSlug, page);
 		try {
 			await apiFetch(`/api/wiki/${encodeURIComponent(page.slug)}/draft`, {
 				method: "DELETE",
@@ -328,15 +149,32 @@ export function useWikiEditing(
 		// PROJ-796: while the restore banner is unresolved, the server draft is the
 		// user's unsaved work from elsewhere — leaving must not overwrite it with the
 		// published text the editor was opened with.
-		if (draftBanner) skipLeaveFlushRef.current = true;
+		if (draftBanner) skipLeave.current = true;
 		setEditing(false);
 		setSaveError(null);
 		setConflict(false);
 		setDraftBanner(null);
 	}
 
+	/** Leaves with the page as others see it. */
+	async function discardChanges() {
+		// Nothing may be published while the question is open.
+		setSaving(true);
+		const ok = await ask({
+			title: t("wiki.discardChangesTitle"),
+			confirmLabel: t("wiki.discard"),
+			message: t("wiki.discardChangesMessage"),
+		});
+		setSaving(false);
+		if (!ok) return;
+		if (!draftBanner) await discardDraft();
+		skipLeave.current = true;
+		cancelEdit();
+	}
+
 	// Wired straight to onClick, so it must not take the event as an argument.
 	function save() {
+		if (state.kind === "visible") return cancelEdit();
 		return saveWithBase(undefined);
 	}
 
@@ -346,21 +184,16 @@ export function useWikiEditing(
 		setSaveError(null);
 		setConflict(false);
 		try {
-			await saveWikiPageEdit({
-				workspaceSlug,
-				page,
-				editTitle,
-				editContent,
-				baseRevisionId: baseOverride !== undefined ? baseOverride : baseRevisionId,
-				fetchPage,
-				fetchRevisions,
-			});
-			serverHasDraftRef.current = false;
-			skipLeaveFlushRef.current = true;
+			if (await publishNow(baseOverride)) {
+				await fetchPage(page.slug);
+				await fetchRevisions(page.slug);
+			}
+			serverHasDraft.current = false;
+			skipLeave.current = true;
 			setEditing(false);
 		} catch (e) {
 			setSaveError(wikiSaveErrorMessage(e));
-			setConflict(isWikiSaveConflict(e));
+			setConflict(isConflict(e));
 			setClashes(clashingBlocks(e));
 		} finally {
 			setSaving(false);
@@ -399,7 +232,11 @@ export function useWikiEditing(
 		clashes: conflict ? clashes : [],
 		draftBanner,
 		draftWarning: editing && draftStatus === "failed" ? t("wiki.draftCheckFailed") : null,
-		flushDraftNow,
+		leaveNow,
+		saveState: state,
+		unpublished: state.kind !== "visible",
+		needsPublishing: needsPublishing(page),
+		discardChanges,
 		startEdit,
 		restoreDraft,
 		discardDraft,

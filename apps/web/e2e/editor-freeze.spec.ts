@@ -14,7 +14,7 @@ import { expect, readCtx, test } from "./fixtures";
 const TEXT = Array.from({ length: 30 }, (_, i) => `b${i}-word`).join(" ");
 
 /** Replaces the editor's content by typing, then checks that no keystroke was lost. */
-async function typeAndCheck(page: Page) {
+async function typeAndCheck(page: Page, finish: string) {
 	const editor = page.locator(".cm-content").first();
 	await editor.click();
 	await page.keyboard.press("Control+a");
@@ -26,7 +26,7 @@ async function typeAndCheck(page: Page) {
 	await page.getByTitle("Bold (Ctrl+B)").click();
 	await expect(editor).toHaveText(`**${TEXT}**`);
 
-	await page.locator("button", { hasText: "Save" }).click();
+	await page.locator("button", { hasText: finish }).click();
 	await expect(page.locator(".prose strong")).toHaveText(TEXT);
 }
 
@@ -54,12 +54,12 @@ test.describe("Editor freeze regression", { tag: "@desktop" }, () => {
 		await expect(blocks).toHaveText(TEXT);
 
 		await page.getByRole("button", { name: "Edit as Markdown" }).click();
-		await typeAndCheck(page);
+		await typeAndCheck(page, "Done");
 	});
 
 	test("issue description editor keeps every keystroke of fast typing", async ({ page }) => {
 		await page.goto(`/issues/view?id=${readCtx().testIssueId}`);
 		await page.getByTitle("Edit description").click();
-		await typeAndCheck(page);
+		await typeAndCheck(page, "Save");
 	});
 });

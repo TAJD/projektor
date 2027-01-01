@@ -162,6 +162,23 @@ export async function discardWikiDraft(ctx: ServiceCtx, idOrSlug: string) {
 	return { ok: true };
 }
 
+// PROJ-1334: a tab that closes as it publishes can't send a second request to clear its
+// draft, and a draft that is already on the page would be offered as unsaved work.
+export function buildClearPublishedDraftStatement(
+	ctx: ServiceCtx,
+	pageId: string,
+	content: string,
+	title?: string
+): D1PreparedStatement {
+	return ctx.db
+		.prepare(
+			`DELETE FROM wiki_drafts
+			 WHERE workspace_id = ?1 AND user_id = ?2 AND page_id = ?3
+			   AND content = ?4 AND (?5 IS NULL OR title = ?5)`
+		)
+		.bind(ctx.workspaceId, ctx.userId, pageId, content, title ?? null);
+}
+
 // PROJ-495: app-level mirror of wiki_drafts.page_id's ON DELETE CASCADE, called from
 // services/wiki.ts#purgeExpiredWikiPages (PROJ-496: draft cleanup moved from delete
 // time to purge time) — same belt-and-braces precedent as

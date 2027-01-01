@@ -254,6 +254,9 @@ export function ArticleHeader({
 	saving,
 	onSave,
 	onCancelEdit,
+	unpublished,
+	needsPublishing,
+	onDiscardChanges,
 	onStartEdit,
 	onStartCreateChild,
 	onStartMove,
@@ -273,6 +276,11 @@ export function ArticleHeader({
 	saving: boolean;
 	onSave: () => void;
 	onCancelEdit: () => void;
+	/** There are changes that others can't see yet. */
+	unpublished: boolean;
+	/** Others see changes only once someone presses Publish. */
+	needsPublishing: boolean;
+	onDiscardChanges: () => void;
 	onStartEdit: () => void;
 	onStartCreateChild: (pageId: string) => void;
 	onStartMove: () => void;
@@ -299,12 +307,30 @@ export function ArticleHeader({
 				<ButtonRow class="flex gap-2 shrink-0 max-sm:shrink flex-wrap items-start">
 					{editing ? (
 						<>
-							<Button variant="primary" onClick={onSave} disabled={saving}>
-								{saving ? t("common.saving") : t("common.save")}
+							<Button
+								variant="primary"
+								onClick={onSave}
+								disabled={saving || (needsPublishing && !unpublished)}
+							>
+								{saving
+									? t("common.saving")
+									: needsPublishing
+										? t("wiki.publish")
+										: t("wiki.doneEditing")}
 							</Button>
-							<Button variant="outline" onClick={onCancelEdit} disabled={saving}>
-								{t("common.cancel")}
-							</Button>
+							{needsPublishing ? (
+								<Button variant="outline" onClick={onCancelEdit} disabled={saving}>
+									{t("common.close")}
+								</Button>
+							) : (
+								<Button
+									variant="outline"
+									onClick={onDiscardChanges}
+									disabled={saving || !unpublished}
+								>
+									{t("wiki.discardChanges")}
+								</Button>
+							)}
 						</>
 					) : (
 						// Edit is the one everyday action; Child page, Move and the destructive
