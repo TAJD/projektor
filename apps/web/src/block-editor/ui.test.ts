@@ -246,6 +246,42 @@ describe("the toolbar", () => {
 	});
 });
 
+describe("the text has its focus back at once, so the next key isn't lost", () => {
+	test.each(["Bold", "Italic", "Code"])("after %s", (name) => {
+		const { editor, content, byName } = open("word");
+		editor.commands.setTextSelection({ from: 1, to: 5 });
+		byName(name).focus();
+		byName(name).click();
+		expect(document.activeElement).toBe(content);
+	});
+
+	test("after Escape from the toolbar", () => {
+		const { content, byName } = open("word");
+		byName("Bold").focus();
+		key(byName("Bold"), "Escape");
+		expect(document.activeElement).toBe(content);
+	});
+
+	test("after applying, removing or cancelling a link", () => {
+		const { editor, content, markdown, find, byName } = open("word");
+		editor.commands.setTextSelection({ from: 1, to: 5 });
+		byName("Link").click();
+		find<HTMLInputElement>(".be-link-input").value = "/x";
+		find(".be-link-form").dispatchEvent(new Event("submit", { cancelable: true }));
+		expect(document.activeElement).toBe(content);
+		expect(markdown()).toBe("[word](/x)");
+
+		byName("Link").click();
+		byName("Cancel").click();
+		expect(document.activeElement).toBe(content);
+
+		byName("Link").click();
+		byName("Remove link").click();
+		expect(document.activeElement).toBe(content);
+		expect(markdown()).toBe("word");
+	});
+});
+
 describe("block actions", () => {
 	const PAGE = "one\n\ntwo\n\nthree\n";
 

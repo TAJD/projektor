@@ -1,5 +1,5 @@
 import type { Editor } from "@tiptap/core";
-import { button, type Copy, el } from "./dom";
+import { button, type Copy, el, focusText } from "./dom";
 import { t } from "./messages";
 
 /** Web and email addresses, and addresses without a scheme (paths and anchors). */
@@ -25,8 +25,8 @@ export function linkForm(editor: Editor, copy: Copy, trigger: HTMLButtonElement)
 	label.append(name, input);
 	const apply = el("button", "be-button", { type: "submit" });
 	const remove = button("be-button", () => {
-		editor.chain().focus().extendMarkRange("link").unsetLink().run();
-		close(false);
+		editor.chain().extendMarkRange("link").unsetLink().run();
+		close();
 	});
 	const cancel = button("be-button", () => close());
 	const error = el("p", "be-link-error", { role: "alert" });
@@ -50,10 +50,10 @@ export function linkForm(editor: Editor, copy: Copy, trigger: HTMLButtonElement)
 		input.focus();
 	}
 
-	function close(refocus = true) {
+	function close() {
 		form.hidden = true;
 		trigger.setAttribute("aria-expanded", "false");
-		if (refocus) editor.commands.focus();
+		focusText(editor);
 	}
 
 	form.addEventListener("submit", (event) => {
@@ -64,12 +64,12 @@ export function linkForm(editor: Editor, copy: Copy, trigger: HTMLButtonElement)
 			error.textContent = t("editor.linkRefused");
 			return;
 		}
-		const chain = editor.chain().focus();
+		const chain = editor.chain();
 		if (editor.state.selection.empty && !editor.isActive("link"))
 			chain.insertContent({ type: "text", text: href, marks: [{ type: "link", attrs: { href } }] });
 		else chain.extendMarkRange("link").setLink({ href });
 		chain.run();
-		close(false);
+		close();
 	});
 	form.addEventListener("keydown", (event) => {
 		if (event.key !== "Escape") return;
