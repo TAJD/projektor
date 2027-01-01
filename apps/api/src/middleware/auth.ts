@@ -18,21 +18,15 @@ import {
 	MAX_LAPSE_DAYS,
 	recordSignIn,
 	resetSignInChecksForTests,
-	signedInAtSql,
 	TOKEN_EXPIRED_MESSAGE,
-	tokenExpirySql,
 } from "../services/credential-limits";
 import { ensureUserProvisioned, provisionPublicViewer } from "../services/provisioning";
 import { findUsersByEmail, normalizeEmail } from "../services/user-emails";
 import { extractProviderDisplayName, type UserNameSource } from "../services/user-profile";
-import { bumpRateCounter, tokenHashFor } from "./rate-limit";
+import { bumpRateCounter } from "./rate-limit";
 import { crossSiteRefusal } from "./same-origin";
-import {
-	credentialRefusal,
-	mcpWorkspaceIdFromPath,
-	mcpWorkspaceTarget,
-	prefetchWorkspaceLookup,
-} from "./workspace";
+import { lookUpToken } from "./token-lookup";
+import { credentialRefusal, mcpWorkspaceIdFromPath, prefetchWorkspaceLookup } from "./workspace";
 
 // PROJ-656: the shared viewer is one identity for every anonymous visitor on the
 // internet, so it must never be treated as a person who can agree to something —
@@ -246,48 +240,7 @@ function checkTokenScope(
 const LAST_USED_AT_THROTTLE_SECS = 60;
 
 async function authenticateApiToken(c: Context<HonoEnv>, token: string): Promise<AuthOutcome> {
-	const hash = await tokenHashFor(c, token);
-	const mcpWorkspaceId = mcpWorkspaceTarget(c);
-	const row = await (mcpWorkspaceId
-		? c.env.DB.prepare(
-				`SELECT at.id, at.workspace_id, ${tokenExpirySql("at")} AS expires_at, at.scopes, at.last_used_at,
-              u.id as user_id, u.email, u.name, ${signedInAtSql("u")} AS signed_in_at,
-              tw.credential_lapse_days AS token_lapse_days,
-              w.id as ws_id, w.name as ws_name, w.slug as ws_slug, m.role as ws_role,
-              w.credential_lapse_days AS ws_lapse_days
-       FROM api_tokens at
-       LEFT JOIN users u ON u.id = at.user_id
-       LEFT JOIN workspaces tw ON tw.id = at.workspace_id
-       LEFT JOIN workspaces w ON w.id = ?
-       LEFT JOIN workspace_members m ON m.workspace_id = w.id AND m.user_id = at.user_id
-       WHERE at.token_hash = ?`
-			).bind(mcpWorkspaceId, hash)
-		: c.env.DB.prepare(
-				`SELECT at.id, at.workspace_id, ${tokenExpirySql("at")} AS expires_at, at.scopes, at.last_used_at,
-              u.id as user_id, u.email, u.name, ${signedInAtSql("u")} AS signed_in_at,
-              tw.credential_lapse_days AS token_lapse_days
-       FROM api_tokens at
-       LEFT JOIN users u ON u.id = at.user_id
-       LEFT JOIN workspaces tw ON tw.id = at.workspace_id
-       WHERE at.token_hash = ?`
-			).bind(hash)
-	).first<{
-		id: string;
-		user_id: string;
-		email: string;
-		name: string;
-		workspace_id: string | null;
-		expires_at: number;
-		signed_in_at: number | null;
-		token_lapse_days: number | null;
-		ws_lapse_days?: number | null;
-		scopes: string | null;
-		last_used_at: number | null;
-		ws_id?: string | null;
-		ws_name?: string | null;
-		ws_slug?: string | null;
-		ws_role?: string | null;
-	}>();
+	const { hash, target, row } = await lookUpToken(c, token);
 
 	if (!row) {
 		return { kind: "deny", response: await tooManyAuthFailuresResponse(c, "Unauthorized") };
@@ -315,10 +268,10 @@ async function authenticateApiToken(c: Context<HonoEnv>, token: string): Promise
 	const scopeError = checkTokenScope(c, scopes);
 	if (scopeError) return { kind: "deny", response: scopeError };
 
-	if (mcpWorkspaceId) {
+	if (target) {
 		prefetchWorkspaceLookup(
 			c,
-			mcpWorkspaceId,
+			target,
 			row.ws_id
 				? {
 						id: row.ws_id,
