@@ -7,7 +7,7 @@ import { clearDraft, draftKey, loadDraft, saveDraft } from "../utils/drafts";
 import { issueUrl } from "../utils/issue-url";
 import { PRIORITY_OPTIONS } from "../utils/issue-utils";
 import { hydrateLinkCards } from "../utils/link-cards";
-import { renderMd, renderMermaidDiagrams } from "../utils/markdown";
+import { drawBlocks, renderMd } from "../utils/markdown";
 import { assigneeLabel, assigneeNames, categoryColor, issueAssignees } from "./board-utils";
 import type {
 	Attachment,
@@ -420,7 +420,7 @@ function useBodyEditor(
 		if (editingBody) return;
 		const container = bodyRef.current;
 		if (!container) return;
-		void renderMermaidDiagrams(container);
+		void drawBlocks(container);
 		void hydrateLinkCards(container, workspaceSlug);
 	}, [issue.body, editingBody, workspaceSlug]);
 
@@ -1484,7 +1484,7 @@ function CommentItem({
 		if (isEditing) return;
 		const container = bodyRef.current;
 		if (!container) return;
-		void renderMermaidDiagrams(container);
+		void drawBlocks(container);
 		void hydrateLinkCards(container, workspaceSlug);
 	}, [comment.body, isEditing, workspaceSlug]);
 

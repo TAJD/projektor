@@ -13,7 +13,7 @@ import {
 	pastedUrl,
 	planCardInsert,
 } from "../utils/link-paste";
-import { renderMarkdown, renderMermaidDiagrams } from "../utils/markdown";
+import { drawBlocks, renderMarkdown } from "../utils/markdown";
 import { ListBulletIcon } from "./ui/icons";
 
 export interface Props {
@@ -294,7 +294,7 @@ function PreviewPane({
 	}, [preview, mobilePreview, workspaceSlug]);
 	useEffect(() => {
 		const timer = setTimeout(() => {
-			if (bodyRef.current) void renderMermaidDiagrams(bodyRef.current);
+			if (bodyRef.current) void drawBlocks(bodyRef.current);
 		}, 300);
 		const cardTimer = setTimeout(() => {
 			if (bodyRef.current) void hydrateLinkCards(bodyRef.current, workspaceSlug);

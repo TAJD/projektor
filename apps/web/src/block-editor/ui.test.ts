@@ -1,7 +1,7 @@
 import type { Editor } from "@tiptap/core";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { activateLocale, resetI18nForTests } from "../i18n/runtime";
-import { renderMermaidDiagrams } from "../utils/markdown";
+import { drawBlocks } from "../utils/markdown";
 import { blockStart } from "./block-actions";
 import { type BlockEditor, createBlockEditor } from "./index";
 import { safeHref } from "./link-form";
@@ -10,7 +10,7 @@ import { translations } from "./messages";
 // Drawing is Mermaid's job, and in jsdom it runs on into whichever test comes next.
 vi.mock("../utils/markdown", async (load) => ({
 	...(await load<typeof import("../utils/markdown")>()),
-	renderMermaidDiagrams: vi.fn(async () => {}),
+	drawBlocks: vi.fn(async () => {}),
 }));
 
 /** Switches language, with made-up catalog entries for the test alone. */
@@ -121,7 +121,7 @@ describe("the / menu", () => {
 		await type(editor, "/");
 		byName(name).click();
 		expect(markdown()).toContain(expected);
-		if (name === "Diagram") expect(renderMermaidDiagrams).toHaveBeenCalled();
+		if (name === "Diagram") expect(drawBlocks).toHaveBeenCalled();
 	});
 
 	test("says when nothing matches, and Escape closes it without leaving", async () => {

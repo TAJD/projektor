@@ -3,7 +3,7 @@ import { type MessageKey, setDocumentTitle, t } from "../i18n";
 import { formatDate } from "../lib/date";
 import { apiFetch } from "../utils/api-client";
 import { applyShareBrand, getBrandName, type WorkspaceBrandDto } from "../utils/brand";
-import { renderMd, renderMermaidDiagrams } from "../utils/markdown";
+import { drawBlocks, renderMd } from "../utils/markdown";
 import { Badge } from "./ui/Badge";
 import { ArrowLeftIcon, ArrowRightIcon, ExclamationTriangleIcon, LinkIcon } from "./ui/icons";
 import { Loading } from "./ui/Loading";
@@ -132,7 +132,7 @@ function ShareBody({ body, emptyText }: { body: string | null; emptyText: string
 	useEffect(() => {
 		const container = bodyRef.current;
 		if (!container) return;
-		void renderMermaidDiagrams(container);
+		void drawBlocks(container);
 	}, [body]);
 
 	if (!body) return <p class="text-text-muted italic mb-6">{emptyText}</p>;

@@ -1,21 +1,12 @@
 import DOMPurify from "dompurify";
 import { marked, type Tokens } from "marked";
+import type { EditorMessageKey } from "../block-editor/messages";
 
 function escapeHtml(s: string): string {
 	return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
-// Fenced ```mermaid blocks render as a `<pre class="mermaid">` placeholder that
-// renderMermaidDiagrams() below hydrates into an SVG after the sanitized HTML
-// is mounted in the DOM (marked/DOMPurify have no notion of mermaid).
 const renderer = new marked.Renderer();
-const defaultCode = renderer.code.bind(renderer);
-renderer.code = (token: Tokens.Code) => {
-	if (token.lang === "mermaid") {
-		return `<pre class="mermaid">${escapeHtml(token.text)}</pre>`;
-	}
-	return defaultCode(token);
-};
 
 // PROJ-605: giving `.prose table` itself `display: block; overflow-x: auto` (the
 // PROJ-603 fix) makes the *table* the block box that Typography's `width: 100%`
@@ -26,16 +17,56 @@ renderer.code = (token: Tokens.Code) => {
 const defaultTable = renderer.table.bind(renderer);
 renderer.table = (token: Tokens.Table) => `<div class="table-scroll">${defaultTable(token)}</div>`;
 
-// PROJ-1036: a paragraph that is nothing but a bare URL (GFM autolink or `<url>`) is a
-// link-card placeholder. It renders as the plain link inside a marked div, so it reads
-// fine before (or without) hydrateLinkCards() turning it into a preview card.
-const defaultParagraph = renderer.paragraph.bind(renderer);
-renderer.paragraph = (token: Tokens.Paragraph) => {
-	const href = bareUrlOf(token);
-	const html = defaultParagraph(token);
-	if (!href) return html;
-	return `<div class="link-card" data-link-card="${escapeHtml(href).replace(/"/g, "&quot;")}">${html}</div>`;
+interface BlockType {
+	name: "diagram" | "linkCard";
+	/** The token's plain-text form, or null when it is not this block. */
+	match: (token: Tokens.Generic) => string | null;
+	/** What the sanitized page holds, readable before or without `draw`. */
+	html: (text: string, plain: () => string) => string;
+	/** Fills the block in for every reader, so it must not need a signed-in user. */
+	draw?: (container: Element) => Promise<void>;
+}
+
+/** The blocks a page can contain beyond plain Markdown. */
+const BLOCKS: BlockType[] = [
+	{
+		name: "diagram",
+		match: (token) => (token.type === "code" && token.lang === "mermaid" ? token.text : null),
+		html: (source) => `<pre class="mermaid">${escapeHtml(source)}</pre>`,
+		draw: renderMermaidDiagrams,
+	},
+	// PROJ-1036: a paragraph that is nothing but a bare URL. hydrateLinkCards() turns it into a
+	// card; the views with a session call that themselves, as the lookup needs one.
+	{
+		name: "linkCard",
+		match: (token) => (token.type === "paragraph" ? bareUrlOf(token as Tokens.Paragraph) : null),
+		html: (href, plain) =>
+			`<div class="link-card" data-link-card="${escapeHtml(href).replace(/"/g, "&quot;")}">${plain()}</div>`,
+	},
+];
+
+/** `/` menu entries, apart from BLOCKS so that pages without the editor don't download them. */
+export const BLOCK_MENU: Partial<
+	Record<BlockType["name"], { label: EditorMessageKey; markdown: string }>
+> = {
+	diagram: { label: "editor.diagram", markdown: "```mermaid\ngraph LR\n  A --> B\n```" },
 };
+
+export function drawBlocks(container: Element): Promise<unknown> {
+	return Promise.all(BLOCKS.map((block) => block.draw?.(container)));
+}
+
+function asBlock<T extends Tokens.Generic>(plain: (token: T) => string) {
+	return (token: T): string => {
+		for (const block of BLOCKS) {
+			const text = block.match(token);
+			if (text !== null) return block.html(text, () => plain(token));
+		}
+		return plain(token);
+	};
+}
+renderer.code = asBlock<Tokens.Code>(renderer.code.bind(renderer));
+renderer.paragraph = asBlock<Tokens.Paragraph>(renderer.paragraph.bind(renderer));
 
 function bareUrlOf(token: Tokens.Paragraph): string | null {
 	const only = token.tokens.length === 1 ? token.tokens[0] : null;

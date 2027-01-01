@@ -3,6 +3,7 @@ import { type Editor, Extension, type Range } from "@tiptap/core";
 import { PluginKey } from "@tiptap/pm/state";
 import { Suggestion, type SuggestionProps } from "@tiptap/suggestion";
 import { localeLower } from "../utils/locale-text";
+import { BLOCK_MENU } from "../utils/markdown";
 import { button, type Copy, el } from "./dom";
 import { type EditorMessageKey, en, t } from "./messages";
 import type { PageRef } from "./raw-view";
@@ -30,7 +31,12 @@ const BLOCKS: [EditorMessageKey, (chain: Chain) => Chain, number?][] = [
 	["editor.codeBlock", (c) => c.toggleCodeBlock()],
 	["editor.divider", (c) => c.setHorizontalRule()],
 	["editor.table", (c) => c.insertTable({ rows: 2, cols: 2, withHeaderRow: true })],
-	["editor.diagram", (c) => c.insertContent(raw("```mermaid\ngraph LR\n  A --> B\n```"))],
+	...Object.values(BLOCK_MENU).map(
+		({ label, markdown }): [EditorMessageKey, (chain: Chain) => Chain] => [
+			label,
+			(c) => c.insertContent(raw(markdown)),
+		]
+	),
 ];
 
 function blockItems(query: string): MenuItem[] {

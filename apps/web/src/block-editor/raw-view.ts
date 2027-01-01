@@ -1,5 +1,5 @@
 import { NodeSelection } from "@tiptap/pm/state";
-import { renderMdWithWikilinks, renderMermaidDiagrams } from "../utils/markdown";
+import { drawBlocks, renderMdWithWikilinks } from "../utils/markdown";
 import { button, type Copy, el } from "./dom";
 import { t } from "./messages";
 import { RawBlock } from "./schema";
@@ -58,7 +58,7 @@ export const rawView = (pages: PageRef[], copy: Copy) =>
 						edit.textContent = t("editor.editMarkdown");
 					});
 					dom.replaceChildren(body, edit);
-					void renderMermaidDiagrams(body);
+					void drawBlocks(body);
 				};
 
 				// Every keystroke is written to the document, so nothing waits for "Done".
