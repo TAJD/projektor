@@ -409,6 +409,18 @@ describe("MarkdownEditor — pasted links (PROJ-1036)", () => {
 		await waitFor(() => expect(onChange).toHaveBeenLastCalledWith(`see [A Post](${url})`));
 	});
 
+	it("shows a bare URL as a card in the preview once typing pauses", async () => {
+		vi.useFakeTimers();
+		try {
+			const { container } = render(<MarkdownEditor value={url} onChange={() => {}} />);
+			// The preview waits 200 ms to render, then 800 ms to look new links up.
+			await vi.advanceTimersByTimeAsync(2000);
+			expect(container.querySelector(".link-card__title")?.textContent).toBe("A Post");
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
 	it("keeps the card when the popover is dismissed with Card or Escape", async () => {
 		const onChange = vi.fn();
 		const { container } = render(<MarkdownEditor value="" onChange={onChange} />);
