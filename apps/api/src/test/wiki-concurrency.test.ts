@@ -345,3 +345,95 @@ describe("PROJ-1014: edits return the revision to chain from", () => {
 		expect(text).toContain(`retry with baseRevisionId=${fresh.revisionId}.`);
 	});
 });
+
+describe("PROJ-1333: merging edits to different blocks", () => {
+	const BASE = "First part.\n\nSecond part.\n\nThird part.";
+
+	async function opened() {
+		const at = await setup();
+		const { revisionId } = await updateWikiPage(at.ctx, at.slug, { content: BASE });
+		return { ...at, revisionId };
+	}
+	const theirs = BASE.replace("First part", "Their first part");
+	const mine = BASE.replace("Second part", "My second part");
+
+	it("keeps both as one new revision", async () => {
+		const { ctx, slug, revisionId } = await opened();
+		await updateWikiPage(ctx, slug, { content: theirs, baseRevisionId: revisionId });
+		const before = (await listWikiRevisions(ctx, slug)) as unknown[];
+
+		const result = await updateWikiPage(ctx, slug, {
+			content: mine,
+			baseRevisionId: revisionId,
+			merge: true,
+		});
+
+		expect(result).toMatchObject({ ok: true, merged: true });
+		expect(await contentOf(ctx, slug)).toBe(mine.replace("First part", "Their first part"));
+		expect((await listWikiRevisions(ctx, slug)) as unknown[]).toHaveLength(before.length + 1);
+		const again = await updateWikiPage(ctx, slug, {
+			content: BASE,
+			baseRevisionId: result.revisionId,
+			merge: true,
+		});
+		expect(again).not.toHaveProperty("merged");
+	});
+
+	it("names the block both changed, over REST, and leaves the page alone", async () => {
+		const { ctx, slug, revisionId, token, wsSlug } = await opened();
+		await updateWikiPage(ctx, slug, { content: theirs, baseRevisionId: revisionId });
+
+		const res = await SELF.fetch(`http://localhost/api/wiki/${slug}`, {
+			method: "PUT",
+			headers: { ...authHeaders(token, wsSlug), "Content-Type": "application/json" },
+			body: JSON.stringify({
+				content: BASE.replace("First part", "My first part"),
+				baseRevisionId: revisionId,
+				merge: true,
+			}),
+		});
+
+		expect(res.status).toBe(409);
+		expect(await res.json()).toMatchObject({
+			clashes: [{ type: "paragraph", text: "Their first part." }],
+			diff: expect.stringContaining("Their first part"),
+		});
+		expect(await contentOf(ctx, slug)).toBe(theirs);
+	});
+
+	it("is only done when asked for", async () => {
+		const { ctx, slug, revisionId } = await opened();
+		await updateWikiPage(ctx, slug, { content: theirs, baseRevisionId: revisionId });
+		await expect(
+			updateWikiPage(ctx, slug, { content: mine, baseRevisionId: revisionId })
+		).rejects.toBeInstanceOf(ConflictError);
+		expect(await contentOf(ctx, slug)).toBe(theirs);
+	});
+
+	it("refuses as before when the page can't be split into blocks", async () => {
+		const { ctx, slug } = await opened();
+		const crlf = BASE.replaceAll("\n", "\r\n");
+		const { revisionId } = await updateWikiPage(ctx, slug, { content: crlf });
+		await updateWikiPage(ctx, slug, { content: `${crlf}\r\n\r\nTheirs.` });
+		const error = await updateWikiPage(ctx, slug, {
+			content: `Mine.\r\n\r\n${crlf}`,
+			baseRevisionId: revisionId,
+			merge: true,
+		}).catch((e) => e);
+		expect(error).toBeInstanceOf(ConflictError);
+		expect(error.details).not.toHaveProperty("clashes");
+	});
+
+	it("doesn't lose a third save that lands during the merge", async () => {
+		const { ctx, slug, revisionId } = await opened();
+		await updateWikiPage(ctx, slug, { content: theirs, baseRevisionId: revisionId });
+		const third = theirs.replace("Third part", "A third person's part");
+		interleaveBeforeNextBatch(1, async () => {
+			await updateWikiPage(ctx, slug, { content: third });
+		});
+		await expect(
+			updateWikiPage(ctx, slug, { content: mine, baseRevisionId: revisionId, merge: true })
+		).rejects.toBeInstanceOf(ConflictError);
+		expect(await contentOf(ctx, slug)).toBe(third);
+	});
+});

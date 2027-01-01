@@ -29,10 +29,12 @@ export const CreatePageSchema = z
 		path: ["templateSlug"],
 	});
 
+export const MAX_PAGE_CONTENT = 500_000;
+
 export const UpdatePageSchema = z
 	.object({
 		title: z.string().min(1).max(300).optional(),
-		content: z.string().max(500000).optional(),
+		content: z.string().max(MAX_PAGE_CONTENT).optional(),
 		parentId: z.string().uuid().nullable().optional(),
 		// PROJ-483: renaming a page's slug leaves a wiki_redirects entry for the old
 		// slug so existing links/bookmarks keep resolving (services/wiki.ts).
@@ -42,6 +44,9 @@ export const UpdatePageSchema = z
 		// revision id, or the write is rejected with a structured conflict. `null` means
 		// "I read this page before it had ever been revised" (services/wiki.ts).
 		baseRevisionId: z.string().nullable().optional(),
+		// PROJ-1333: when the page has moved on from baseRevisionId, keep both edits if they
+		// changed different blocks instead of rejecting this one.
+		merge: z.boolean().optional(),
 		// PROJ-484: optional edit message/changelog note, stored on the revision
 		// created for this write (only recorded when `content` changes).
 		summary: z.string().max(2000).optional(),

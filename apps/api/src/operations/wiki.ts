@@ -649,7 +649,7 @@ export const wikiOperations = [
 		annotations: PLAIN_WRITE,
 		restAliases: { slug: "newSlug" },
 		summary:
-			"Update a wiki page by id or slug (saves a revision when content changes). Pass " +
+			"Update a wiki page by id or slug (a content edit saves a revision). Pass " +
 			"baseRevisionId (the revisionId get_wiki_page returns, or the one this tool or " +
 			"patch_wiki_page returned for your last edit; null if the page has never been revised) for conflict-safe writes: if the page " +
 			"advanced since baseRevisionId, the write is rejected with a structured conflict " +
@@ -693,6 +693,16 @@ export const wikiOperations = [
 					description:
 						"Deprecated if omitted (see tool description). The revision id this edit is " +
 						"based on — null if the page has never been revised.",
+				}),
+			merge: z
+				.boolean()
+				.optional()
+				.meta({
+					description:
+						"With baseRevisionId and content: if the page advanced since then, keep both edits " +
+						"when they changed different blocks (paragraphs, lists, tables, headings). The " +
+						"result then has merged: true, and the page is no longer exactly your content. If " +
+						"both changed the same block, the write is rejected and `clashes` names it.",
 				}),
 			summary: RevisionSummary,
 		}),

@@ -36,11 +36,14 @@ export class SessionExpiredError extends Error {
 export class ApiError extends Error {
 	readonly status: number;
 	readonly detail: string;
-	constructor(path: string, method: string, status: number, detail: string) {
+	/** The response body, if it was JSON. */
+	readonly body: unknown;
+	constructor(path: string, method: string, status: number, detail: string, body?: unknown) {
 		super(`API ${method} ${path} failed: ${status}`);
 		this.name = "ApiError";
 		this.status = status;
 		this.detail = detail;
+		this.body = body;
 	}
 }
 
@@ -214,19 +217,15 @@ function handleUnauthorized<T>(
 // every caller's catch block only ever saw the generic "failed: 400", never the actual
 // reason (e.g. "Cannot change type: this epic still has child issues"), even though
 // several call sites already show `String(e)` to the user assuming it would be useful.
-async function describeApiError(res: Response): Promise<string> {
-	try {
-		const body = (await res.json()) as {
+function describeApiError(status: number, body: unknown): string {
+	const error = (
+		body as {
 			error?: { formErrors?: string[]; fieldErrors?: Record<string, string[]> } | string;
-		};
-		if (typeof body?.error === "string") return body.error;
-		const message =
-			body?.error?.formErrors?.[0] ?? Object.values(body?.error?.fieldErrors ?? {})[0]?.[0];
-		if (message) return message;
-	} catch {
-		// Not JSON, or no body — fall through to the status code.
-	}
-	return String(res.status);
+		} | null
+	)?.error;
+	if (typeof error === "string") return error;
+	const message = error?.formErrors?.[0] ?? Object.values(error?.fieldErrors ?? {})[0]?.[0];
+	return message || String(status);
 }
 
 // A fetch that rejects got no response at all — the request may have reached
@@ -283,7 +282,13 @@ async function apiFetchUncached<T>(
 			return handleUnauthorized<T>(path, method, opts.on401);
 		}
 		if (reauthReloadInFlight) return new Promise<T>(() => {});
-		throw new ApiError(path, method, res.status, await describeApiError(res));
+		let body: unknown = null;
+		try {
+			body = await res.json();
+		} catch {
+			// Not JSON, or no body: the status code has to do.
+		}
+		throw new ApiError(path, method, res.status, describeApiError(res.status, body), body);
 	}
 	// A working request proves the session is good again — re-arm the guard so a
 	// later expiry gets its own reload attempt.

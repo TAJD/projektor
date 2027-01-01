@@ -113,6 +113,21 @@ function PageArticleMeta({ page }: { page: WikiPageData }) {
 			{editState.saveError && (
 				<FormError as="div" class="mb-3">
 					<p class="m-0">{renderUiError(editState.saveError)}</p>
+					{editState.clashes.length > 0 && (
+						<>
+							<p class="mt-2 mb-0">{t("wiki.bothChanged")}</p>
+							<ul class="mt-1 mb-0 p-0 list-none text-text-base">
+								{editState.clashes.map((text, i) => (
+									<li
+										key={i}
+										class="mt-1 pl-2 border-l-2 border-border break-words whitespace-pre-wrap line-clamp-3"
+									>
+										{text}
+									</li>
+								))}
+							</ul>
+						</>
+					)}
 					{editState.overwriteWithMine && (
 						<div class="mt-2 flex gap-2 flex-wrap items-center">
 							<Button variant="primary" onClick={editState.overwriteWithMine}>

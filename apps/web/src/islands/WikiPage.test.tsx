@@ -1172,7 +1172,9 @@ describe("server-side draft autosave (PROJ-495) — restore banner", () => {
 describe("optimistic locking (PROJ-507)", () => {
 	const REVISION = { id: "rev-1", author_id: "u1", author_name: "Ann", created_at: 500 };
 
-	function mockFetchWikiWithRevision(putResponse: Readonly<{ ok: boolean; status?: number }>) {
+	function mockFetchWikiWithRevision(
+		putResponse: Readonly<{ ok: boolean; status?: number; json?: () => Promise<unknown> }>
+	) {
 		return vi.fn().mockImplementation((url: string, init?: RequestInit) => {
 			const u = String(url);
 			if (u.includes("/revisions")) {
@@ -1184,7 +1186,7 @@ describe("optimistic locking (PROJ-507)", () => {
 			if (init?.method === "PUT") {
 				return putResponse.ok
 					? Promise.resolve({ ok: true, json: () => Promise.resolve({ ...PAGE }) })
-					: Promise.resolve({ ok: false, status: putResponse.status });
+					: Promise.resolve({ ...putResponse });
 			}
 			return Promise.resolve({ ok: true, json: () => Promise.resolve(PAGE) });
 		});
@@ -1246,6 +1248,32 @@ describe("optimistic locking (PROJ-507)", () => {
 		expect(await screen.findByText(/changed by someone else/i)).toBeTruthy();
 		// Still in edit mode — the save was rejected, not applied.
 		expect(screen.getByRole("button", { name: "Save" })).toBeTruthy();
+	});
+
+	it("asks for a merge (PROJ-1333), and shows the parts both changed when there can't be one", async () => {
+		const fetchMock = mockFetchWikiWithRevision({
+			ok: false,
+			status: 409,
+			json: () =>
+				Promise.resolve({
+					error: "Conflict",
+					clashes: [{ type: "paragraph", text: "Their part." }],
+				}),
+		});
+		vi.stubGlobal("fetch", fetchMock);
+		render(<WikiPage slug="my-page" />);
+		await screen.findByText("My Page");
+		fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+		fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+		expect(await screen.findByText("Their part.")).toBeTruthy();
+		expect(screen.getByText("You both changed these parts:")).toBeTruthy();
+		const put = fetchMock.mock.calls.find(
+			([u, i]) => i?.method === "PUT" && !String(u).includes("/draft")
+		);
+		const body = JSON.parse(put?.[1].body);
+		expect(body.merge).toBe(true);
+		expect(body).not.toHaveProperty("title");
 	});
 
 	it("reports an unrelated failure generically even when the slug contains 409", async () => {

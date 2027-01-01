@@ -76,7 +76,7 @@ test("someone else saving first is reported and the text is kept", async ({ page
 	await blocks.getByText("the shears.").click();
 	await page.keyboard.press("End");
 	await page.keyboard.type(" Mine.");
-	expect((await wiki.save(`${CONTENT}\nTheirs.\n`)).ok()).toBe(true);
+	expect((await wiki.save(CONTENT.replace("the shears.", "the shears. Theirs."))).ok()).toBe(true);
 	await page.getByRole("button", { name: "Save", exact: true }).click();
 	await expect(page.getByRole("button", { name: "Overwrite with mine" })).toBeVisible();
 	await expect(blocks).toContainText("the shears. Mine.");
