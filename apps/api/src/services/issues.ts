@@ -3500,7 +3500,7 @@ export async function getPrioritizedIssues(ctx: ServiceCtx, raw: unknown) {
 export async function searchIssues(ctx: ServiceCtx, raw: unknown) {
 	const result = SearchIssuesInputSchema.safeParse(raw);
 	if (!result.success) throw new ValidationError(result.error.flatten());
-	const { query, limit } = result.data;
+	const { query, limit, titlePrefix } = result.data;
 	const projectId = result.data.projectId
 		? await resolveVisibleProjectIdParam(ctx, result.data.projectId)
 		: result.data.projectId;
@@ -3531,8 +3531,8 @@ export async function searchIssues(ctx: ServiceCtx, raw: unknown) {
 	// found nothing even when dozens of issues carried it. An issue whose label equals the
 	// whole query (case-insensitive) is an exact hit, so those lead the results.
 	const trimmed = trimTagName(query);
-	const mayBeLabel = trimmed.length > 0 && trimmed.length <= TAG_NAME_MAX;
-	const ftsQuery = sanitizeFtsQuery(query);
+	const mayBeLabel = !titlePrefix && trimmed.length > 0 && trimmed.length <= TAG_NAME_MAX;
+	const ftsQuery = sanitizeFtsQuery(query, { titlePrefix });
 
 	const statements: D1PreparedStatement[] = [];
 	// PROJ-1100: `+i.workspace_id` keeps the label query driven from the tag index, not a

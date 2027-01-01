@@ -196,6 +196,18 @@ describe.each(["viewer", "owner"] as const)("anonymous visitor whose row says %s
 		const issue = await anon(`/api/issues/${issueId}`);
 		expect(issue.status).toBe(200);
 		expect(((await issue.json()) as { title: string }).title).toBe("Published");
+		// What the quick switcher asks for.
+		const { project_key, number } = (await (await anon(`/api/issues/${issueId}`)).json()) as {
+			project_key: string;
+			number: number;
+		};
+		for (const path of [
+			`/api/issues/${project_key}-${number}`,
+			"/api/issues/search?q=Publ&titlePrefix=true",
+			"/api/wiki/search?q=Publ&titlePrefix=true",
+		]) {
+			expect((await anon(path)).status, path).toBe(200);
+		}
 		expect((await anon("/api/issues")).status).toBe(200);
 		expect((await anon(`/api/projects/${projectId}`)).status).toBe(200);
 		expect((await anon(`/api/projects/${hiddenId}`)).status).toBe(404);

@@ -10,6 +10,7 @@ import { pages } from "./pages";
 import { planning } from "./planning";
 import { projects } from "./projects";
 import { quickCapture } from "./quickCapture";
+import { quickSwitcher } from "./quickSwitcher";
 import { settings } from "./settings";
 import { share } from "./share";
 import { shared } from "./shared";
@@ -38,6 +39,7 @@ export const en = {
 	...settings,
 	...projects,
 	...quickCapture,
+	...quickSwitcher,
 	...planning,
 	...feedback,
 } as const;
@@ -62,6 +64,7 @@ export const enAreas = {
 	settings,
 	projects,
 	quickCapture,
+	quickSwitcher,
 	planning,
 	feedback,
 } as const;

@@ -252,8 +252,13 @@ h4 {
 	color: var(--accent);
 }
 @media (max-width: 640px) {
-	.quick-capture-label {
+	.quick-capture-label,
+	.quick-switcher-label {
 		display: none;
+	}
+	.btn.quick-switcher-trigger {
+		min-width: 2.75rem;
+		padding-inline: 0.5rem;
 	}
 	.btn.quick-capture-trigger {
 		min-width: 2.75rem;
@@ -261,6 +266,22 @@ h4 {
 		font-size: 1.25rem;
 	}
 	.quick-capture-toast a {
+		min-height: 2.75rem;
+	}
+}
+/* Room for the brand beside the three controls on a narrow phone. */
+@media (max-width: 400px) {
+	.app-topbar {
+		gap: 0.5rem;
+		padding-inline: 0.5rem;
+	}
+	.app-topbar-start {
+		gap: 0.5rem;
+	}
+}
+@media (pointer: coarse) {
+	.btn.quick-switcher-trigger {
+		min-width: 2.75rem;
 		min-height: 2.75rem;
 	}
 }

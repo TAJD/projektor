@@ -167,6 +167,10 @@ export const wikiOperations = [
 			"See /projektor/agents/response-conventions/.",
 		input: z.object({
 			query: z.string(),
+			titlePrefix: z
+				.boolean()
+				.optional()
+				.meta({ description: "Titles only, last word as a prefix" }),
 			limit: z.number().int().min(1).max(50).default(10),
 			offset: z.number().int().min(0).default(0),
 			cursor: z

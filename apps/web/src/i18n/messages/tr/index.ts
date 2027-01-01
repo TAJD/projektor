@@ -11,6 +11,7 @@ import { pages } from "./pages";
 import { planning } from "./planning";
 import { projects } from "./projects";
 import { quickCapture } from "./quickCapture";
+import { quickSwitcher } from "./quickSwitcher";
 import { settings } from "./settings";
 import { share } from "./share";
 import { shared } from "./shared";
@@ -40,6 +41,7 @@ export const tr = {
 	...settings,
 	...projects,
 	...quickCapture,
+	...quickSwitcher,
 	...planning,
 	...feedback,
 } satisfies Partial<Record<MessageKey, string>>;
@@ -61,6 +63,7 @@ export const trAreas = {
 	settings,
 	projects,
 	quickCapture,
+	quickSwitcher,
 	planning,
 	feedback,
 } as const;
