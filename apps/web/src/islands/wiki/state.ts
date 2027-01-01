@@ -5,9 +5,8 @@ import { useAccessGate } from "../../utils/access-gate";
 import { apiFetch, undeleteWikiPage } from "../../utils/api-client";
 import type { SelectOption } from "../ui/Select";
 import { useConfirm } from "../ui/useConfirm";
-import { buildArticleProps } from "./Article";
 import { useWikiAttachments } from "./Attachments";
-import { buildCreateFormProps, useCreatePageForm, useWikiTemplates } from "./CreateForm";
+import { useCreatePageForm, useWikiTemplates } from "./CreateForm";
 import { useWikiVerify } from "./MetadataCard";
 import { useMovePage } from "./MoveForms";
 import { useWikiRestore } from "./Revisions";
@@ -250,69 +249,7 @@ export function useWikiPageState(
 		setActionError
 	);
 
-	return {
-		ask,
-		confirmDialog,
-		actionError,
-		setActionError,
-		gate,
-		slug,
-		setSlug,
-		projectId,
-		pageTree,
-		pageMap,
-		treeLoading,
-		fetchTree,
-		filters,
-		stale,
-		searchQuery,
-		setSearchQuery,
-		searchResults,
-		searchLoading,
-		pageData,
-		wikiPages,
-		renderedHtml,
-		toc,
-		setToc,
-		activeHeadingId,
-		attach,
-		editState,
-		createForm,
-		wikiTemplates,
-		move,
-		verify,
-		restoreState,
-		undoToast,
-		setUndoToast,
-	};
-}
-
-export function assembleWikiPageProps(
-	state: ReturnType<typeof useWikiPageState>,
-	workspaceSlug?: string
-) {
-	const {
-		setSlug,
-		projectId,
-		pageMap,
-		fetchTree,
-		pageData,
-		wikiPages,
-		renderedHtml,
-		toc,
-		setToc,
-		activeHeadingId,
-		attach,
-		editState,
-		createForm,
-		wikiTemplates,
-		move,
-		verify,
-		restoreState,
-		setUndoToast,
-	} = state;
-
-	const { navigateTo, showSlug, startCreate, submitCreate, deletePage } = createWikiActions({
+	const { showSlug, ...actions } = createWikiActions({
 		workspaceSlug,
 		projectId,
 		page: pageData.page,
@@ -328,81 +265,47 @@ export function assembleWikiPageProps(
 		rawSubmitCreate: createForm.submitCreate,
 		cancelMove: move.cancelMove,
 		showUndoToast: setUndoToast,
-		ask: state.ask,
-		setActionError: state.setActionError,
+		ask,
+		setActionError,
 	});
 
 	usePopstateNavigation(showSlug);
-
-	const { latestRevision, breadcrumbs, showToc, createParentTitle, moveOptions } =
-		deriveWikiPageState(pageData, pageMap, wikiPages, editState, createForm, toc);
 
 	function startEdit() {
 		move.cancelMove();
 		editState.startEdit();
 	}
 
-	const createProps = buildCreateFormProps({
-		createParentTitle,
-		createTitle: createForm.createTitle,
-		createSlug: createForm.createSlug,
-		createContent: createForm.createContent,
-		createError: createForm.createError,
-		createSaving: createForm.createSaving,
-		templates: wikiTemplates,
-		createTemplateSlug: createForm.createTemplateSlug,
-		onCreateTitleChange: createForm.onCreateTitleChange,
-		onCreateSlugChange: createForm.onCreateSlugChange,
-		setCreateContent: createForm.setCreateContent,
-		onCreateTemplateChange: createForm.onCreateTemplateChange,
-		submitCreate,
-		cancelCreate: createForm.cancelCreate,
-	});
-
-	const articleProps = buildArticleProps({
-		breadcrumbs,
-		navigateTo,
-		showToc,
+	return {
+		workspaceSlug,
+		confirmDialog,
+		actionError,
+		gate,
+		slug,
+		projectId,
+		pageTree,
+		treeLoading,
+		filters,
+		stale,
+		searchQuery,
+		setSearchQuery,
+		searchResults,
+		searchLoading,
+		pageData,
+		renderedHtml,
 		toc,
 		activeHeadingId,
-		setContentRef: pageData.setContentRef,
-		editing: editState.editing,
-		editTitle: editState.editTitle,
-		setEditTitle: editState.setEditTitle,
-		saving: editState.saving,
-		save: editState.save,
-		cancelEdit: editState.cancelEdit,
-		startEdit,
-		startCreate,
-		deletePage,
-		onVerify: verify.verifyPage,
-		verifying: verify.verifying,
-		verifyError: verify.verifyError,
-		latestRevision,
-		saveError: editState.saveError,
-		overwriteWithMine: editState.overwriteWithMine,
-		draftBanner: editState.draftBanner,
-		draftWarning: editState.draftWarning,
-		restoreDraft: editState.restoreDraft,
-		discardDraft: editState.discardDraft,
-		editContent: editState.editContent,
-		setEditContent: editState.setEditContent,
-		renderedHtml,
-		revisions: pageData.revisions,
-		showHistory: pageData.showHistory,
-		setShowHistory: pageData.setShowHistory,
-		onRestoreRevision: restoreState.restore,
-		restoringRevisionId: restoreState.restoringId,
 		attach,
-		workspaceSlug,
+		editState,
+		createForm,
+		wikiTemplates,
 		move,
-		moveOptions,
-	});
-
-	return {
-		navigateTo,
-		startCreate,
-		createProps,
-		articleProps: { ...articleProps, actionError: state.actionError },
+		verify,
+		restoreState,
+		undoToast,
+		setUndoToast,
+		...deriveWikiPageState(pageData, pageMap, wikiPages, editState, createForm, toc),
+		...actions,
+		startEdit,
 	};
 }

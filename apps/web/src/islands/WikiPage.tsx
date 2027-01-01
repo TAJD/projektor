@@ -1,7 +1,8 @@
 import { useCallback } from "preact/hooks";
 import AccessPending from "./AccessPending";
+import { WikiProvider } from "./wiki/context";
 import { WikiPageShell } from "./wiki/Shell";
-import { assembleWikiPageProps, useWikiPageState } from "./wiki/state";
+import { useWikiPageState } from "./wiki/state";
 import { UndoToastView } from "./wiki/UndoToast";
 
 interface Props {
@@ -16,60 +17,16 @@ export default function WikiPage({
 	slug: slugProp,
 }: Props) {
 	const state = useWikiPageState(workspaceSlug, projectIdProp, slugProp);
-	const {
-		gate,
-		slug,
-		projectId,
-		pageTree,
-		treeLoading,
-		filters,
-		stale,
-		searchQuery,
-		setSearchQuery,
-		searchResults,
-		searchLoading,
-		pageData,
-		createForm,
-		undoToast,
-		setUndoToast,
-		confirmDialog,
-	} = state;
-	const { navigateTo, startCreate, createProps, articleProps } = assembleWikiPageProps(
-		state,
-		workspaceSlug
-	);
+	const { gate, undoToast, setUndoToast, confirmDialog } = state;
 	const dismissUndoToast = useCallback(() => setUndoToast(null), [setUndoToast]);
 
 	if (gate.pending) return <AccessPending />;
 
 	return (
-		<>
-			<WikiPageShell
-				workspaceSlug={workspaceSlug}
-				projectId={projectId}
-				searchQuery={searchQuery}
-				onSearchQueryChange={setSearchQuery}
-				searchResults={searchResults}
-				searchLoading={searchLoading}
-				treeLoading={treeLoading}
-				pageTree={pageTree}
-				slug={slug}
-				onNavigate={navigateTo}
-				onCreate={() => startCreate(null)}
-				filters={filters}
-				stale={stale}
-				mainContentProps={{
-					creating: createForm.creating,
-					createProps,
-					slug,
-					loading: pageData.loading,
-					error: pageData.error,
-					page: pageData.page,
-					articleProps,
-				}}
-			/>
+		<WikiProvider value={state}>
+			<WikiPageShell />
 			{confirmDialog}
 			<UndoToastView toast={undoToast} onDismiss={dismissUndoToast} />
-		</>
+		</WikiProvider>
 	);
 }

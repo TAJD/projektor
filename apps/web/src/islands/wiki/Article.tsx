@@ -1,226 +1,121 @@
 import { useMemo, useState } from "preact/hooks";
-import { renderUiError, t, type UiError } from "../../i18n";
+import { renderUiError, t } from "../../i18n";
 import { formatDateTime } from "../../lib/date";
 import { formatUnixDate } from "../../utils/date-input";
 import { usePublicViewer } from "../../utils/public-viewer";
 import MarkdownEditor from "../LazyMarkdownEditor";
 import { Button } from "../ui/Button";
 import { FormError } from "../ui/FormError";
-import type { SelectOption } from "../ui/Select";
 import { ArticleHeader, DraftRestoreBanner, PageBreadcrumbs } from "./ArticleHeader";
-import { AttachmentsPanel, type useWikiAttachments } from "./Attachments";
+import { AttachmentsPanel } from "./Attachments";
+import { useWiki } from "./context";
 import { WikiMetadataCard } from "./MetadataCard";
-import { MovePageForm, MoveToProjectForm, type useMovePage } from "./MoveForms";
+import { MovePageForm, MoveToProjectForm } from "./MoveForms";
 import { RevisionsHistory } from "./Revisions";
 import { TocList } from "./TableOfContents";
-import type {
-	ActionError,
-	Attachment,
-	FlatEntry,
-	ServerDraft,
-	TocItem,
-	WikiPageData,
-	WikiRevision,
-} from "./types";
+import type { WikiPageData } from "./types";
 
-export interface PageArticleProps {
-	page: WikiPageData;
-	breadcrumbs: FlatEntry[];
-	onNavigate: (slug: string) => void;
-	showToc: boolean;
-	toc: TocItem[];
-	activeHeadingId: string;
-	// PROJ-803: a callback ref (not a plain RefObject) so remounting the content div
-	// (Cancel edit / Verify / Move) is observable as a mount-token bump, not just a
-	// silent `.current` update — see useWikiPageData's contentMountToken.
-	setContentRef: (node: HTMLDivElement | null) => void;
-	editing: boolean;
-	editTitle: string;
-	onEditTitleChange: (value: string) => void;
-	saving: boolean;
-	onSave: () => void;
-	onCancelEdit: () => void;
-	onStartEdit: () => void;
-	onStartCreateChild: (pageId: string) => void;
-	onDelete: () => void;
-	// PROJ-489 (R7): the metadata header card's Verify button.
-	onVerify: () => void;
-	verifying: boolean;
-	verifyError: UiError | null;
-	moving: boolean;
-	moveOptions: SelectOption[];
-	moveTargetId: string;
-	moveSaving: boolean;
-	moveError: UiError | null;
-	onStartMove: () => void;
-	onMoveTargetChange: (value: string) => void;
-	onSubmitMove: () => void;
-	onCancelMove: () => void;
-	latestRevision: WikiRevision | null;
-	saveError: UiError | null;
-	// PROJ-797: set only after a 409 — rebases the user's text onto the current revision.
-	onOverwriteWithMine: (() => void) | null;
-	draftBanner: ServerDraft | null;
-	draftWarning: string | null;
-	onRestoreDraft: () => void;
-	onDiscardDraft: () => void;
-	editContent: string;
-	onEditContentChange: (value: string) => void;
-	// PROJ-860: pre-rendered (marked + wikilinks + DOMPurify), memoised on [content,
-	// wikiPages] one level up — PageArticle never calls renderMdWithWikilinks itself.
-	renderedHtml: string;
-	revisions: WikiRevision[];
-	showHistory: boolean;
-	onToggleHistory: () => void;
-	onRestoreRevision: (revision: WikiRevision) => void;
-	restoringRevisionId: string | null;
-	actionError?: ActionError | null;
-	attachments: Attachment[];
-	workspaceSlug?: string;
-	uploadFormOpen: boolean;
-	uploadFile: File | null;
-	uploading: boolean;
-	uploadError: UiError | null;
-	onToggleUploadForm: (open: boolean) => void;
-	onFileChange: (file: File | null) => void;
-	onUpload: () => void;
-	onCancelUpload: () => void;
-	onDeleteAttachment: (attachmentId: string) => void;
-	onUploadInlineImage: (file: File) => Promise<string | null>;
-}
-
-function PageArticleMeta(
-	props: Pick<
-		PageArticleProps,
-		| "page"
-		| "breadcrumbs"
-		| "onNavigate"
-		| "showToc"
-		| "toc"
-		| "activeHeadingId"
-		| "editing"
-		| "editTitle"
-		| "onEditTitleChange"
-		| "saving"
-		| "onSave"
-		| "onCancelEdit"
-		| "onStartEdit"
-		| "onStartCreateChild"
-		| "onDelete"
-		| "actionError"
-		| "onVerify"
-		| "verifying"
-		| "verifyError"
-		| "moving"
-		| "moveOptions"
-		| "moveTargetId"
-		| "moveSaving"
-		| "moveError"
-		| "onStartMove"
-		| "onMoveTargetChange"
-		| "onSubmitMove"
-		| "onCancelMove"
-		| "latestRevision"
-		| "saveError"
-		| "onOverwriteWithMine"
-		| "draftBanner"
-		| "draftWarning"
-		| "onRestoreDraft"
-		| "onDiscardDraft"
-		| "workspaceSlug"
-	>
-) {
-	const isPublicViewer = usePublicViewer(props.workspaceSlug);
+function PageArticleMeta({ page }: { page: WikiPageData }) {
+	const wiki = useWiki();
+	const {
+		workspaceSlug,
+		editState,
+		move,
+		verify,
+		toc,
+		activeHeadingId,
+		actionError,
+		latestRevision,
+	} = wiki;
+	const isPublicViewer = usePublicViewer(workspaceSlug);
 	const [movingProject, setMovingProject] = useState(false);
 	return (
 		<>
-			<PageBreadcrumbs breadcrumbs={props.breadcrumbs} onNavigate={props.onNavigate} />
+			<PageBreadcrumbs breadcrumbs={wiki.breadcrumbs} onNavigate={wiki.navigateTo} />
 
-			{props.showToc && (
+			{wiki.showToc && (
 				<details class="mb-4 max-[900px]:block min-[901px]:hidden">
 					<summary class="cursor-pointer text-ui text-text-muted select-none py-1">
-						{t("wiki.contentsCount", { count: props.toc.length })}
+						{t("wiki.contentsCount", { count: toc.length })}
 					</summary>
 					<div class="pt-2">
-						<TocList toc={props.toc} activeHeadingId={props.activeHeadingId} />
+						<TocList toc={toc} activeHeadingId={activeHeadingId} />
 					</div>
 				</details>
 			)}
 
 			<ArticleHeader
-				editing={props.editing}
-				pageId={props.page.id}
-				slug={props.page.slug}
-				workspaceSlug={props.workspaceSlug}
-				title={props.page.title}
-				editTitle={props.editTitle}
-				onEditTitleChange={props.onEditTitleChange}
-				saving={props.saving}
-				onSave={props.onSave}
-				onCancelEdit={props.onCancelEdit}
-				onStartEdit={props.onStartEdit}
-				onStartCreateChild={props.onStartCreateChild}
-				onStartMove={props.onStartMove}
+				editing={editState.editing}
+				pageId={page.id}
+				slug={page.slug}
+				workspaceSlug={workspaceSlug}
+				title={page.title}
+				editTitle={editState.editTitle}
+				onEditTitleChange={editState.setEditTitle}
+				saving={editState.saving}
+				onSave={editState.save}
+				onCancelEdit={editState.cancelEdit}
+				onStartEdit={wiki.startEdit}
+				onStartCreateChild={wiki.startCreate}
+				onStartMove={move.startMove}
 				onStartMoveProject={() => setMovingProject(true)}
-				onDelete={props.onDelete}
+				onDelete={wiki.deletePage}
 				isPublicViewer={isPublicViewer}
 			/>
-			{props.actionError?.at === "delete" && (
-				<FormError>{renderUiError(props.actionError.message)}</FormError>
-			)}
+			{actionError?.at === "delete" && <FormError>{renderUiError(actionError.message)}</FormError>}
 
-			{!props.editing && (
+			{!editState.editing && (
 				<WikiMetadataCard
-					page={props.page}
-					onVerify={props.onVerify}
-					verifying={props.verifying}
-					verifyError={props.verifyError}
+					page={page}
+					onVerify={verify.verifyPage}
+					verifying={verify.verifying}
+					verifyError={verify.verifyError}
 					isPublicViewer={isPublicViewer}
 				/>
 			)}
 
-			{props.moving && (
+			{move.moving && (
 				<MovePageForm
-					options={props.moveOptions}
-					value={props.moveTargetId}
-					saving={props.moveSaving}
-					error={props.moveError}
-					onChange={props.onMoveTargetChange}
-					onSubmit={props.onSubmitMove}
-					onCancel={props.onCancelMove}
+					options={wiki.moveOptions}
+					value={move.moveTargetId}
+					saving={move.moveSaving}
+					error={move.moveError}
+					onChange={move.setMoveTargetId}
+					onSubmit={move.submitMove}
+					onCancel={move.cancelMove}
 				/>
 			)}
 
 			{movingProject && (
 				<MoveToProjectForm
-					page={props.page}
-					workspaceSlug={props.workspaceSlug}
+					page={page}
+					workspaceSlug={workspaceSlug}
 					onCancel={() => setMovingProject(false)}
 				/>
 			)}
 
-			{props.latestRevision && (
+			{latestRevision && (
 				<p class="text-ui text-text-muted mt-1 mb-5">
 					{t("wiki.lastEditedBy")}{" "}
 					<strong class="text-text-base">
-						{props.latestRevision.author_name ?? t("common.unknown")}
+						{latestRevision.author_name ?? t("common.unknown")}
 					</strong>{" "}
 					·{" "}
 					<time
-						dateTime={new Date(props.latestRevision.created_at * 1000).toISOString()}
-						title={formatDateTime(props.latestRevision.created_at)}
+						dateTime={new Date(latestRevision.created_at * 1000).toISOString()}
+						title={formatDateTime(latestRevision.created_at)}
 					>
-						{formatUnixDate(props.latestRevision.created_at)}
+						{formatUnixDate(latestRevision.created_at)}
 					</time>
 				</p>
 			)}
 
-			{props.saveError && (
+			{editState.saveError && (
 				<FormError as="div" class="mb-3">
-					<p class="m-0">{renderUiError(props.saveError)}</p>
-					{props.onOverwriteWithMine && (
+					<p class="m-0">{renderUiError(editState.saveError)}</p>
+					{editState.overwriteWithMine && (
 						<div class="mt-2 flex gap-2 flex-wrap items-center">
-							<Button variant="primary" onClick={props.onOverwriteWithMine}>
+							<Button variant="primary" onClick={editState.overwriteWithMine}>
 								{t("wiki.overwriteWithMine")}
 							</Button>
 							<span class="text-text-muted text-ui">{t("wiki.orCopyBeforeReload")}</span>
@@ -229,29 +124,41 @@ function PageArticleMeta(
 				</FormError>
 			)}
 
-			{props.editing && props.draftWarning && (
+			{editState.editing && editState.draftWarning && (
 				<p
 					role="status"
 					class="bg-warning-bg border border-warning-border rounded-sm px-3 py-2 text-ui mb-3"
 				>
-					{props.draftWarning}
+					{editState.draftWarning}
 				</p>
 			)}
 
-			{props.editing && props.draftBanner && (
+			{editState.editing && editState.draftBanner && (
 				<DraftRestoreBanner
-					updatedAt={props.draftBanner.updatedAt}
-					pageChangedSince={props.draftBanner.pageChangedSince}
-					onRestore={props.onRestoreDraft}
-					onDiscard={props.onDiscardDraft}
+					updatedAt={editState.draftBanner.updatedAt}
+					pageChangedSince={editState.draftBanner.pageChangedSince}
+					onRestore={editState.restoreDraft}
+					onDiscard={editState.discardDraft}
 				/>
 			)}
 		</>
 	);
 }
 
-export function PageArticle(props: PageArticleProps) {
-	const { page } = props;
+export function PageArticle({ page }: { page: WikiPageData }) {
+	const wiki = useWiki();
+	const {
+		workspaceSlug,
+		pageData,
+		editState,
+		attach,
+		restoreState,
+		renderedHtml,
+		toc,
+		activeHeadingId,
+		latestRevision,
+	} = wiki;
+	const { setContentRef } = pageData;
 	// PROJ-860: memoise the rendered-content vnode itself, keyed on the already-memoised
 	// HTML (and the stable contentRef object) — not `preact/compat`'s `memo()`, which
 	// would switch this whole island to React event semantics (see LazyMarkdownEditor).
@@ -262,27 +169,27 @@ export function PageArticle(props: PageArticleProps) {
 	const articleContent = useMemo(
 		() => (
 			<div
-				ref={props.setContentRef}
+				ref={setContentRef}
 				class="prose prose-sm max-w-none"
-				dangerouslySetInnerHTML={{ __html: props.renderedHtml }}
+				dangerouslySetInnerHTML={{ __html: renderedHtml }}
 			/>
 		),
-		[props.renderedHtml, props.setContentRef]
+		[renderedHtml, setContentRef]
 	);
 	return (
 		<div class="flex gap-8 items-start">
 			<article class="flex-1 min-w-0">
-				<PageArticleMeta {...props} />
+				<PageArticleMeta page={page} />
 
-				{props.editing ? (
+				{editState.editing ? (
 					// The key keeps Preact from reusing this div for the rendered article, which
 					// would drop the editor without unmounting it (PROJ-1280).
 					<div key="editor" class="mb-3">
 						<MarkdownEditor
-							value={props.editContent}
-							onChange={props.onEditContentChange}
+							value={editState.editContent}
+							onChange={editState.setEditContent}
 							minHeight="320px"
-							onImageFile={props.onUploadInlineImage}
+							onImageFile={attach.uploadInlineImage}
 						/>
 					</div>
 				) : (
@@ -290,42 +197,42 @@ export function PageArticle(props: PageArticleProps) {
 				)}
 
 				<RevisionsHistory
-					revisions={props.revisions}
-					showHistory={props.showHistory}
-					onToggle={props.onToggleHistory}
-					workspaceSlug={props.workspaceSlug}
+					revisions={pageData.revisions}
+					showHistory={pageData.showHistory}
+					onToggle={() => pageData.setShowHistory((h) => !h)}
+					workspaceSlug={workspaceSlug}
 					pageSlug={page.slug}
-					onRestore={props.onRestoreRevision}
-					restoringId={props.restoringRevisionId}
-					error={props.actionError}
-					editing={props.editing}
+					onRestore={restoreState.restore}
+					restoringId={restoreState.restoringId}
+					error={wiki.actionError}
+					editing={editState.editing}
 				/>
 
 				<AttachmentsPanel
-					attachments={props.attachments}
-					workspaceSlug={props.workspaceSlug}
-					content={props.editing ? props.editContent : page.content}
-					uploadFormOpen={props.uploadFormOpen}
-					uploadFile={props.uploadFile}
-					uploading={props.uploading}
-					uploadError={props.uploadError}
-					onToggleUploadForm={props.onToggleUploadForm}
-					onFileChange={props.onFileChange}
-					onUpload={props.onUpload}
-					onCancelUpload={props.onCancelUpload}
-					onDeleteAttachment={props.onDeleteAttachment}
+					attachments={attach.attachments}
+					workspaceSlug={workspaceSlug}
+					content={editState.editing ? editState.editContent : page.content}
+					uploadFormOpen={attach.uploadFormOpen}
+					uploadFile={attach.uploadFile}
+					uploading={attach.uploading}
+					uploadError={attach.uploadError}
+					onToggleUploadForm={attach.setUploadFormOpen}
+					onFileChange={attach.setUploadFile}
+					onUpload={attach.uploadAttachment}
+					onCancelUpload={attach.cancelUpload}
+					onDeleteAttachment={attach.deleteAttachment}
 				/>
 
 				{/* The header already says who edited it and when; only fall back to this
 				    footer when there's no revision to name. */}
-				{!props.latestRevision && (
+				{!latestRevision && (
 					<footer class="mt-8 pt-4 border-t border-border text-xs text-text-muted">
 						{t("wiki.lastUpdated", { date: formatUnixDate(page.updated_at) })}
 					</footer>
 				)}
 			</article>
 
-			{props.showToc && (
+			{wiki.showToc && (
 				<nav
 					class={[
 						"w-[190px] shrink-0 sticky top-6 self-start max-h-[calc(100vh-3rem)]",
@@ -334,108 +241,9 @@ export function PageArticle(props: PageArticleProps) {
 					aria-label={t("wiki.tableOfContents")}
 				>
 					<h3 class="subsection-title m-0 mb-2">{t("wiki.contents")}</h3>
-					<TocList toc={props.toc} activeHeadingId={props.activeHeadingId} />
+					<TocList toc={toc} activeHeadingId={activeHeadingId} />
 				</nav>
 			)}
 		</div>
 	);
-}
-
-export function buildArticleProps(
-	article: Readonly<{
-		breadcrumbs: FlatEntry[];
-		navigateTo: (slug: string) => void;
-		showToc: boolean;
-		toc: TocItem[];
-		activeHeadingId: string;
-		setContentRef: (node: HTMLDivElement | null) => void;
-		editing: boolean;
-		editTitle: string;
-		setEditTitle: (v: string) => void;
-		saving: boolean;
-		save: () => void;
-		cancelEdit: () => void;
-		startEdit: () => void;
-		startCreate: (parentId: string | null) => void;
-		deletePage: () => void;
-		onVerify: () => void;
-		verifying: boolean;
-		verifyError: UiError | null;
-		latestRevision: WikiRevision | null;
-		saveError: UiError | null;
-		overwriteWithMine: (() => void) | null;
-		draftBanner: ServerDraft | null;
-		draftWarning: string | null;
-		restoreDraft: () => void;
-		discardDraft: () => void;
-		editContent: string;
-		setEditContent: (v: string) => void;
-		renderedHtml: string;
-		revisions: WikiRevision[];
-		showHistory: boolean;
-		setShowHistory: (updater: (h: boolean) => boolean) => void;
-		onRestoreRevision: (revision: WikiRevision) => void;
-		restoringRevisionId: string | null;
-		attach: ReturnType<typeof useWikiAttachments>;
-		workspaceSlug: string | undefined;
-		move: ReturnType<typeof useMovePage>;
-		moveOptions: SelectOption[];
-	}>
-): Omit<PageArticleProps, "page"> {
-	return {
-		breadcrumbs: article.breadcrumbs,
-		onNavigate: article.navigateTo,
-		showToc: article.showToc,
-		toc: article.toc,
-		activeHeadingId: article.activeHeadingId,
-		setContentRef: article.setContentRef,
-		editing: article.editing,
-		editTitle: article.editTitle,
-		onEditTitleChange: article.setEditTitle,
-		saving: article.saving,
-		onSave: article.save,
-		onCancelEdit: article.cancelEdit,
-		onStartEdit: article.startEdit,
-		onStartCreateChild: article.startCreate,
-		onDelete: article.deletePage,
-		onVerify: article.onVerify,
-		verifying: article.verifying,
-		verifyError: article.verifyError,
-		latestRevision: article.latestRevision,
-		saveError: article.saveError,
-		onOverwriteWithMine: article.overwriteWithMine,
-		draftBanner: article.draftBanner,
-		draftWarning: article.draftWarning,
-		onRestoreDraft: article.restoreDraft,
-		onDiscardDraft: article.discardDraft,
-		editContent: article.editContent,
-		onEditContentChange: article.setEditContent,
-		renderedHtml: article.renderedHtml,
-		revisions: article.revisions,
-		showHistory: article.showHistory,
-		onToggleHistory: () => article.setShowHistory((h) => !h),
-		onRestoreRevision: article.onRestoreRevision,
-		restoringRevisionId: article.restoringRevisionId,
-		attachments: article.attach.attachments,
-		workspaceSlug: article.workspaceSlug,
-		uploadFormOpen: article.attach.uploadFormOpen,
-		uploadFile: article.attach.uploadFile,
-		uploading: article.attach.uploading,
-		uploadError: article.attach.uploadError,
-		onToggleUploadForm: article.attach.setUploadFormOpen,
-		onFileChange: article.attach.setUploadFile,
-		onUpload: article.attach.uploadAttachment,
-		onCancelUpload: article.attach.cancelUpload,
-		onDeleteAttachment: article.attach.deleteAttachment,
-		onUploadInlineImage: article.attach.uploadInlineImage,
-		moving: article.move.moving,
-		moveOptions: article.moveOptions,
-		moveTargetId: article.move.moveTargetId,
-		moveSaving: article.move.moveSaving,
-		moveError: article.move.moveError,
-		onStartMove: article.move.startMove,
-		onMoveTargetChange: article.move.setMoveTargetId,
-		onSubmitMove: article.move.submitMove,
-		onCancelMove: article.move.cancelMove,
-	};
 }

@@ -9,6 +9,7 @@ import { FormError } from "../ui/FormError";
 import { Input } from "../ui/Input";
 import type { SelectOption } from "../ui/Select";
 import Select from "../ui/Select";
+import { useWiki } from "./context";
 import type { TemplateOption } from "./types";
 import { wikiScopeParams } from "./useTreeSearchFilters";
 
@@ -32,55 +33,31 @@ export function useWikiTemplates(
 	return templates;
 }
 
-export function CreatePageForm({
-	parentTitle,
-	title,
-	slug,
-	content,
-	error,
-	saving,
-	templates,
-	templateSlug,
-	onTitleChange,
-	onSlugChange,
-	onContentChange,
-	onTemplateChange,
-	onSubmit,
-	onCancel,
-}: {
-	parentTitle: string | null;
-	title: string;
-	slug: string;
-	content: string;
-	error: UiError | null;
-	saving: boolean;
-	templates: TemplateOption[];
-	templateSlug: string;
-	onTitleChange: (value: string) => void;
-	onSlugChange: (value: string) => void;
-	onContentChange: (value: string) => void;
-	onTemplateChange: (value: string) => void;
-	onSubmit: () => void;
-	onCancel: () => void;
-}) {
+export function CreatePageForm() {
+	const { createForm, createParentTitle, wikiTemplates: templates, submitCreate } = useWiki();
 	const templateOptions: SelectOption[] = [
 		{ value: "", label: t("wiki.noTemplate") },
 		...templates.map((template) => ({ value: template.slug, label: template.title })),
 	];
-	const selectedTemplate = templates.find((template) => template.slug === templateSlug) ?? null;
+	const selectedTemplate =
+		templates.find((template) => template.slug === createForm.createTemplateSlug) ?? null;
 
 	return (
 		<div>
 			<h2 class="section-title mb-6">
-				{parentTitle ? t("wiki.newChildPage", { parent: parentTitle }) : t("wiki.newPage")}
+				{createParentTitle
+					? t("wiki.newChildPage", { parent: createParentTitle })
+					: t("wiki.newPage")}
 			</h2>
-			{error && <FormError class="mb-3">{renderUiError(error)}</FormError>}
+			{createForm.createError && (
+				<FormError class="mb-3">{renderUiError(createForm.createError)}</FormError>
+			)}
 			<Field label={t("wiki.field.title")} htmlFor="create-title" required class="mb-4">
 				<Input
 					id="create-title"
 					type="text"
-					value={title}
-					onInput={(e) => onTitleChange((e.target as HTMLInputElement).value)}
+					value={createForm.createTitle}
+					onInput={(e) => createForm.onCreateTitleChange((e.target as HTMLInputElement).value)}
 					placeholder={t("wiki.pageTitle")}
 					class="w-full text-base"
 				/>
@@ -89,8 +66,8 @@ export function CreatePageForm({
 				<Input
 					id="create-slug"
 					type="text"
-					value={slug}
-					onInput={(e) => onSlugChange((e.target as HTMLInputElement).value)}
+					value={createForm.createSlug}
+					onInput={(e) => createForm.onCreateSlugChange((e.target as HTMLInputElement).value)}
 					placeholder={t("wiki.slugPlaceholder")}
 					class="w-full font-mono"
 				/>
@@ -99,10 +76,10 @@ export function CreatePageForm({
 				<div class="mb-4">
 					<p class="m-0 mb-1 font-medium text-sm text-text-base">{t("wiki.template")}</p>
 					<Select
-						value={templateSlug}
+						value={createForm.createTemplateSlug}
 						options={templateOptions}
 						ariaLabel={t("wiki.seedFromTemplate")}
-						onChange={onTemplateChange}
+						onChange={createForm.onCreateTemplateChange}
 					/>
 				</div>
 			)}
@@ -113,37 +90,28 @@ export function CreatePageForm({
 					</p>
 				) : (
 					<Field label={t("wiki.field.content")}>
-						<MarkdownEditor value={content} onChange={onContentChange} minHeight="280px" />
+						<MarkdownEditor
+							value={createForm.createContent}
+							onChange={createForm.setCreateContent}
+							minHeight="280px"
+						/>
 					</Field>
 				)}
 			</div>
 			<div class="flex gap-2">
-				<Button variant="primary" onClick={onSubmit} disabled={saving}>
-					{saving ? t("wiki.creating") : t("wiki.createPage")}
+				<Button variant="primary" onClick={submitCreate} disabled={createForm.createSaving}>
+					{createForm.createSaving ? t("wiki.creating") : t("wiki.createPage")}
 				</Button>
-				<Button variant="outline" onClick={onCancel} disabled={saving}>
+				<Button
+					variant="outline"
+					onClick={createForm.cancelCreate}
+					disabled={createForm.createSaving}
+				>
 					{t("common.cancel")}
 				</Button>
 			</div>
 		</div>
 	);
-}
-
-export interface CreateFormProps {
-	parentTitle: string | null;
-	title: string;
-	slug: string;
-	content: string;
-	error: UiError | null;
-	saving: boolean;
-	templates: TemplateOption[];
-	templateSlug: string;
-	onTitleChange: (value: string) => void;
-	onSlugChange: (value: string) => void;
-	onContentChange: (value: string) => void;
-	onTemplateChange: (value: string) => void;
-	onSubmit: () => void;
-	onCancel: () => void;
 }
 
 export function useCreatePageForm(
@@ -256,41 +224,5 @@ export function useCreatePageForm(
 		onCreateSlugChange,
 		onCreateTemplateChange,
 		submitCreate,
-	};
-}
-
-export function buildCreateFormProps(
-	create: Readonly<{
-		createParentTitle: string | null;
-		createTitle: string;
-		createSlug: string;
-		createContent: string;
-		createError: UiError | null;
-		createSaving: boolean;
-		templates: TemplateOption[];
-		createTemplateSlug: string;
-		onCreateTitleChange: (v: string) => void;
-		onCreateSlugChange: (v: string) => void;
-		setCreateContent: (v: string) => void;
-		onCreateTemplateChange: (v: string) => void;
-		submitCreate: () => void;
-		cancelCreate: () => void;
-	}>
-): CreateFormProps {
-	return {
-		parentTitle: create.createParentTitle,
-		title: create.createTitle,
-		slug: create.createSlug,
-		content: create.createContent,
-		error: create.createError,
-		saving: create.createSaving,
-		templates: create.templates,
-		templateSlug: create.createTemplateSlug,
-		onTitleChange: create.onCreateTitleChange,
-		onSlugChange: create.onCreateSlugChange,
-		onContentChange: create.setCreateContent,
-		onTemplateChange: create.onCreateTemplateChange,
-		onSubmit: create.submitCreate,
-		onCancel: create.cancelCreate,
 	};
 }

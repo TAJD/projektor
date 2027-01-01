@@ -5,11 +5,10 @@ import { FormError } from "../ui/FormError";
 import { Bars3Icon } from "../ui/icons";
 import { Loading } from "../ui/Loading";
 import { PageHeader } from "../ui/PageHeader";
-import { PageArticle, type PageArticleProps } from "./Article";
-import { type CreateFormProps, CreatePageForm } from "./CreateForm";
+import { PageArticle } from "./Article";
+import { CreatePageForm } from "./CreateForm";
+import { useWiki } from "./context";
 import { WikiSidebar } from "./Sidebar";
-import type { SearchResult, TreeNode, WikiPageData } from "./types";
-import type { useWikiFilters, useWikiStalePages } from "./useTreeSearchFilters";
 
 /** Matches Base.astro's mobile `@media (max-width: 640px)` breakpoint. */
 const WIKI_MOBILE_QUERY = "(max-width: 640px)";
@@ -29,19 +28,11 @@ function useIsMobileViewport(): boolean {
 	return isMobile;
 }
 
-function WikiMainContent(
-	props: Readonly<{
-		creating: boolean;
-		createProps: CreateFormProps;
-		slug: string;
-		loading: boolean;
-		error: string | null;
-		page: WikiPageData | null;
-		articleProps: Omit<PageArticleProps, "page">;
-	}>
-) {
-	if (props.creating) return <CreatePageForm {...props.createProps} />;
-	if (!props.slug) {
+function WikiMainContent() {
+	const { createForm, slug, pageData } = useWiki();
+	const { loading, error, page } = pageData;
+	if (createForm.creating) return <CreatePageForm />;
+	if (!slug) {
 		return (
 			<>
 				<PageHeader title={t("pages.tabs.wiki")} />
@@ -49,21 +40,21 @@ function WikiMainContent(
 			</>
 		);
 	}
-	if (props.loading) return <Loading />;
-	if (props.error) {
+	if (loading) return <Loading />;
+	if (error) {
 		// PROJ-487: a slug that resolves to nothing (not even via a PROJ-483 redirect)
 		// gets a dedicated 404 message rather than the generic failure text.
-		if (props.error.includes("404")) {
+		if (error.includes("404")) {
 			return (
 				<p role="alert" class="text-sm text-text-muted">
-					{t("wiki.pageNotFound", { slug: props.slug })}
+					{t("wiki.pageNotFound", { slug })}
 				</p>
 			);
 		}
-		return <FormError>{t("wiki.loadFailed", { error: props.error })}</FormError>;
+		return <FormError>{t("wiki.loadFailed", { error })}</FormError>;
 	}
-	if (!props.page) return null;
-	return <PageArticle {...props.articleProps} page={props.page} />;
+	if (!page) return null;
+	return <PageArticle page={page} />;
 }
 
 const WIKI_PAGE_STYLES = `
@@ -271,32 +262,8 @@ function useWikiSidebarDrawer() {
 	return { open, setOpen, close, triggerRef, sidebarRef };
 }
 
-export function WikiPageShell(
-	props: Readonly<{
-		workspaceSlug: string | undefined;
-		projectId: string;
-		searchQuery: string;
-		onSearchQueryChange: (v: string) => void;
-		searchResults: SearchResult[];
-		searchLoading: boolean;
-		treeLoading: boolean;
-		pageTree: TreeNode[];
-		slug: string;
-		onNavigate: (slug: string) => void;
-		onCreate: () => void;
-		filters: ReturnType<typeof useWikiFilters>;
-		stale: ReturnType<typeof useWikiStalePages>;
-		mainContentProps: {
-			creating: boolean;
-			createProps: CreateFormProps;
-			slug: string;
-			loading: boolean;
-			error: string | null;
-			page: WikiPageData | null;
-			articleProps: Omit<PageArticleProps, "page">;
-		};
-	}>
-) {
+export function WikiPageShell() {
+	const { navigateTo, startCreate } = useWiki();
 	const drawer = useWikiSidebarDrawer();
 	const isMobile = useIsMobileViewport();
 	// PROJ-664: picking a page or starting a create must close the drawer, or
@@ -304,14 +271,14 @@ export function WikiPageShell(
 	const navigateAndClose = useCallback(
 		(s: string) => {
 			drawer.close();
-			props.onNavigate(s);
+			navigateTo(s);
 		},
-		[drawer.close, props.onNavigate]
+		[drawer.close, navigateTo]
 	);
 	const createAndClose = useCallback(() => {
 		drawer.close();
-		props.onCreate();
-	}, [drawer.close, props.onCreate]);
+		startCreate(null);
+	}, [drawer.close, startCreate]);
 
 	return (
 		<div class="flex min-h-screen max-sm:flex-col">
@@ -335,38 +302,15 @@ export function WikiPageShell(
 				onClick={drawer.close}
 			/>
 			<WikiSidebar
-				workspaceSlug={props.workspaceSlug}
-				projectId={props.projectId}
-				searchQuery={props.searchQuery}
-				onSearchQueryChange={props.onSearchQueryChange}
-				searchResults={props.searchResults}
-				searchLoading={props.searchLoading}
-				treeLoading={props.treeLoading}
-				pageTree={props.pageTree}
-				slug={props.slug}
 				onNavigate={navigateAndClose}
 				onCreate={createAndClose}
-				filterType={props.filters.filterType}
-				onFilterTypeChange={props.filters.setFilterType}
-				typeOptions={props.filters.typeOptions}
-				filterStatus={props.filters.filterStatus}
-				onFilterStatusChange={props.filters.setFilterStatus}
-				filterTags={props.filters.filterTags}
-				onFilterTagsChange={props.filters.setFilterTags}
-				hasActiveFilters={props.filters.hasActiveFilters}
-				filteredResults={props.filters.filteredResults}
-				filteredLoading={props.filters.filteredLoading}
-				staleOpen={props.stale.staleOpen}
-				onToggleStale={props.stale.setStaleOpen}
-				stalePages={props.stale.stalePages}
-				staleLoading={props.stale.staleLoading}
 				drawerOpen={drawer.open}
 				isMobile={isMobile}
 				sidebarRef={drawer.sidebarRef}
 			/>
 
 			<div class="flex-1 p-8 max-sm:p-4 min-w-0">
-				<WikiMainContent {...props.mainContentProps} />
+				<WikiMainContent />
 			</div>
 		</div>
 	);

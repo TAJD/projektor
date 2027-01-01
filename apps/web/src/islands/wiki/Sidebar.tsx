@@ -10,9 +10,9 @@ import { Input } from "../ui/Input";
 import { ChevronRightIcon, PlusIcon } from "../ui/icons";
 import type { SelectOption } from "../ui/Select";
 import Select from "../ui/Select";
+import { useWiki } from "./context";
 import { WIKI_STATUS_FILTER_OPTIONS } from "./filter-options";
 import { FilteredPagesList, PageTreeList, SearchResultsList, StalePagesList } from "./SidebarLists";
-import type { SearchResult, StalePageItem, TreeNode, WikiListItem } from "./types";
 
 // Switching the wiki's project is a full navigation, not an in-place swap.
 function useProjects(workspaceSlug: string | undefined) {
@@ -57,23 +57,16 @@ function ScopeControl({
 
 // PROJ-488: type/status dropdowns + a comma-separated tags text filter, shared between
 // the sidebar's filtered browse view and (via useWikiSearch) text search.
-function WikiFilterBar({
-	filterType,
-	onFilterTypeChange,
-	typeOptions,
-	filterStatus,
-	onFilterStatusChange,
-	filterTags,
-	onFilterTagsChange,
-}: {
-	filterType: string;
-	onFilterTypeChange: (v: string) => void;
-	typeOptions: SelectOption[];
-	filterStatus: string;
-	onFilterStatusChange: (v: string) => void;
-	filterTags: string;
-	onFilterTagsChange: (v: string) => void;
-}) {
+function WikiFilterBar() {
+	const {
+		filterType,
+		setFilterType,
+		typeOptions,
+		filterStatus,
+		setFilterStatus,
+		filterTags,
+		setFilterTags,
+	} = useWiki().filters;
 	// Folded by default so the page tree — what you came for — sits near the top;
 	// opens itself whenever a filter is active so a narrowed list is never a mystery.
 	const activeCount = [filterType, filterStatus, filterTags.trim()].filter(Boolean).length;
@@ -95,18 +88,18 @@ function WikiFilterBar({
 					value={filterType}
 					options={typeOptions}
 					ariaLabel={t("wiki.filterByType")}
-					onChange={onFilterTypeChange}
+					onChange={setFilterType}
 				/>
 				<Select
 					value={filterStatus}
 					options={WIKI_STATUS_FILTER_OPTIONS}
 					ariaLabel={t("wiki.filterByStatus")}
-					onChange={onFilterStatusChange}
+					onChange={setFilterStatus}
 				/>
 				<Input
 					type="text"
 					value={filterTags}
-					onInput={(e) => onFilterTagsChange((e.target as HTMLInputElement).value)}
+					onInput={(e) => setFilterTags((e.target as HTMLInputElement).value)}
 					placeholder={t("wiki.filterByTagsPlaceholder")}
 					class="w-full"
 					aria-label={t("wiki.filterByTags")}
@@ -117,60 +110,14 @@ function WikiFilterBar({
 }
 
 export function WikiSidebar({
-	workspaceSlug,
-	projectId,
-	searchQuery,
-	onSearchQueryChange,
-	searchResults,
-	searchLoading,
-	treeLoading,
-	pageTree,
-	slug,
 	onNavigate,
 	onCreate,
-	filterType,
-	onFilterTypeChange,
-	typeOptions,
-	filterStatus,
-	onFilterStatusChange,
-	filterTags,
-	onFilterTagsChange,
-	hasActiveFilters,
-	filteredResults,
-	filteredLoading,
-	staleOpen,
-	onToggleStale,
-	stalePages,
-	staleLoading,
 	drawerOpen,
 	isMobile,
 	sidebarRef,
 }: {
-	workspaceSlug: string | undefined;
-	projectId: string;
-	searchQuery: string;
-	onSearchQueryChange: (value: string) => void;
-	searchResults: SearchResult[];
-	searchLoading: boolean;
-	treeLoading: boolean;
-	pageTree: TreeNode[];
-	slug: string;
 	onNavigate: (slug: string) => void;
 	onCreate: () => void;
-	filterType: string;
-	onFilterTypeChange: (v: string) => void;
-	typeOptions: SelectOption[];
-	filterStatus: string;
-	onFilterStatusChange: (v: string) => void;
-	filterTags: string;
-	onFilterTagsChange: (v: string) => void;
-	hasActiveFilters: boolean;
-	filteredResults: WikiListItem[];
-	filteredLoading: boolean;
-	staleOpen: boolean;
-	onToggleStale: (open: boolean) => void;
-	stalePages: StalePageItem[];
-	staleLoading: boolean;
 	// PROJ-664: below 640px this aside becomes an off-canvas drawer (see
 	// WikiPageShell) instead of stacking full-width in flow above the article.
 	drawerOpen: boolean;
@@ -180,6 +127,8 @@ export function WikiSidebar({
 	isMobile: boolean;
 	sidebarRef: RefObject<HTMLElement>;
 }) {
+	const { workspaceSlug, projectId, slug, pageTree, treeLoading, filters, stale } = useWiki();
+	const { searchQuery, setSearchQuery, searchResults, searchLoading } = useWiki();
 	const asideClass = [
 		"w-[240px] shrink-0 bg-surface border-r border-border p-4 overflow-y-auto",
 		"wiki-sidebar",
@@ -203,33 +152,25 @@ export function WikiSidebar({
 			<Input
 				type="search"
 				value={searchQuery}
-				onInput={(e) => onSearchQueryChange((e.target as HTMLInputElement).value)}
+				onInput={(e) => setSearchQuery((e.target as HTMLInputElement).value)}
 				placeholder={t("wiki.searchPlaceholder")}
 				class="w-full mb-3"
 				aria-label={t("wiki.searchLabel")}
 			/>
-			<WikiFilterBar
-				filterType={filterType}
-				onFilterTypeChange={onFilterTypeChange}
-				typeOptions={typeOptions}
-				filterStatus={filterStatus}
-				onFilterStatusChange={onFilterStatusChange}
-				filterTags={filterTags}
-				onFilterTagsChange={onFilterTagsChange}
-			/>
+			<WikiFilterBar />
 			{searchQuery.trim() ? (
 				<SearchResultsList
 					loading={searchLoading}
 					results={searchResults}
 					onSelect={(s) => {
-						onSearchQueryChange("");
+						setSearchQuery("");
 						onNavigate(s);
 					}}
 				/>
-			) : hasActiveFilters ? (
+			) : filters.hasActiveFilters ? (
 				<FilteredPagesList
-					loading={filteredLoading}
-					results={filteredResults}
+					loading={filters.filteredLoading}
+					results={filters.filteredResults}
 					onSelect={onNavigate}
 				/>
 			) : (
@@ -237,15 +178,19 @@ export function WikiSidebar({
 			)}
 			<details
 				class="mt-3 pt-3 border-t border-border"
-				open={staleOpen}
+				open={stale.staleOpen}
 				// biome-ignore lint/suspicious/noExplicitAny: Preact's JSX types don't declare onToggle on <details>
-				onToggle={((e: any) => onToggleStale(e.currentTarget.open)) as any}
+				onToggle={((e: any) => stale.setStaleOpen(e.currentTarget.open)) as any}
 			>
 				<summary class="cursor-pointer text-ui text-text-muted select-none py-1">
 					{t("wiki.needsVerification")}
 				</summary>
 				<div class="pt-2">
-					<StalePagesList loading={staleLoading} results={stalePages} onSelect={onNavigate} />
+					<StalePagesList
+						loading={stale.staleLoading}
+						results={stale.stalePages}
+						onSelect={onNavigate}
+					/>
 				</div>
 			</details>
 		</aside>
