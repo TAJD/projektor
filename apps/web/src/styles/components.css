@@ -555,6 +555,66 @@ td .select--compact .select-button {
 	border-radius: var(--radius-sm);
 }
 
+/* ── Callouts (drawn by utils/markdown.ts) ── */
+.prose .callout {
+	margin: 1em 0;
+	padding: 0.5rem 1rem;
+	background: var(--surface);
+	border: 1px solid var(--border);
+	border-left: 4px solid var(--callout);
+	border-radius: var(--radius-md);
+}
+.prose .callout-title + * {
+	margin-top: 0;
+}
+.prose .callout > :last-child {
+	margin-bottom: 0;
+}
+.prose .callout-title {
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+	margin: 0 0 0.5rem;
+	font-weight: 600;
+	color: var(--callout);
+}
+/* A mask, as sanitizing drops inline SVG. */
+.prose .callout-title::before {
+	content: "";
+	flex: none;
+	width: 1rem;
+	height: 1rem;
+	background: currentColor;
+	mask: var(--callout-icon) center / contain no-repeat;
+	print-color-adjust: exact;
+}
+@media (forced-colors: active) {
+	.prose .callout-title::before {
+		forced-color-adjust: none;
+		background: CanvasText;
+	}
+}
+.prose .callout-note {
+	--callout: var(--priority-medium-text);
+	--callout-icon: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="black" stroke-width="1.5"><circle cx="8" cy="8" r="6.5"/><path d="M8 7v4M8 4.5v1"/></svg>');
+}
+.prose .callout-tip {
+	--callout: var(--success-text);
+	--callout-icon: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="black" stroke-width="1.5"><path d="M6 12v-1.5C4.8 9.7 4 8.5 4 6.5a4 4 0 0 1 8 0c0 2-.8 3.2-2 4V12zM6.5 14.5h3"/></svg>');
+}
+.prose .callout-important {
+	--callout: var(--epic-text);
+	--callout-icon: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="black" stroke-width="1.5"><path d="M2 2.5h12v9H8L4.5 14v-2.5H2zM8 4.5V8M8 9v1"/></svg>');
+}
+.prose .callout-warning {
+	--callout: var(--priority-high-text);
+	--callout-icon: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="black" stroke-width="1.5"><path d="M8 2 1.5 13.5h13zM8 6.5V10M8 11v1"/></svg>');
+}
+.prose .callout-caution {
+	--callout: var(--danger-text);
+	--callout-icon: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="black" stroke-width="1.5"><path d="M5 1.5h6L14.5 5v6L11 14.5H5L1.5 11V5zM8 4.5v4.5M8 10.5v1"/></svg>');
+}
+
 /* PROJ-1036: link preview cards. markdown.ts wraps a bare-URL paragraph in
    .link-card[data-link-card]; link-cards.ts swaps its plain link for this card. */
 .prose .link-card[data-link-card-state="card"] {

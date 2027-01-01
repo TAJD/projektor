@@ -104,6 +104,7 @@ export default defineConfig({
 						{ label: "Deploying & operating", slug: "guides/deploying" },
 						{ label: "Adding and removing people", slug: "guides/adding-and-removing-people" },
 						{ label: "Sprints and sprint fields", slug: "guides/sprints" },
+						{ label: "Writing in Markdown", slug: "guides/markdown" },
 						{ label: "Live demo", slug: "guides/live-demo" },
 						{ label: "FAQ", slug: "faq" },
 						{ label: "Roadmap", slug: "roadmap" },
