@@ -105,6 +105,7 @@ import m0101 from "../../../../packages/db/migrations/0101_sprint_custom_fields.
 import m0102 from "../../../../packages/db/migrations/0102_users_email_lower.sql?raw";
 import m0103 from "../../../../packages/db/migrations/0103_deployment_admins.sql?raw";
 import m0104 from "../../../../packages/db/migrations/0104_deployment_activity.sql?raw";
+import m0105 from "../../../../packages/db/migrations/0105_wiki_blocks.sql?raw";
 
 export const MIGRATIONS = [
 	m0000,
@@ -212,4 +213,5 @@ export const MIGRATIONS = [
 	m0102,
 	m0103,
 	m0104,
+	m0105,
 ];

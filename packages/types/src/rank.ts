@@ -31,6 +31,9 @@ function oldBucket(lo: number, hi: number): number {
 	return lo === 0 && hi === RANK_BUCKETS - 1 ? hi : lo;
 }
 
+/** Plain fractional keys, for ordering things that need no bucket or jitter. */
+export { generateNKeysBetween as plainKeysBetween };
+
 const DIGITS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 const JITTER_DIGITS = 3;
 

@@ -597,6 +597,7 @@ const WORKSPACE_CLEANUP_SQL: readonly string[] = [
 	"DELETE FROM share_tokens WHERE workspace_id = ?1",
 	"DELETE FROM wiki_share_tokens WHERE workspace_id = ?1",
 	`DELETE FROM wiki_revisions WHERE page_id IN (${WS_PAGES})`,
+	`DELETE FROM wiki_blocks WHERE page_id IN (${WS_PAGES})`,
 	"DELETE FROM wiki_drafts WHERE workspace_id = ?1",
 	"DELETE FROM wiki_watchers WHERE workspace_id = ?1",
 	"DELETE FROM wiki_notifications WHERE workspace_id = ?1",

@@ -5,7 +5,7 @@ import { ValidationError } from "./errors";
 // PROJ-488 (R6): matches a leading `---\n<yaml>\n---\n` block, the standard frontmatter
 // convention. CRLF-tolerant since pages can be edited from any client. A page with no
 // leading `---` line has no frontmatter at all (not an error — frontmatter is optional).
-const FRONTMATTER_RE = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/;
+export const FRONTMATTER_RE = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/;
 
 export type WikiFrontmatterMeta = {
 	type: string | null;

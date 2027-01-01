@@ -36,6 +36,7 @@ import {
 } from "./errors";
 import { inChunks, sanitizeFtsQuery } from "./sql";
 import type { ServiceCtx } from "./types";
+import { buildWikiBlockStatements } from "./wiki-block-rows";
 import { deleteWikiDraftsForPages } from "./wiki-drafts";
 import { computeFreshness } from "./wiki-freshness";
 import {
@@ -1114,12 +1115,16 @@ export async function createWikiPage(ctx: ServiceCtx, input: unknown) {
 	// are still unresolved (created before this page existed) become resolved to it now,
 	// without those pages needing to be re-saved.
 	const incomingLinkStatement = buildResolveIncomingLinksStatement(ctx, { id, title, slug });
+	const blockStatements = await buildWikiBlockStatements(ctx, id, content, now, {
+		isNewPage: true,
+	});
 
 	await writeCreateWikiPageBatch(
 		ctx,
 		[
 			...(parentId ? [parentInProjectGuard(ctx, parentId, projectId)] : []),
 			insertStatement,
+			...blockStatements,
 			...buildFtsInsertStatements(ctx, id, title, content, meta.tags),
 			...linkStatements,
 			incomingLinkStatement,
@@ -1951,6 +1956,9 @@ export async function updateWikiPage(ctx: ServiceCtx, idOrSlug: string, input: u
 	statements.push(
 		...(await buildUpdateWikiPageReindexStatements(ctx, orm, page, { title, content, meta }))
 	);
+	if (content !== undefined) {
+		statements.push(...(await buildWikiBlockStatements(ctx, page.id, content, now)));
+	}
 
 	// PROJ-814: a title and/or slug change can make this page newly match (or stop
 	// matching) other pages' raw link text — re-resolve both directions in the same
@@ -2482,9 +2490,12 @@ async function patchWikiPageOnce(
 	const ftsStatements = buildFtsReindexStatements(ctx, page.id, page.title, newContent, meta.tags);
 	const linkStatements = await buildWikiLinksReindexStatements(ctx, orm, page.id, newContent);
 
+	const blockStatements = await buildWikiBlockStatements(ctx, page.id, newContent, now);
+
 	await batchGuarded(ctx, page, [
 		revisionStatement,
 		updateStatement,
+		...blockStatements,
 		...ftsStatements,
 		...linkStatements,
 		buildWikiActivityStatement(ctx, orm, {
@@ -3313,6 +3324,10 @@ export async function purgeExpiredWikiPages(
 	await deleteWikiFtsEntries(ctx, ids); // PROJ-816: before the pages go
 	await inChunks(ids, async (chunk) => {
 		await orm.delete(schema.wikiRevisions).where(inArray(schema.wikiRevisions.pageId, chunk));
+		return [];
+	});
+	await inChunks(ids, async (chunk) => {
+		await orm.delete(schema.wikiBlocks).where(inArray(schema.wikiBlocks.pageId, chunk));
 		return [];
 	});
 	await inChunks(ids, async (chunk) => {

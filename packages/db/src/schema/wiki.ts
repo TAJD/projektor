@@ -114,6 +114,31 @@ export const wikiRevisions = sqliteTable(
 	})
 );
 
+// PROJ-1300: a page as blocks, beside wiki_pages.content, which stays the page
+// (services/wiki-block-rows.ts).
+export const wikiBlocks = sqliteTable(
+	"wiki_blocks",
+	{
+		id: text("id").primaryKey(),
+		workspaceId: text("workspace_id")
+			.notNull()
+			.references(() => workspaces.id, { onDelete: "cascade" }),
+		pageId: text("page_id")
+			.notNull()
+			.references(() => wikiPages.id, { onDelete: "cascade" }),
+		// A fractional-indexing key: plain string order is block order.
+		ord: text("ord").notNull(),
+		type: text("type").notNull(),
+		markdown: text("markdown").notNull(),
+		gap: text("gap").notNull(),
+		updatedBy: text("updated_by").notNull(),
+		updatedAt: integer("updated_at").notNull(),
+	},
+	(t) => ({
+		pageOrdIdx: index("wiki_blocks_page_ord_idx").on(t.pageId, t.ord),
+	})
+);
+
 // PROJ-483: old slug -> page id, written whenever a page's slug changes (services/wiki.ts
 // updateWikiPage). Redirects always point at the page's current id, never at another
 // slug, so a page renamed repeatedly never forms a redirect -> redirect chain.
