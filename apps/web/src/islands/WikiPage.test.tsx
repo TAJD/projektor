@@ -192,6 +192,23 @@ describe("WikiPage", () => {
 		expect(await screen.findByText("My Page")).toBeTruthy();
 	});
 
+	it("shows a bare URL in the page as a link card", async () => {
+		mockFetchWiki({ ...PAGE, content: "https://example.com/post" });
+		const serve = globalThis.fetch;
+		vi.stubGlobal(
+			"fetch",
+			vi.fn((url: string, init?: RequestInit) =>
+				String(url).includes("/api/link-preview")
+					? Promise.resolve(Response.json({ kind: "external", title: "A Post" }))
+					: serve(url, init)
+			)
+		);
+		const { container } = render(<WikiPage slug="my-page" />);
+		await waitFor(() =>
+			expect(container.querySelector(".link-card__title")?.textContent).toBe("A Post")
+		);
+	});
+
 	it("shows Edit button once the page is loaded", async () => {
 		mockFetchWiki(PAGE);
 		render(<WikiPage slug="my-page" />);

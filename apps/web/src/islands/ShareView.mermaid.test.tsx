@@ -70,6 +70,29 @@ describe("ShareView — mermaid hydration", () => {
 		});
 	});
 
+	it("leaves a bare URL as a plain link, with no preview lookup", async () => {
+		const run = vi.fn().mockResolvedValue(undefined);
+		vi.doMock("mermaid", () => ({ default: { initialize: vi.fn(), run } }));
+		vi.resetModules();
+		const { default: MockedShareView } = await import("./ShareView");
+		const fetchMock = setupFetch({
+			...SHARED_ISSUE,
+			body: "https://example.com/post\n\n```mermaid\ngraph TD\n    A --> B\n```",
+		});
+		vi.stubGlobal("fetch", fetchMock);
+		const { container } = render(<MockedShareView />);
+
+		// The diagram being drawn shows the body's post-render work has run.
+		await waitFor(() => expect(run).toHaveBeenCalled());
+
+		expect(container.querySelector("[data-link-card] a")?.getAttribute("href")).toBe(
+			"https://example.com/post"
+		);
+		expect(fetchMock.mock.calls.map(([url]) => String(url))).not.toContainEqual(
+			expect.stringContaining("/api/link-preview")
+		);
+	});
+
 	it("does not hydrate (mermaid.run is never called) for a body without a fence", async () => {
 		const run = vi.fn().mockResolvedValue(undefined);
 		const initialize = vi.fn();

@@ -254,6 +254,24 @@ describe("renderMermaidDiagrams", () => {
 		expect(warn).toHaveBeenCalled();
 	});
 
+	it("still draws the diagram after one that fails", async () => {
+		vi.spyOn(console, "warn").mockImplementation(() => {});
+		const run = vi
+			.fn()
+			.mockRejectedValueOnce(new Error("Parse error"))
+			.mockImplementation(async ({ nodes }: { nodes: HTMLElement[] }) => {
+				nodes[0].innerHTML = "<svg></svg>";
+			});
+		const { render, container } = await withMermaid(run);
+		container.insertAdjacentHTML("beforeend", '<pre class="mermaid">graph TD\nC --> D</pre>');
+
+		await render(container);
+
+		const [broken, drawn] = container.querySelectorAll("pre.mermaid");
+		expect(broken.textContent).toBe("graph TD\nA --> B");
+		expect(drawn.querySelector("svg")).not.toBeNull();
+	});
+
 	it("shows the same note when the mermaid chunk fails to load", async () => {
 		vi.spyOn(console, "warn").mockImplementation(() => {});
 		vi.doMock("mermaid", () => {
@@ -327,5 +345,35 @@ describe("stripLeadingTitle", () => {
 	});
 	it("handles a title-only body", () => {
 		expect(stripLeadingTitle("# Launch plan", "Launch plan")).toBe("");
+	});
+});
+
+describe("renderMd — blocks it does not know (PROJ-1303)", () => {
+	const parse = (md: string) => {
+		const div = document.createElement("div");
+		div.innerHTML = renderMd(md);
+		return div;
+	};
+
+	it("shows an unknown fence as a plain code block", () => {
+		const div = parse("```kanban\ntodo: <b>water plants</b>\n```");
+		expect(div.querySelector("pre > code")?.textContent).toBe("todo: <b>water plants</b>\n");
+		expect(div.querySelector("pre")?.className).toBe("");
+		expect(div.querySelector("b")).toBeNull();
+	});
+
+	it.each([
+		'```mermaid\n<img src="x" onerror="alert(1)">\n```',
+		'```kanban\n<img src="x" onerror="alert(1)">\n```',
+	])("keeps markup inside %j as text", (md) => {
+		const div = parse(md);
+		expect(div.querySelector("img")).toBeNull();
+		expect(div.textContent).toContain('onerror="alert(1)"');
+	});
+
+	it("does not let a bare URL break out of the link card's attribute", () => {
+		const div = parse('<https://example.com/"onmouseover="alert(1)>');
+		expect(div.querySelector("[data-link-card]")).not.toBeNull();
+		expect(div.querySelector("[onmouseover]")).toBeNull();
 	});
 });
