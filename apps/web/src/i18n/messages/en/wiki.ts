@@ -50,6 +50,7 @@ export const wiki = {
 	"wiki.lastUpdated": "Last updated {date}",
 	"wiki.leftUnpublished":
 		"Others can't see your last changes to \"{title}\" yet. They're kept as a draft: open the page and choose Edit to finish.",
+	"wiki.linkedFrom": "Linked from",
 	"wiki.loadFailed": "Failed to load page: {error}",
 	"wiki.loadProjectsFailed": "Couldn't load projects: {error}",
 	"wiki.loadingDiff": "Loading diff…",
@@ -117,6 +118,7 @@ export const wiki = {
 	"wiki.searchPlaceholder": "Search pages…",
 	"wiki.searching": "Searching…",
 	"wiki.seedFromTemplate": "Seed content from template",
+	"wiki.showAllLinks": "Show all {count, number, integer}",
 	"wiki.sharePublicly": "Share publicly",
 	"wiki.sharePubliclyTitle": "Share this page publicly",
 	"wiki.slugPlaceholder": "auto-derived-from-title",

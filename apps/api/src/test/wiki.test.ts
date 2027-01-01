@@ -4026,6 +4026,31 @@ describe("Wiki link graph and backlinks (PROJ-485)", () => {
 		return (await res.json()) as { id: string; slug: string };
 	}
 
+	it("leaves out a linking page in a project the caller has no grant on", async () => {
+		const { workspace, owner, member, projectId } = await seedWikiRoles();
+		const hidden = await seedProject(workspace.id, "HIDE");
+		const create = async (title: string, content: string, inProject: string) => {
+			const res = await SELF.fetch("http://localhost/api/wiki", {
+				method: "POST",
+				headers: authHeaders(owner.token, workspace.slug),
+				body: JSON.stringify({ projectId: inProject, title, content }),
+			});
+			expect(res.status).toBe(201);
+		};
+		await create("Seen Target", "x", projectId);
+		await create("Seen Source", "see [[Seen Target]]", projectId);
+		await create("Unseen Source", "see [[Seen Target]]", hidden.id);
+
+		const titlesFor = async (token: string) => {
+			const res = await SELF.fetch("http://localhost/api/wiki/seen-target/backlinks", {
+				headers: authHeaders(token, workspace.slug),
+			});
+			return ((await res.json()) as Array<{ title: string }>).map((b) => b.title).sort();
+		};
+		expect(await titlesFor(owner.token)).toEqual(["Seen Source", "Unseen Source"]);
+		expect(await titlesFor(member.token)).toEqual(["Seen Source"]);
+	});
+
 	it("[[Target]] and [[Target|label]] both resolve a backlink to the target page", async () => {
 		const target = await createPage("Runbook", "how to page");
 		await createPage("Alpha", "see [[Runbook]] for details");
