@@ -255,13 +255,18 @@ below the inbox shows how many items are new. Open a source for its own list, a
 **Summary** by app version (thumbs-up share, average stars, comment count) and, for
 owners and admins, its **Settings**.
 
-Each item moves through three statuses:
+Each item moves through five statuses:
 
 - **New**: just submitted.
 - **Reviewed**: someone has read it (**Mark reviewed**).
 - **Actioned**: it became an issue (**Convert to issue**). The issue's title comes
   from the comment, and the item links to the issue. The issue shows the feedback
   it came from in a **Feedback** section, and `get_issue` returns it as `feedback`.
+- **Resolved**: the issue it became is done. Set automatically.
+- **Declined**: the issue it became was cancelled. Set automatically.
+
+Resolved and Declined follow the issue: when the issue is closed they are set on every
+linked item, and when the issue is reopened the items go back to Actioned.
 
 Select several items to mark them reviewed or convert them in one go.
 

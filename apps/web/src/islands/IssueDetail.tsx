@@ -512,6 +512,8 @@ function useIssueMutations(
 				method: "PATCH",
 				body: { statusId },
 			});
+			// PROJ-1177: the server moves linked feedback with the issue; show it.
+			if (issue.feedback) await fetchIssue();
 		} catch {
 			await fetchIssue();
 		} finally {

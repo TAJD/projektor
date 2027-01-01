@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 const RatingScaleEnum = z.enum(["thumbs", "five_star"]);
-const FeedbackStatusEnum = z.enum(["new", "reviewed", "actioned"]);
+const FeedbackStatusEnum = z.enum(["new", "reviewed", "actioned", "resolved", "declined"]);
 
 export const SubmitFeedbackSchema = z
 	.object({

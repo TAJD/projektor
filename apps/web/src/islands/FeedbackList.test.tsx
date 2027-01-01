@@ -103,6 +103,21 @@ describe("FeedbackList", () => {
 		expect(screen.getAllByText("Confusing step").length).toBeGreaterThan(0);
 	});
 
+	it("offers and labels the resolved and declined statuses", async () => {
+		const fetchMock = stubFetch([
+			{ ...ROW, status: "resolved" },
+			{ ...ROW_2, status: "declined" },
+		]);
+		render(<FeedbackList workspaceSlug="my-ws" projectId="p1" sourceId="s1" />);
+		expect((await screen.findAllByText("Resolved")).length).toBeGreaterThan(0);
+		expect(screen.getAllByText("Declined").length).toBeGreaterThan(0);
+		fireEvent.click(screen.getByRole("combobox", { name: "Status" }));
+		fireEvent.click(await screen.findByRole("option", { name: "Declined" }));
+		await waitFor(() =>
+			expect(fetchMock.mock.calls.some(([u]) => String(u).includes("status=declined"))).toBe(true)
+		);
+	});
+
 	it("renders feedback rows with body, scoped to the given source", async () => {
 		const fetchMock = stubFetch([ROW]);
 		render(<FeedbackList workspaceSlug="my-ws" projectId="p1" sourceId="s1" />);
