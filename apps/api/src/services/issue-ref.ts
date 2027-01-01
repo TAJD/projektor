@@ -1,5 +1,6 @@
 import { drizzle, schema } from "@projektor/db";
 import { type AnyColumn, and, eq, inArray, type SQL, sql } from "drizzle-orm";
+import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { ISSUE_REF_PATTERN } from "../schemas/common";
 import {
 	assertProjectAccess,
@@ -128,6 +129,29 @@ export async function resolveVisibleIssueIdParam(
 		throw new NotFoundError(notFoundMessage);
 	}
 	return row.id;
+}
+
+/**
+ * {@link resolveVisibleIssueIdParam} as a query to run beside, or nest in, the reads that
+ * need the id. No row means unknown or hidden, which callers must answer identically.
+ */
+export function visibleIssueQuery(
+	ctx: ServiceCtx,
+	orm: DrizzleD1Database<typeof schema>,
+	param: string
+) {
+	const m = param.match(ISSUE_REF_PATTERN);
+	const named = m
+		? issueRefConditions(ctx, m[1], eq(schema.issues.number, parseInt(m[2], 10)))
+		: [
+				eq(schema.issues.id, param),
+				workspaceScopeNoIndex(schema.issues.workspaceId, ctx.workspaceId),
+			];
+	return orm
+		.select({ id: schema.issues.id })
+		.from(schema.issues)
+		.innerJoin(schema.projects, eq(schema.issues.projectId, schema.projects.id))
+		.where(and(...named, visibleProjectPredicate(ctx, schema.issues.projectId)));
 }
 
 /**

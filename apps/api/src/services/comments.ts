@@ -9,7 +9,7 @@ import {
 import { type AccessMode, assertProjectAccess } from "./access";
 import { type ActionAttribution, resolveActionAttribution } from "./attribution";
 import { ForbiddenError, NotFoundError, ValidationError } from "./errors";
-import { resolveIssueIdParam } from "./issue-ref";
+import { resolveIssueIdParam, visibleIssueQuery } from "./issue-ref";
 import { broadcastWorkspaceEvent } from "./realtime";
 import type { ServiceCtx } from "./types";
 
@@ -53,12 +53,9 @@ async function assertIssueAccess(
 export async function listComments(ctx: ServiceCtx, input: unknown): Promise<CommentRow[]> {
 	const parsed = ListCommentsSchema.safeParse(input);
 	if (!parsed.success) throw new ValidationError(parsed.error.flatten());
-	const issueId = await resolveIssueIdParam(ctx, parsed.data.issueId);
-
-	await assertIssueAccess(ctx, issueId, "read");
-
 	const orm = drizzle(ctx.db, { schema });
-	const rows = await orm
+	const visibleIssue = visibleIssueQuery(ctx, orm, parsed.data.issueId);
+	const comments = orm
 		.select({
 			id: schema.issueComments.id,
 			body: schema.issueComments.body,
@@ -81,10 +78,13 @@ export async function listComments(ctx: ServiceCtx, input: unknown): Promise<Com
 		})
 		.from(schema.issueComments)
 		.innerJoin(schema.users, eq(schema.issueComments.authorId, schema.users.id))
-		.where(eq(schema.issueComments.issueId, issueId))
+		.where(eq(schema.issueComments.issueId, sql`(${visibleIssue})`))
 		// rowid breaks same-second ties in insertion order, so the order is stable across
 		// calls — MCP list_comments pages by offset (PROJ-1053).
 		.orderBy(asc(schema.issueComments.createdAt), sql`${schema.issueComments}.rowid`);
+	// Not orm.batch: it maps columns by name, and both `id`s here would collide.
+	const [found, rows] = await Promise.all([visibleIssue, comments]);
+	if (found.length === 0) throw new NotFoundError("Issue not found");
 
 	// Most comments have no session or agent label; omit null keys instead of sending nulls per row.
 	return rows.map(({ agent_session_id, agent_name, ...row }) => ({

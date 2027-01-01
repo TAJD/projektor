@@ -1,5 +1,6 @@
 import type { Env, HonoEnv } from "@projektor/types";
 import type { Context, Next } from "hono";
+import { lookUpToken, tokenHashFor } from "./token-lookup";
 
 // Fixed-window rate-limit middleware.
 //
@@ -18,17 +19,6 @@ import type { Context, Next } from "hono";
 //   RATE_LIMIT_WINDOW_SECS   — window size in seconds (default 60)
 type LimitVerdict = { over: false } | { over: true; retryAfter: number };
 
-const tokenHashes = new WeakMap<Request, Promise<string>>();
-
-export function tokenHashFor(c: Context<HonoEnv>, token: string): Promise<string> {
-	let hash = tokenHashes.get(c.req.raw);
-	if (!hash) {
-		hash = sha256Hex(token);
-		tokenHashes.set(c.req.raw, hash);
-	}
-	return hash;
-}
-
 function tooManyRequests(retryAfter: number): Response {
 	return new Response(JSON.stringify({ error: "Too Many Requests" }), {
 		status: 429,
@@ -40,7 +30,14 @@ export async function rateLimitMiddleware(
 	c: Context<HonoEnv>,
 	next: Next
 ): Promise<Response | undefined> {
-	const verdict = await checkRateLimit(c);
+	const pending = checkRateLimit(c);
+	// PROJ-1359: authMiddleware needs this lookup next, so it runs alongside the limiter.
+	if (c.req.path.startsWith("/api/") && isPlainBearerRequest(c)) {
+		const token = (c.req.header("Authorization") as string).slice(7);
+		// A failure is reported where the result is awaited.
+		lookUpToken(c, token).catch(() => {});
+	}
+	const verdict = await pending;
 	if (verdict.over) return tooManyRequests(verdict.retryAfter);
 	await next();
 }
@@ -152,13 +149,6 @@ export async function bumpRateCounter(env: Env, key: string, windowSecs: number)
 		Math.floor(limiterNowMs(env) / 1000)
 	);
 	return count;
-}
-
-async function sha256Hex(input: string): Promise<string> {
-	const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(input));
-	return Array.from(new Uint8Array(buf))
-		.map((b) => b.toString(16).padStart(2, "0"))
-		.join("");
 }
 
 // A limiter call that hasn't answered by now is treated as an outage (fail open), so a
