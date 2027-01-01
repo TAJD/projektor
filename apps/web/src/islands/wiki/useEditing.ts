@@ -52,6 +52,7 @@ export function useWikiEditing(
 	// be now.
 	const [baseRevisionId, setBaseRevisionId] = useState<string | null | undefined>(undefined);
 
+	const [askingToDiscard, setAskingToDiscard] = useState(false);
 	const [draftStatus, setDraftStatus] = useState<DraftStatus>("loading");
 
 	const { state, serverHasDraft, skipLeave, begin, leaveNow, publishNow } = useAutosave({
@@ -63,7 +64,7 @@ export function useWikiEditing(
 			page,
 			draftBanner,
 			baseRevisionId,
-			saving,
+			saving: saving || askingToDiscard,
 			draftStatus,
 		},
 		onPublished: (next) => {
@@ -159,13 +160,13 @@ export function useWikiEditing(
 	/** Leaves with the page as others see it. */
 	async function discardChanges() {
 		// Nothing may be published while the question is open.
-		setSaving(true);
+		setAskingToDiscard(true);
 		const ok = await ask({
 			title: t("wiki.discardChangesTitle"),
 			confirmLabel: t("wiki.discard"),
 			message: t("wiki.discardChangesMessage"),
 		});
-		setSaving(false);
+		setAskingToDiscard(false);
 		if (!ok) return;
 		if (!draftBanner) await discardDraft();
 		skipLeave.current = true;

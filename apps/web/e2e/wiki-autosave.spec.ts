@@ -54,7 +54,7 @@ test("others see an edit after a pause, without leaving the editor", async ({ pa
 	const text = await edit(page, wiki.slug, "First.", " More.");
 	const status = page.locator("#wiki-save-status");
 	await page.clock.runFor(2000);
-	await expect(status).toContainText("Saved as a draft");
+	await expect(status).toContainText("Draft saved");
 	expect(await wiki.content()).toBe("First.\n\nLast.");
 
 	await page.clock.runFor(30_000);
@@ -82,7 +82,7 @@ for (const [where, leave] of [
 	test(`leaving ${where} publishes, and nothing is left to restore`, async ({ page, request }) => {
 		const wiki = await createPage(request, "leaving", "First.");
 		await edit(page, wiki.slug, "First.", " Left.");
-		await expect(page.locator("#wiki-save-status")).toContainText("Saved as a draft");
+		await expect(page.locator("#wiki-save-status")).toContainText("Draft saved");
 		await leave(page);
 		await expect(page.locator("#wiki-save-status")).toHaveCount(0);
 		await expect.poll(wiki.content).toBe("First. Left.");
@@ -118,11 +118,15 @@ test("a page marked current changes only on Publish, with its state in view", as
 	const before = `---\nstatus: current\n---\n${long}`;
 	const wiki = await createPage(request, "current", before);
 	await page.clock.install();
-	await edit(page, wiki.slug, "Paragraph 20.", " Better.");
-	await page.clock.runFor(60_000);
+	await edit(page, wiki.slug, "Paragraph 20.", "");
 	const status = page.locator("#wiki-save-status");
-	await expect(status).toContainText("when you choose Publish");
+	const height = (await status.boundingBox())?.height;
+	await page.keyboard.type(" Better.");
+	await page.clock.runFor(60_000);
+	await expect(status).toContainText("once you publish");
 	await expect(status).toBeInViewport({ ratio: 1 });
+	// A second line would grow over the text being typed.
+	expect((await status.boundingBox())?.height).toBe(height);
 	expect(await wiki.content()).toBe(before);
 
 	const caretAboveStatus = await page.evaluate(() => {

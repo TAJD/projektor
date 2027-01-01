@@ -99,7 +99,7 @@ const type = async (value: string) => {
 	await wait(50);
 };
 const shown = () => document.getElementById("wiki-save-status")?.firstChild?.textContent;
-const DRAFT = "Saved as a draft. Others see it when you pause or finish.";
+const DRAFT = "Draft saved. Others see it when you pause.";
 
 async function open() {
 	render(<WikiPage slug="my-page" />);
@@ -278,7 +278,7 @@ describe("a page marked current", () => {
 		expect(screen.getByRole("button", { name: "Publish" })).toHaveProperty("disabled", true);
 		await type("Better.");
 		await wait(120_000);
-		expect(shown()).toBe("Saved as a draft. Others see it when you choose Publish.");
+		expect(shown()).toBe("Draft saved. Others see it once you publish.");
 		window.dispatchEvent(new Event("pagehide"));
 		await press("Close");
 		await wait(40_000);

@@ -104,8 +104,8 @@ export const wiki = {
 	"wiki.saveFailed": "Save failed: {error}",
 	"wiki.saveState.changedByOther":
 		"Saved as a draft. Someone else has changed this page too. Choose Done to combine your changes with theirs.",
-	"wiki.saveState.draft": "Saved as a draft. Others see it when you pause or finish.",
-	"wiki.saveState.draftToPublish": "Saved as a draft. Others see it when you choose Publish.",
+	"wiki.saveState.draft": "Draft saved. Others see it when you pause.",
+	"wiki.saveState.draftToPublish": "Draft saved. Others see it once you publish.",
 	"wiki.saveState.failed": "Kept as a draft, but it couldn't be shown to others: {error}",
 	"wiki.saveState.offline": "No connection. Your text is kept in this browser.",
 	"wiki.saveState.signedOut":
