@@ -11,7 +11,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { __resetProjectStoreForTests, currentProject, projectReady } from "../lib/project-context";
 import * as markdownUtils from "../utils/markdown";
 import ProjectNav from "./ProjectNav";
-import WikiPage, { assignHeadingIds, type ServerDraft, type WikiPageData } from "./WikiPage";
+import WikiPage from "./WikiPage";
+import { assignHeadingIds } from "./wiki/TableOfContents";
+import type { ServerDraft, WikiPageData } from "./wiki/types";
 
 vi.mock("./LazyMarkdownEditor", async () => {
 	const { h } = await import("preact");
@@ -1431,7 +1433,7 @@ describe("WikiPage frontmatter metadata (PROJ-488)", () => {
 describe("WikiPage sidebar type filter — freeform types (PROJ-514)", () => {
 	it("offers a workspace-discovered type alongside the well-known ones, and filters by it", async () => {
 		// PROJ-514: type discovery now comes from the tree fetch (getWikiTree selects
-		// `type`), not a second unfiltered listWikiPages call — see WikiPage.tsx buildTypeFilterOptions.
+		// `type`), not a second unfiltered listWikiPages call — see wiki/filter-options.ts.
 		const TREE = [
 			{ id: "w1", slug: "my-page", title: "My Page Tree Node", type: null, children: [] },
 			{ id: "w9", slug: "product-brief", title: "Product Brief", type: "whitepaper", children: [] },

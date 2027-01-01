@@ -148,7 +148,7 @@ describe("UI guards", () => {
 					reason: "the None entry of a colour swatch row",
 				},
 				{
-					file: "islands/WikiPage.tsx",
+					file: "islands/wiki/TableOfContents.tsx",
 					match: "TOC_LINK_BASE_CLASS",
 					reason: "table-of-contents link with a left marker border",
 				},
@@ -251,7 +251,11 @@ describe("UI guards", () => {
 	it("renders page titles through PageHeader", () => {
 		expectClean(scanLines(outsideUi, /<h1\b/), [
 			{ file: "islands/IssueDetailParts.tsx", match: "<h1", reason: "click-to-edit title" },
-			{ file: "islands/WikiPage.tsx", match: "page-title", reason: "title swapped for an input" },
+			{
+				file: "islands/wiki/ArticleHeader.tsx",
+				match: "page-title",
+				reason: "title swapped for an input",
+			},
 			{ file: "islands/ShareView.tsx", match: "{issue.title}", reason: "public page layout" },
 			{ file: "islands/ShareView.tsx", match: "{page.title}", reason: "public page layout" },
 		]);
