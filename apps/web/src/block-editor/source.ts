@@ -2,7 +2,7 @@ import type { JSONContent } from "@tiptap/core";
 import type { MarkdownManager } from "@tiptap/markdown";
 import type { Node as PMNode, Schema } from "@tiptap/pm/model";
 import { closeOpen, type SourceDoc, splitBlocks } from "./blocks";
-import { makeManager, parseBlock, serialize } from "./convert";
+import { makeManager, parseBlock, writeBlock } from "./convert";
 
 /** A page's Markdown, remembering each block's original text. */
 export class PageSource {
@@ -69,7 +69,15 @@ export class PageSource {
 	private rewrite(node: PMNode): string {
 		let text = this.written.get(node);
 		if (text === undefined) {
-			text = serialize(this.manager, node.toJSON(), this.defs);
+			const { sid } = node.attrs;
+			const from = sid === null ? undefined : this.originals[sid];
+			text = writeBlock(
+				this.manager,
+				node,
+				this.defs,
+				from && { node: from, src: this.source.blocks[sid].src },
+				this.written
+			);
 			this.written.set(node, text);
 		}
 		return text;

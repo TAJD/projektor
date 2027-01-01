@@ -189,7 +189,7 @@ test("reads pasted plain Markdown as Markdown, and Ctrl+Shift+V as text", async 
 	await pasteText(page, PLAN);
 	await expect(content.getByRole("heading", { name: "Plan" })).toBeVisible();
 	await expect(content.getByRole("table")).toBeVisible();
-	expect(await markdownOf(page)).toBe(PLAN);
+	expect(await markdownOf(page)).toBe(PLAN.replace("|---|---|", "| --- | --- |"));
 	await page.keyboard.press("ControlOrMeta+z");
 	expect(await markdownOf(page)).toBe("");
 
@@ -259,6 +259,94 @@ test.describe("the line being typed on a 390px screen @mobile", () => {
 			.toBe(true);
 		expect(await layoutFaults(page)).toEqual([]);
 	});
+});
+
+const BEDS = "| Crop | Row |\n|---|---:|\n| leek | 1 |\n| kale | 2 |";
+
+test("edits a table, adds rows and gets around it by keyboard alone", async ({ page }) => {
+	const content = await openEditor(page, BEDS);
+	await expect(content.getByRole("columnheader", { name: "Crop" })).toBeVisible();
+	await content.focus();
+
+	// The table is all there is: arrows still get the caret in front of it.
+	await page.keyboard.press("ArrowUp");
+	await page.keyboard.type("Above");
+	await page.keyboard.press("ArrowDown");
+	await page.keyboard.press("End");
+	await page.keyboard.type("!");
+	await page.keyboard.press("Tab");
+	await page.keyboard.press("Tab");
+	await page.keyboard.press("End");
+	await page.keyboard.type("s");
+	await page.keyboard.press("Enter");
+	await page.keyboard.press("End");
+	await page.keyboard.type("|x");
+	expect(await markdownOf(page)).toBe(
+		"Above\n\n| Crop! | Row |\n|---|---:|\n| leeks | 1 |\n| kale\\|x | 2 |",
+	);
+
+	await page.keyboard.press("Alt+F10");
+	await page.keyboard.press("End");
+	await expect(page.getByRole("button", { name: "Table actions" })).toBeFocused();
+	await page.keyboard.press("Enter");
+	await page.keyboard.press("ArrowDown");
+	await expect(page.getByRole("menuitem", { name: "Add row below" })).toBeFocused();
+	await page.keyboard.press("Enter");
+	await expect(page.locator(".be").getByRole("status")).toHaveText("Row added.");
+
+	// The new row is under the caret's; out past it, and out of the editor.
+	await page.keyboard.press("ArrowDown");
+	await page.keyboard.press("ArrowDown");
+	await page.keyboard.type("Below");
+	expect(await markdownOf(page)).toContain("| kale\\|x | 2 |\n|  |  |\n\nBelow");
+	await page.keyboard.press("Escape");
+	await page.keyboard.press("Tab");
+	expect(await focusInEditor(page)).toBe(false);
+	expect(await violations(page)).toEqual([]);
+});
+
+const WIDE = [
+	`| ${Array.from({ length: 8 }, (_, i) => `Heading ${i + 1}`).join(" | ")} |`,
+	`|${"---|".repeat(7)}:-:|`,
+	`| ${Array.from({ length: 8 }, (_, i) => `cell ${i + 1}`).join(" | ")} |`,
+].join("\n");
+
+test("a wide table scrolls in its own box, by touch @mobile", async ({ page, isMobile }) => {
+	await page.setViewportSize({ width: 390, height: 844 });
+	const content = await openEditor(page, WIDE);
+	const box = content.locator(".tableWrapper");
+	const overflow = () => box.evaluate((node) => node.scrollWidth - node.clientWidth);
+	expect(await overflow()).toBeGreaterThan(0);
+	expect(await layoutFaults(page)).toEqual([]);
+
+	const first = content.getByRole("cell", { name: "cell 1" });
+	if (isMobile) await first.tap();
+	else await first.click();
+	// Tab across to the last column: the box follows the caret, the page stays.
+	await expect(page.getByRole("button", { name: "Table actions" })).toBeVisible();
+	for (let i = 0; i < 7; i++) await page.keyboard.press("Tab");
+	// Tab selects the cell's text; End puts the caret after it.
+	await page.keyboard.press("End");
+	await page.keyboard.type("!");
+	await expect
+		.poll(() =>
+			content.getByRole("cell", { name: "cell 8!" }).evaluate((node) => {
+				const own = node.getBoundingClientRect();
+				return own.left >= 0 && own.right <= document.documentElement.clientWidth;
+			}),
+		)
+		.toBe(true);
+
+	const trigger = page.getByRole("button", { name: "Table actions" });
+	if (isMobile) await trigger.tap();
+	else await trigger.click();
+	expect(await layoutFaults(page)).toEqual([]);
+	const add = page.getByRole("menuitem", { name: "Add column right" });
+	if (isMobile) await add.tap();
+	else await add.click();
+	expect(await markdownOf(page)).toContain("| cell 8! |  |");
+	expect(await layoutFaults(page)).toEqual([]);
+	expect(await violations(page)).toEqual([]);
 });
 
 test.describe("by touch on a phone @mobile", () => {

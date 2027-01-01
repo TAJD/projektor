@@ -1,8 +1,9 @@
 import type { Editor } from "@tiptap/core";
-import { blockMenu } from "./block-menu";
+import { blockMenu, tableMenu } from "./block-menu";
 import { button, type Copy, el } from "./dom";
 import { linkForm } from "./link-form";
 import { type EditorMessageKey, t } from "./messages";
+import { inCell } from "./table-editing";
 
 const MARKS: [mark: string, face: string, name: EditorMessageKey][] = [
 	["bold", "B", "editor.bold"],
@@ -34,11 +35,15 @@ export function toolbar(editor: Editor, copy: Copy, announce: (message: string) 
 	const link = linkForm(editor, copy, linkButton);
 	const blocks = blockMenu(editor, copy, announce);
 
-	const buttons = [...marks.map((m) => m.node), linkButton, blocks.trigger];
+	const table = tableMenu(editor, copy, announce);
+
+	const buttons = [...marks.map((m) => m.node), linkButton, blocks.trigger, table.trigger];
+	// The table button is last, so the others keep their places when it goes.
+	const shown = () => buttons.filter((node) => !node.hidden);
 	// One tab stop; the arrow keys move within it.
 	let current = 0;
 	const rove = (to: number) => {
-		current = (to + buttons.length) % buttons.length;
+		current = (to + shown().length) % shown().length;
 		buttons.forEach((node, i) => {
 			node.tabIndex = i === current ? 0 : -1;
 		});
@@ -53,7 +58,7 @@ export function toolbar(editor: Editor, copy: Copy, announce: (message: string) 
 			ArrowRight: current + 1,
 			ArrowLeft: current - 1,
 			Home: 0,
-			End: buttons.length - 1,
+			End: shown().length - 1,
 		}[event.key];
 		if (to !== undefined) {
 			rove(to);
@@ -62,7 +67,7 @@ export function toolbar(editor: Editor, copy: Copy, announce: (message: string) 
 		else return;
 		event.preventDefault();
 	});
-	bar.append(...buttons, blocks.menu);
+	bar.append(...buttons, blocks.menu, table.menu);
 
 	const refresh = () => {
 		const inText = editor.state.selection.$from.parent.inlineContent;
@@ -73,6 +78,11 @@ export function toolbar(editor: Editor, copy: Copy, announce: (message: string) 
 		}
 		linkButton.setAttribute("aria-pressed", String(editor.isActive("link")));
 		linkButton.setAttribute("aria-disabled", String(!inText || inCode));
+		table.trigger.hidden = !inCell(editor.state.selection.$from);
+		if (table.trigger.hidden) {
+			table.close(false);
+			if (buttons[current] === table.trigger) rove(0);
+		}
 	};
 	editor.on("transaction", refresh);
 	refresh();
@@ -81,6 +91,9 @@ export function toolbar(editor: Editor, copy: Copy, announce: (message: string) 
 		bar,
 		linkForm: link.form,
 		focus: () => buttons[current].focus(),
-		destroy: blocks.destroy,
+		destroy: () => {
+			blocks.destroy();
+			table.destroy();
+		},
 	};
 }

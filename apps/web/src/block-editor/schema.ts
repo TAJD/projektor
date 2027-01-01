@@ -5,6 +5,7 @@ import Image from "@tiptap/extension-image";
 import { BulletList, ListItem, OrderedList, TaskItem, TaskList } from "@tiptap/extension-list";
 import { Paragraph } from "@tiptap/extension-paragraph";
 import StarterKit from "@tiptap/starter-kit";
+import { tableExtensions } from "./table-schema";
 
 export const WikiLink = Node.create({
 	name: "wikilink",
@@ -120,10 +121,22 @@ const renderParagraph = Paragraph.config.renderMarkdown as unknown as Render;
 const renderHeading = Heading.config.renderMarkdown as unknown as Render;
 
 const SafeParagraph = Paragraph.extend({
-	renderMarkdown: (node, ...rest) =>
-		renderParagraph(node, ...rest)
+	renderMarkdown: (node, ...rest) => {
+		const text = renderParagraph(node, ...rest);
+		// A table cell's text never starts a line.
+		if (node.attrs?.inCell) return text;
+		return text
 			.replace(LINE_START, (_, syntax) => (syntax ? `\\${syntax}` : ""))
-			.replace(/^(\d{1,9})([.)])(?=[ \t]|$)/gm, "$1\\$2"),
+			.replace(/^(\d{1,9})([.)])(?=[ \t]|$)/gm, "$1\\$2");
+	},
+});
+
+/** As Tiptap's, plus tables, which are only allowed at the top level. */
+const Doc = Node.create({
+	name: "doc",
+	topNode: true,
+	content: "(block | table)+",
+	renderMarkdown: (node, h) => h.renderChildren(node.content ?? [], "\n\n"),
 });
 
 const SafeHeading = Heading.extend({
@@ -145,6 +158,7 @@ const SourceId = Extension.create({
 				"codeBlock",
 				"horizontalRule",
 				"rawBlock",
+				"table",
 			],
 			attributes: { sid: { default: null, rendered: false } },
 		},
@@ -155,7 +169,9 @@ export function contentExtensions(
 	options: { rawBlock?: Node; checkboxLabel?: (task: { textContent: string }) => string } = {}
 ): Extensions {
 	return [
+		Doc,
 		StarterKit.configure({
+			document: false,
 			// Linking as you type would turn names such as AGENTS.md into web addresses.
 			link: {
 				openOnClick: false,
@@ -187,6 +203,7 @@ export function contentExtensions(
 			a11y: options.checkboxLabel && { checkboxLabel: options.checkboxLabel },
 		}),
 		WikiLink,
+		...tableExtensions(),
 		options.rawBlock ?? RawBlock,
 		SourceId,
 	];

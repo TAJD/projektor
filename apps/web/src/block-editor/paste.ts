@@ -1,11 +1,13 @@
 import { closeHistory } from "@tiptap/pm/history";
 import { Fragment, type Node as PMNode, type ResolvedPos, Slice } from "@tiptap/pm/model";
 import type { EditorView } from "@tiptap/pm/view";
+import { inCell } from "./table-editing";
 
 /** Fits pasted Markdown, already read as blocks, around the caret. */
 export function pastedSlice(blocks: PMNode[], text: string, $from: ResolvedPos): Slice {
 	const { schema } = $from.doc.type;
-	const inText = $from.parent.inlineContent && $from.parent.content.size > 0;
+	// A cell holds text only, even while empty.
+	const inText = $from.parent.inlineContent && ($from.parent.content.size > 0 || inCell($from));
 	const line = text.replace(/[\r\n]+$/, "");
 	if (!/[\r\n]/.test(line)) {
 		const only = blocks.length === 1 && blocks[0].type.name === "paragraph" ? blocks[0] : null;

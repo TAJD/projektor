@@ -9,6 +9,8 @@ import styles from "./editor.css?inline";
 import { t } from "./messages";
 import { type PageRef, rawView } from "./raw-view";
 import { suggestionMenus } from "./suggest";
+import { tableControls } from "./table-editing";
+import { fitTables } from "./table-paste";
 import { toolbar } from "./toolbar";
 
 export type { PageRef };
@@ -69,6 +71,7 @@ export function createBlockEditor(
 		extra: [
 			suggestionMenus(pages, copy, root, () => head.getBoundingClientRect().bottom),
 			blockKeys({ announce, focusToolbar: () => tools?.focus() }),
+			tableControls(announce),
 			// Last in line, so that it only sees an Escape that no menu took.
 			Extension.create({
 				name: "leaveByKeyboard",
@@ -92,7 +95,8 @@ export function createBlockEditor(
 			},
 			scrollMargin: clearance,
 			scrollThreshold: clearance,
-			transformPastedHTML: (html) => DOMPurify.sanitize(html, { USE_PROFILES: { html: true } }),
+			transformPastedHTML: (html) =>
+				fitTables(DOMPurify.sanitize(html, { USE_PROFILES: { html: true } })),
 			// True here stops the list keymaps without cancelling the browser's own Tab.
 			handleDOMEvents: {
 				keydown: (_view, event) => {

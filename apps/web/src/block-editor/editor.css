@@ -67,6 +67,8 @@
 	position: absolute;
 	top: 100%;
 	left: 0;
+	/* Room for every table action at once, where the screen has it. */
+	max-height: min(28rem, 65vh);
 }
 .be-menu[hidden],
 .be-link-form[hidden] {
@@ -187,6 +189,42 @@
 .be-content .be-target {
 	outline: 2px solid var(--accent);
 	outline-offset: 2px;
+}
+/* A wide table scrolls in its own box, not with the page. */
+.be-content .tableWrapper {
+	overflow-x: auto;
+	margin: 1em 0;
+}
+.be-content table {
+	margin: 0;
+}
+.be-content th,
+.be-content td {
+	min-width: 6rem;
+	padding: 0.5rem;
+	border: 1px solid var(--border);
+	overflow-wrap: normal;
+	vertical-align: top;
+}
+.be-content th p,
+.be-content td p {
+	margin: 0;
+}
+.be-content [align="center"] {
+	text-align: center;
+}
+.be-content [align="right"] {
+	text-align: right;
+}
+.be-content .selectedCell {
+	background: color-mix(in oklab, var(--accent) 18%, var(--bg));
+}
+.be-button[hidden] {
+	display: none;
+}
+.be-menu-item[aria-disabled="true"] {
+	color: var(--text-muted);
+	cursor: default;
 }
 .be-wikilink {
 	color: var(--accent);
