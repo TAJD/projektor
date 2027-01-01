@@ -160,6 +160,9 @@ importers:
       '@tiptap/extension-paragraph':
         specifier: ^3.35.4
         version: 3.35.4(@tiptap/core@3.35.4(@tiptap/pm@3.35.4))
+      '@tiptap/extension-table':
+        specifier: ^3.35.4
+        version: 3.35.4(@tiptap/core@3.35.4(@tiptap/pm@3.35.4))(@tiptap/pm@3.35.4)
       '@tiptap/extensions':
         specifier: ^3.35.4
         version: 3.35.4(@tiptap/core@3.35.4(@tiptap/pm@3.35.4))(@tiptap/pm@3.35.4)
@@ -2626,6 +2629,12 @@ packages:
     resolution: {integrity: sha512-d6qjeKv+3Q3S3dnTgsdhJZaH1TUA0ysNPGj6w4ibqSK5cNRvHBUfHU7vMEvA6oGaicrWF8zb7+FAtPMAoWmLzA==}
     peerDependencies:
       '@tiptap/core': 3.35.4
+
+  '@tiptap/extension-table@3.35.4':
+    resolution: {integrity: sha512-x+FhqtUZyUY8cVdznWZey6yp+OPydmdVUwfnFbWKNRwLrGq7OOW2vX9w+o1Bmcbj74MhgydGLH5/VMNmpWckaA==}
+    peerDependencies:
+      '@tiptap/core': 3.35.4
+      '@tiptap/pm': 3.35.4
 
   '@tiptap/extension-text@3.35.4':
     resolution: {integrity: sha512-yZuADxBVeAF0ZI2BFjPFGbhzZUJ2Gu9XMjXbWWzWsErvsfX7Qf3vzC80LHsRD+AzsRs1r7Y+4IvXFFKYt5Q1lA==}
@@ -8776,6 +8785,11 @@ snapshots:
   '@tiptap/extension-strike@3.35.4(@tiptap/core@3.35.4(@tiptap/pm@3.35.4))':
     dependencies:
       '@tiptap/core': 3.35.4(@tiptap/pm@3.35.4)
+
+  '@tiptap/extension-table@3.35.4(@tiptap/core@3.35.4(@tiptap/pm@3.35.4))(@tiptap/pm@3.35.4)':
+    dependencies:
+      '@tiptap/core': 3.35.4(@tiptap/pm@3.35.4)
+      '@tiptap/pm': 3.35.4
 
   '@tiptap/extension-text@3.35.4(@tiptap/core@3.35.4(@tiptap/pm@3.35.4))':
     dependencies:

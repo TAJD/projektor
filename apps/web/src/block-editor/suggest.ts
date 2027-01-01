@@ -6,6 +6,7 @@ import { localeLower } from "../utils/locale-text";
 import { button, type Copy, el } from "./dom";
 import { type EditorMessageKey, en, t } from "./messages";
 import type { PageRef } from "./raw-view";
+import { inCell } from "./table-editing";
 
 interface MenuItem {
 	label: string;
@@ -28,7 +29,7 @@ const BLOCKS: [EditorMessageKey, (chain: Chain) => Chain, number?][] = [
 	["editor.quote", (c) => c.toggleBlockquote()],
 	["editor.codeBlock", (c) => c.toggleCodeBlock()],
 	["editor.divider", (c) => c.setHorizontalRule()],
-	["editor.table", (c) => c.insertContent(raw("| Column | Column |\n|---|---|\n|  |  |"))],
+	["editor.table", (c) => c.insertTable({ rows: 2, cols: 2, withHeaderRow: true })],
 	["editor.diagram", (c) => c.insertContent(raw("```mermaid\ngraph LR\n  A --> B\n```"))],
 ];
 
@@ -177,6 +178,8 @@ export const suggestionMenus = (
 ) =>
 	Extension.create({
 		name: "blockEditorMenus",
+		// An open menu takes its keys before the table or any other keymap does.
+		priority: 200,
 		addProseMirrorPlugins() {
 			const shared = {
 				editor: this.editor,
@@ -193,6 +196,8 @@ export const suggestionMenus = (
 					pluginKey: new PluginKey("slash"),
 					char: "/",
 					items: ({ query }) => blockItems(query),
+					// A cell holds text only, so there is no block to insert.
+					allow: ({ editor }) => shared.allow({ editor }) && !inCell(editor.state.selection.$from),
 					render: () => popup("editor.blockMenu", copy),
 				}),
 				Suggestion<MenuItem>({

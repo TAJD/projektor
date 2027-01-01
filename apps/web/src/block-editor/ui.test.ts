@@ -114,14 +114,14 @@ describe("the / menu", () => {
 
 	test.each([
 		["Divider", "---"],
-		["Table", "| Column | Column |\n|---|---|\n|  |  |"],
+		["Table", "|  |  |\n| --- | --- |\n|  |  |"],
 		["Diagram", "```mermaid\ngraph LR\n  A --> B\n```"],
 	])("%s", async (name, expected) => {
 		const { editor, markdown, byName } = open("");
 		await type(editor, "/");
 		byName(name).click();
 		expect(markdown()).toContain(expected);
-		if (name !== "Divider") expect(renderMermaidDiagrams).toHaveBeenCalled();
+		if (name === "Diagram") expect(renderMermaidDiagrams).toHaveBeenCalled();
 	});
 
 	test("says when nothing matches, and Escape closes it without leaving", async () => {
@@ -174,7 +174,9 @@ describe("the toolbar", () => {
 
 	test("is one tab stop, moved through with the arrow keys", () => {
 		const { find, byName } = open("word");
-		const stops = () => [...find('[role="toolbar"]').querySelectorAll(":scope > button")];
+		const stops = () => [
+			...find('[role="toolbar"]').querySelectorAll(":scope > button:not([hidden])"),
+		];
 		expect(stops().map((b) => b.getAttribute("tabindex"))).toEqual(["0", "-1", "-1", "-1", "-1"]);
 		byName("Bold").focus();
 		key(document.activeElement as Element, "ArrowLeft");
@@ -329,7 +331,8 @@ describe("block actions", () => {
 });
 
 describe("Markdown blocks", () => {
-	const TABLE = "| a |\n|---|\n| [l](/x) |";
+	// The comment keeps it from opening as a visual table.
+	const TABLE = "| a |\n|---|\n| [l](/x) <!-- c --> |";
 
 	test("show rendered, and edits are kept as they are typed", () => {
 		const { content, markdown, byName, find } = open(`${TABLE}\n\nafter\n`);
@@ -441,7 +444,7 @@ describe("closing and language", () => {
 	});
 
 	test("copy changes in place when the language does, keeping the text", () => {
-		const { editor, content, byName, find, markdown } = open("| a |\n|---|\n");
+		const { editor, content, byName, find, markdown } = open("| a <!-- c --> |\n|---|\n");
 		editor.commands.setNodeSelection(0);
 		translate("tr", {
 			"editor.content": "Sayfa içeriği",
@@ -453,7 +456,7 @@ describe("closing and language", () => {
 		expect(byName("Blok işlemleri")).toBeDefined();
 		expect(byName("Markdown'ı düzenle")).toBeDefined();
 		expect(find('[role="toolbar"]').getAttribute("aria-label")).toBe("Biçimlendirme");
-		expect(markdown()).toBe("| a |\n|---|\n");
+		expect(markdown()).toBe("| a <!-- c --> |\n|---|\n");
 	});
 
 	test("opening a page and selecting in it reports no change", () => {
@@ -486,7 +489,7 @@ describe("opening", () => {
 
 test("makes no requests, from opening to closing", async () => {
 	const request = vi.spyOn(globalThis, "fetch");
-	const { editor, byName } = open("| a |\n|---|\n\ntext [[Home]]\n");
+	const { editor, byName } = open("| a <!-- c --> |\n|---|\n\ntext [[Home]]\n");
 	byName("Edit Markdown").click();
 	await type(editor, " /");
 	mounted?.destroy();
@@ -508,13 +511,13 @@ describe("pasted plain text", () => {
 
 	const PLAN = "## Plan\n\n- one\n- two\n\n| a | b |\n|---|---|\n| 1 | 2 |";
 
-	test("is read as Markdown, with tables as Markdown blocks", () => {
+	test("is read as Markdown, with tables drawn", () => {
 		const { content, markdown } = open("");
 		paste(content, PLAN);
-		expect(markdown()).toBe(PLAN);
+		expect(markdown()).toBe(PLAN.replace("|---|---|", "| --- | --- |"));
 		expect(content.querySelector("h2")?.textContent).toBe("Plan");
-		expect(content.querySelectorAll("li:not(.be-raw li)")).toHaveLength(2);
-		expect(content.querySelector(".be-raw table")).not.toBeNull();
+		expect(content.querySelectorAll("li")).toHaveLength(2);
+		expect(content.querySelectorAll("td")).toHaveLength(2);
 	});
 
 	test("reads Windows line endings, HTML and frontmatter without losing any", () => {

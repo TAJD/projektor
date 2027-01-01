@@ -4,6 +4,8 @@ import { Selection } from "@tiptap/pm/state";
 import { isolatePaste, pastedSlice } from "./paste";
 import { contentExtensions } from "./schema";
 import { PageSource } from "./source";
+import { inCell } from "./table-editing";
+import { fitCell } from "./table-paste";
 
 interface Options extends Partial<EditorOptions> {
 	schema?: Parameters<typeof contentExtensions>[0];
@@ -20,8 +22,13 @@ export function openDocument(markdown: string, { schema, extra = [], ...options 
 		editorProps: {
 			...options.editorProps,
 			handlePaste: isolatePaste,
+			transformPasted: (slice, view) => fitCell(slice, view),
 			clipboardTextParser: (text, $from, plain) => {
-				const literal = plain || $from.marks().some((mark) => mark.type.name === "code");
+				// Several lines stay in their cell as typed.
+				const literal =
+					plain ||
+					$from.marks().some((mark) => mark.type.name === "code") ||
+					(inCell($from) && /\n/.test(text.trim()));
 				const blocks = literal ? [] : source.blocksFrom(editor.schema, text);
 				// Nothing returned leaves the text to be pasted as it is.
 				return (blocks.length ? pastedSlice(blocks, text, $from) : undefined) as Slice;
