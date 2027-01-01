@@ -37,6 +37,9 @@ const UNESCAPE: [RegExp, string][] = [
 	[/\[([^\]\s]+@[^\]\s]+)\]\(mailto:\1\)/g, "$1"],
 ];
 
+// Unescaping this changes what readers see, so relax() would leave the quote a plain one.
+const ESCAPED_CALLOUT = /^(> ?)\\\[!(note|tip|important|warning|caution)\\?\](?=[ \t]*(\n|$))/i;
+
 /** Undoes escaping Markdown doesn't need, as long as the result reads the same. */
 function relax(strict: string, defs: string, lead = ""): string {
 	const all = UNESCAPE.reduce((md, [from, to]) => md.replace(from, to), strict);
@@ -54,7 +57,14 @@ export const serialize = (
 	defs: string,
 	lead?: string
 ) =>
-	relax(manager.serialize({ type: "doc", content: [node] }).replace(/^\n+|\s+$/g, ""), defs, lead);
+	relax(
+		manager
+			.serialize({ type: "doc", content: [node] })
+			.replace(/^\n+|\s+$/g, "")
+			.replace(ESCAPED_CALLOUT, "$1[!$2]"),
+		defs,
+		lead
+	);
 
 /** Tables are written row by row; everything else goes through the serializer whole. */
 export function writeBlock(

@@ -18,7 +18,7 @@ const defaultTable = renderer.table.bind(renderer);
 renderer.table = (token: Tokens.Table) => `<div class="table-scroll">${defaultTable(token)}</div>`;
 
 interface BlockType {
-	name: "diagram" | "linkCard";
+	name: "diagram" | "linkCard" | "callout";
 	/** The token's plain-text form, or null when it is not this block. */
 	match: (token: Tokens.Generic) => string | null;
 	/** What the sanitized page holds, readable before or without `draw`. */
@@ -43,7 +43,32 @@ const BLOCKS: BlockType[] = [
 		html: (href, plain) =>
 			`<div class="link-card" data-link-card="${escapeHtml(href).replace(/"/g, "&quot;")}">${plain()}</div>`,
 	},
+	// GitHub's syntax: a quote whose first line is only [!NOTE] and the like.
+	{
+		name: "callout",
+		match: (token) =>
+			token.type === "blockquote" ? (CALLOUT.exec(token.text)?.[1].toLowerCase() ?? null) : null,
+		html: (kind, plain) => calloutHtml(kind as CalloutKind, plain()),
+	},
 ];
+
+const CALLOUT = /^\[!(note|tip|important|warning|caution)\][ \t]*(?:\n|$)/i;
+type CalloutKind = "note" | "tip" | "important" | "warning" | "caution";
+
+function calloutHtml(kind: CalloutKind, quote: string): string {
+	const opening = /^<blockquote>\n<p>\[!\w+\][ \t]*(?:<br>)?\n?/;
+	// A marker that Markdown read as something else, such as a heading, stays a quote.
+	if (!opening.test(quote)) return quote;
+	const body = quote
+		.replace(opening, "<p>")
+		.replace(/^<p><\/p>\n?/, "")
+		.replace(/<\/blockquote>\n?$/, "");
+	const key = `ui.callout.${kind}` as const;
+	// Not imported: mermaid loads this chunk, and would then pull the i18n runtime in with it.
+	// data-i18n lets a language change relabel a page that is already drawn.
+	const label = window.__projektorI18n?.t(key) ?? kind[0].toUpperCase() + kind.slice(1);
+	return `<div class="callout callout-${kind}" role="note"><p class="callout-title" data-i18n="${key}">${escapeHtml(label)}</p>${body}</div>\n`;
+}
 
 /** `/` menu entries, apart from BLOCKS so that pages without the editor don't download them. */
 export const BLOCK_MENU: Partial<
@@ -65,6 +90,7 @@ function asBlock<T extends Tokens.Generic>(plain: (token: T) => string) {
 		return plain(token);
 	};
 }
+renderer.blockquote = asBlock<Tokens.Blockquote>(renderer.blockquote.bind(renderer));
 renderer.code = asBlock<Tokens.Code>(renderer.code.bind(renderer));
 renderer.paragraph = asBlock<Tokens.Paragraph>(renderer.paragraph.bind(renderer));
 
