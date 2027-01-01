@@ -59,31 +59,47 @@ export async function checkRuns(sha: string): Promise<Check[]> {
   return checks.map((c) => ({ ...c, app: c.app.slug }));
 }
 
-export async function fileTicket(title: string, body: string[]): Promise<string> {
+async function projektor<T>(path: string, body?: object): Promise<T> {
   const { PROJEKTOR_URL: url, PROJEKTOR_WORKSPACE: workspace, PROJEKTOR_TOKEN: token } = env;
   if (!url || !workspace || !token) {
     throw new Error(
       'no ticket filed: PROJEKTOR_URL, PROJEKTOR_WORKSPACE and PROJEKTOR_TOKEN must all be set',
     );
   }
-  const res = await fetch(`${url.replace(/\/+$/, '')}/api/issues`, {
-    method: 'POST',
+  const res = await fetch(`${url.replace(/\/+$/, '')}${path}`, {
+    method: body ? 'POST' : 'GET',
     headers: {
       Authorization: `Bearer ${token}`,
       'Content-Type': 'application/json',
       'X-Workspace-Slug': workspace,
     },
-    body: JSON.stringify({
-      projectId: 'PROJ',
-      type: 'bug',
-      priority: 'high',
-      title: title.slice(0, 500),
-      body: body.join('\n'),
-    }),
+    body: body && JSON.stringify(body),
   });
   // The response body is not logged: the run log is public.
   if (!res.ok) throw new Error(`no ticket filed: projektor answered ${res.status}`);
-  return `PROJ-${((await res.json()) as { number: number }).number}`;
+  return (await res.json()) as T;
+}
+
+/** True if a ticket, open or closed, mentions this text. */
+export async function ticketExists(text: string): Promise<boolean> {
+  const query = new URLSearchParams({ projectId: 'PROJ', q: text, limit: '1' });
+  const hits = await projektor<unknown[]>(`/api/issues/search?${query}`);
+  return hits.length > 0;
+}
+
+export async function fileTicket(
+  title: string,
+  body: string[],
+  priority: 'high' | 'medium' = 'high',
+): Promise<string> {
+  const { number } = await projektor<{ number: number }>('/api/issues', {
+    projectId: 'PROJ',
+    type: 'bug',
+    priority,
+    title: title.slice(0, 500),
+    body: body.join('\n'),
+  });
+  return `PROJ-${number}`;
 }
 
 export function report(line: string) {

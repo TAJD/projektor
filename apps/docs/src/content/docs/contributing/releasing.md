@@ -41,9 +41,22 @@ in the repository. Remove the label to have it filed again.
 Filing needs the secrets `PROJEKTOR_URL`, `PROJEKTOR_WORKSPACE` and `PROJEKTOR_TOKEN`;
 without them a run with a stuck PR fails.
 
+## Security fixes for indirect dependencies
+
+Dependabot rarely opens a PR for a package that only our packages' own dependencies use. So
+after the merge job, the same workflow updates each vulnerable one in `pnpm-lock.yaml`, with
+its parent if that is needed, and keeps the change only if it removes an advisory and adds
+none. It stays within the version ranges already allowed and skips versions less than 3 days
+old. The fixes go into one PR, which merges when the required checks pass and is ticketed if
+they don't. No new one is opened while it is
+open, and the run fails if that PR has no `stuck-ticketed` label.
+
+What can't be fixed that way, such as a parent that needs a new major version, goes into one
+ticket. An advisory that any `PROJ` ticket already mentions, open or closed, isn't filed again.
+
 ## Security patch releases
 
-After the merge job, the same workflow releases a patch if `pnpm audit --prod` reports a high
+After those jobs, the same workflow releases a patch if `pnpm audit --prod` reports a high
 or critical advisory for the last `vX.Y.Z` tag's lockfile that it no longer reports for
 `main`'s. The docs site is left out of both, because a release doesn't pack it. It opens the
 release PR, waits up to 45 minutes for the required checks and squash-merges it. The release

@@ -1,7 +1,8 @@
 name: Merge Dependabot security PRs
 
 # Daily: squash-merges safe Dependabot security PRs and files a projektor ticket for stuck
-# ones, then releases a patch if a high or critical fix is on main.
+# ones, does the same for indirect dependencies Dependabot can't fix, then releases a patch
+# if a high or critical fix is on main.
 # Not `on: pull_request`: runs Dependabot triggers get no Actions secrets.
 # No PR code is checked out or run here.
 on:
@@ -60,10 +61,129 @@ jobs:
           PROJEKTOR_TOKEN: ${{ secrets.PROJEKTOR_TOKEN }}
         run: node scripts/dependabot-merge.ts
 
+  update:
+    name: Fix indirect dependencies
+    needs: merge
+    # A stuck Dependabot PR must not hold back these fixes.
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    outputs:
+      pr: ${{ steps.pr.outputs.pr }}
+      sha: ${{ steps.pr.outputs.sha }}
+    env:
+      DRY_RUN: ${{ github.event_name != 'schedule' && inputs.dry_run }}
+      BRANCH: chore/security-indirect
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.24.0'
+
+      - name: Look for an earlier PR
+        id: earlier
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          OPEN=$(gh pr list --head "$BRANCH" --state open --json number,isCrossRepository,labels \
+            --jq '[.[] | select(.isCrossRepository | not)] | first // empty')
+          [ -n "$OPEN" ] || exit 0
+          echo "pr=$(jq .number <<< "$OPEN")" >> "$GITHUB_OUTPUT"
+          echo "#$(jq .number <<< "$OPEN") is still open: merge or close it first." | tee -a "$GITHUB_STEP_SUMMARY"
+          # Without a ticket, nobody has been told.
+          jq -e 'any(.labels[]; .name == "stuck-ticketed")' <<< "$OPEN"
+
+      # Only the lockfile changes: nothing is installed, so no package's code runs here.
+      - name: Update the lockfile
+        id: update
+        if: steps.earlier.outputs.pr == ''
+        run: node scripts/security-update.ts update "$RUNNER_TEMP/result.json"
+
+      - uses: actions/create-github-app-token@v2
+        id: app-token
+        if: steps.update.outputs.changed == 'true' && env.DRY_RUN == 'false'
+        with:
+          app-id: ${{ vars.APP_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Open PR
+        id: pr
+        if: steps.app-token.outputs.token != ''
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          gh auth setup-git
+          git checkout -b "$BRANCH"
+          git add pnpm-lock.yaml
+          git commit -m "chore(deps): fix vulnerable indirect dependencies"
+          git push --force origin "$BRANCH"
+          { echo "Fixes these advisories, within the version ranges already allowed:"; echo
+            jq -r '.fixed[] | "- " + .' "$RUNNER_TEMP/result.json"; } > "$RUNNER_TEMP/body.md"
+          URL=$(gh pr create --base main --head "$BRANCH" --label dependencies \
+            --title "chore(deps): fix vulnerable indirect dependencies" \
+            --body-file "$RUNNER_TEMP/body.md")
+          echo "pr=${URL##*/}" >> "$GITHUB_OUTPUT"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: File what is left
+        if: ${{ !cancelled() && steps.update.outcome == 'success' }}
+        env:
+          PROJEKTOR_URL: ${{ secrets.PROJEKTOR_URL }}
+          PROJEKTOR_WORKSPACE: ${{ secrets.PROJEKTOR_WORKSPACE }}
+          PROJEKTOR_TOKEN: ${{ secrets.PROJEKTOR_TOKEN }}
+        run: node scripts/security-update.ts ticket "$RUNNER_TEMP/result.json"
+
+  merge-update:
+    name: Merge the indirect fixes or report
+    needs: update
+    if: ${{ !cancelled() && needs.update.outputs.sha != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      # The app token, because a merge made with GITHUB_TOKEN doesn't trigger docs.yml.
+      - uses: actions/create-github-app-token@v2
+        id: app-token
+        with:
+          app-id: ${{ vars.APP_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.24.0'
+
+      - name: Merge when green
+        env:
+          DRY_RUN: 'false'
+          PR_KIND: Indirect security fixes
+          PR_NUMBER: ${{ needs.update.outputs.pr }}
+          PR_SHA: ${{ needs.update.outputs.sha }}
+          GH_TOKEN: ${{ github.token }}
+          MERGE_TOKEN: ${{ steps.app-token.outputs.token }}
+          PROJEKTOR_URL: ${{ secrets.PROJEKTOR_URL }}
+          PROJEKTOR_WORKSPACE: ${{ secrets.PROJEKTOR_WORKSPACE }}
+          PROJEKTOR_TOKEN: ${{ secrets.PROJEKTOR_TOKEN }}
+        run: node scripts/security-release.ts merge
+
   due:
     name: Is a security release due?
-    needs: merge
-    # A stuck Dependabot PR must not hold back a fix that is already on main.
+    needs: merge-update
+    # A stuck PR must not hold back a fix that is already on main.
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     outputs:
@@ -127,8 +247,9 @@ jobs:
       - name: Merge when green
         env:
           DRY_RUN: 'false'
-          RELEASE_PR: ${{ needs.prepare.outputs.pr }}
-          RELEASE_SHA: ${{ needs.prepare.outputs.sha }}
+          PR_KIND: Security release
+          PR_NUMBER: ${{ needs.prepare.outputs.pr }}
+          PR_SHA: ${{ needs.prepare.outputs.sha }}
           GH_TOKEN: ${{ github.token }}
           MERGE_TOKEN: ${{ steps.app-token.outputs.token }}
           PROJEKTOR_URL: ${{ secrets.PROJEKTOR_URL }}
