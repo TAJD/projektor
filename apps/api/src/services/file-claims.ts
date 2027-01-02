@@ -1,6 +1,7 @@
 import { drizzle, schema } from "@projektor/db";
 import { and, eq, inArray, isNull, or, type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
+import { DEFAULT_FILE_CLAIM_TTL_SECONDS } from "../lib/file-claim-ttl";
 import { PostMessageSchema } from "../schemas/agent-messages";
 import { ClaimFilesSchema, ListFileClaimsSchema, ReleaseFilesSchema } from "../schemas/file-claims";
 import {
@@ -69,28 +70,10 @@ async function touchAgentHeartbeat(
 
 const liveCutoff = () => Math.floor(Date.now() / 1000) - SESSION_TTL_SECONDS;
 
-// PROJ-928: an agentless claim (agentId null — see loadActiveClaimsByPath) has no
-// heartbeat to judge staleness by, so it used to be treated as live forever, reclaimable
-// only via `force`. This TTL bounds that: after it elapses since claimedAt, the claim is
-// reclaimed by the next claimer the same way a dead agent's claim is. Configurable via
-// FILE_CLAIM_TTL_SECONDS (default 24h); invalid/non-positive values fall back to it.
-//
-// Fix-up: the raw env value is parsed once, in ctxFromHono, into ctx.config —
-// never carried on ServiceCtx as a whole, which (ServiceContext being shared by every
-// service and MCP handler) would otherwise hand every tool every secret and
-// binding. This function is exported so ctxFromHono can reuse the same parsing/default
-// without duplicating it.
-export const DEFAULT_FILE_CLAIM_TTL_SECONDS = 24 * 60 * 60;
-
-export function parseFileClaimTtlSeconds(raw: string | undefined): number {
-	const n = Number(raw);
-	return Number.isFinite(n) && n > 0 ? n : DEFAULT_FILE_CLAIM_TTL_SECONDS;
-}
-
 // The cutoff before which an agentless claim (no session to judge staleness by) counts as
-// stale — see DEFAULT_FILE_CLAIM_TTL_SECONDS/parseFileClaimTtlSeconds above. Shared by
-// claimFiles (stale-holder reclaim) and listFileClaims (default live-only filter and the
-// `live` flag) so the two definitions of "stale" can't drift apart.
+// stale (lib/file-claim-ttl.ts). Shared by claimFiles (stale-holder reclaim) and
+// listFileClaims (default live-only filter and the `live` flag) so the two definitions of
+// "stale" can't drift apart.
 function fileClaimAgentlessCutoff(ctx: ServiceCtx, now: number): number {
 	return now - (ctx.config?.fileClaimTtlSeconds ?? DEFAULT_FILE_CLAIM_TTL_SECONDS);
 }

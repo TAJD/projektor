@@ -1,13 +1,9 @@
 import { z } from "zod";
+import { DEFAULT_FILE_CLAIM_TTL_SECONDS } from "../lib/file-claim-ttl";
 import { IDEMPOTENT_WRITE } from "../mcp/annotations";
 import { OMISSION_NOTE } from "../mcp/serialize";
 import { ClaimFilesSchema, ListFileClaimsSchema, ReleaseFilesSchema } from "../schemas/file-claims";
-import {
-	claimFiles,
-	DEFAULT_FILE_CLAIM_TTL_SECONDS,
-	listFileClaims,
-	releaseFiles,
-} from "../services/file-claims";
+import { claimFiles, listFileClaims, releaseFiles } from "../services/file-claims";
 import type { ServiceCtx } from "../services/types";
 import { defineOperation } from "./define";
 
