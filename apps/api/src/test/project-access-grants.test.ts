@@ -374,31 +374,29 @@ describe("direct project access grants", () => {
 		expect(await listKeys(authHeaders(pubToken, slug))).toContain("PUBX");
 	});
 
-	it("refuses access management to project members, project viewers and everyone without access", async () => {
-		await delegateCreation();
-		const project = await createProject("Matrix", "MATX");
-		const viewerUser = await addPerson("member");
-		expect((await grant(project.id, pat.id, "member")).status).toBe(200);
-		expect((await grant(project.id, outsider.id, "viewer")).status).toBe(200);
-		const noAccess = await addPerson("member");
-		const projectViewer = outsider;
+	describe("refuses access management", () => {
+		it.each([
+			{ who: "a project member", status: 403, headers: () => pat.headers },
+			{ who: "a project viewer", status: 403, headers: () => outsider.headers },
+			{
+				who: "a workspace member without access",
+				status: 404,
+				headers: async () => (await addPerson("member")).headers,
+			},
+			{ who: "a workspace viewer without access", status: 404, headers: () => viewerHeaders },
+		])("to $who", async ({ status, headers }) => {
+			await delegateCreation();
+			const project = await createProject("Matrix", "MATX");
+			const target = await addPerson("member");
+			expect((await grant(project.id, pat.id, "member")).status).toBe(200);
+			expect((await grant(project.id, outsider.id, "viewer")).status).toBe(200);
+			const caller = await headers();
 
-		for (const headers of [pat.headers, projectViewer.headers]) {
-			const list = await rest("GET", `/api/projects/${project.id}/access`, headers);
-			expect(list.status).toBe(403);
-			const set = await grant(project.id, viewerUser.id, "viewer", headers);
-			expect(set.status).toBe(403);
-			const remove = await rest("DELETE", `/api/projects/${project.id}/access/${pat.id}`, headers);
-			expect(remove.status).toBe(403);
-		}
-
-		for (const headers of [noAccess.headers, viewerHeaders]) {
-			expect((await rest("GET", `/api/projects/${project.id}/access`, headers)).status).toBe(404);
-			expect((await grant(project.id, viewerUser.id, "viewer", headers)).status).toBe(404);
-			expect(
-				(await rest("DELETE", `/api/projects/${project.id}/access/${pat.id}`, headers)).status
-			).toBe(404);
-		}
+			const path = `/api/projects/${project.id}/access`;
+			expect((await rest("GET", path, caller)).status).toBe(status);
+			expect((await grant(project.id, target.id, "viewer", caller)).status).toBe(status);
+			expect((await rest("DELETE", `${path}/${pat.id}`, caller)).status).toBe(status);
+		});
 	});
 
 	it("lets a workspace admin and owner manage direct grants on a project someone else created", async () => {
