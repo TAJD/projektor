@@ -1470,7 +1470,7 @@ function buildFtsInsertStatements(
 	];
 }
 
-// PROJ-486/PROJ-511: mirrors issues.ts's reindexIssueFts — delete-then-reinsert the
+// PROJ-486/PROJ-511: mirrors issue-update.ts's buildFtsReindexStatements — delete-then-reinsert the
 // wiki_fts mirror row after a title/content edit, as a pair of statements meant to run in
 // the same db.batch() as the page's content write (services/wiki.ts#updateWikiPage/
 // createWikiPage/patchWikiPage), not sequentially afterward.

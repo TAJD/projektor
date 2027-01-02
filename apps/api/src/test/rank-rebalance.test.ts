@@ -1,7 +1,9 @@
 import { env } from "cloudflare:workers";
 import { compareRanks, parseRank } from "@projektor/types";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { createIssue, listIssues, rankIssue } from "../services/issues";
+import { createIssue } from "../services/issue-create";
+import { rankIssue } from "../services/issue-rank";
+import { listIssues } from "../services/issues";
 import {
 	healUnrankedIssues,
 	LONG_RANK_WORKSPACES_SQL,

@@ -9,7 +9,7 @@ import {
 import { canWriteProject, requireProjectAccess, requireProjectInWorkspace } from "./access";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "./errors";
 import { parseAllowedOrigins } from "./feedback-sources";
-import { createIssue } from "./issues";
+import { createIssue } from "./issue-create";
 import { inChunks } from "./sql";
 import type { ServiceCtx } from "./types";
 

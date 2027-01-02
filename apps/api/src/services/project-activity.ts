@@ -76,7 +76,7 @@ async function fetchActivityRows(
 
 		// issue_status_changed (via activity log)
 		// PROJ-869: this used to json_extract over a `diff` blob that could carry the
-		// issue's full new body text (services/issues.ts's buildUpdateDiffCore stored
+		// issue's full new body text (services/issue-update.ts's buildUpdateDiffCore stored
 		// `diff.body` verbatim), so parsing it to check for `$.status` cost a full-body
 		// JSON parse on every row. Update diffs now only record a `bodyChanged` marker
 		// (not the text), so `diff` is always small and this json_extract stays cheap

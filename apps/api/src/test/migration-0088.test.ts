@@ -1,7 +1,8 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 import m0088 from "../../../../packages/db/migrations/0088_project_tags.sql?raw";
-import { createIssue, updateIssue } from "../services/issues";
+import { createIssue } from "../services/issue-create";
+import { updateIssue } from "../services/issue-update";
 import type { ServiceCtx } from "../services/types";
 import { seedIssue, seedMember, seedProject, seedUser, seedWorkspace } from "./helpers";
 

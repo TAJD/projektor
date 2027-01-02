@@ -10,7 +10,7 @@ import {
 	releaseIssue,
 	settleLeaseClaim,
 } from "../services/issue-leases";
-import { updateIssue } from "../services/issues";
+import { updateIssue } from "../services/issue-update";
 import type { ServiceCtx } from "../services/types";
 import {
 	seedAgentLease,

@@ -2,7 +2,7 @@ import { env, SELF } from "cloudflare:test";
 import type { Env } from "@projektor/types";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { WorkspaceHub } from "../realtime/workspace-hub";
-import { createIssue } from "../services/issues";
+import { createIssue } from "../services/issue-create";
 import { broadcastWorkspaceEvent } from "../services/realtime";
 import type { ServiceCtx } from "../services/types";
 import {

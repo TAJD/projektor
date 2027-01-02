@@ -7,7 +7,7 @@
 import { env } from "cloudflare:workers";
 import type { Env } from "@projektor/types";
 import { describe, expect, it } from "vitest";
-import { updateIssue } from "../services/issues";
+import { updateIssue } from "../services/issue-update";
 import { listProjects, listProjectsAcrossWorkspaces } from "../services/projects";
 import { PUBLIC_VIEWERS_GROUP_NAME, provisionPublicViewer } from "../services/provisioning";
 import type { ServiceCtx } from "../services/types";

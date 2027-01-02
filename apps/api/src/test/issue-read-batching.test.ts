@@ -16,7 +16,8 @@
 import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createLink } from "../services/issue-links";
-import { getIssue, updateIssue } from "../services/issues";
+import { updateIssue } from "../services/issue-update";
+import { getIssue } from "../services/issues";
 import { listTaskStatuses } from "../services/task-statuses";
 import type { ServiceCtx } from "../services/types";
 import {

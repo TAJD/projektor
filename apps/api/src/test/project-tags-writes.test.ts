@@ -1,7 +1,9 @@
 import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ConflictError, ValidationError } from "../services/errors";
-import { createIssue, getIssue, listIssues, searchIssues, updateIssue } from "../services/issues";
+import { createIssue } from "../services/issue-create";
+import { updateIssue } from "../services/issue-update";
+import { getIssue, listIssues, searchIssues } from "../services/issues";
 import { listProjectTags, updateProjectTag } from "../services/project-tags";
 import type { ServiceCtx } from "../services/types";
 import { seedProjectFixture } from "./helpers";
