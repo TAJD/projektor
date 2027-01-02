@@ -105,6 +105,12 @@ export function createBlockEditor(
 			scrollThreshold: clearance,
 			transformPastedHTML: (html) =>
 				fitTables(DOMPurify.sanitize(html, { USE_PROFILES: { html: true } })),
+			// For 200 ms after focus, ProseMirror takes a caret at the start of the page for a browser
+			// reset and undoes it, Home included. It has looked for one by the time this runs.
+			handleKeyDown: (view) => {
+				(view as unknown as { input: { lastFocus: number } }).input.lastFocus = 0;
+				return false;
+			},
 			// True here stops the list keymaps without cancelling the browser's own Tab.
 			handleDOMEvents: {
 				keydown: (_view, event) => {

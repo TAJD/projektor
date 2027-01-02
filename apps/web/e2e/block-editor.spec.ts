@@ -139,6 +139,19 @@ test("is written in, rearranged and left by keyboard alone", async ({ page }) =>
 	expect(await violations(page)).toEqual([]);
 });
 
+test("Home reaches the start of the page straight after a click (PROJ-1369)", async ({ page }) => {
+	const content = await openEditor(page, SIMPLE);
+	// Held still, so that the press always counts as straight after.
+	await page.clock.setFixedTime(new Date());
+	await content.getByText("Tools").click();
+	await expect(content).toBeFocused();
+	// The editor checks the caret 20 ms after focus. This timer is set later, so it ends later.
+	await page.evaluate(() => new Promise((done) => setTimeout(done, 20)));
+	await page.keyboard.press("Home");
+	await page.keyboard.type("Old ");
+	expect(await markdownOf(page)).toContain("# Old Tools\n");
+});
+
 test("makes a link from the toolbar and refuses a javascript: one", async ({ page }) => {
 	const content = await openEditor(page, "Read the manual.\n");
 	await content.getByText("Read the manual.").dblclick({ position: { x: 5, y: 5 } });
