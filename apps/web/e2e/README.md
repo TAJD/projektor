@@ -89,6 +89,38 @@ pnpm --filter @projektor/web exec playwright show-report
 
 ---
 
+## Measuring page loads
+
+`page-load.mjs` measures how long the project list, issue list, board, an issue and a long wiki
+page take to load, at desktop and phone size. It isn't part of the suite or CI. Build a release,
+then run it:
+
+```bash
+PUBLIC_WORKSPACE_SLUG=projektor bash scripts/build-release.sh v0.0.0-perf
+pnpm --filter @projektor/web page-load
+```
+
+To compare versions, build each in its own worktree and name them. They get the same data and
+take turns, so both see the same machine:
+
+```bash
+pnpm --filter @projektor/web page-load old=/path/to/old/dist/release-stage new=/path/to/new/dist/release-stage
+```
+
+`--runs 9 --pages issue,wiki` takes more runs of fewer pages. It needs `openssl` on the path.
+
+- **Content shown** is when the page's own data appears, such as the newest issue. Compare this
+  first. **Largest paint** can come earlier, when a heading is the largest thing on the page.
+- **Blocking** adds up the part of each long task beyond 50 ms, until the page goes quiet.
+- **KB** is what was downloaded, compressed as Cloudflare would.
+- The phone has a processor four times slower, 1.6 Mbit/s and a 150 ms delay per request.
+  Desktop has 10 Mbit/s and 40 ms.
+- Every load is a first visit, with an empty cache and no service worker. The API is local, so
+  times leave out the real server's own delay. Use them to compare versions, not to say what
+  people see.
+- Five runs of both versions take about eight minutes, and one version about half that.
+- Results are medians. A change smaller than the spread between runs isn't a finding.
+
 ## In CI
 
 The **Browser tests** job in `.github/workflows/ci.yml` runs on every pull request, and
