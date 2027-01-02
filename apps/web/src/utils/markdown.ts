@@ -1,5 +1,5 @@
 import DOMPurify from "dompurify";
-import { marked, type Tokens } from "marked";
+import { Marked, marked, type Tokens } from "marked";
 import type { EditorMessageKey } from "../block-editor/messages";
 
 function escapeHtml(s: string): string {
@@ -22,13 +22,23 @@ renderer.checkbox = ({ checked }: Tokens.Checkbox) =>
 	`<label class="task-hit"><input class="task-box" ${checked ? 'checked="" ' : ""}disabled="" type="checkbox"></label> `;
 
 interface BlockType {
-	name: "diagram" | "linkCard" | "callout";
+	name: "diagram" | "linkCard" | "callout" | "code";
 	/** The token's plain-text form, or null when it is not this block. */
 	match: (token: Tokens.Generic) => string | null;
 	/** What the sanitized page holds, readable before or without `draw`. */
 	html: (text: string, plain: () => string) => string;
 	/** Fills the block in for every reader, so it must not need a signed-in user. */
 	draw?: (container: Element) => Promise<void>;
+}
+
+// Loaded only where there is code, as this chunk is on pages that have none.
+async function drawCodeBlocks(container: Element): Promise<void> {
+	if (!container.querySelector("pre > code")) return;
+	try {
+		await (await import("./code-blocks")).drawCodeBlocks(container);
+	} catch (err) {
+		console.warn("No copy button", err);
+	}
 }
 
 /** The blocks a page can contain beyond plain Markdown. */
@@ -53,6 +63,12 @@ const BLOCKS: BlockType[] = [
 		match: (token) =>
 			token.type === "blockquote" ? (CALLOUT.exec(token.text)?.[1].toLowerCase() ?? null) : null,
 		html: (kind, plain) => calloutHtml(kind as CalloutKind, plain()),
+	},
+	{
+		name: "code",
+		match: (token) => (token.type === "code" ? token.text : null),
+		html: (_, plain) => plain(),
+		draw: drawCodeBlocks,
 	},
 ];
 
@@ -240,34 +256,41 @@ export interface WikiPageLink {
 	slug: string;
 }
 
-// `links` is where the server says a saved page's links lead, which also covers titles the
-// target no longer has (PROJ-1284). Text not in it, such as an unsaved edit, is matched
-// against the current titles in `pages`.
-function resolveWikilinks(
-	markdown: string,
-	pages: ReadonlyArray<{ title: string; slug: string }>,
-	links: readonly WikiPageLink[]
-): string {
-	// PROJ-818: same fold as the API (services/wiki-links.ts#foldWikiTitle).
-	const fold = (t: string) => t.normalize("NFC").toLowerCase();
-	const titleMap = new Map([
-		...pages.map((p) => [fold(p.title), p.slug] as const),
-		...links.map((l) => [fold(l.text), l.slug] as const),
-	]);
-	return markdown.replace(
-		/\[\[([^\]|]+?)(?:\|([^\]]+?))?\]\]/g,
-		(_, rawTitle: string, rawLabel: string | undefined) => {
-			const title = rawTitle.trim();
-			const displayText = rawLabel?.trim() ?? title;
-			const slug = titleMap.get(fold(title));
-			if (slug) {
-				return `[${displayText}](/wiki/${encodeURIComponent(slug)})`;
-			}
-			const href = `?createTitle=${encodeURIComponent(title)}`;
-			return `<span class="wiki-link-broken">${escapeHtml(displayText)} <a href="${href}">+</a></span>`;
-		}
-	);
-}
+// Stands in for the | of [[Title|label]], which would otherwise split a table cell.
+const BAR = "\uFFFF";
+const BARE_BAR = /(\[\[[^\]|\n]+)(?<!\\)\|(?=[^\]\n]+\]\])/g;
+const WIKILINK = /^\[\[([^\]|\uFFFF]+?)(?:[|\uFFFF]([^\]]+?))?\]\]/;
+
+// An extension, so that marked decides what is code and a [[ ]] there stays as written.
+// Its own instance: only wiki pages have these links.
+let slugFor: (title: string) => string | undefined;
+const wikiMarked = new Marked({
+	extensions: [
+		{
+			name: "wikilink",
+			level: "inline",
+			start: (src) => src.indexOf("[["),
+			tokenizer(src) {
+				const match = WIKILINK.exec(src);
+				if (!match) return;
+				const title = match[1].trim();
+				// As in a Markdown link, an address in the label does not become a second one.
+				const { inLink } = this.lexer.state;
+				this.lexer.state.inLink = true;
+				const tokens = this.lexer.inlineTokens(match[2]?.trim() ?? title);
+				this.lexer.state.inLink = inLink;
+				return { type: "wikilink", raw: match[0], title, tokens };
+			},
+			renderer({ title, tokens = [] }) {
+				const label = this.parser.parseInline(tokens);
+				const slug = slugFor(title);
+				if (slug) return `<a href="/wiki/${encodeURIComponent(slug)}">${label}</a>`;
+				const href = `?createTitle=${encodeURIComponent(title)}`;
+				return `<span class="wiki-link-broken">${label} <a href="${href}">+</a></span>`;
+			},
+		},
+	],
+});
 
 /**
  * Like renderMd, but resolves [[Page Title]] and [[Page Title|label]] wikilinks
@@ -275,6 +298,10 @@ function resolveWikilinks(
  *
  * Found links become standard wiki navigation links. Broken links (no matching page)
  * render as a muted span with a "+" affordance to create the missing page.
+ *
+ * `links` is where the server says a saved page's links lead, which also covers titles the
+ * target no longer has (PROJ-1284). Text not in it, such as an unsaved edit, is matched
+ * against the current titles in `pages`.
  */
 export function renderMdWithWikilinks(
 	markdown: string,
@@ -282,8 +309,13 @@ export function renderMdWithWikilinks(
 	links: readonly WikiPageLink[] = []
 ): string {
 	if (typeof window === "undefined") return "";
-	const resolved = resolveWikilinks(markdown, pages, links);
-	return DOMPurify.sanitize(marked.parse(resolved, { renderer }) as string, {
-		USE_PROFILES: { html: true },
-	});
+	// PROJ-818: same fold as the API (services/wiki-links.ts#foldWikiTitle).
+	const fold = (t: string) => t.normalize("NFC").toLowerCase();
+	const titleMap = new Map([
+		...pages.map((p) => [fold(p.title), p.slug] as const),
+		...links.map((l) => [fold(l.text), l.slug] as const),
+	]);
+	slugFor = (title) => titleMap.get(fold(title));
+	const html = wikiMarked.parse(markdown.replace(BARE_BAR, `$1${BAR}`), { renderer }) as string;
+	return DOMPurify.sanitize(html.replaceAll(BAR, "|"), { USE_PROFILES: { html: true } });
 }

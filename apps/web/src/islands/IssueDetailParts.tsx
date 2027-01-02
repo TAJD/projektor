@@ -413,6 +413,9 @@ function useBodyEditor(
 		setHasDraft(loadDraft(key) !== null);
 	}, [key]);
 
+	// A language change rewrites callout labels, which replaces everything drawn in here.
+	const html = editingBody ? "" : renderMd(issue.body ?? "");
+
 	// Hydrate ```mermaid code blocks into rendered diagrams (mirrors WikiPage's effect).
 	// editingBody is a dep because cancelling an edit remounts the rendered container
 	// with the body unchanged — hydration must run again for the fresh DOM.
@@ -422,7 +425,7 @@ function useBodyEditor(
 		if (!container) return;
 		void drawBlocks(container);
 		void hydrateLinkCards(container, workspaceSlug);
-	}, [issue.body, editingBody, workspaceSlug]);
+	}, [html, editingBody, workspaceSlug]);
 
 	function startEditBody(fromDraft = false) {
 		setEditBody((fromDraft ? loadDraft(key) : null) ?? issue.body ?? "");
@@ -471,6 +474,7 @@ function useBodyEditor(
 		saveBodyError,
 		hasDraft,
 		bodyRef,
+		html,
 		startEditBody,
 		updateBody,
 		cancelEditBody,
@@ -533,6 +537,7 @@ export function BodySection({
 		saveBodyError,
 		hasDraft,
 		bodyRef,
+		html,
 		startEditBody,
 		updateBody,
 		cancelEditBody,
@@ -587,7 +592,7 @@ export function BodySection({
 				<div
 					ref={bodyRef}
 					class="prose prose-sm max-w-none break-words"
-					dangerouslySetInnerHTML={{ __html: renderMd(issue.body) }}
+					dangerouslySetInnerHTML={{ __html: html }}
 				/>
 			) : (
 				<p class="text-text-muted italic">{t("issueDetail.noDescription")}</p>
@@ -1477,6 +1482,8 @@ function CommentItem({
 }) {
 	const bodyRef = useRef<HTMLDivElement>(null);
 
+	const html = isEditing ? "" : renderMd(comment.body);
+
 	// Hydrate ```mermaid code blocks into rendered diagrams (mirrors WikiPage's effect).
 	// isEditing is a dep because cancelling an edit remounts the rendered container
 	// with the body unchanged — hydration must run again for the fresh DOM.
@@ -1486,7 +1493,7 @@ function CommentItem({
 		if (!container) return;
 		void drawBlocks(container);
 		void hydrateLinkCards(container, workspaceSlug);
-	}, [comment.body, isEditing, workspaceSlug]);
+	}, [html, isEditing, workspaceSlug]);
 
 	const attribution = formatCommentAttribution(comment, t("issueDetail.attribution.agent"));
 
@@ -1549,7 +1556,7 @@ function CommentItem({
 				<div
 					ref={bodyRef}
 					class="prose prose-sm max-w-none break-words"
-					dangerouslySetInnerHTML={{ __html: renderMd(comment.body) }}
+					dangerouslySetInnerHTML={{ __html: html }}
 				/>
 			)}
 		</div>

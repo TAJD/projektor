@@ -1,0 +1,45 @@
+/* ── Code blocks (drawn by utils/code-blocks.ts) ── */
+.prose :where(.code-block) {
+	margin: 1.25em 0;
+}
+.prose .code-bar {
+	display: flex;
+	justify-content: flex-end;
+	padding: 0.25rem;
+	background: var(--code-bg);
+	border: 1px solid var(--border);
+	border-bottom: 0;
+	border-radius: var(--radius-md) var(--radius-md) 0 0;
+}
+.prose .code-block pre {
+	margin: 0;
+	border-top: 0;
+	border-radius: 0 0 var(--radius-md) var(--radius-md);
+}
+@media screen {
+	.prose .code-block pre {
+		padding-top: 0.25rem;
+	}
+}
+.prose .code-copy {
+	min-width: 4rem;
+	min-height: 1.75rem;
+	padding: 0 0.5rem;
+	font-size: 0.75rem;
+	color: var(--code-color);
+	background: transparent;
+	border: 1px solid var(--border-control);
+	border-radius: var(--radius-sm);
+	cursor: pointer;
+}
+@media (pointer: coarse) {
+	.prose .code-copy {
+		min-width: 44px;
+		min-height: 44px;
+	}
+}
+@media print {
+	.prose .code-bar {
+		display: none;
+	}
+}

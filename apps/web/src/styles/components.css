@@ -564,6 +564,12 @@ td .select--compact .select-button {
 	border-left: 4px solid var(--callout);
 	border-radius: var(--radius-md);
 }
+.prose :where(.callout .table-scroll) {
+	margin: 0.75em 0;
+}
+.prose .callout .table-scroll table {
+	margin: 0;
+}
 .prose .callout-title + * {
 	margin-top: 0;
 }
