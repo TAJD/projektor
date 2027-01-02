@@ -1,4 +1,5 @@
 import { t } from "../i18n";
+import { claimEarly, dropEarly } from "./early-request";
 
 function buildHeaders(
 	workspaceSlug: string | undefined,
@@ -132,13 +133,21 @@ export async function apiFetch<T = unknown>(path: string, opts: ApiFetchOpts = {
 		try {
 			return await apiFetchUncached<T>(path, opts, method);
 		} finally {
-			if (method !== "GET") for (const get of inFlightGets.values()) get.stale = true;
+			if (method !== "GET") {
+				for (const get of inFlightGets.values()) get.stale = true;
+				dropEarly();
+			}
 		}
 	}
 
 	let shared = inFlightGets.get(dedupeKey);
 	if (!shared || shared.stale) {
-		const newer = shareGet(dedupeKey, apiFetchUncached<T>(path, opts, method, true));
+		const send = () => apiFetchUncached<T>(path, opts, method, true);
+		const early = claimEarly(path, opts.workspaceSlug ?? "");
+		const newer = shareGet(
+			dedupeKey,
+			early ? early.then((body) => (body === undefined ? send() : body)) : send()
+		);
 		if (shared) shared.replacedBy = newer;
 		shared = newer;
 	}
