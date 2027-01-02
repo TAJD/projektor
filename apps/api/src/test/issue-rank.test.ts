@@ -8,6 +8,7 @@ import {
 	authHeaders,
 	seedGroupGrant,
 	seedIssue,
+	seedIssues,
 	seedMember,
 	seedProject,
 	seedProjectFixture,
@@ -48,14 +49,19 @@ async function rankedIds(ctx: ServiceCtx, extra: Record<string, unknown> = {}): 
 
 /** Seeds one issue per rank and returns their ids in the order given. */
 async function seedRanked(f: Fixture, ranks: string[]): Promise<string[]> {
-	const ids: string[] = [];
-	for (const n of ranks.keys()) {
-		const { id } = await seedIssue(f.workspaceId, f.projectId, f.userId, { title: `r${n}` });
-		ids.push(id);
-	}
-	// Clear first so an explicit rank never collides with a seeded one.
-	for (const id of ids) await setRank(id, `2|${id.replace(/-/g, "")}`);
-	for (const [n, id] of ids.entries()) await setRank(id, ranks[n]);
+	const createdAt = Math.floor(Date.now() / 1000);
+	const ids = await seedIssues(
+		f.workspaceId,
+		f.projectId,
+		f.userId,
+		ranks.map((_, n) => ({ title: `r${n}`, createdAt }))
+	);
+	const set = env.DB.prepare("UPDATE issues SET rank = ? WHERE id = ?");
+	await env.DB.batch([
+		// Clear first so an explicit rank never collides with a seeded one.
+		...ids.map((id) => set.bind(`2|${id.replace(/-/g, "")}`, id)),
+		...ids.map((id, n) => set.bind(ranks[n], id)),
+	]);
 	return ids;
 }
 
