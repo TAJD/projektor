@@ -11,6 +11,16 @@ against an older release may rely on fields or errors that have since changed. T
 lists those changes, newest first. The REST API (`/api/*`) is not covered here: its rows
 keep the full shape.
 
+## v0.19.5
+
+- **`search_issues` and `search_wiki` take `titlePrefix`** (PROJ-1286). `true` matches titles
+  only, with the last word as a prefix, so half a word finds a hit; `search_issues` then
+  leaves out exact-label hits. Without it both behave as before.
+- **`patch_wiki_page` has a `set_tasks` op** (PROJ-1335). It takes `baseRevisionId` and
+  `tasks: [{line, checked}]`, with 1-based lines of the page's full Markdown, and ticks or
+  unticks those items. It conflicts only if the page changed at or above a named line, other
+  ticks aside. Nothing changed means no new revision.
+
 ## v0.19.4
 
 - **`agentSessionId` must be a session you control** (PROJ-1220). `add_comment`,

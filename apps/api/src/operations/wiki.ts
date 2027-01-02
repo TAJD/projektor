@@ -167,6 +167,10 @@ export const wikiOperations = [
 			"See /projektor/agents/response-conventions/.",
 		input: z.object({
 			query: z.string(),
+			titlePrefix: z
+				.boolean()
+				.optional()
+				.meta({ description: "Titles only, last word as a prefix" }),
 			limit: z.number().int().min(1).max(50).default(10),
 			offset: z.number().int().min(0).default(0),
 			cursor: z
@@ -722,7 +726,7 @@ export const wikiOperations = [
 		minRole: "viewer",
 		annotations: PLAIN_WRITE,
 		summary:
-			"Section-addressed patch operations on a wiki page's markdown, by id or slug. " +
+			"Patch operations on a wiki page's markdown, by id or slug. " +
 			"Sections are addressed by heading text, with or without the leading `#` markers " +
 			"(a `#`..`######` line and everything " +
 			"up to the next heading; `#` lines inside fenced code blocks or the YAML " +
@@ -734,7 +738,9 @@ export const wikiOperations = [
 			"existing body), append_to_page (append at the very end of the document, no " +
 			"heading needed), set_frontmatter (merge `values` into the page's YAML " +
 			"frontmatter block without touching the rest of the content — a key set to " +
-			"null is removed; a page with no frontmatter block gains one). " +
+			"null is removed; a page with no frontmatter block gains one), set_tasks " +
+			"(tick or untick checklist items without touching anything else; refused if the " +
+			"page changed at or above a named line since baseRevisionId, other ticks aside). " +
 			"baseRevisionId is required for every op except append_to_page (the revisionId get_wiki_page " +
 			"returns, or the one your last update/patch returned; null if never revised) — conflict " +
 			"detection is SECTION-scoped, not whole-page: two agents patching different " +
@@ -759,6 +765,7 @@ export const wikiOperations = [
 						"insert_after_heading",
 						"append_to_page",
 						"set_frontmatter",
+						"set_tasks",
 					],
 				}),
 			heading: z
@@ -770,7 +777,7 @@ export const wikiOperations = [
 						"replace_section, insert_after_heading)",
 				}),
 			text: z.string().optional().meta({
-				description: "Text to add/replace (required for every op except set_frontmatter)",
+				description: "Text to add/replace (every op except set_frontmatter and set_tasks)",
 			}),
 			content: z.string().optional().meta({
 				description: "Alias of `text`, matching create_wiki_page/update_wiki_page",
@@ -783,6 +790,12 @@ export const wikiOperations = [
 						"set_frontmatter only: frontmatter keys to set (type, tags, status, " +
 						"verified_at, verified_by, owners, verify_interval, template). A key set " +
 						"to null is removed from the page's frontmatter.",
+				}),
+			tasks: z
+				.array(z.object({ line: z.number(), checked: z.boolean() }))
+				.optional()
+				.meta({
+					description: "set_tasks only: 1-based lines of the page's full Markdown",
 				}),
 			baseRevisionId: z
 				.string()

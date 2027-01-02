@@ -441,6 +441,10 @@ app.get("/wiki", async (c) => {
 app.get("*", async (c) => {
 	if (!c.env.ASSETS) return c.notFound();
 	const { pathname } = new URL(c.req.url);
+	// PROJ-1358: a missing script must not be answered with a page, which could be cached as it.
+	if (pathname.startsWith("/_astro/")) {
+		return c.text("Not found", 404, { "Cache-Control": "no-store" });
+	}
 	const wikiSlugMatch = /^\/wiki\/([^/]+)\/?$/.exec(pathname);
 	const fallbackPath = spaFallbackPage(pathname) ?? "/index.html";
 	const response = await c.env.ASSETS.fetch(

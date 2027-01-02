@@ -4026,6 +4026,31 @@ describe("Wiki link graph and backlinks (PROJ-485)", () => {
 		return (await res.json()) as { id: string; slug: string };
 	}
 
+	it("leaves out a linking page in a project the caller has no grant on", async () => {
+		const { workspace, owner, member, projectId } = await seedWikiRoles();
+		const hidden = await seedProject(workspace.id, "HIDE");
+		const create = async (title: string, content: string, inProject: string) => {
+			const res = await SELF.fetch("http://localhost/api/wiki", {
+				method: "POST",
+				headers: authHeaders(owner.token, workspace.slug),
+				body: JSON.stringify({ projectId: inProject, title, content }),
+			});
+			expect(res.status).toBe(201);
+		};
+		await create("Seen Target", "x", projectId);
+		await create("Seen Source", "see [[Seen Target]]", projectId);
+		await create("Unseen Source", "see [[Seen Target]]", hidden.id);
+
+		const titlesFor = async (token: string) => {
+			const res = await SELF.fetch("http://localhost/api/wiki/seen-target/backlinks", {
+				headers: authHeaders(token, workspace.slug),
+			});
+			return ((await res.json()) as Array<{ title: string }>).map((b) => b.title).sort();
+		};
+		expect(await titlesFor(owner.token)).toEqual(["Seen Source", "Unseen Source"]);
+		expect(await titlesFor(member.token)).toEqual(["Seen Source"]);
+	});
+
 	it("[[Target]] and [[Target|label]] both resolve a backlink to the target page", async () => {
 		const target = await createPage("Runbook", "how to page");
 		await createPage("Alpha", "see [[Runbook]] for details");
@@ -7336,5 +7361,66 @@ describe("Wiki pages require a project (PROJ-309)", () => {
 			).map((b) => b.pageId);
 		expect(await backlinksFor(adminHeaders)).toEqual([source.id]);
 		expect(await backlinksFor(memberHeaders)).toEqual([]);
+	});
+});
+
+describe("GET /api/wiki/search titlePrefix (PROJ-1286)", () => {
+	async function fixture() {
+		const f = await seedFixture({ role: "member" });
+		const open = await seedProject(f.workspace.id, "OPEN");
+		const hidden = await seedProject(f.workspace.id, "HID");
+		await seedGroupGrant(f.workspace.id, f.user.id, open.id);
+		await seedGroupGrant(f.workspace.id, f.user.id, hidden.id);
+		const headers = authHeaders(f.token, f.workspace.slug);
+		const add = async (title: string, content = "", projectId = open.id) => {
+			const res = await resetRateLimitAndFetch("http://localhost/api/wiki", {
+				method: "POST",
+				headers,
+				body: JSON.stringify({ title, content, projectId }),
+			});
+			expect(res.status).toBe(201);
+		};
+		await add("Rotate deployment secrets");
+		await add("Unrelated", "deployment notes");
+		await add("Deployment freeze", "", hidden.id);
+		await env.DB.prepare("DELETE FROM group_project_grants WHERE project_id = ?")
+			.bind(hidden.id)
+			.run();
+		const search = async (q: string, extra = "&titlePrefix=true") => {
+			const res = await resetRateLimitAndFetch(
+				`http://localhost/api/wiki/search?q=${encodeURIComponent(q)}${extra}`,
+				{ headers }
+			);
+			expect(res.status).toBe(200);
+			return ((await res.json()) as Array<{ title: string }>).map((p) => p.title).sort();
+		};
+		return { search, add };
+	}
+
+	it("matches the last word as a prefix, in visible titles only", async () => {
+		const { search } = await fixture();
+		expect(await search("deplo")).toEqual(["Rotate deployment secrets"]);
+		expect(await search("rotate deplo")).toEqual(["Rotate deployment secrets"]);
+		expect(await search("rot deployment")).toEqual([]);
+	});
+
+	it("keeps whole words, title and body without it", async () => {
+		const { search } = await fixture();
+		expect(await search("deplo", "")).toEqual([]);
+		expect(await search("deployment", "&titlePrefix=false")).toEqual([
+			"Rotate deployment secrets",
+			"Unrelated",
+		]);
+	});
+
+	it("takes query syntax as literal text", async () => {
+		const { search, add } = await fixture();
+		await add("AND OR NOT cheatsheet");
+		expect(await search('deplo"')).toEqual(["Rotate deployment secrets"]);
+		expect(await search("and or no")).toEqual(["AND OR NOT cheatsheet"]);
+		expect(await search("deplo OR unrel")).toEqual([]);
+		expect(await search("title:rotate")).toEqual([]);
+		expect(await search("content : (deployment)")).toEqual([]);
+		expect(await search("* ( )")).toEqual([]);
 	});
 });

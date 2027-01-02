@@ -1,4 +1,5 @@
-// Writes dist/_headers with the Content-Security-Policy, as a post-build step.
+// Writes dist/_headers with the Content-Security-Policy and the cache rule for hashed
+// files, as a post-build step.
 //
 // PROJ-645. Two constraints ruled out the obvious mechanisms, both measured rather than
 // assumed:
@@ -63,7 +64,14 @@ const policy = [
   "style-src 'self' 'unsafe-inline'",
 ].join('; ');
 
-writeFileSync(join(dist, '_headers'), `/*\n  Content-Security-Policy: ${policy}\n`, 'utf8');
+// Names under /_astro/ carry a hash of the content, so a browser never has to ask again
+// (PROJ-1358). Pages keep the default of revalidating every time.
+writeFileSync(
+  join(dist, '_headers'),
+  `/*\n  Content-Security-Policy: ${policy}\n` +
+    '/_astro/*\n  Cache-Control: public, max-age=31536000, immutable\n',
+  'utf8'
+);
 
 console.log(`gen-csp-headers: ${hashes.size} inline-script hashes across ${pages.length} pages`);
 if (hashes.size === 0) {

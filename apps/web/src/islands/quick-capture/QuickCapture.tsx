@@ -2,6 +2,7 @@ import type { ComponentType } from "preact";
 import { useEffect, useLayoutEffect, useState } from "preact/hooks";
 import { t } from "../../i18n";
 import { apiFetch } from "../../utils/api-client";
+import { isApple } from "../../utils/platform";
 import { resolveWorkspaceSlug } from "../../utils/workspace";
 import type { LayerProps, WritableProject } from "./QuickCaptureLayer";
 
@@ -28,7 +29,7 @@ function isShortcut(e: KeyboardEvent): boolean {
 }
 
 function shortcutLabel(): string {
-	return /Mac|iPhone|iPad/.test(navigator.platform) ? "⌥⇧N" : "Alt+Shift+N";
+	return isApple() ? "⌥⇧N" : "Alt+Shift+N";
 }
 
 export function QuickCapture({ workspaceSlug }: { workspaceSlug?: string }) {

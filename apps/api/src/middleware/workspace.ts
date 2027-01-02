@@ -152,28 +152,36 @@ export function credentialLapsedFor(
 	);
 }
 
-const prefetchedLookups = new WeakMap<Request, { workspaceId: string; row: WorkspaceRow | null }>();
+export type WorkspaceTarget = { column: "id" | "slug"; value: string };
 
-export function mcpWorkspaceTarget(c: Context<HonoEnv>): string | undefined {
+const prefetchedLookups = new WeakMap<
+	Request,
+	{ target: WorkspaceTarget; row: WorkspaceRow | null }
+>();
+
+/** The workspace this request names, before anything about the caller is known. */
+export function workspaceTarget(c: Context<HonoEnv>): WorkspaceTarget | undefined {
 	const headerSlug = c.req.header("X-Workspace-Slug");
 	const routingEnabled = subdomainRoutingEnabled(c.env.WORKSPACE_SUBDOMAIN_ROUTING);
-	return resolveWorkspaceTarget(c, headerSlug, routingEnabled).mcpWorkspaceId;
+	const { slug, mcpWorkspaceId } = resolveWorkspaceTarget(c, headerSlug, routingEnabled);
+	if (slug) return { column: "slug", value: slug };
+	return mcpWorkspaceId ? { column: "id", value: mcpWorkspaceId } : undefined;
 }
 
 export function prefetchWorkspaceLookup(
 	c: Context<HonoEnv>,
-	workspaceId: string,
+	target: WorkspaceTarget,
 	row: WorkspaceRow | null
 ): void {
-	prefetchedLookups.set(c.req.raw, { workspaceId, row });
+	prefetchedLookups.set(c.req.raw, { target, row });
 }
 
 export async function workspaceMiddleware(c: Context<HonoEnv>, next: Next) {
 	const headerSlug = c.req.header("X-Workspace-Slug");
 	const routingEnabled = subdomainRoutingEnabled(c.env.WORKSPACE_SUBDOMAIN_ROUTING);
-	const { slug, mcpWorkspaceId } = resolveWorkspaceTarget(c, headerSlug, routingEnabled);
+	const target = workspaceTarget(c);
 
-	if (!slug && !mcpWorkspaceId) {
+	if (!target) {
 		return missingWorkspaceResponse(c, headerSlug, routingEnabled);
 	}
 
@@ -183,7 +191,7 @@ export async function workspaceMiddleware(c: Context<HonoEnv>, next: Next) {
 	// (404), a row with a null role is a non-member (403).
 	const prefetched = prefetchedLookups.get(c.req.raw);
 	let row: WorkspaceRow | null;
-	if (prefetched && mcpWorkspaceId && prefetched.workspaceId === mcpWorkspaceId) {
+	if (prefetched?.target.column === target.column && prefetched.target.value === target.value) {
 		row = prefetched.row;
 	} else {
 		const user = c.get("user") as { id: string };
@@ -194,10 +202,8 @@ export async function workspaceMiddleware(c: Context<HonoEnv>, next: Next) {
 		                LEFT JOIN workspace_members m
 		                  ON m.workspace_id = w.id AND m.user_id = ?
 		                LEFT JOIN users u ON u.id = m.user_id
-		                WHERE w.${mcpWorkspaceId ? "id" : "slug"} = ?`;
-		row = await c.env.DB.prepare(lookup)
-			.bind(user.id, mcpWorkspaceId ?? slug)
-			.first<WorkspaceRow>();
+		                WHERE w.${target.column} = ?`;
+		row = await c.env.DB.prepare(lookup).bind(user.id, target.value).first<WorkspaceRow>();
 	}
 
 	if (!row) return c.json({ error: "Workspace not found" }, 404);

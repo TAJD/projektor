@@ -3376,8 +3376,8 @@
 				"tags": [
 					"issues"
 				],
-				"summary": "Search issues by keyword in title or body, or by exact label text (an issue whose label equals the whole query is a hit, listed first",
-				"description": "Search issues by keyword in title or body, or by exact label text (an issue whose label equals the whole query is a hit, listed first; case-insensitive for ASCII only). Pass `labels` to narrow keyword hits to issues carrying those labels. To list every issue with a label — with pagination — use list_issues with `labels` instead; search returns at most 50.",
+				"summary": "Search issues by keyword in title or body, or by exact label text",
+				"description": "Search issues by keyword in title or body, or by exact label text. An issue whose label equals the whole query is listed first (case-insensitive for ASCII only). Pass `labels` to narrow keyword hits to issues carrying those labels. To list every issue with a label — with pagination — use list_issues with `labels` instead; search returns at most 50.",
 				"parameters": [
 					{
 						"$ref": "#/components/parameters/WorkspaceSlug"
@@ -3448,6 +3448,34 @@
 						"name": "includeBody",
 						"in": "query",
 						"required": false,
+						"schema": {
+							"anyOf": [
+								{
+									"type": "boolean"
+								},
+								{
+									"type": "string",
+									"enum": [
+										"1",
+										"true"
+									]
+								},
+								{
+									"type": "string",
+									"enum": [
+										"0",
+										"false",
+										""
+									]
+								}
+							]
+						}
+					},
+					{
+						"name": "titlePrefix",
+						"in": "query",
+						"required": false,
+						"description": "Titles only, last word as a prefix; no label hits",
 						"schema": {
 							"anyOf": [
 								{
@@ -8823,6 +8851,15 @@
 						}
 					},
 					{
+						"name": "titlePrefix",
+						"in": "query",
+						"required": false,
+						"description": "Titles only, last word as a prefix",
+						"schema": {
+							"type": "boolean"
+						}
+					},
+					{
 						"name": "limit",
 						"in": "query",
 						"required": false,
@@ -9591,8 +9628,8 @@
 				"tags": [
 					"wiki"
 				],
-				"summary": "Section-addressed patch operations on a wiki page's markdown, by id or slug",
-				"description": "Section-addressed patch operations on a wiki page's markdown, by id or slug. Sections are addressed by heading text, with or without the leading `#` markers (a `#`..`######` line and everything up to the next heading; `#` lines inside fenced code blocks or the YAML frontmatter block are not headings). A heading that appears more than once on the page is ambiguous and rejected — patch targets must be unique. Ops: append_to_section (add text at the end of the section's body), replace_section (replace the section's body, heading kept), insert_after_heading (insert text directly under the heading, before the existing body), append_to_page (append at the very end of the document, no heading needed), set_frontmatter (merge `values` into the page's YAML frontmatter block without touching the rest of the content — a key set to null is removed; a page with no frontmatter block gains one). baseRevisionId is required for every op except append_to_page (the revisionId get_wiki_page returns, or the one your last update/patch returned; null if never revised) — conflict detection is SECTION-scoped, not whole-page: two agents patching different sections never conflict, even if the page's revision advanced between their reads — only the SAME section changing underneath the caller conflicts (append_to_page and set_frontmatter skip this check; baseRevisionId is only validated as belonging to the page). A heading miss (never existed, or deleted/renamed since baseRevisionId) returns the page's current headings so a caller can retry against reality. Returns {ok, url, revisionId}; pass revisionId as the next edit's baseRevisionId. Creates a revision like update_wiki_page; ops other than set_frontmatter leave frontmatter metadata untouched beyond reparsing it (never stamps verified_at).",
+				"summary": "Patch operations on a wiki page's markdown, by id or slug",
+				"description": "Patch operations on a wiki page's markdown, by id or slug. Sections are addressed by heading text, with or without the leading `#` markers (a `#`..`######` line and everything up to the next heading; `#` lines inside fenced code blocks or the YAML frontmatter block are not headings). A heading that appears more than once on the page is ambiguous and rejected — patch targets must be unique. Ops: append_to_section (add text at the end of the section's body), replace_section (replace the section's body, heading kept), insert_after_heading (insert text directly under the heading, before the existing body), append_to_page (append at the very end of the document, no heading needed), set_frontmatter (merge `values` into the page's YAML frontmatter block without touching the rest of the content — a key set to null is removed; a page with no frontmatter block gains one), set_tasks (tick or untick checklist items without touching anything else; refused if the page changed at or above a named line since baseRevisionId, other ticks aside). baseRevisionId is required for every op except append_to_page (the revisionId get_wiki_page returns, or the one your last update/patch returned; null if never revised) — conflict detection is SECTION-scoped, not whole-page: two agents patching different sections never conflict, even if the page's revision advanced between their reads — only the SAME section changing underneath the caller conflicts (append_to_page and set_frontmatter skip this check; baseRevisionId is only validated as belonging to the page). A heading miss (never existed, or deleted/renamed since baseRevisionId) returns the page's current headings so a caller can retry against reality. Returns {ok, url, revisionId}; pass revisionId as the next edit's baseRevisionId. Creates a revision like update_wiki_page; ops other than set_frontmatter leave frontmatter metadata untouched beyond reparsing it (never stamps verified_at).",
 				"parameters": [
 					{
 						"name": "slug",
@@ -9624,7 +9661,8 @@
 											"replace_section",
 											"insert_after_heading",
 											"append_to_page",
-											"set_frontmatter"
+											"set_frontmatter",
+											"set_tasks"
 										],
 										"type": "string"
 									},
@@ -9633,7 +9671,7 @@
 										"type": "string"
 									},
 									"text": {
-										"description": "Text to add/replace (required for every op except set_frontmatter)",
+										"description": "Text to add/replace (every op except set_frontmatter and set_tasks)",
 										"type": "string"
 									},
 									"content": {
@@ -9647,6 +9685,25 @@
 											"type": "string"
 										},
 										"additionalProperties": {}
+									},
+									"tasks": {
+										"description": "set_tasks only: 1-based lines of the page's full Markdown",
+										"type": "array",
+										"items": {
+											"type": "object",
+											"properties": {
+												"line": {
+													"type": "number"
+												},
+												"checked": {
+													"type": "boolean"
+												}
+											},
+											"required": [
+												"line",
+												"checked"
+											]
+										}
 									},
 									"baseRevisionId": {
 										"description": "The revision id this patch is based on — null if the page has never been revised. Required except for append_to_page.",

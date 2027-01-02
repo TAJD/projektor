@@ -143,6 +143,7 @@ export const WikiTreeInputSchema = z.object({
 
 export const SearchWikiInputSchema = z.object({
 	query: z.string(),
+	titlePrefix: BooleanQueryParam.optional(),
 	limit: z.coerce.number().int().min(1).max(50).optional().default(10),
 	offset: z.coerce.number().int().min(0).optional().default(0),
 	projectId: z.string().uuid().optional(),
@@ -255,6 +256,14 @@ export const PatchWikiPageInputSchema = z.discriminatedUnion("op", [
 	z.object({
 		op: z.literal("set_frontmatter"),
 		values: WikiFrontmatterPatchValuesSchema,
+		...PatchBaseFields,
+	}),
+	z.object({
+		op: z.literal("set_tasks"),
+		tasks: z
+			.array(z.object({ line: z.number().int().positive(), checked: z.boolean() }))
+			.min(1)
+			.max(500),
 		...PatchBaseFields,
 	}),
 ]);

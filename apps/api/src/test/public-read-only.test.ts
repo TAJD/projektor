@@ -26,6 +26,7 @@ import {
 	seedIssue,
 	seedMember,
 	seedProject,
+	seedToken,
 	seedUser,
 	seedWorkspace,
 	toolError,
@@ -195,6 +196,18 @@ describe.each(["viewer", "owner"] as const)("anonymous visitor whose row says %s
 		const issue = await anon(`/api/issues/${issueId}`);
 		expect(issue.status).toBe(200);
 		expect(((await issue.json()) as { title: string }).title).toBe("Published");
+		// What the quick switcher asks for.
+		const { project_key, number } = (await (await anon(`/api/issues/${issueId}`)).json()) as {
+			project_key: string;
+			number: number;
+		};
+		for (const path of [
+			`/api/issues/${project_key}-${number}`,
+			"/api/issues/search?q=Publ&titlePrefix=true",
+			"/api/wiki/search?q=Publ&titlePrefix=true",
+		]) {
+			expect((await anon(path)).status, path).toBe(200);
+		}
 		expect((await anon("/api/issues")).status).toBe(200);
 		expect((await anon(`/api/projects/${projectId}`)).status).toBe(200);
 		expect((await anon(`/api/projects/${hiddenId}`)).status).toBe(404);
@@ -206,6 +219,34 @@ describe.each(["viewer", "owner"] as const)("anonymous visitor whose row says %s
 		expect(((await workspace.json()) as { currentUserRole: string }).currentUserRole).toBe(
 			"viewer"
 		);
+	});
+
+	it("reads which published pages link to a page", async () => {
+		const { id: hiddenId } = await seedProject(workspaceId, "HID");
+		const author = await seedUser(`writer-${crypto.randomUUID().slice(0, 8)}@example.com`);
+		await seedMember(workspaceId, author.id, "owner");
+		const token = await seedToken(workspaceId, author.id);
+		for (const [title, content, inProject] of [
+			["Target", "x", projectId],
+			["Published Source", "see [[Target]]", projectId],
+			["Hidden Source", "see [[Target]]", hiddenId],
+		]) {
+			const made = await SELF.fetch(`${HOST}/api/wiki`, {
+				method: "POST",
+				headers: {
+					Authorization: `Bearer ${token}`,
+					"X-Workspace-Slug": slug,
+					"Content-Type": "application/json",
+				},
+				body: JSON.stringify({ title, content, projectId: inProject }),
+			});
+			expect(made.status).toBe(201);
+		}
+
+		const res = await anon("/api/wiki/target/backlinks");
+		expect(res.status).toBe(200);
+		const titles = ((await res.json()) as Array<{ title: string }>).map((b) => b.title);
+		expect(titles).toEqual(["Published Source"]);
 	});
 
 	it("lists only published projects across workspaces, and reports the viewer role", async () => {
