@@ -3,6 +3,7 @@ import { compareRanks, parseRank, type Role, ranksBetween } from "@projektor/typ
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../services/errors";
 import { createIssue, createIssues, listIssues, rankIssue } from "../services/issues";
+import { RANK_WRITE_ATTEMPTS } from "../services/rank-rebalance";
 import type { ServiceCtx } from "../services/types";
 import {
 	authHeaders,
@@ -177,6 +178,9 @@ describe("issue ranking", () => {
 	});
 
 	describe("concurrency", () => {
+		// More writers than attempts: if only one could win each round, some would give up.
+		const RACERS = RANK_WRITE_ATTEMPTS + 3;
+
 		it("lands two moves into the same gap, both inside it with distinct keys", async () => {
 			const [a, b, x, y] = await seedRanked(f, ["0|a0", "0|a1", "0|a5", "0|a6"]);
 			const [mx, my] = await Promise.all([
@@ -261,27 +265,27 @@ describe("issue ranking", () => {
 			expect(order[2]).toBe(top);
 		});
 
-		it("lands 20 concurrent creates at the top, every one of them", async () => {
+		it("lands more concurrent creates than there are attempts, all at the top", async () => {
 			const [top] = await seedRanked(f, ["0|a0"]);
 			const created = await Promise.all(
-				Array.from({ length: 20 }, (_, n) =>
+				Array.from({ length: RACERS }, (_, n) =>
 					createIssue(ctx, { projectId: f.projectId, title: `c${n}` })
 				)
 			);
 			const order = await rankedIds(ctx);
-			expect(new Set(order.slice(0, 20))).toEqual(new Set(created.map((c) => c.id)));
-			expect(order[20]).toBe(top);
-			expect(new Set(created.map((c) => c.rank)).size).toBe(20);
+			expect(new Set(order.slice(0, RACERS))).toEqual(new Set(created.map((c) => c.id)));
+			expect(order[RACERS]).toBe(top);
+			expect(new Set(created.map((c) => c.rank)).size).toBe(RACERS);
 		});
 
-		it("lands 20 concurrent moves into one gap, every one of them", async () => {
-			const movers = ranksBetween("0|a1", null, 20);
+		it("lands more concurrent moves into one gap than there are attempts", async () => {
+			const movers = ranksBetween("0|a1", null, RACERS);
 			const [a, b, ...moved] = await seedRanked(f, ["0|a0", "0|a1", ...movers]);
 			await Promise.all(moved.map((id) => rankIssue(ctx, id, { afterId: a })));
 			const order = await rankedIds(ctx);
 			expect(order[0]).toBe(a);
-			expect(new Set(order.slice(1, 21))).toEqual(new Set(moved));
-			expect(order[21]).toBe(b);
+			expect(new Set(order.slice(1, RACERS + 1))).toEqual(new Set(moved));
+			expect(order[RACERS + 1]).toBe(b);
 		});
 
 		it("retries a create whose top moved to another bucket (a 2→0 wrap) before its batch", async () => {
