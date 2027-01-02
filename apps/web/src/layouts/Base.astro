@@ -2,6 +2,7 @@
 import { ClientRouter } from 'astro:transitions';
 import { type MessageKey, t } from '../i18n';
 import { localeBootstrapData } from '../i18n/locales';
+import { PROJECTS_PATH } from '../utils/api-client';
 import { getBrandName } from '../utils/brand';
 import { AccountMenu } from '../islands/AccountMenu';
 import { AuditLogNavLink } from '../islands/AuditLogNavLink';
@@ -28,6 +29,7 @@ const {
   description,
   descriptionKey,
 } = Astro.props;
+const early = { path: PROJECTS_PATH, slug: import.meta.env.PUBLIC_WORKSPACE_SLUG ?? '' };
 const brandName = getBrandName();
 const resolvedTitle = titleKey
   ? t(titleKey, { brand: brandName })
@@ -71,6 +73,21 @@ const navItems: Array<{ href: string; labelKey: MessageKey; icon: NavIcon; gloss
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- PROJ-1368: every page needs the project list, so ask before the scripts load. Above
+         the styles, which would hold this up. Picked up by utils/early-request.ts. -->
+    <script is:inline define:vars={{ early }}>
+      window.__projektorEarly = {
+        path: early.path,
+        slug: early.slug,
+        t: Date.now(),
+        body: fetch(early.path, {
+          credentials: 'include',
+          headers: early.slug ? { 'X-Workspace-Slug': early.slug } : {},
+        })
+          .then(function (res) { return res.ok ? res.json() : undefined; })
+          .catch(function () {}),
+      };
+    </script>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="theme-color" content="#007a87" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#1fbdcb" media="(prefers-color-scheme: dark)" />
