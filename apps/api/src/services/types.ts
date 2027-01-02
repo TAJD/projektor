@@ -1,10 +1,10 @@
 import type { AuthInfo, HonoEnv, Role, ServiceContext } from "@projektor/types";
 import type { Context } from "hono";
+import { parseFileClaimTtlSeconds } from "../lib/file-claim-ttl";
 import { suppliedOAuthHelpers } from "../lib/oauth-helpers";
 import { DEFAULT_ACTIVITY_RETENTION_DAYS, parseRetentionDays } from "../lib/retention";
 import { mcpUsageQuery } from "../lib/usage";
 import { isDeploymentAdmin } from "./deployment-admins";
-import { parseFileClaimTtlSeconds } from "./file-claims";
 import { revokeWorkspaceGrants } from "./oauth";
 
 // PROJ-889: one context type for REST and MCP — defined in @projektor/types as

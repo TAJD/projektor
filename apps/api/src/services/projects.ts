@@ -15,7 +15,7 @@ import * as cache from "./cache";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "./errors";
 import { revalidateRealtimeAccess } from "./realtime";
 import type { ServiceCtx } from "./types";
-import { defaultWikiTemplateStatements } from "./wiki";
+import { defaultWikiTemplateStatements } from "./wiki-default-templates";
 import { repointTarget } from "./wiki-links";
 
 const WS_META_TTL = 60;

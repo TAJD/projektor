@@ -2,6 +2,7 @@ import { drizzle, schema } from "@projektor/db";
 import { parseRank, rankBetween, ranksBetween } from "@projektor/types";
 import { and, asc, desc, eq, gte, inArray, isNull, lte, notInArray, or, sql } from "drizzle-orm";
 import type { z } from "zod";
+import { newSearchRowid } from "../lib/search-rowid";
 import { issuePath } from "../lib/urls";
 import { AddCommentSchema } from "../schemas/comments";
 import { BooleanQueryParam, IdSchema, PriorityEnum } from "../schemas/common";
@@ -84,7 +85,6 @@ import { broadcastWorkspaceEvent } from "./realtime";
 import { inChunks, sanitizeFtsQuery } from "./sql";
 import { resolveStatus } from "./task-statuses";
 import type { ServiceCtx } from "./types";
-import { newSearchRowid } from "./wiki";
 
 // PROJ-870: turns a drizzle-built query into a D1PreparedStatement without executing it, so
 // it can be folded into a caller's own ctx.db.batch() array — same pattern as
