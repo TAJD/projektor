@@ -35,7 +35,7 @@ const boxesIn = (container: HTMLElement | null) =>
 
 function nameOf(box: HTMLInputElement): string {
 	const item = box.closest("li")?.cloneNode(true) as HTMLElement | undefined;
-	for (const nested of item?.querySelectorAll("ul, ol") ?? []) nested.remove();
+	for (const extra of item?.querySelectorAll("ul, ol, .code-bar") ?? []) extra.remove();
 	return item?.textContent?.trim() ?? "";
 }
 

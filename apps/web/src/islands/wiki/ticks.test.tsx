@@ -24,13 +24,18 @@ interface Sent {
 }
 
 /** `writable` and `role` are what the API says about the person reading. */
-function server({ writable = ["p1"], role = "member", projectId = "p1" as string | null } = {}) {
+function server({
+	writable = ["p1"],
+	role = "member",
+	projectId = "p1" as string | null,
+	content = CONTENT,
+} = {}) {
 	let revision = 1;
 	const page = {
 		id: "w1",
 		slug: "my-page",
 		title: "My Page",
-		content: CONTENT,
+		content,
 		revisionId: "r1",
 		parent_id: null,
 		updated_at: 1000,
@@ -134,6 +139,12 @@ describe("checklist boxes on a wiki page", () => {
 			"Eggs",
 			"Brown",
 		]);
+	});
+
+	it("leaves a code block's copy button out of the name", async () => {
+		server({ content: "- [ ] Run this\n\n  ```\n  make\n  ```" });
+		await open();
+		expect(boxes()[0].getAttribute("aria-label")).toMatch(/^Run this\s*make$/);
 	});
 
 	// The API's writable list is empty for the anonymous public viewer too.

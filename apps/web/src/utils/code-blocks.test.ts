@@ -105,7 +105,7 @@ describe("copy button", () => {
 		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
 		const page = document.body.appendChild(document.createElement("div"));
 		page.innerHTML = renderMd(fence("", "a"));
-		void drawBlocks(page);
+		await drawBlocks(page);
 		const status = page.querySelector("[role='status']") as HTMLElement;
 		expect(copy(page).type).toBe("button");
 		expect(copy(page).textContent).toBe("Copy");

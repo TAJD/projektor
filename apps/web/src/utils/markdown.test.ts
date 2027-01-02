@@ -397,6 +397,55 @@ describe("renderMdWithWikilinks", () => {
 		expect(a?.textContent).toBe(label);
 	});
 
+	// Backticks that Markdown doesn't pair must not hide the link between them.
+	it.each([
+		"- stray ` tick\n- see [[New title]]\n- stray ` tick",
+		"| a | b | c |\n|---|---|---|\n| a ` | [[New title]] | b ` |",
+		"\\` [[New title]] \\`",
+		"# a `\n[[New title]] `b`",
+	])("resolves a link between unpaired backticks: %j", (md) => {
+		expect(parse(md).querySelector("a")?.getAttribute("href")).toBe("/wiki/page-1");
+	});
+
+	it.each([
+		["a table", "| [[New title\\|label]] | x |\n|---|---|", "th a"],
+		["a table row", "| a | b |\n|---|---|\n| [[New title\\|label]] | x |", "td a"],
+		["a table, with a bare pipe", "| a | b |\n|---|---|\n| [[New title|label]] | x |", "td a"],
+		["a callout", "> [!NOTE]\n> [[New title|label]]", ".callout a"],
+		["a heading", "## About [[New title|label]]", "h2 a"],
+		["bold text", "**see [[New title|label]]**", "strong a"],
+	])("resolves a link in %s", (_where, md, selector) => {
+		const a = parse(md).querySelector(selector);
+		expect(a?.getAttribute("href")).toBe("/wiki/page-1");
+		expect(a?.textContent).toBe("label");
+	});
+
+	it.each([
+		"    [[New title|label]]",
+		"Run `[[New title|label]]`.",
+		"```\n| [[New title|label]] |\n```",
+	])("leaves a link in code as written: %j", (md) => {
+		expect(parse(md).querySelector("code")?.textContent?.trim()).toContain("[[New title|label]]");
+		expect(parse(md).querySelector("a")).toBeNull();
+	});
+
+	it("formats a link's label as Markdown", () => {
+		expect(parse("[[New title|**bold**]]").querySelector("a strong")?.textContent).toBe("bold");
+	});
+
+	it.each(["see http://example.com", "user@example.com"])(
+		"keeps an address in a title part of the one link: %s",
+		(title) => {
+			const div = parse(`[[${title}]]`);
+			expect([...div.querySelectorAll("a")].map((a) => a.textContent)).toEqual(["+"]);
+		}
+	);
+
+	it("does not run script from a link's title or label", () => {
+		const div = parse('[[<img src=x onerror="alert(1)">|<script>alert(2)</script>]]');
+		expect(div.querySelector("[onerror], script")).toBeNull();
+	});
+
 	it("offers to create a page no link leads to", () => {
 		const div = parse("[[Nowhere]]");
 		expect(div.querySelector(".wiki-link-broken a")?.getAttribute("href")).toBe(

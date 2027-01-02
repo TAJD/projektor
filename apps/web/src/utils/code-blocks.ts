@@ -1,6 +1,12 @@
+// Inline, like the highlighter's colours: Astro would otherwise put these in every page.
+import styles from "./code-blocks.css?inline";
+
 const COPIED_MS = 2000;
 // About 800 lines. highlight.js cannot pause, and 5,000 lines held a slowed CPU for over a second.
 const MAX_COLOURED_CHARS = 30_000;
+
+const style = document.createElement("style");
+style.textContent = styles;
 
 function addCopyButton(code: Element): void {
 	const pre = code.parentElement as Element;
@@ -42,6 +48,8 @@ function addCopyButton(code: Element): void {
 
 /** Gives every code block a copy button, and colours those that name a language. */
 export async function drawCodeBlocks(container: Element): Promise<void> {
+	// A page change replaces <head>, so this is checked each time.
+	if (!style.isConnected) document.head.append(style);
 	const named: [Element, string][] = [];
 	for (const code of container.querySelectorAll("pre > code")) {
 		if (code.closest(".code-block")) continue;

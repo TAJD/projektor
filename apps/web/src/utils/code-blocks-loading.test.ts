@@ -2,7 +2,11 @@
 import { describe, expect, it, vi } from "vitest";
 import { drawBlocks, renderMd } from "./markdown";
 
-const loaded = vi.hoisted(() => ({ highlighter: 0 }));
+const loaded = vi.hoisted(() => ({ copyButton: 0, highlighter: 0 }));
+vi.mock("./code-blocks", async (original) => {
+	loaded.copyButton += 1;
+	return original();
+});
 vi.mock("highlight.js/lib/core", async (original) => {
 	loaded.highlighter += 1;
 	return original();
@@ -18,10 +22,15 @@ async function draw(markdown: string): Promise<HTMLElement> {
 	return page;
 }
 
-describe("loading the highlighter", () => {
-	it("downloads nothing for a page with no code that names a language", async () => {
-		await draw("Text, `inline` and\n\n```\nplain\n```");
-		expect(loaded.highlighter).toBe(0);
+describe("loading code blocks", () => {
+	it("downloads nothing for a page with no code block", async () => {
+		await draw("Text and `inline` code.");
+		expect(loaded).toEqual({ copyButton: 0, highlighter: 0 });
+	});
+
+	it("downloads no highlighter for code that names no language", async () => {
+		await draw("```\nplain\n```");
+		expect(loaded).toEqual({ copyButton: 1, highlighter: 0 });
 	});
 
 	it("leaves code readable and copyable when a language fails to load", async () => {
