@@ -36,3 +36,5 @@ const server = new Miniflare(
 	}),
 );
 console.log(`Ready on ${await server.ready}`);
+// page-load.mjs starts this with a channel, and closes it to stop the server and its workerd.
+process.once("disconnect", () => server.dispose());

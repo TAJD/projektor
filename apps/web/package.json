@@ -10,6 +10,7 @@
 		"test": "vitest run",
 		"test:coverage": "vitest run --coverage",
 		"test:e2e": "playwright test",
+		"page-load": "node e2e/page-load.mjs",
 		"verify:sw": "node scripts/assert-sw.mjs",
 		"verify:eager-chunks": "node scripts/assert-eager-chunks.mjs",
 		"verify:test-pages": "node scripts/assert-no-test-pages.mjs",
