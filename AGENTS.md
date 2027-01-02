@@ -14,6 +14,7 @@ below; read the one that matches your task.
 | Adding an island that needs the current project, or touching project tabs | `apps/docs/src/content/docs/contributing/frontend.md` |
 | Changing web interface copy or adding a language | `apps/docs/src/content/docs/contributing/i18n.md` |
 | Cutting a release, or asking what ships and how versions work | `apps/docs/src/content/docs/contributing/releasing.md` |
+| Adding a shared helper, splitting a file, or failing the reach or import-loop check | `apps/docs/src/content/docs/contributing/code-structure.md` |
 | Splitting work across parallel workers and writing their spawn prompts | `apps/docs/src/content/docs/contributing/fleet-planning.md` |
 | Picking up a ticket: definition of ready, states, completion reports, audit | `get_workflow` (MCP), or the [workflow spec](https://tajd.github.io/projektor/agents/workflow-spec/) |
 | Calling an MCP tool: exact input schema | [MCP tool catalog](https://tajd.github.io/projektor/agents/tool-catalog/), generated from source |

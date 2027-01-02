@@ -23,6 +23,8 @@ const MAX_AVERAGE_REACH = 30;
 // Remove an entry once its loop is gone.
 const KNOWN_LOOPS = [["services/activity.ts", "services/credential-limits.ts"]];
 
+const GUIDE = "See apps/docs/src/content/docs/contributing/code-structure.md.";
+
 const graphOf = (files: Record<string, string>) => buildModuleGraph(new Map(Object.entries(files)));
 
 describe("module graph", () => {
@@ -79,14 +81,14 @@ describe("API source", () => {
 		expect(
 			average,
 			`A change to an API file can now affect ${average.toFixed(1)} others on average. ` +
-				`Look for an import your change added among those that add the most:\n${worst.join("\n")}\n`
+				`Look for an import your change added among those that add the most:\n${worst.join("\n")}\n${GUIDE}\n`
 		).toBeLessThanOrEqual(MAX_AVERAGE_REACH);
 	});
 
 	it("has no new import loops", () => {
 		expect(
 			importLoops(graph),
-			"Files that import each other can't be understood or tested apart. Move what they share into a third file."
+			`Files that import each other can't be understood or tested apart. Move what they share into a third file. ${GUIDE}`
 		).toEqual(KNOWN_LOOPS);
 	});
 });

@@ -1,5 +1,5 @@
 // The import graph of a source folder, and how far a change to one file can reach through
-// it. Used by module-reach.node.test.ts.
+// it. Used by module-reach.node.test.ts and scripts/code-structure.ts.
 
 import { readdirSync, readFileSync } from "node:fs";
 import { join, posix } from "node:path";
