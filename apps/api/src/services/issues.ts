@@ -2445,28 +2445,13 @@ function settledValue<T>(r: PromiseSettledResult<T>): T {
 	return r.value;
 }
 
-export async function updateIssue(ctx: ServiceCtx, rawId: string, raw: unknown) {
-	const result = UpdateIssueSchema.safeParse(raw);
-	const [idRead, parentIdRead] = await Promise.allSettled([
-		resolveIssueIdParam(ctx, rawId),
-		result.success && "parentId" in result.data && result.data.parentId
-			? resolveIssueIdParam(ctx, result.data.parentId)
-			: undefined,
-	]);
-	const id = settledValue(idRead);
-	if (!result.success) throw new ValidationError(flattenWithPaths(result.error));
-	const parentId = settledValue(parentIdRead);
-	const { appendBody, bodyEdits, ...fields } = result.data;
-	let data = parentId ? { ...fields, parentId } : fields;
-
-	const orm = drizzle(ctx.db, { schema });
-
+function startStatusReads(ctx: ServiceCtx, id: string, data: UpdateIssueData): StatusReads {
 	const statusChange = data.status !== undefined || "statusId" in data;
 	const statusRead = statusChange
 		? startedEarly(resolveStatus(ctx, "statusId" in data ? data.statusId : undefined, data.status))
 		: undefined;
 	const readFlags = () => readAgentWorkFlags(ctx, id, data.agentSessionId);
-	const statusReads: StatusReads = {
+	return {
 		status: statusRead,
 		flags:
 			(data.agentSessionId || isAgentCredential(ctx)) && data.completionReport
@@ -2478,12 +2463,20 @@ export async function updateIssue(ctx: ServiceCtx, rawId: string, raw: unknown) 
 						)
 					),
 	};
+}
 
-	// Multiple assignees (Dec 2026): resolve the set once — assigneeIds governs,
-	// a lone assigneeId is a one-element set. Normalized onto data below so the
-	// set-values and diff builders see assigneeId as the first element.
-	const resolvedAssigneeIds = normalizeAssigneeIds(data);
-
+/**
+ * Reads the issue and everything the update is checked against, then reports the first failure
+ * in a fixed order: parent, existence, permission, assignees. Custom fields come back settled,
+ * because their error follows the sprint, body and status checks.
+ */
+async function readIssueForUpdate(
+	ctx: ServiceCtx,
+	orm: ReturnType<typeof drizzle>,
+	id: string,
+	data: UpdateIssueData,
+	assigneeIds: string[] | undefined
+) {
 	// PROJ-1018: these reads don't depend on each other, so they run concurrently instead
 	// of one round trip after another.
 	const [parentCheck, existingRead, assigneeCheck, customFieldsRead] = await Promise.allSettled([
@@ -2491,16 +2484,16 @@ export async function updateIssue(ctx: ServiceCtx, rawId: string, raw: unknown) 
 		fetchExistingForUpdate(ctx, orm, id),
 		// PROJ-785: every newly added assignee must be a member of this workspace; one
 		// kept after their removal from it doesn't block reassigning the issue.
-		resolvedAssigneeIds
+		assigneeIds
 			? requireAddedAssigneesAreMembers(
 					ctx,
 					id,
-					resolvedAssigneeIds,
+					assigneeIds,
 					"assigneeIds" in data ? "assigneeIds" : "assigneeId"
 				)
 			: undefined,
 		// PROJ-870: custom-field writes are validated (read) before the batch; the upserts
-		// themselves are built as statements and folded into it below.
+		// themselves are built as statements and folded into it by buildUpdateStatements.
 		data.customFields && Object.keys(data.customFields).length > 0
 			? validateCustomFields(ctx.db, ctx.workspaceId, { issueId: id }, data.customFields)
 			: { writes: [], clears: [] },
@@ -2524,60 +2517,39 @@ export async function updateIssue(ctx: ServiceCtx, rawId: string, raw: unknown) 
 		if (!canWriteProject(projRole)) throw new ForbiddenError("Insufficient permissions");
 	}
 
-	const currentAssigneeIds = settledValue(assigneeCheck);
+	return { existing, currentAssigneeIds: settledValue(assigneeCheck), customFieldsRead };
+}
 
-	// Multiple assignees (Dec 2026): keep the two inputs in sync for the builders
-	// below — assigneeId is the first element of the resolved set, so the issue
-	// row and the join table are written from one decision.
-	if (resolvedAssigneeIds !== undefined) {
-		data = {
-			...data,
-			assigneeIds: resolvedAssigneeIds,
-			assigneeId: resolvedAssigneeIds[0] ?? null,
-		};
-	}
+type IssueForUpdate = Awaited<ReturnType<typeof readIssueForUpdate>>["existing"];
 
-	// A sprint must belong to the issue's own project (same check as create).
-	if ("sprintId" in data && data.sprintId) {
-		await validateSprintForProject(ctx, data.sprintId, existing.projectId);
-	}
-
-	const editingBody = appendBody !== undefined || bodyEdits !== undefined;
-	if (editingBody) data = { ...data, body: applyBodyEdits(existing.body, bodyEdits, appendBody) };
-
-	const {
-		setValues,
-		recordCompletionReport,
-		reviseCompletionReport,
-		enteringDone,
-		enteringClosed,
-		gateRejectionStatement,
-		closing,
-		feedbackStatus,
-	} = await buildUpdateSetValues(ctx, orm, data, existing, statusReads);
-
-	const { writes: cfWrites } = settledValue(customFieldsRead);
-	const attribution = await resolveActionAttribution(ctx, data.agentSessionId);
-
-	const commentId = crypto.randomUUID();
-	const commentNow = now();
-	const diff = {
-		...buildUpdateDiffCore(data),
-		...buildUpdateDiffRefs(data),
-		...(currentAssigneeIds && resolvedAssigneeIds
-			? assigneeSetChange(currentAssigneeIds, resolvedAssigneeIds)
-			: {}),
-	};
-
-	// PROJ-870: the issue UPDATE (status_category included, from resolveStatus), the FTS delete+insert, the custom-field upserts, the completion-report
-	// comment insert, the gate-rejection insert, and the activity-log insert are all
-	// independent writes derived from data resolved above — fold them into one
-	// ctx.db.batch() instead of up to ~10 sequential round trips.
+// PROJ-870: the issue UPDATE (status_category included, from resolveStatus), the FTS
+// delete+insert, the custom-field upserts, the completion-report comment insert, the
+// gate-rejection insert, and the activity-log insert are all independent writes, built here
+// for one ctx.db.batch() instead of up to ~10 sequential round trips.
+function buildUpdateStatements(
+	ctx: ServiceCtx,
+	orm: ReturnType<typeof drizzle>,
+	existing: IssueForUpdate,
+	data: UpdateIssueData,
+	plan: Awaited<ReturnType<typeof buildUpdateSetValues>>,
+	{
+		editingBody,
+		cfWrites,
+		attribution,
+		diff,
+	}: Readonly<{
+		editingBody: boolean;
+		cfWrites: Awaited<ReturnType<typeof validateCustomFields>>["writes"];
+		attribution: Awaited<ReturnType<typeof resolveActionAttribution>>;
+		diff: Record<string, unknown>;
+	}>
+) {
+	const { id } = existing;
 	const updateStatement = toD1Statement(
 		ctx,
 		orm
 			.update(schema.issues)
-			.set(setValues)
+			.set(plan.setValues)
 			.where(and(eq(schema.issues.id, id), eq(schema.issues.workspaceId, ctx.workspaceId)))
 			.toSQL()
 	);
@@ -2610,8 +2582,8 @@ export async function updateIssue(ctx: ServiceCtx, rawId: string, raw: unknown) 
 
 	// Multiple assignees (Dec 2026): the join rows are rewritten in the same
 	// batch as the issue row, so assignee_id and the set can never disagree.
-	if (resolvedAssigneeIds !== undefined) {
-		statements.push(...buildAssigneeSetStatements(ctx, id, resolvedAssigneeIds));
+	if (data.assigneeIds !== undefined) {
+		statements.push(...buildAssigneeSetStatements(ctx, id, data.assigneeIds));
 	}
 
 	statements.push(
@@ -2625,12 +2597,16 @@ export async function updateIssue(ctx: ServiceCtx, rawId: string, raw: unknown) 
 		...buildCustomFieldUpsertStatements(ctx.db, id, cfWrites)
 	);
 
-	if ((recordCompletionReport || reviseCompletionReport) && data.completionReport) {
+	const commentIds: string[] = [];
+	const commentNow = now();
+	if ((plan.recordCompletionReport || plan.reviseCompletionReport) && data.completionReport) {
+		const reportCommentId = crypto.randomUUID();
+		commentIds.push(reportCommentId);
 		statements.push(
 			buildAddCommentInsertStatement(ctx, orm, {
-				id: commentId,
+				id: reportCommentId,
 				issueId: id,
-				body: completionReportCommentBody(data.completionReport, reviseCompletionReport),
+				body: completionReportCommentBody(data.completionReport, plan.reviseCompletionReport),
 				now: commentNow,
 				attribution,
 			})
@@ -2639,6 +2615,7 @@ export async function updateIssue(ctx: ServiceCtx, rawId: string, raw: unknown) 
 
 	const userCommentId = data.comment ? crypto.randomUUID() : undefined;
 	if (userCommentId && data.comment) {
+		commentIds.push(userCommentId);
 		statements.push(
 			buildAddCommentInsertStatement(ctx, orm, {
 				id: userCommentId,
@@ -2650,7 +2627,7 @@ export async function updateIssue(ctx: ServiceCtx, rawId: string, raw: unknown) 
 		);
 	}
 
-	if (gateRejectionStatement) statements.push(gateRejectionStatement);
+	if (plan.gateRejectionStatement) statements.push(plan.gateRejectionStatement);
 
 	const activityId = crypto.randomUUID();
 	statements.push(
@@ -2674,7 +2651,7 @@ export async function updateIssue(ctx: ServiceCtx, rawId: string, raw: unknown) 
 	// is only computed when this update actually carries a status/statusId change (see
 	// applyStatusFields' early return), so a title-only save of an already-closed issue
 	// never reaches here; re-saving status=done again is a harmless no-op release.
-	if (closing) {
+	if (plan.closing) {
 		statements.push(
 			buildReleaseLeaseForClosedIssueStatement(ctx, id),
 			buildReleaseClaimsForClosedIssueStatement(ctx, id)
@@ -2682,11 +2659,11 @@ export async function updateIssue(ctx: ServiceCtx, rawId: string, raw: unknown) 
 	}
 
 	// PROJ-1177: linked feedback follows the issue's done/cancelled/open state, only when it changes.
-	if (feedbackStatus) {
+	if (plan.feedbackStatus) {
 		statements.push(
 			ctx.db
 				.prepare("UPDATE feedback SET status = ? WHERE linked_issue_id = ? AND workspace_id = ?")
-				.bind(feedbackStatus, id, ctx.workspaceId)
+				.bind(plan.feedbackStatus, id, ctx.workspaceId)
 		);
 	}
 
@@ -2697,6 +2674,122 @@ export async function updateIssue(ctx: ServiceCtx, rawId: string, raw: unknown) 
 		statements.push(buildTouchAgentHeartbeatStatement(ctx, data.agentSessionId));
 	}
 
+	return { statements, commentIds, userCommentId, resolvedLabelsAt };
+}
+
+async function broadcastIssueUpdate(
+	ctx: ServiceCtx,
+	existing: IssueForUpdate,
+	updates: UpdateIssueData,
+	commentIds: string[]
+) {
+	for (const commentId of commentIds) {
+		await broadcastWorkspaceEvent(ctx, {
+			type: "comment.created",
+			projectId: existing.projectId,
+			data: { id: commentId, issueId: existing.id, authorId: ctx.userId },
+		});
+	}
+	const isStatusChange = updates.status !== undefined || updates.statusId !== undefined;
+	await broadcastWorkspaceEvent(ctx, {
+		type: isStatusChange ? "issue.status_changed" : "issue.updated",
+		projectId: existing.projectId ?? undefined,
+		data: { id: existing.id, updates },
+	});
+}
+
+// PROJ-961: a done-transition that reports a remainder spawns the follow-up. The issue is
+// already saved as done by now, so a failure here (e.g. the parent lives in a project the
+// caller can't see) is reported rather than thrown: throwing would present a committed write
+// as failed, and a retry can't recreate the follow-up.
+async function followUpRemainder(
+	ctx: ServiceCtx,
+	orm: ReturnType<typeof drizzle>,
+	existing: IssueForUpdate,
+	remainder: string
+) {
+	try {
+		return { followUp: await createRemainderFollowUp(ctx, orm, existing, remainder) };
+	} catch (e) {
+		return {
+			followUpError: `Issue saved as done, but the follow-up for the remainder could not be created: ${
+				e instanceof Error ? e.message : String(e)
+			}. Create it manually.`,
+		};
+	}
+}
+
+export async function updateIssue(ctx: ServiceCtx, rawId: string, raw: unknown) {
+	const result = UpdateIssueSchema.safeParse(raw);
+	const [idRead, parentIdRead] = await Promise.allSettled([
+		resolveIssueIdParam(ctx, rawId),
+		result.success && "parentId" in result.data && result.data.parentId
+			? resolveIssueIdParam(ctx, result.data.parentId)
+			: undefined,
+	]);
+	const id = settledValue(idRead);
+	if (!result.success) throw new ValidationError(flattenWithPaths(result.error));
+	const parentId = settledValue(parentIdRead);
+	const { appendBody, bodyEdits, ...fields } = result.data;
+	let data = parentId ? { ...fields, parentId } : fields;
+
+	const orm = drizzle(ctx.db, { schema });
+
+	const statusReads = startStatusReads(ctx, id, data);
+
+	// Multiple assignees (Dec 2026): resolve the set once — assigneeIds governs,
+	// a lone assigneeId is a one-element set. Normalized onto data below so the
+	// set-values and diff builders see assigneeId as the first element.
+	const resolvedAssigneeIds = normalizeAssigneeIds(data);
+
+	const { existing, currentAssigneeIds, customFieldsRead } = await readIssueForUpdate(
+		ctx,
+		orm,
+		id,
+		data,
+		resolvedAssigneeIds
+	);
+
+	// Multiple assignees (Dec 2026): keep the two inputs in sync for the builders
+	// below — assigneeId is the first element of the resolved set, so the issue
+	// row and the join table are written from one decision.
+	if (resolvedAssigneeIds !== undefined) {
+		data = {
+			...data,
+			assigneeIds: resolvedAssigneeIds,
+			assigneeId: resolvedAssigneeIds[0] ?? null,
+		};
+	}
+
+	// A sprint must belong to the issue's own project (same check as create).
+	if ("sprintId" in data && data.sprintId) {
+		await validateSprintForProject(ctx, data.sprintId, existing.projectId);
+	}
+
+	const editingBody = appendBody !== undefined || bodyEdits !== undefined;
+	if (editingBody) data = { ...data, body: applyBodyEdits(existing.body, bodyEdits, appendBody) };
+
+	const plan = await buildUpdateSetValues(ctx, orm, data, existing, statusReads);
+
+	const { writes: cfWrites } = settledValue(customFieldsRead);
+	const attribution = await resolveActionAttribution(ctx, data.agentSessionId);
+
+	const diff = {
+		...buildUpdateDiffCore(data),
+		...buildUpdateDiffRefs(data),
+		...(currentAssigneeIds && resolvedAssigneeIds
+			? assigneeSetChange(currentAssigneeIds, resolvedAssigneeIds)
+			: {}),
+	};
+
+	const { statements, commentIds, userCommentId, resolvedLabelsAt } = buildUpdateStatements(
+		ctx,
+		orm,
+		existing,
+		data,
+		plan,
+		{ editingBody, cfWrites, attribution, diff }
+	);
 	const written = await runIssueWriteBatch(ctx, statements, editingBody);
 	const updates =
 		resolvedLabelsAt >= 0
@@ -2710,56 +2803,24 @@ export async function updateIssue(ctx: ServiceCtx, rawId: string, raw: unknown) 
 	const tags =
 		data.labels !== undefined ? ((await loadTagsByIssue(ctx, [id])).get(id) ?? []) : undefined;
 
-	if ((recordCompletionReport || reviseCompletionReport) && data.completionReport) {
-		await broadcastWorkspaceEvent(ctx, {
-			type: "comment.created",
-			projectId: existing.projectId,
-			data: { id: commentId, issueId: id, authorId: ctx.userId },
-		});
-	}
-	if (userCommentId) {
-		await broadcastWorkspaceEvent(ctx, {
-			type: "comment.created",
-			projectId: existing.projectId,
-			data: { id: userCommentId, issueId: id, authorId: ctx.userId },
-		});
-	}
+	await broadcastIssueUpdate(ctx, existing, updates, commentIds);
 
-	const isStatusChange = data.status !== undefined || data.statusId !== undefined;
-	await broadcastWorkspaceEvent(ctx, {
-		type: isStatusChange ? "issue.status_changed" : "issue.updated",
-		projectId: existing.projectId ?? undefined,
-		data: { id, updates },
-	});
-
-	// PROJ-961: a done-transition that reports a remainder spawns the follow-up.
 	const remainder = data.completionReport?.remainder;
-	let followUp: { id: string; ref: string } | undefined;
-	let followUpError: string | undefined;
-	if (remainder && enteringDone) {
-		// The issue is already saved as done by now, so a failure here (e.g. the parent lives
-		// in a project the caller can't see) is reported rather than thrown: throwing would
-		// present a committed write as failed, and a retry can't recreate the follow-up.
-		try {
-			followUp = await createRemainderFollowUp(ctx, orm, existing, remainder);
-		} catch (e) {
-			followUpError = `Issue saved as done, but the follow-up for the remainder could not be created: ${
-				e instanceof Error ? e.message : String(e)
-			}. Create it manually.`;
-		}
-	}
+	const followUp =
+		remainder && plan.enteringDone
+			? await followUpRemainder(ctx, orm, existing, remainder)
+			: undefined;
 
 	// PROJ-962: runs after the follow-up exists, so an open follow-up under the same epic
 	// keeps it from being reported ready (or closed) while work remains. Only on a real
 	// transition into done/cancelled, never a re-save of an already-closed child.
-	const parent = enteringClosed ? await handleLastChildClosed(ctx, orm, existing) : undefined;
+	const parent = plan.enteringClosed ? await handleLastChildClosed(ctx, orm, existing) : undefined;
 
 	return {
 		ok: true,
 		...(tags ? { tags } : {}),
 		...(userCommentId ? { commentId: userCommentId } : {}),
-		...(followUp ? { followUp } : {}),
-		...(followUpError ? { followUpError } : {}),
+		...(followUp ?? {}),
 		...(parent ?? {}),
 	};
 }
