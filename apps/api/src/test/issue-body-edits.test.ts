@@ -1,7 +1,7 @@
 import { env, SELF } from "cloudflare:test";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ConflictError, ValidationError } from "../services/errors";
-import { updateIssue } from "../services/issues";
+import { updateIssue } from "../services/issue-update";
 import type { ServiceCtx } from "../services/types";
 import { authHeaders, seedIssue, seedProjectFixture, toolError } from "./helpers";
 

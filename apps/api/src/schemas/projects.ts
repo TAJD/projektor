@@ -11,7 +11,7 @@ export const CreateProjectSchema = z.object({
 		.min(1)
 		.max(10)
 		// PROJ-440: no leading digit, so KEY-NUMBER issue refs (ISSUE_REF_PATTERN in
-		// services/issues.ts) stay unambiguous.
+		// schemas/common.ts) stay unambiguous.
 		.regex(/^[A-Za-z][A-Za-z0-9]*$/)
 		.transform((s) => s.toUpperCase())
 		.meta({ description: "Short uppercase identifier, e.g. PROJ (max 10 chars, A-Z0-9)" }),

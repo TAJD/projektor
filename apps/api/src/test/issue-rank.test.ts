@@ -2,7 +2,9 @@ import { env, SELF } from "cloudflare:test";
 import { compareRanks, parseRank, type Role, ranksBetween } from "@projektor/types";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../services/errors";
-import { createIssue, createIssues, listIssues, rankIssue } from "../services/issues";
+import { createIssue, createIssues } from "../services/issue-create";
+import { rankIssue } from "../services/issue-rank";
+import { listIssues } from "../services/issues";
 import { RANK_WRITE_ATTEMPTS } from "../services/rank-rebalance";
 import type { ServiceCtx } from "../services/types";
 import {

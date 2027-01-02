@@ -1,6 +1,7 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vitest";
-import { createIssue, rankIssue } from "../services/issues";
+import { createIssue } from "../services/issue-create";
+import { rankIssue } from "../services/issue-rank";
 import { rebalanceBatch } from "../services/rank-rebalance";
 import type { ServiceCtx } from "../services/types";
 import { seedProjectFixture } from "./helpers";

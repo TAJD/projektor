@@ -1,14 +1,9 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vitest";
-import {
-	createIssue,
-	deleteIssue,
-	getIssue,
-	getIssuesBatch,
-	listIssues,
-	searchIssues,
-	updateIssue,
-} from "../services/issues";
+import { createIssue } from "../services/issue-create";
+import { deleteIssue } from "../services/issue-delete";
+import { updateIssue } from "../services/issue-update";
+import { getIssue, getIssuesBatch, listIssues, searchIssues } from "../services/issues";
 import { listProjectTags } from "../services/project-tags";
 import { deleteProject } from "../services/projects";
 import type { ServiceCtx } from "../services/types";

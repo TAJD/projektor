@@ -59,6 +59,12 @@ function's steps would be spread over several files, leave it whole. First break
 function into named steps in the same file. That often shows where the real seam is, or that
 there isn't one.
 
+To find the seams, group the file's functions by which exported functions end up calling them,
+rather than reading from top to bottom. `services/issues.ts` looked like one 3,600-line tangle.
+Grouped that way, most functions belonged to a single operation (reading, creating, updating and
+so on), and only about 400 lines were shared (PROJ-1362). Put the shared part in its own file, so
+the others don't import each other.
+
 Move code in one pull request and change what it does in another. A reviewer can check a pure
 move quickly, but not one with an edit hidden in it.
 

@@ -14,7 +14,8 @@
 
 import { env, SELF } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createIssue, updateIssue } from "../services/issues";
+import { createIssue } from "../services/issue-create";
+import { updateIssue } from "../services/issue-update";
 import type { ServiceCtx } from "../services/types";
 import {
 	authHeaders,

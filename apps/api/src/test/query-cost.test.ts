@@ -1,14 +1,10 @@
 import { env } from "cloudflare:workers";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { createIssues } from "../services/issue-create";
 import { createLinks } from "../services/issue-links";
 import { resolveIssueIdParam, resolveVisibleIssueIdParam } from "../services/issue-ref";
-import {
-	createIssues,
-	getIssue,
-	getIssuesBatch,
-	searchIssues,
-	updateIssue,
-} from "../services/issues";
+import { updateIssue } from "../services/issue-update";
+import { getIssue, getIssuesBatch, searchIssues } from "../services/issues";
 import { createSprint, moveIssuesToSprint } from "../services/sprints";
 import type { ServiceCtx } from "../services/types";
 import { seedIssues, seedProjectFixture } from "./helpers";

@@ -315,3 +315,11 @@ export async function deleteProjectTag(ctx: ServiceCtx, raw: unknown) {
 	]);
 	return { ok: true, removedFromIssues: removed.meta.changes ?? 0 };
 }
+
+export function tagFields(tags: readonly TagRef[] | undefined): {
+	labels: string[];
+	tags: TagRef[];
+} {
+	const list = [...(tags ?? [])];
+	return { labels: list.map((t) => t.name), tags: list };
+}

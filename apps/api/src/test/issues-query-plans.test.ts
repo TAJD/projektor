@@ -1,6 +1,8 @@
 import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createIssue, getPrioritizedIssues, listIssues, searchIssues } from "../services/issues";
+import { createIssue } from "../services/issue-create";
+import { getPrioritizedIssues } from "../services/issue-priorities";
+import { listIssues, searchIssues } from "../services/issues";
 import type { ServiceCtx } from "../services/types";
 import {
 	seedIssue,

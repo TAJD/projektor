@@ -21,18 +21,17 @@ import {
 	UpdateIssueSchema,
 } from "../schemas/issues";
 import { ValidationError } from "../services/errors";
+import { createIssue, createIssues } from "../services/issue-create";
+import { deleteIssue } from "../services/issue-delete";
+import { getPrioritizedIssues } from "../services/issue-priorities";
+import { rankIssue } from "../services/issue-rank";
+import { updateIssue } from "../services/issue-update";
 import {
-	createIssue,
-	createIssues,
-	deleteIssue,
 	getIssue,
 	getIssuesBatch,
-	getPrioritizedIssues,
 	ISSUE_REF_PATTERN,
 	listIssues,
-	rankIssue,
 	searchIssues,
-	updateIssue,
 } from "../services/issues";
 import { defineOperation } from "./define";
 

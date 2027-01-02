@@ -32,7 +32,7 @@ import {
 	resolveOptionalIssueId,
 	resolveVisibleIssueIdParam,
 } from "./issue-ref";
-import { updateIssue } from "./issues";
+import { updateIssue } from "./issue-update";
 import { resolveVisibleProjectIdParam } from "./projects";
 import type { ServiceCtx } from "./types";
 

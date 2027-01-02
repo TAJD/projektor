@@ -4,7 +4,7 @@
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { checkDefinitionOfReady } from "../services/definition-of-ready";
-import { getPrioritizedIssues } from "../services/issues";
+import { getPrioritizedIssues } from "../services/issue-priorities";
 import type { ServiceCtx } from "../services/types";
 import { seedFixture, seedProject, topRanks } from "./helpers";
 
@@ -202,7 +202,7 @@ describe("PROJ-859: bounded query count", () => {
 		)
 			.bind(ctx.workspaceId)
 			.first<{ id: string }>();
-		const { updateIssue } = await import("../services/issues");
+		const { updateIssue } = await import("../services/issue-update");
 		await updateIssue(ctx, row?.id as string, { body: READY_BODY });
 		const after = await env.DB.prepare("SELECT dor_ready, dor_missing FROM issues WHERE id = ?")
 			.bind(row?.id)

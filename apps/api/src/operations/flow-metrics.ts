@@ -100,7 +100,7 @@ export const flowMetricsOperations = [
 		domain: "flow-metrics",
 		tier: "read",
 		keywords: FLOW_METRICS_KEYWORDS,
-		summary: FLOW_METRICS_SUMMARY_BODY + " Scoped to one project.",
+		summary: `${FLOW_METRICS_SUMMARY_BODY} Scoped to one project.`,
 		input: FlowMetricsInput,
 		run: (ctx, { projectId, since, until, granularity }) =>
 			getFlowMetrics(ctx, { projectId, since, until, granularity }),

@@ -62,8 +62,9 @@ export function issueRefConditions(ctx: ServiceCtx, key: string, numberTerm: SQL
  * It does NOT check project visibility, and a ref — unlike a UUID — is enumerable
  * (PROJ-1, PROJ-2, …). Use it ONLY where the returned id goes straight into code that
  * enforces visibility itself and answers a hidden issue exactly as it answers an unknown
- * one (PROJ-311): the comments service, issue links, and issues.ts. Everywhere else use
- * {@link resolveVisibleIssueIdParam}, which applies the visibility rule itself.
+ * one (PROJ-311): the comments service, issue links, and the issue services (issues.ts and
+ * the files split from it). Everywhere else use {@link resolveVisibleIssueIdParam}, which
+ * applies the visibility rule itself.
  */
 export async function resolveIssueIdParam(
 	ctx: ServiceCtx,

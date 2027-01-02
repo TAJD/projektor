@@ -47,6 +47,13 @@ const ENTITY_PARAM = /^(issueId|projectId|sprintId|pageId|wikiPageId|parentId|is
 const GENERIC_ID_PARAM = /^(id|idOrSlug|slug|pageIdOrSlug|ref)$/;
 const PROJECT_SCOPED_FILES = new Set([
 	"issues",
+	"issue-create",
+	"issue-delete",
+	"issue-priorities",
+	"issue-rank",
+	"issue-status",
+	"issue-update",
+	"issue-writes",
 	"sprints",
 	"wiki",
 	"wiki-drafts",
